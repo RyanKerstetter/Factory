@@ -13,7 +13,7 @@ import { Pool, showObject } from './reuse.ts'
 //   circling over the altar, spinning;
 // - each barrel's liquid in turn: a stream of it drawn up out of the barrel and through the air to the altar's basin,
 //   dark and glossy like the liquid itself (not a beam of light), drops running down it, a faint dark-red haze round
-//   it, and the basin filling (the barrel drains as it goes: see game.ts);
+//   it, and the basin filling (the barrel drains as it goes: see game/building-views.ts);
 // - the ending: the items close in faster and faster, the blood rising out of the basin in a column into them, a white
 //   core swelling between them;
 // - and afterwards (the altar's glow), a burst: a flash, a shockwave over the ground, sparks thrown out and a pillar of

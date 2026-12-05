@@ -62,7 +62,7 @@ export class Prediction {
       if (command.k !== 'place') continue
       const held = inventory.slots[command.slot]
       const kind = held && held.count > 0 ? getItem(held.item).places : undefined
-      if (kind) builds.push({ kind, x: command.x, y: command.y, dir: 0 })
+      if (kind) builds.push({ kind, x: command.x, y: command.y, dir: command.dir ?? 0 })
       takeFromSlot(inventory, command.slot, 1)
     }
     return builds

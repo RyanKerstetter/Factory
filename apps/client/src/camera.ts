@@ -1,4 +1,4 @@
-import { ZOOM_MAX, ZOOM_MIN, ZOOM_PER_NOTCH, ZOOM_SMOOTHING_MS } from '../../../packages/shared/src/index.ts'
+import { DEFAULT_ZOOM, ZOOM_MAX, ZOOM_MIN, ZOOM_PER_NOTCH, ZOOM_SMOOTHING_MS } from '../../../packages/shared/src/index.ts'
 export { DEFAULT_ZOOM } from '../../../packages/shared/src/index.ts'
 
 // ---- camera tuning: change these to taste (the page reloads with them)
@@ -54,3 +54,23 @@ export function easeZoom(zoom: number, target: number, ms: number): number {
 
 // The tiles a view shows (see GameView.visible).
 export type TileBounds = { left: number; top: number; right: number; bottom: number }
+
+// The zoom a game is drawn at: easing, frame by frame, towards where the wheel has put it.
+export class Zoom {
+  // The zoom drawn on the last frame.
+  drawn = DEFAULT_ZOOM
+  private target = DEFAULT_ZOOM
+  private easedAt = performance.now()
+
+  // A turn of the wheel (`deltaY` in pixels, a notch being about 100).
+  wheel(deltaY: number): void {
+    this.target = zoomAfterWheel(this.target, deltaY)
+  }
+
+  // The zoom to draw now, eased on from the last frame's.
+  ease(now: number): number {
+    this.drawn = easeZoom(this.drawn, this.target, Math.min(100, now - this.easedAt))
+    this.easedAt = now
+    return this.drawn
+  }
+}

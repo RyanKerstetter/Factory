@@ -1,13 +1,16 @@
 import {
   chunkOfTile,
   damageAfterArmor,
+  NO_ITEM,
   floorDiv,
   moveBox,
   SUB,
+  type EffectKind,
   type IsSolid,
   type PlayerPosition,
 } from '../../../packages/shared/src/index.ts'
 import type { Dropped } from './commands.ts'
+import { addEffect, armorFromEffects, stepEffects, type ActiveEffect } from './effects.ts'
 
 // What the server's creatures have in common: the animals (animals.ts) and the monsters (monsters.ts) are each kept by
 // a CreatureSet, which does the bookkeeping they share (looking them up, where they were for attacks judged in the
@@ -21,11 +24,13 @@ import type { Dropped } from './commands.ts'
 export const MAX_REWIND_TICKS = 15
 // A knocked back creature slides, slowing by this many percent a tick (so a knockback adds up to about what it says).
 const KNOCK_SLOWING = 25
-// The squares (units across) creatures are sorted into to find which are near each other to unclump (see `unclump`): wider than any creature's `size`.
+// The squares (units across) creatures are sorted into to find which are near each other to unclump (see `unclump`), at
+// least: wider still for a crowd with something bigger in it.
 const UNCLUMP_CELL = 2 * SUB
 
-// How a hit moves and holds what it hits: knocked back this many units, stunned for this many ticks.
-export type HitEffects = { knockback?: number; stun?: number }
+// How a hit moves and holds what it hits: knocked back this many units, stunned for this many ticks; `pierce`, through
+// any armour (poison); `quiet`, with nothing else to it (no running off, no backing off: poison working).
+export type HitEffects = { knockback?: number; stun?: number; pierce?: boolean; quiet?: boolean }
 
 // A creature an attack can reach: where it was where the attacker saw it, and how far it reaches from its middle.
 export type Target = { id: number; x: number; y: number; halfSize: number }
@@ -74,6 +79,8 @@ export type Creature = {
   vy: number
   stunnedUntil: number
   def: { halfSize: number; armor: number; size: number; unclump: number }
+  // What is working on it (poison from a mushroom guy's bite): see `afflict`.
+  effects?: ActiveEffect[]
 }
 
 export abstract class CreatureSet<C extends Creature> implements Creatures {
@@ -162,11 +169,12 @@ export abstract class CreatureSet<C extends Creature> implements Creatures {
     return creature
   }
 
-  // A blow lands on one: it loses `amount` less its armour (never all of it), and, unless it is `steady` (a boss, a
-  // monster in the middle of its own attack), is knocked back away from `from` and stunned. If that kills it, it is
-  // gone, noted as killed. Gives the damage dealt.
+  // A blow lands on one: it loses `amount` less its armour (with any armour something gives it; never all of it; and
+  // none of it for a blow that `pierce`s, as poison does), and, unless it is `steady` (a boss, a monster in the middle
+  // of its own attack), is knocked back away from `from` and stunned. If that kills it, it is gone, noted as killed.
+  // Gives the damage dealt.
   protected takeBlow(creature: C & { hp: number }, amount: number, from: PlayerPosition, tick: number, effects: HitEffects, steady = false): number {
-    const dealt = damageAfterArmor(amount, creature.def.armor)
+    const dealt = effects.pierce ? Math.max(1, Math.round(amount)) : damageAfterArmor(amount, creature.def.armor + armorFromEffects(creature))
     creature.hp -= dealt
     if (creature.hp <= 0) {
       this.all.delete(creature.id)
@@ -187,6 +195,34 @@ export abstract class CreatureSet<C extends Creature> implements Creatures {
     return dealt
   }
 
+  // Puts something working on one (as food does on a player: see effects.ts): poison, `amount` health a second
+  // through any armour, for `ticks`, from the player `by` (0 for nobody); one of a kind at once, a new one in the
+  // old one's place.
+  afflict(id: number, kind: EffectKind, amount: number, ticks: number, tick: number, by = 0): void {
+    const creature = this.all.get(id)
+    if (!creature) return
+    addEffect(creature, NO_ITEM, { kind, amount, ticks }, tick)
+    const added = creature.effects?.find((effect) => effect.kind === kind)
+    if (added) added.by = by
+  }
+
+  // A tick of what is working on each one: poison hurts it (`hurt`, a whole point at a time, from whom), health comes
+  // back (`heal`), and what has run out wears off.
+  stepEffects(tick: number, hurt: (creature: C, amount: number, by: number) => void, heal: (creature: C, amount: number) => void): void {
+    for (const creature of this.list()) {
+      if (!creature.effects || creature.effects.length === 0) continue
+      const by = (kind: EffectKind): number => creature.effects?.find((effect) => effect.kind === kind)?.by ?? 0
+      stepEffects(creature, tick, (amount) => heal(creature, amount), (amount) => {
+        if (this.all.has(creature.id)) hurt(creature, amount, by('poison'))
+      })
+    }
+  }
+
+  // The kinds of what is working on one (for the pages: a poisoned one is drawn so).
+  effectKinds(creature: C): EffectKind[] | undefined {
+    return creature.effects && creature.effects.length > 0 ? creature.effects.map((effect) => effect.kind) : undefined
+  }
+
   // Ones of the same kind (the same def) that have come closer together than a body's length (their `size`) push each
   // other apart, each away from the other, harder the closer they are, up to their `unclump` (units a tick) right on
   // top of each other; so a crowd spreads out a little by itself rather than standing in a heap. Each is kept out of
@@ -194,7 +230,9 @@ export abstract class CreatureSet<C extends Creature> implements Creatures {
   // middle of a dash or a roll) take part. One that is stunned (just hit) is not pushed: the other moves away from it
   // by the whole push instead, so one knocked back into another of its kind is not pushed back onto whoever hit it.
   protected unclump(crowd: readonly C[], blockedFor: (creature: C) => IsSolid): void {
-    const cell = UNCLUMP_CELL
+    // Wide enough that two of a kind closer than their size are always in squares side by side.
+    let cell = UNCLUMP_CELL
+    for (const creature of crowd) cell = Math.max(cell, Math.ceil(creature.def.size * SUB))
     const grid = new Map<string, C[]>()
     for (const creature of crowd) {
       if (creature.def.unclump <= 0) continue

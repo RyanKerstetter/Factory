@@ -1,7 +1,7 @@
 import stationsData from '../../../data/stations.json' with { type: 'json' }
 import { failIn, fieldsOf, onlyFields, secondsField, textField, wholeField, type Fail, type Fields } from './data-check.ts'
 import { countIn, fitsIn, inventoryTotals, putIn, takeIn, type Inventory } from './inventory.ts'
-import { getItem, itemFromKey, matches, matchesOf, type ItemId, type Match, type ToolKind } from './items.ts'
+import { getItem, itemFromKey, matches, matchesOf, TOOL_KINDS, type ItemId, type Match, type ToolKind } from './items.ts'
 import { PLAYER_CRAFT_SPEED, RECIPES } from './recipes.ts'
 
 // Work stations, from data/stations.json: the stump and the workbench, which work the same way (and are the same kind
@@ -13,7 +13,7 @@ import { PLAYER_CRAFT_SPEED, RECIPES } from './recipes.ts'
 //
 // A new station is a kind here (STATION_KINDS, STATION_LAYOUT), its recipes in stations.json, and a building that is
 // one (see BUILDINGS and entity.ts).
-export const STATION_KINDS = ['stump', 'workbench', 'carpenter'] as const
+export const STATION_KINDS = ['stump', 'workbench', 'carpenter', 'pottery', 'anvil', 'alchemy-table'] as const
 export type StationKind = (typeof STATION_KINDS)[number]
 
 export function isStationKind(kind: string): kind is StationKind {
@@ -24,8 +24,10 @@ export type StationRecipe = {
   // Its place in its station's list (what a `work` command names).
   index: number
   category: string
-  // The tool it needs in the station's tool slot, if any.
+  // The tool it needs in the station's tool slot, if any: a kind of tool, of at least `tier` (1, any of it, if the data
+  // gives none: see `tier` in items.json).
   tool?: ToolKind
+  tier?: number
   // What it takes: items, or "#tag" for any item with the tag ("#cooked meat").
   inputs: ReadonlyArray<readonly [Match, number]>
   output: ItemId
@@ -46,6 +48,9 @@ export const STATION_LAYOUT: Readonly<Record<StationKind, StationLayout>> = {
   stump: { tool: 0, inputs: [1, 3, 4, 5], output: 2, slots: 6 },
   workbench: { tool: 4, inputs: [0, 1, 2, 5], output: 3, slots: 6 },
   carpenter: { tool: 0, inputs: [1, 2, 3, 4], output: 5, slots: 6 },
+  pottery: { tool: 0, inputs: [1, 2, 3, 4], output: 5, slots: 6 },
+  anvil: { tool: 0, inputs: [1, 2, 3, 4], output: 5, slots: 6 },
+  'alchemy-table': { tool: 0, inputs: [1, 2, 3, 4], output: 5, slots: 6 },
 }
 
 export const STATION_RECIPES: Readonly<Record<StationKind, readonly StationRecipe[]>> = parseStations(stationsData)
@@ -55,7 +60,11 @@ export const STATION_RECIPES: Readonly<Record<StationKind, readonly StationRecip
 // output of), after its own, so a bigger station can always do what a smaller one does: the stump includes "player"
 // (what is made by hand, see recipes.ts), and the workbench includes the stump (and so the player's too). Includes can
 // chain, but not go round in a circle. The carpenter's bench includes nothing: it makes what is built of planks and
-// stone (fences, walls, doors, floors) and furniture, and those are made nowhere else.
+// stone (fences, walls, doors, floors) and furniture, and those are made nowhere else; the pottery station includes
+// nothing either: it shapes clay (unfired bricks, fire clay, unfired crucibles); nor does the anvil, which works metal.
+//
+// `tool` (a station's own, beside its recipes) is a tool every one of its recipes needs, besides any a recipe names
+// itself: the anvil's hammer.
 //
 // `speed` is how quick a station is at what it gets from others: a recipe it declares itself takes its own `seconds`,
 // but one it includes takes `seconds` × the speed of the station that declared it ÷ its own speed. The player is 1, the
@@ -64,26 +73,29 @@ export const STATION_RECIPES: Readonly<Record<StationKind, readonly StationRecip
 type Includable = StationKind | 'player'
 function parseStations(data: unknown): Record<StationKind, StationRecipe[]> {
   if (typeof data !== 'object' || data === null) throw new Error('data/stations.json must be an object of stations.')
-  const own: Record<StationKind, StationRecipe[]> = { stump: [], workbench: [], carpenter: [] }
-  const includes: Record<StationKind, Includable[]> = { stump: [], workbench: [], carpenter: [] }
-  const speed: Record<Includable, number> = { player: PLAYER_CRAFT_SPEED, stump: 1, workbench: 1, carpenter: 1 }
+  const own: Record<StationKind, StationRecipe[]> = { stump: [], workbench: [], carpenter: [], pottery: [], anvil: [], 'alchemy-table': [] }
+  const includes: Record<StationKind, Includable[]> = { stump: [], workbench: [], carpenter: [], pottery: [], anvil: [], 'alchemy-table': [] }
+  const speed: Record<Includable, number> = { player: PLAYER_CRAFT_SPEED, stump: 1, workbench: 1, carpenter: 1, pottery: 1, anvil: 1, 'alchemy-table': 1 }
   for (const [station, entry] of Object.entries(data)) {
-    // The player's recipes are read in recipes.ts; the fires' (the campfire's and the oven's), the barrel's and the
-    // drying rack's in machines.ts; the altar's in altar.ts.
-    if (station === 'player' || station === 'fire' || station === 'oven' || station === 'barrel' || station === 'rack' || station === 'altar') continue
+    // The player's recipes are read in recipes.ts; the fires' (the campfire's, the oven's and the kiln's), the barrel's,
+    // the drying rack's and the firing of bricks in machines.ts; the crucible's and the casting table's in crucible.ts;
+    // the altar's in altar.ts; the bronze heater's, the boiler's, the loom's and the well's (its piping) in steam.ts and
+    // pipes.ts.
+    if (['player', 'fire', 'oven', 'kiln', 'barrel', 'rack', 'bricks', 'crucible', 'casting', 'altar', 'heater', 'boiler', 'loom', 'well'].includes(station)) continue
     const fail = failIn(`data/stations.json, ${station}`)
     if (!isStationKind(station)) fail('there is no station of that name')
     const kind = station as StationKind
     const shaped = fieldsOf(entry, 'it', fail)
-    onlyFields(shaped, ['speed', 'includes', 'recipes'], fail)
+    onlyFields(shaped, ['speed', 'includes', 'recipes', 'tool'], fail)
     if (!Array.isArray(shaped.recipes)) fail('"recipes" must be a list of recipes')
     speed[kind] = wholeField(shaped, 'speed', fail, 1)
+    const always = shaped.tool === undefined ? undefined : toolOf(shaped.tool, fail)
     const named = shaped.includes ?? []
     if (!Array.isArray(named) || named.some((other) => typeof other !== 'string' || (other !== 'player' && !isStationKind(other)) || other === station)) {
       fail('"includes" must be a list of other stations (or "player")')
     }
     includes[kind] = named as Includable[]
-    own[kind] = (shaped.recipes as unknown[]).map((raw, index) => parseRecipe(kind, raw, index))
+    own[kind] = (shaped.recipes as unknown[]).map((raw, index) => parseRecipe(kind, raw, index, always))
   }
   // The player's recipes as a station's.
   const player: StationRecipe[] = RECIPES.map((recipe, index) => ({ index, category: recipe.category, inputs: recipe.inputs, output: recipe.output, count: recipe.count, ticks: recipe.ticks, level: 0 }))
@@ -106,15 +118,30 @@ function parseStations(data: unknown): Record<StationKind, StationRecipe[]> {
     }
     return list
   }
-  return { stump: resolve('stump', []), workbench: resolve('workbench', []), carpenter: resolve('carpenter', []) }
+  return { stump: resolve('stump', []), workbench: resolve('workbench', []), carpenter: resolve('carpenter', []), pottery: resolve('pottery', []), anvil: resolve('anvil', []), 'alchemy-table': resolve('alchemy-table', []) }
 }
 
-function parseRecipe(station: StationKind, entry: unknown, index: number): StationRecipe {
+// A tool kind named in the data.
+function toolOf(value: unknown, fail: Fail): ToolKind {
+  return (TOOL_KINDS as readonly unknown[]).includes(value) ? (value as ToolKind) : fail(`"tool" must be one of ${TOOL_KINDS.join(', ')}, or left out`)
+}
+
+// Whether an item is the tool a recipe needs: of its kind, and of its `tier` or better.
+export function fitsTool(recipe: StationRecipe, item: ItemId): boolean {
+  const def = getItem(item)
+  return recipe.tool !== undefined && def.tool === recipe.tool && (def.tier ?? 1) >= (recipe.tier ?? 1)
+}
+
+// A station's recipe; `always` is the tool every recipe of the station needs (the anvil's hammer), if one does.
+function parseRecipe(station: StationKind, entry: unknown, index: number, always?: ToolKind): StationRecipe {
   const fail: Fail = failIn(`data/stations.json, ${station} recipe ${index + 1}`)
   const raw: Fields = fieldsOf(entry, 'it', fail)
-  onlyFields(raw, ['category', 'tool', 'inputs', 'output', 'count', 'seconds'], fail)
-  const { tool } = raw
-  if (tool !== undefined && tool !== 'axe' && tool !== 'pickaxe' && tool !== 'knife' && tool !== 'mortar') fail('"tool" must be axe, pickaxe, knife or mortar, or left out')
+  onlyFields(raw, ['category', 'tool', 'tier', 'inputs', 'output', 'count', 'seconds'], fail)
+  const named = raw.tool === undefined ? undefined : toolOf(raw.tool, fail)
+  if (raw.tier !== undefined && named === undefined) fail('only a recipe that needs a "tool" has a "tier"')
+  const tier = raw.tier === undefined ? undefined : wholeField(raw, 'tier', fail, 1)
+  if (named && always && named !== always) fail(`every ${station} recipe needs a ${always}: it cannot need a ${named} as well`)
+  const tool = named ?? always
   const inputs = matchesOf(raw.inputs, fail)
   if (inputs.length === 0) fail('"inputs" must name at least one thing')
   const room = STATION_LAYOUT[station].inputs.length
@@ -122,7 +149,8 @@ function parseRecipe(station: StationKind, entry: unknown, index: number): Stati
   return {
     index,
     category: textField(raw, 'category', fail, 'Recipes'),
-    ...(tool !== undefined ? { tool: tool as ToolKind } : {}),
+    ...(tool !== undefined ? { tool } : {}),
+    ...(tier !== undefined && tier > 1 ? { tier } : {}),
     inputs,
     output: itemFromKey(raw.output, fail),
     count: wholeField(raw, 'count', fail, 1, 1),
@@ -179,7 +207,9 @@ export function stationTool(kind: StationKind, inv: Inventory): ToolKind | undef
 
 // Whether a station has the tool a recipe needs (if it needs one) in its tool slot.
 export function stationHasTool(kind: StationKind, inv: Inventory, recipe: StationRecipe): boolean {
-  return !recipe.tool || stationTool(kind, inv) === recipe.tool
+  if (!recipe.tool) return true
+  const slot = inv.slots[STATION_LAYOUT[kind].tool]
+  return slot !== undefined && slot.count > 0 && fitsTool(recipe, slot.item)
 }
 
 // Whether a station can make one of a recipe now: its tool, enough of each input, and room for what it makes.

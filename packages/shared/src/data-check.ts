@@ -52,6 +52,19 @@ export function secondsField(fields: Fields, name: string, fail: Fail, fallback?
   return typeof value === 'number' && value > 0 ? Math.max(1, Math.round(value * TPS)) : fail(`"${name}" must be a number of seconds above 0`)
 }
 
+// A time in seconds that may be 0 (a windup or an aim that is over at once, a lead of none), as ticks.
+export function ticksField(fields: Fields, name: string, fail: Fail, fallback?: number): number {
+  return Math.round(numberField(fields, name, fail, 0, fallback) * TPS)
+}
+
+// A count of things in a list in a data file (`min` to `max` of an item dropped): two whole numbers, the most no fewer
+// than the least.
+export function rangeFields(fields: Fields, fail: Fail, fallback?: number, what = ''): { min: number; max: number } {
+  const min = wholeField(fields, 'min', fail, 0, fallback)
+  const max = wholeField(fields, 'max', fail, 0, fallback)
+  return max >= min ? { min, max } : fail(`${what}"max" must not be less than "min"`)
+}
+
 // A distance in tiles, as units.
 export function tilesField(fields: Fields, name: string, fail: Fail, fallback?: number): number {
   return Math.round(numberField(fields, name, fail, 0, fallback) * SUB)

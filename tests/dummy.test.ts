@@ -23,9 +23,9 @@ function tileOf(client: TestClient): { x: number; y: number } {
   return { x: Math.floor(client.player.position.x / SUB), y: Math.floor(client.player.position.y / SUB) }
 }
 
-test('the workbench makes a target dummy from fiber, planks and rope; hit, it shows the damage and never breaks; Ctrl + right click picks it up', () => {
-  const recipe = STATION_RECIPES.workbench.find((candidate) => candidate.output === itemId('target-dummy'))!
-  assert.deepEqual(new Set(recipe.inputs.map(([item]) => item)), new Set(['fiber', 'plank', 'rope'].map(itemId)))
+test('the carpenter’s bench makes a target dummy from fiber, planks and rope; hit, it shows the damage and never breaks; Ctrl + right click picks it up', () => {
+  const recipe = STATION_RECIPES.carpenter.find((candidate) => candidate.output === itemId('target-dummy'))!
+  assert.deepEqual(new Set(recipe.inputs.map(([item]) => item)), new Set(['fiber', 'oak-plank', 'rope'].map(itemId)))
   assert.ok(!HP_FROM_DATA.includes('dummy'), 'it has no hits to lose')
 
   const { room: made, client, hits } = room('DUMMY', { 'target-dummy': 1, axe: 1 })
@@ -51,14 +51,14 @@ test('the workbench makes a target dummy from fiber, planks and rope; hit, it sh
 })
 
 test('a hide is hung on a drying rack with a right click, one at a time, and the dried hide punched off it', () => {
-  const { room: made, client } = room('RACKQ', { 'drying-rack': 1, hide: 2, log: 1 })
+  const { room: made, client } = room('RACKQ', { 'drying-rack': 1, hide: 2, 'oak-log': 1 })
   const spot = tileOf(client)
   client.command({ k: 'place', x: spot.x + 1, y: spot.y, slot: 0 })
   run(made, [client], 3)
   const rack = made.world.entityAt(spot.x + 1, spot.y)!
   const onRack = (): { item: number; count: number }[] => (made.world.entity(rack.id) as Entity & { inv: { slots: { item: number; count: number }[] } }).inv.slots
   // What a right click sends: anything that does not dry is turned down.
-  client.command({ k: 'put', id: rack.id, item: itemId('log'), max: 1, slot: 2 })
+  client.command({ k: 'put', id: rack.id, item: itemId('oak-log'), max: 1, slot: 2 })
   run(made, [client], 3)
   assert.equal(client.results.at(-1)?.why, 'notDryable')
   client.command({ k: 'put', id: rack.id, item: itemId('hide'), max: 1, slot: 1 })

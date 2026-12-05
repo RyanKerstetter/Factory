@@ -1,25 +1,31 @@
 import * as THREE from 'three'
 import {
+  BUILDINGS,
   CHUNK_SIZE,
   chunkCoords,
-  DUNGEON_LAYOUT,
   DUNGEON_SLOTS,
   dungeonEntrance,
+  dungeonKindAt,
+  dungeonLayoutOf,
   dungeonTile,
+  pyramidSite,
   gateRunsAcross,
   getItem,
+  PLANT_GROWTH,
   SAPLING_STAGES,
   SEEDLING_STAGES,
-  CACTUS_STAGES,
   SPROUT_STAGES,
+  type BuildingKind,
+  type Direction,
   type ItemId,
   type Terrain,
 } from '../../../../packages/shared/src/index.ts'
 import { cameraPitch, PX_PER_TILE, VIEW_HEIGHT, type TileBounds } from '../camera.ts'
 import type { GameView, ViewStats } from './game-view.ts'
-import type { AnimalView, BuildingView, GhostView, MonsterView, OverlayView, PlayerView, Swish, TrapView, WorldFrame } from './frame.ts'
-import { bake, unbake } from './bake.ts'
+import { STRIKE_DOWN, type AnimalView, type BuildingView, type GhostView, type MonsterView, type OverlayView, type PetView, type PlayerView, type Swish, type TrapView, type WorldFrame } from './frame.ts'
+import { bake, bakeMoving, flickerFlames, unbake } from './bake.ts'
 import { Fog } from './fog.ts'
+import { Lighting } from './lighting.ts'
 import { Ground, WALL_SPIKES } from './ground.ts'
 import { floatingAt, itemMaterial, itemPlane } from './item-pictures.ts'
 import * as models from './models.ts'
@@ -37,7 +43,6 @@ import { KeptById, Pool, showObject } from './reuse.ts'
 const CAMERA_DISTANCE = 80
 // Where the sunlight comes from (from the south-west and high), and how far round what the camera looks at shadows are
 // worked out, in tiles.
-const SUN_FROM = new THREE.Vector3(-0.6, 1.6, 0.9).normalize()
 const SHADOW_SPAN = 28
 
 const HOVER = 0xf0e6d2
@@ -79,7 +84,7 @@ const CARRY_ARM = 0.6
 // How the models' natural sizes (in tiles) compare with the animals' sizes in data/animals.json.
 const ANIMAL_MODEL_SIZE: Readonly<Record<string, number>> = { cow: 1, chicken: 0.55, deer: 1, wolf: 0.9, spider: 0.7, scarab: 0.75 }
 // The same for the monsters' models; and the most spikes of the dungeon's traps drawn at once.
-const MONSTER_MODEL_SIZE: Readonly<Record<string, number>> = { skeleton: 1, 'skeleton-archer': 1, 'frost-lich': 1.1, 'frost-wisp': 0.6, goblin: 0.85, 'goblin-archer': 0.85, 'goblin-shaman': 0.85, 'dust-elemental': 1, mummy: 1, bee: 0.35, 'queen-bee': 0.5 }
+const MONSTER_MODEL_SIZE: Readonly<Record<string, number>> = { skeleton: 1, 'skeleton-archer': 1, 'frost-lich': 1.1, 'frost-wisp': 0.6, goblin: 0.85, 'goblin-archer': 0.85, 'goblin-shaman': 0.85, 'dust-elemental': 1, mummy: 1, bee: 0.35, 'queen-bee': 0.5, golem: models.GOLEM_SIZE }
 // What floats rather than walks (bobbing in the air).
 const FLOATS: ReadonlySet<string> = new Set(['frost-wisp', 'bee', 'queen-bee', 'dust-elemental'])
 const MAX_SPIKES = 900
@@ -118,7 +123,7 @@ const DEER_LEGS: ReadonlyArray<{ name: string; walk: number; run: number }> = [
 
 // An animal or a monster's model as kept from frame to frame: whether it is lit up as hurt, which way it is turned
 // (radians, turning smoothly towards where it faces), and where it was on the last frame (to bob as it walks).
-type KeptCreature = { object: THREE.Object3D; hurt: boolean; angle: number; last: { x: number; y: number }; gait?: Gait }
+type KeptCreature = { object: THREE.Object3D; tint: Tint; angle: number; last: { x: number; y: number }; gait?: Gait }
 // A deer's gait as kept from frame to frame (see gaitDeer): where it was and when, how fast it has been going (tiles a
 // second, smoothed), and how far through its strides it is (radians: 2π is a whole stride, a step with each foot).
 type Gait = { x: number; y: number; at: number; pace: number; phase: number }
@@ -133,6 +138,10 @@ const CRAWLER_LIFT = 0.4
 const CRAWLER_MOVING_PACE = 0.6
 // How far a rolling scarab's body is raised (model units), so its shell tumbling over clears the ground.
 const ROLL_LIFT = 0.12
+// The golem (see poseGolem): how far its arms hang forward from straight down standing (radians), and how high it
+// leaps (tiles, at the top of its arc).
+const GOLEM_ARM_REST = 0.2
+const GOLEM_LEAP_HEIGHT = 1.8
 // How far a mummy's arms turn up from straight out (radians): raised for a slam, and brought down past level.
 const MUMMY_ARMS_UP = 2.2
 const MUMMY_ARMS_DOWN = -0.6
@@ -147,7 +156,7 @@ const BITE_DIP = 0.22
 const ROLL_SPIN = 0.03
 // A player's: the same, the name over them, how far through a stride they are and how much they are striding (their
 // arms swing as they walk), and what they wear and hold (put on, and in hand, when it changes).
-type KeptPlayer = KeptCreature & { name: Label; walk: number; stride: number; dressed: string; holding: string }
+type KeptPlayer = Omit<KeptCreature, 'tint'> & { hurt: boolean; name: Label; walk: number; stride: number; dressed: string; holding: string }
 
 // The 3D view: the world in low-poly 3D (see models.ts), seen from above at an angle through an orthographic camera,
 // lit by the sun with shadows. Things on the ground (indicators, tile frames) are painted onto it (see paint.ts);
@@ -176,7 +185,8 @@ export async function createThreeView(stage: HTMLElement): Promise<GameView> {
 
   const scene = new THREE.Scene()
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, CAMERA_DISTANCE * 3)
-  scene.add(new THREE.HemisphereLight(0xfff1d6, 0x4a3a28, 1.6))
+  const sky = new THREE.HemisphereLight(0xfff1d6, 0x4a3a28, 1.6)
+  scene.add(sky)
   const sun = new THREE.DirectionalLight(0xfff0d0, 2.4)
   sun.castShadow = true
   sun.shadow.mapSize.set(2048, 2048)
@@ -191,6 +201,8 @@ export async function createThreeView(stage: HTMLElement): Promise<GameView> {
   scene.add(sun, sun.target)
 
   const world = new World(scene)
+  // Day and night (see lighting.ts).
+  const lighting = new Lighting(sky, sun)
   let focus = { x: 0, y: 0 }
   let zoom = 1
   let pxPerTile = PX_PER_TILE
@@ -231,7 +243,7 @@ export async function createThreeView(stage: HTMLElement): Promise<GameView> {
       camera.position.copy(target).add(new THREE.Vector3(0, Math.sin(pitch), Math.cos(pitch)).multiplyScalar(CAMERA_DISTANCE))
       camera.lookAt(target)
       camera.updateMatrixWorld()
-      sun.position.copy(target).addScaledVector(SUN_FROM, 60)
+      sun.position.copy(target).addScaledVector(lighting.from, 60)
       sun.target.position.copy(target)
       sun.target.updateMatrixWorld()
       picked.clear()
@@ -289,7 +301,9 @@ export async function createThreeView(stage: HTMLElement): Promise<GameView> {
       return seen
     },
     draw(frame) {
-      world.update(frame, view.visible(), camera, pxPerTile)
+      // The light first: how bright the world is where each item lies is the lighting's.
+      lighting.update(frame)
+      world.update(frame, view.visible(), camera, pxPerTile, (x, z) => lighting.lightAt(x, z))
     },
     start(frame) {
       frameCallback = frame
@@ -332,20 +346,25 @@ class World {
   private readonly effects = new THREE.Group()
   private readonly labels = new THREE.Group()
   private readonly monsters = new THREE.Group()
+  // The pets (see updatePets).
+  private readonly pets = new THREE.Group()
   private readonly paint = new GroundPaint()
   private readonly rituals = new RitualEffects()
   private readonly puffs = new Puffs()
   private readonly waystoneEffects = new WaystoneEffects()
 
   // Each baked into as few meshes as it can be (see bake.ts), and its baked shapes freed when it goes.
-  private readonly keptBuildings = new KeptById<{ object: THREE.Object3D }>(this.buildings, (kept) => unbake(kept.object))
+  private readonly keptBuildings = new KeptById<{ object: THREE.Object3D }>(this.buildings, (kept) => forgetModel(kept.object))
   private readonly keptAnimals = new KeptById<KeptCreature>(this.animals)
   private readonly keptMonsters = new KeptById<KeptCreature>(this.monsters)
+  private readonly keptPets = new KeptById<KeptCreature>(this.pets)
   private readonly keptPlayers = new KeptById<KeptPlayer>(this.players, (kept) => {
     this.labels.remove(kept.name.sprite)
     kept.name.dispose()
   })
-  private readonly keptDrops = new KeptById<{ object: THREE.Sprite }>(this.drops)
+  // The health bars of the animals and monsters hurt, this frame (drawn with the rest: see updateEffects).
+  private creatureBars: Array<{ x: number; y: number; height: number; fraction: number }> = []
+  private readonly keptDrops = new KeptById<{ object: THREE.Sprite }>(this.drops, (kept) => kept.object.material.dispose())
   private readonly keptShots = new KeptById<{ object: THREE.Object3D }>(this.shots)
   // What is being placed, by its place in the list (see updateGhosts), and what its model was made for.
   private readonly keptGhosts: Array<{ object: THREE.Object3D; key: string }> = []
@@ -440,11 +459,18 @@ class World {
     this.spikes = new THREE.InstancedMesh(new THREE.ConeGeometry(0.5, 1, 4).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: 0xb8c4cc, roughness: 0.4, metalness: 0.6, flatShading: true }), MAX_SPIKES)
     this.spikes.frustumCulled = false
     this.spikes.count = 0
-    scene.add(this.ground.view, this.paint.mesh, this.buildings, this.animals, this.monsters, this.spikes, this.players, this.drops, this.dropShadows, this.shots, this.ghosts, this.rafts)
+    scene.add(this.ground.view, this.paint.mesh, this.buildings, this.animals, this.monsters, this.pets, this.spikes, this.players, this.drops, this.dropShadows, this.shots, this.ghosts, this.rafts)
     scene.add(this.effects, this.labels, this.hoverRing, this.ropes, this.landmarks, this.rituals.group, this.waystoneEffects.group, this.puffs.points, this.fog.view)
   }
 
-  update(frame: WorldFrame, bounds: TileBounds, camera: THREE.OrthographicCamera, pxPerTile: number): void {
+  // The light at a point, for what the lights do not light (see Lighting.lightAt), for this frame.
+  private light: (x: number, z: number) => THREE.Color = () => WHITE
+
+  update(frame: WorldFrame, bounds: TileBounds, camera: THREE.OrthographicCamera, pxPerTile: number, light: (x: number, z: number) => THREE.Color = () => WHITE): void {
+    this.light = light
+    // The ropes (lines, which the lights do not light) as dark as the light where the player is.
+    const here = frame.players.find((player) => player.local)
+    ;(this.ropes.material as THREE.LineBasicMaterial).color.setHex(ROPE).multiply(here ? light(here.x, here.y) : WHITE)
     this.ground.update(frame.terrain, bounds, !frame.fogLifted)
     const you = frame.players.find((player) => player.local)
     this.fog.update(frame.terrain, bounds, !frame.fogLifted, you, camera)
@@ -454,6 +480,7 @@ class World {
     this.waystoneEffects.update(frame.warps, frame.warpFlashes, frame.now)
     this.updateAnimals(frame.animals, frame.now, pxPerTile)
     this.updateMonsters(frame.monsters, frame.now, pxPerTile)
+    this.updatePets(frame.pets, frame.now)
     this.angryMarks.finish()
     this.updateTraps(frame.traps, frame.now)
     this.updatePlayers(frame.players, pxPerTile)
@@ -473,7 +500,8 @@ class World {
 
   // ---- landmarks
 
-  // The way into the dungeon and the ways out of it. (The camps are buildings: see `isCampKind`.)
+  // The way into the dungeon, the pyramid (under the desert's fog until the player has truesight), and the ways out of
+  // every copy of each. (The camps are buildings: see `isCampKind`.)
   private updateLandmarks(terrain: Terrain | undefined, fogLifted: boolean): void {
     if (this.landmarksFor && terrain === this.landmarksFor.terrain && fogLifted === this.landmarksFor.fogLifted) return
     this.landmarksFor = { terrain, fogLifted }
@@ -485,10 +513,13 @@ class World {
     }
     const entrance = dungeonEntrance(terrain)
     if (entrance) place(models.dungeonEntrance(), entrance.x, entrance.y)
+    const pyramid = pyramidSite(terrain)
+    if (pyramid && fogLifted) place(models.pyramid(), pyramid.x, pyramid.y)
     for (let slot = 0; slot < DUNGEON_SLOTS; slot++) {
-      const exit = dungeonTile(slot, DUNGEON_LAYOUT.exit)
+      const layout = dungeonLayoutOf(slot)
+      const exit = dungeonTile(slot, layout.exit)
       place(models.dungeonExit(), exit.x, exit.y)
-      const hallExit = dungeonTile(slot, DUNGEON_LAYOUT.hallExit)
+      const hallExit = dungeonTile(slot, layout.hallExit)
       place(models.dungeonExit(), hallExit.x, hallExit.y)
     }
   }
@@ -496,6 +527,8 @@ class World {
   // ---- buildings and plants
 
   private updateBuildings(frame: WorldFrame): void {
+    // Fires' flames flicker (see bake.ts).
+    flickerFlames(frame.now)
     for (const building of frame.buildings) {
       const { object } = this.keptBuildings.keep(building.id, buildingKey(building), () => {
         const object = bake(buildingModel(building))
@@ -503,6 +536,7 @@ class World {
         return { object }
       })
       object.position.set(building.x + 0.5, 0, building.y + 0.5)
+      object.rotation.y = turnOf(building.kind, building.dir)
       const shake = frame.shaking.get(building.id) ?? 0
       const sway = shake > 0 ? Math.sin(frame.now * 0.06) * shake : 0
       // What rocks: all of it, or only the part named `shaken` (a camp's building, not the fire and bones round it); and
@@ -514,13 +548,6 @@ class World {
         object.userData.rocking = shake > 0
       }
       object.scale.setScalar(frame.removingIds.has(building.id) ? 0.85 : 1)
-      // Campfire flames flicker.
-      if (building.lit) {
-        object.traverse((part) => {
-          if (part.name !== 'flame') return
-          part.scale.y = (part.userData.height ??= part.scale.y) * (1 + 0.18 * Math.sin(frame.now * 0.018 + part.id))
-        })
-      }
       // Smoke off a fire cooking leaves: puffs rising, spreading and fading, one after another.
       if (building.smoking) {
         const smoke = object.getObjectByName('smoke')
@@ -533,7 +560,14 @@ class World {
           const float = floatingAt(frame.now, building.x * 7 + building.y * 13)
           floating.position.y = (floating.userData.baseY as number) + float.lift
           floating.rotation.y = float.turn
+          // As bright as the light where it floats.
+          ;((floating as THREE.Mesh).material as THREE.MeshBasicMaterial).color.copy(this.light(building.x + 0.5, building.y + 0.5))
         }
+      }
+      // A loom weaving works away (see `weave`); and once more after it stops, to stand it still.
+      if (building.weaving || object.userData.weaving) {
+        models.weave(object, building.weaving ? frame.now : undefined)
+        object.userData.weaving = building.weaving ?? false
       }
     }
     this.keptBuildings.sweep()
@@ -546,7 +580,8 @@ class World {
     let ropes = 0
     const rope = this.ropes.geometry.getAttribute('position') as THREE.BufferAttribute
     for (const animal of animals) {
-      const kept = this.keptAnimals.keep(animal.id, `${animal.kind}|${animal.male}`, () => keptCreature(animalModel(animal.kind, animal.male), animal))
+      const key = `${animal.kind}|${animal.male}`
+      const kept = this.keptAnimals.keep(animal.id, key, () => keptCreature(creatureModel(`animal|${key}`, () => animalModel(animal.kind, animal.male)), animal))
       const scale = (animal.size / (ANIMAL_MODEL_SIZE[animal.kind] ?? 1)) * (animal.baby ? BABY_SCALE : 1) * (animal.male ? (MALE_SCALE[animal.kind] ?? 1) : 1)
       placeCreature(kept, animal, scale, now)
       if (animal.kind === 'deer') gaitDeer(kept, animal, scale, now)
@@ -557,6 +592,7 @@ class World {
       if (animal.hovered) hovered = animal
       // A hostile one after a player: a red mark bobbing over it, and a red ring under it.
       if (animal.angry) this.markAngry(animal, 1.35 * scale, now, pxPerTile)
+      if (animal.health !== undefined) this.creatureBars.push({ x: animal.x, y: animal.y, height: 1.15 * scale, fraction: animal.health })
       // One on a rope: the rope, from the hand of whoever leads it to its neck.
       if (animal.leader && ropes < MAX_ROPES) {
         rope.setXYZ(ropes * 2, animal.leader.x, 0.55, animal.leader.y)
@@ -577,7 +613,7 @@ class World {
 
   private updateMonsters(monsters: readonly MonsterView[], now: number, pxPerTile: number): void {
     for (const monster of monsters) {
-      const kept = this.keptMonsters.keep(monster.id, monster.kind, () => keptCreature(monsterModel(monster.kind), monster))
+      const kept = this.keptMonsters.keep(monster.id, monster.kind, () => keptCreature(creatureModel(`monster|${monster.kind}`, () => monsterModel(monster.kind)), monster))
       const scale = monster.size / (MONSTER_MODEL_SIZE[monster.kind] ?? 1)
       // A wisp floats, and so do bees, their wings a blur.
       placeCreature(kept, monster, scale, now, FLOATS.has(monster.kind))
@@ -610,6 +646,8 @@ class World {
           object.position.z += Math.sin(kept.angle) * lurch
         }
       }
+      // The golem: posed for its attack, and up in the air in a leap.
+      if (monster.kind === 'golem') object.position.y += poseGolem(object, act, now)
       const staff = object.getObjectByName('staff')
       const glow = object.getObjectByName('glow')
       if (staff) {
@@ -624,8 +662,27 @@ class World {
         if (act?.k === 'cast') glow.scale.setScalar(0.35 + 0.35 * act.progress + 0.05 * Math.sin(now * 0.03))
       }
       if (monster.angry) this.markAngry(monster, 1.35 * scale, now, pxPerTile)
+      if (monster.health !== undefined) this.creatureBars.push({ x: monster.x, y: monster.y, height: 1.15 * scale, fraction: monster.health })
     }
     this.keptMonsters.sweep()
+  }
+
+  // The pets: each standing (or flying) where it is, walking, hitting, crouching, jumping in and being petted as it
+  // does (see posePet); and the ring under the player's own one under the mouse (its menu is a right click away),
+  // unless an animal has it.
+  private updatePets(pets: readonly PetView[], now: number): void {
+    for (const pet of pets) {
+      const kept = this.keptPets.keep(pet.id, pet.kind, () => keptCreature(creatureModel(`pet|${pet.kind}`, () => models.pet(pet.kind)), { ...pet, hurt: false }))
+      const scale = pet.size
+      placeCreature(kept, { ...pet, hurt: false }, scale, now, pet.flies)
+      posePet(kept, pet, scale, now)
+      if (pet.hovered && !this.hoverRing.visible) {
+        this.hoverRing.visible = true
+        this.hoverRing.position.set(pet.x, 0.03, pet.y)
+        this.hoverRing.scale.setScalar(Math.max(0.35, pet.size * 0.6))
+      }
+    }
+    this.keptPets.sweep()
   }
 
   // A red mark bobbing over a hostile creature after a player, `height` up, and a red ring under it.
@@ -713,7 +770,8 @@ class World {
       kept.stride += ((moved > 0.001 ? 1 : 0) - kept.stride) * STRIDE_EASE
       // Facing where they attack at once (an attack is aimed), else turning towards where they walk.
       kept.angle += shortestTurn(kept.angle, player.facing) * (player.pose ? 1 : TURN_RATE)
-      object.position.set(player.x, stride(object, kept.walk, kept.stride), player.y)
+      // (Up in the air, leaping: see PlayerView's `lift`.)
+      object.position.set(player.x, stride(object, kept.walk, kept.stride) + (player.lift ?? 0), player.y)
       // Flickering while they cannot be hurt again.
       object.visible = !player.blink
       object.rotation.y = -kept.angle
@@ -774,7 +832,9 @@ class World {
     const matrix = scratch.matrix
     let shadows = 0
     for (const drop of frame.drops) {
-      const sprite = this.keptDrops.keep(drop.id, `${drop.item}`, () => ({ object: new THREE.Sprite(itemMaterial(drop.item)) })).object
+      // Each its own picture, tinted as bright as the light where it lies.
+      const sprite = this.keptDrops.keep(drop.id, `${drop.item}`, () => ({ object: new THREE.Sprite(itemMaterial(drop.item).clone()) })).object
+      sprite.material.color.copy(this.light(drop.x, drop.y))
       const landing = Math.min(1, Math.max(0, drop.age / LANDING_TICKS))
       const hop = Math.sin(landing * Math.PI) * HOP
       const bob = landing >= 1 ? (Math.sin(frame.now * BOB_SPEED + drop.id) + 1) * BOB : 0
@@ -795,13 +855,17 @@ class World {
     for (const shot of frame.attacks.shots) {
       const kind = projectileKind(shot.item)
       // Each a model, pointing the way it flies.
-      const { object } = this.keptShots.keep(shot.id, kind, () => ({ object: models.projectile(kind) }))
+      const { object } = this.keptShots.keep(shot.id, kind, () => {
+        return { object: models.projectile(kind) }
+      })
       // An icicle falls from high above, faster and faster; something lobbed goes up and over as high as it is; anything
       // else flies at about head height.
       // (A twister stands on the ground, whirling.)
       const height = kind === 'twister' ? 0 : shot.fall !== undefined ? 4.5 * (1 - shot.fall * shot.fall) : shot.lift !== undefined ? 0.5 + shot.lift : 0.7
       object.position.set(shot.x, height, shot.y)
       object.rotation.y = kind === 'twister' ? (performance.now() * 0.015) % (Math.PI * 2) : -shot.angle
+      // A boulder tumbles end over end as it flies.
+      if (kind === 'boulder') object.rotation.z = -(performance.now() * 0.012) % (Math.PI * 2)
     }
     this.keptShots.sweep()
   }
@@ -830,6 +894,7 @@ class World {
       }
       kept.object.visible = true
       kept.object.position.set(view.x + 0.5, 0, view.y + 0.5)
+      kept.object.rotation.y = turnOf(view.kind, view.dir)
     })
     for (let i = wanted.length; i < this.keptGhosts.length; i++) this.keptGhosts[i].object.visible = false
   }
@@ -939,13 +1004,19 @@ class World {
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion)
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion)
 
-    // Health bars: a fixed size on screen, over what was hurt.
+    // Health bars: a fixed size on screen, over what was hurt: what stands on a tile, and animals and monsters (over
+    // their heads, where they are).
     const barWidth = 44 / pxPerTile
     const barHeight = 6 / pxPerTile
-    for (const bar of frame.overlay.bars) {
+    const hurt = [
+      ...frame.overlay.bars.map((bar) => ({ x: bar.x + 0.5, y: bar.y + 0.5, height: bar.tall ? 2.5 : 1.1, fraction: bar.fraction })),
+      ...this.creatureBars,
+    ]
+    this.creatureBars = []
+    for (const bar of hurt) {
       const { back, fill } = this.bars.next()
       const fraction = Math.max(0, Math.min(1, bar.fraction))
-      const middle = scratch.at.set(bar.x + 0.5, bar.tall ? 2.5 : 1.1, bar.y + 0.5)
+      const middle = scratch.at.set(bar.x, bar.height, bar.y)
       back.quaternion.copy(camera.quaternion)
       fill.quaternion.copy(camera.quaternion)
       back.position.copy(middle)
@@ -990,6 +1061,10 @@ class World {
 
 // ---- which model
 
+// How many random ticks a young cactus and a young palm take to grow (data/plants.json), for their looks on the way.
+const CACTUS_GROW = PLANT_GROWTH.cactus.growTicks
+const PALM_GROW = PLANT_GROWTH.palm.growTicks
+
 // What a building's model depends on: when this changes, the model is made again.
 function buildingKey(building: BuildingView): string {
   switch (building.kind) {
@@ -1000,30 +1075,51 @@ function buildingKey(building: BuildingView): string {
     case 'seedling':
       return `seedling${models.growthLook(Math.min(building.stage ?? 0, SEEDLING_STAGES) / SEEDLING_STAGES)}`
     case 'young-cactus':
-      return `young-cactus${models.growthLook(Math.min(building.stage ?? 0, CACTUS_STAGES) / CACTUS_STAGES)}`
+      return `young-cactus${models.growthLook(Math.min(building.stage ?? 0, CACTUS_GROW) / CACTUS_GROW)}`
+    case 'young-palm':
+      return `young-palm${models.growthLook(Math.min(building.stage ?? 0, PALM_GROW) / PALM_GROW)}`
+    case 'mushroom':
+      return `mushroom${building.bulbs ?? 1}`
     case 'fence':
       return `fence${building.connect ?? 0}${building.tied ? 't' : ''}`
     case 'gate':
       return `gate${gateRunsAcross(building.connect ?? 0)}${building.open ?? false}`
     case 'wood-wall':
-      return `wood-wall${building.connect ?? 0}`
+    case 'stone-wall':
+    case 'brick-wall':
+      return `${building.kind}${building.connect ?? 0}`
+    case 'armor-stand':
+      return `armor-stand${building.armor?.join(',') ?? ''}`
     case 'wood-door':
-      return `wood-door${gateRunsAcross(building.connect ?? 0)}${building.open ?? false}`
+      return `wood-door${gateRunsAcross(building.connect ?? 0)}${building.open ?? false}${building.frame?.join(',') ?? ''}`
     case 'wood-floor':
     case 'stone-floor':
       return `${building.kind}${building.connect ?? 0}`
     case 'campfire':
     case 'oven':
+    case 'kiln':
+    case 'heater':
       return `${building.kind}${building.lit ?? false}${building.smoking ? 's' : ''}`
+    case 'pipe':
+      return `pipe${building.ends ?? 0}|${building.pipeTo?.join(',') ?? ''}`
+    case 'bricks':
+      return `bricks${building.bricks?.count ?? 1}${building.bricks?.fired ? 'f' : ''}`
+    case 'mold': {
+      // The metal in steps: a tenth of its filling, a CAST_STEPS-th of its hardening (each a new model).
+      const cast = building.casting
+      return cast ? `mold|${cast.ingot}|${Math.round(cast.fill * 10)}|${Math.round(cast.harden * models.CAST_STEPS)}` : 'mold'
+    }
     case 'plot':
       // The water in steps of a fifth, so the model is not made again every time it dries a little.
-      return `plot${building.cropStage ?? ''}|${Math.round((building.water ?? 0) / 20)}`
+      return `plot${building.cropKind ?? ''}${building.cropStage ?? ''}|${Math.round((building.water ?? 0) / 20)}`
     case 'barrel': {
       const barrel = building.barrel
       return barrel ? `barrel${barrel.sealed}|${barrel.liquid}|${Math.round(barrel.fill * 8)}|${barrel.composting}` : 'barrel'
     }
     case 'rack':
       return `rack${building.rack ?? 'empty'}`
+    case 'door':
+      return `door${dungeonKindAt(building.x, building.y) ?? ''}`
     case 'feeder':
       // How full, in steps of an eighth (and empty apart), so it is not made again at every bite taken from it.
       return `feeder${feedStep(building.feed ?? 0)}`
@@ -1032,6 +1128,7 @@ function buildingKey(building: BuildingView): string {
     case 'stump':
     case 'workbench':
     case 'carpenter':
+    case 'anvil':
       return `${building.kind}${building.tool ?? ''}`
     case 'pedestal':
     case 'altar':
@@ -1049,9 +1146,22 @@ function feedStep(feed: number): number {
 
 // A pedestal's or an altar's model, with what is on it floating over it at `height` (made to bob and spin in
 // updateBuildings).
+// A building's model taken away: its baked parts let go of (see bake.ts), and the picture of its own of what floats
+// over it, if any.
+const WHITE = new THREE.Color(1, 1, 1)
+
+function forgetModel(object: THREE.Object3D): void {
+  const floating = object.getObjectByName('floating')
+  if (floating instanceof THREE.Mesh && floating.userData.ownMaterial) (floating.material as THREE.Material).dispose()
+  unbake(object)
+}
+
 function withFloating(model: THREE.Group, item: ItemId | undefined, height: number): THREE.Group {
   if (item === undefined) return model
   const floating = itemPlane(item)
+  // Its picture its own, to tint (see updateBuildings), and let go of with the model (see `forgetModel`).
+  floating.material = (floating.material as THREE.MeshBasicMaterial).clone()
+  floating.userData.ownMaterial = true
   floating.name = 'floating'
   floating.position.y = height
   floating.userData.baseY = height
@@ -1086,6 +1196,26 @@ function buildingModel(building: BuildingView): THREE.Object3D {
       return models.workbench(building.tool === undefined ? undefined : getItem(building.tool).key)
     case 'carpenter':
       return models.carpentersBench()
+    case 'pottery':
+      return models.potteryStation()
+    case 'anvil':
+      return models.anvil(building.tool === undefined ? undefined : getItem(building.tool).key)
+    case 'heater':
+      return models.bronzeHeater(building.lit ?? false)
+    case 'boiler':
+      return models.bronzeBoiler()
+    case 'loom':
+      return models.mechanicalLoom()
+    case 'pipe':
+      return models.pipe(building.ends ?? 0, building.pipeTo)
+    case 'bricks':
+      return models.brickStack(building.bricks?.count ?? 1, building.bricks?.fired ?? false)
+    case 'mold': {
+      const mold = models.ingotMold()
+      const cast = building.casting
+      if (cast && cast.ingot !== 0) mold.add(models.castMetal(getItem(cast.ingot).color, Math.round(cast.fill * 10) / 10, cast.harden))
+      return mold
+    }
     case 'table':
       return models.table()
     case 'chair':
@@ -1094,6 +1224,8 @@ function buildingModel(building: BuildingView): THREE.Object3D {
       return models.lowTable()
     case 'round-table':
       return models.roundTable()
+    case 'alchemy-table':
+      return models.alchemyTable()
     case 'skeleton-camp':
       return models.camp()
     case 'goblin-camp':
@@ -1101,8 +1233,10 @@ function buildingModel(building: BuildingView): THREE.Object3D {
     case 'tomb':
       return models.tomb()
     case 'campfire':
-    case 'oven': {
-      const fire = building.kind === 'campfire' ? models.campfire(building.lit ?? false) : models.oven(building.lit ?? false)
+    case 'oven':
+    case 'kiln': {
+      const lit = building.lit ?? false
+      const fire = building.kind === 'campfire' ? models.campfire(lit) : building.kind === 'oven' ? models.oven(lit) : models.kiln(lit)
       if (building.smoking) fire.add(models.smoke())
       return fire
     }
@@ -1111,7 +1245,17 @@ function buildingModel(building: BuildingView): THREE.Object3D {
     case 'seedling':
       return models.seedling(models.growthLook(Math.min(building.stage ?? 0, SEEDLING_STAGES) / SEEDLING_STAGES))
     case 'young-cactus':
-      return models.youngCactus(models.growthLook(Math.min(building.stage ?? 0, CACTUS_STAGES) / CACTUS_STAGES))
+      return models.youngCactus(models.growthLook(Math.min(building.stage ?? 0, CACTUS_GROW) / CACTUS_GROW))
+    case 'young-palm':
+      return models.youngPalm(models.growthLook(Math.min(building.stage ?? 0, PALM_GROW) / PALM_GROW))
+    case 'palm-tree':
+      return models.palmTree(x, y)
+    case 'mushroom':
+      return models.mushrooms(building.bulbs ?? 1, x, y)
+    case 'frostgrass':
+      return models.frostgrass(x, y)
+    case 'sandstone-wall':
+      return models.sandstoneWall(x, y)
     case 'clay':
       return models.clay(x, y)
     case 'copper-rock':
@@ -1138,8 +1282,21 @@ function buildingModel(building: BuildingView): THREE.Object3D {
       return models.feeder(feedStep(building.feed ?? 0) / FEED_STEPS)
     case 'wood-wall':
       return models.woodWall(building.connect ?? 0, x, y)
+    case 'stone-wall':
+      return models.stoneWall(building.connect ?? 0, x, y)
+    case 'brick-wall':
+      return models.brickWall(building.connect ?? 0, x, y)
+    case 'armor-stand':
+      // Dressed in what is on it, each piece by its item (as a player is: see `wear`).
+      return models.armorStand(
+        (building.armor ?? []).map((item) => {
+          if (!item) return undefined
+          const def = getItem(item)
+          return { key: def.key, color: new THREE.Color(def.color).getHex() }
+        }),
+      )
     case 'wood-door':
-      return models.woodDoor(gateRunsAcross(building.connect ?? 0), building.open ?? false)
+      return models.woodDoor(gateRunsAcross(building.connect ?? 0), building.open ?? false, building.frame, x, y)
     case 'wood-floor':
       return models.woodFloor(x, y, building.connect ?? 0)
     case 'stone-floor':
@@ -1160,21 +1317,34 @@ function buildingModel(building: BuildingView): THREE.Object3D {
       return models.chest()
     case 'bed':
       return models.sleepingBag()
+    case 'straw-mat':
+      return models.strawMat()
+    case 'wood-bed':
+      return models.bed()
+    case 'torch':
+      return models.torch()
     case 'door':
-      return models.iceDoor()
+      // The ice crypt's of ice, the pyramid's of sandstone.
+      return dungeonKindAt(building.x, building.y) === 'pyramid' ? models.sandstoneDoor() : models.iceDoor()
     case 'plot': {
       const made = models.plot(Math.round((building.water ?? 0) / 20) * 20)
-      if (building.cropStage !== undefined) made.add(models.crop(building.cropStage))
+      if (building.cropStage !== undefined) made.add(models.crop(building.cropStage, building.cropKind))
       return made
     }
     default: {
-      // The factory's machines (put away for now), turned to face their way.
+      // The factory's machines (put away for now). (Turned to face their way as anything is: see `turnOf`.)
       const made = models.machine(building.kind === 'belt' ? 0x3a3530 : 0x7a6a55)
       if (building.kind === 'belt') made.scale.y = 0.15
-      made.rotation.y = (-building.dir * Math.PI) / 2
       return made
     }
   }
+}
+
+// How a building is turned about its middle, the way it faces (`dir`), if its kind turns (see `rotatable`): a quarter
+// turn clockwise (as seen from above) for each step of it, 0 being as its model is made (east to south: as R turns it,
+// and as its bounds turn: see `boundsOf`).
+function turnOf(kind: BuildingKind, dir: Direction): number {
+  return BUILDINGS[kind].rotatable ? (-dir * Math.PI) / 2 : 0
 }
 
 // Whether a held item is a bow (held in the left hand, its string drawn back with the right).
@@ -1191,9 +1361,22 @@ function monsterModel(kind: string): THREE.Group {
   if (kind === 'goblin-shaman') return models.goblinShaman()
   if (kind === 'dust-elemental') return models.dustElemental()
   if (kind === 'mummy') return models.mummy()
+  if (kind === 'golem') return models.golem()
   if (kind === 'bee') return models.bee()
   if (kind === 'queen-bee') return models.queenBee()
   return models.skeleton()
+}
+
+// The models of animals and monsters, made and baked (see bakeMoving: a few meshes each, where they are made of many
+// parts) once for each kind, and copied for each one drawn, the copies sharing their shapes and surfaces.
+const creatureModels = new Map<string, THREE.Object3D>()
+function creatureModel(key: string, make: () => THREE.Object3D): THREE.Object3D {
+  let model = creatureModels.get(key)
+  if (!model) {
+    model = bakeMoving(make())
+    creatureModels.set(key, model)
+  }
+  return model.clone()
 }
 
 function animalModel(kind: string, male: boolean): THREE.Group {
@@ -1206,9 +1389,11 @@ function animalModel(kind: string, male: boolean): THREE.Group {
   return models.machine(0xb0a080)
 }
 
-function projectileKind(item: number): 'arrow' | 'spear' | 'stone' | 'shard' | 'icicle' | 'ice-spear' | 'hex' | 'twister' {
+function projectileKind(item: number): 'arrow' | 'bolt' | 'spear' | 'stone' | 'shard' | 'icicle' | 'ice-spear' | 'hex' | 'twister' | 'boulder' | 'rock' {
   const key = getItem(item as ItemId).key
   if (key === 'twister') return 'twister'
+  if (key === 'boulder') return 'boulder'
+  if (key === 'falling-rock') return 'rock'
   // (A staff's: the ice spear coming down, and the icicle it shoots, drawn as a shard.)
   if (key === 'ice-spear') return 'ice-spear'
   if (key === 'icicle-shot') return 'shard'
@@ -1217,6 +1402,7 @@ function projectileKind(item: number): 'arrow' | 'spear' | 'stone' | 'shard' | '
   if (key === 'ice-shard') return 'shard'
   if (key === 'icicle') return 'icicle'
   if (key === 'arrow') return 'arrow'
+  if (key === 'bolt') return 'bolt'
   return 'stone'
 }
 
@@ -1228,7 +1414,7 @@ function smokePuff(puff: THREE.Mesh, now: number): void {
   const t = (now / SMOKE_RISE_MS + offset) % 1
   puff.position.set(Math.sin(t * 5 + offset * 9) * 0.12 * t + t * 0.15, 0.45 + t * 1.7, Math.cos(t * 4 + offset * 7) * 0.1 * t)
   puff.scale.setScalar(0.14 + t * 0.4)
-  ;(puff.material as THREE.MeshBasicMaterial).opacity = 0.55 * (1 - t) * Math.min(1, t * 6)
+  ;(puff.material as THREE.MeshStandardMaterial).opacity = 0.55 * (1 - t) * Math.min(1, t * 6)
 }
 
 // ---- animals and monsters
@@ -1284,6 +1470,105 @@ function poseMummyArms(object: THREE.Object3D, act: MonsterView['act']): void {
   }
 }
 
+// The golem's pose (see `golem` in models.ts) for what it is doing, `progress` 0 to 1 through it; gives how high it is
+// off the ground (tiles):
+// - stomp: its right foot raised, quickly, leaning back; stamp: brought down hard, the body jolting;
+// - pound: its right fist raised up and back over its shoulder, shaking at the top; pounded: slammed down in front,
+//   leaning into it;
+// - launch: a boulder in its right fist, drawn back, the body turned with it, trembling; launched: the arm thrust
+//   straight out as it throws, then drawn back again with another boulder for the next;
+// - leap: crouched low, both arms swung back; airborne: up in the air (GOLEM_LEAP_HEIGHT at the top), arms raised;
+//   landed: crashing down, squashed, arms forward;
+// - rockfall: both fists raised overhead, shaking; smash: both brought down in front, leaning into it.
+// Otherwise standing, its arms hanging a little forward (GOLEM_ARM_REST).
+function poseGolem(object: THREE.Object3D, act: MonsterView['act'], now: number): number {
+  const body = object.getObjectByName('body')
+  const left = object.getObjectByName('arm-l')
+  const right = object.getObjectByName('arm-r')
+  const fist = object.getObjectByName('fist')
+  const leg = object.getObjectByName('leg-r')
+  const held = object.getObjectByName('held-boulder')
+  if (!body || !left || !right || !fist || !leg) return 0
+  if (held) held.visible = act?.k === 'launch' || (act?.k === 'launched' && act.progress > 0.45)
+  body.rotation.set(0, 0, 0)
+  body.position.set(0, 0, 0)
+  left.rotation.set(0, 0, GOLEM_ARM_REST)
+  right.rotation.set(0, 0, GOLEM_ARM_REST)
+  leg.rotation.set(0, 0, 0)
+  fist.visible = true
+  if (!act) return 0
+  const ease = (t: number): number => t * t * (3 - 2 * t)
+  const p = Math.min(1, Math.max(0, act.progress))
+  const shake = (from: number): number => (p > from ? 0.05 * Math.sin(now * 0.08) : 0)
+  // From `up` down to `down` over the first quarter, then back to standing.
+  const slam = (up: number, down: number): number => (p < 0.25 ? up + (down - up) * (p / 0.25) : down + (GOLEM_ARM_REST - down) * ((p - 0.25) / 0.75))
+  const lean = (amount: number): number => amount * Math.sin(Math.PI * Math.min(1, p * 1.3))
+  switch (act.k) {
+    case 'stomp': {
+      const t = ease(Math.min(1, p / 0.8))
+      leg.rotation.z = 0.9 * t
+      body.rotation.z = 0.12 * t
+      return 0
+    }
+    case 'stamp':
+      leg.rotation.z = 0.9 * Math.max(0, 1 - p * 4)
+      body.position.y = -0.04 * Math.sin(Math.PI * Math.min(1, p * 2))
+      return 0
+    case 'pound': {
+      const t = ease(Math.min(1, p / 0.75))
+      right.rotation.z = GOLEM_ARM_REST + (2.9 - GOLEM_ARM_REST) * t + shake(0.75)
+      body.rotation.z = 0.1 * t
+      body.rotation.y = -0.2 * t
+      return 0
+    }
+    case 'pounded':
+      right.rotation.z = slam(2.9, 0.9)
+      body.rotation.z = lean(-0.5)
+      return 0
+    case 'launch': {
+      const t = ease(p)
+      right.rotation.z = GOLEM_ARM_REST + (-0.9 - GOLEM_ARM_REST) * t
+      body.rotation.y = 0.35 * t
+      body.position.x = 0.012 * Math.sin(now * 0.09) * t
+      return 0
+    }
+    case 'launched': {
+      // Thrust out at once, then drawn back again over the rest.
+      const back = ease(Math.max(0, (p - 0.2) / 0.8))
+      right.rotation.z = Math.PI / 2 + (-0.9 - Math.PI / 2) * back
+      body.rotation.y = -0.15 + 0.5 * back
+      return 0
+    }
+    case 'leap': {
+      const t = ease(p)
+      body.position.y = -0.1 * t
+      body.rotation.z = -0.25 * t
+      left.rotation.z = right.rotation.z = GOLEM_ARM_REST + (-0.7 - GOLEM_ARM_REST) * t
+      return 0
+    }
+    case 'airborne':
+      left.rotation.z = right.rotation.z = 2.6
+      body.rotation.z = 0.1
+      return GOLEM_LEAP_HEIGHT * Math.sin(Math.PI * p)
+    case 'landed':
+      body.position.y = -0.1 * (1 - p)
+      left.rotation.z = right.rotation.z = 1.1 + (GOLEM_ARM_REST - 1.1) * p
+      return 0
+    case 'rockfall': {
+      const t = ease(Math.min(1, p / 0.7))
+      left.rotation.z = right.rotation.z = GOLEM_ARM_REST + (2.9 - GOLEM_ARM_REST) * t + shake(0.7)
+      body.rotation.z = 0.12 * t
+      return 0
+    }
+    case 'smash':
+      left.rotation.z = right.rotation.z = slam(2.9, 0.9)
+      body.rotation.z = lean(-0.45)
+      return 0
+    default:
+      return 0
+  }
+}
+
 function poseSpearArm(arm: THREE.Object3D, act: MonsterView['act']): void {
   const rest = (arm.userData.rest ??= { x: arm.position.x, y: arm.position.y }) as { x: number; y: number }
   arm.position.set(rest.x, rest.y, arm.position.z)
@@ -1311,19 +1596,130 @@ function poseSpearArm(arm: THREE.Object3D, act: MonsterView['act']): void {
   }
 }
 
-// What placeCreature needs of an animal or a monster.
-type CreatureLook = Pick<AnimalView & MonsterView, 'id' | 'x' | 'y' | 'facing' | 'hurt' | 'dying'>
+// A pet's step: how far through its strides it gets for each tile it walks (radians, at its size), how fast (tiles a
+// second) it has to be going to step fully, and how high a flying one hovers (tiles, over what floats do).
+const PET_STRIDE = 8
+const PET_MOVING_PACE = 1.5
+const PET_HOVER = 0.45
+
+// A pet, posed for what it is doing (see the pets' models in models.ts): walking, each its own way (a straw golem
+// waddles on its stubby legs, swinging its arms; a mushroom guy hops, squashing as it lands; a wolf pup trots, its tail
+// wagging); hitting what it is after (a lunge, and the golem's arms swung forward in a punch, the mushroom guy's
+// headbutt in a puff of spores, the pup's bite); the pup crouched low, waiting to dart in; being petted (squashing
+// happily: the golem's arms up, the cap wobbling, the pup sat down wagging hard); and jumping in beside its owner, in an
+// arc, growing as it comes.
+function posePet(kept: KeptCreature, pet: PetView, scale: number, now: number): void {
+  const object = kept.object
+  const gait = (kept.gait ??= { x: pet.x, y: pet.y, at: now, pace: 0, phase: 0 })
+  const seconds = Math.min(0.25, Math.max(0, (now - gait.at) / 1000))
+  const moved = Math.min(1, Math.hypot(pet.x - gait.x, pet.y - gait.y))
+  gait.x = pet.x
+  gait.y = pet.y
+  gait.at = now
+  const speed = seconds > 0 ? moved / seconds : 0
+  gait.pace += (speed - gait.pace) * (1 - Math.exp(-seconds * 10))
+  const walk = Math.min(1, gait.pace / PET_MOVING_PACE)
+  gait.phase = (gait.phase + (moved / scale) * PET_STRIDE) % (Math.PI * 2)
+  const phase = gait.phase
+  const act = pet.act
+  const ease = (t: number): number => t * t * (3 - 2 * t)
+  const body = object.getObjectByName('body')
+  if (!body) return
+  // (Its own step instead of placeCreature's bob; one that flies hovers higher.)
+  object.position.y = pet.flies ? object.position.y + PET_HOVER : 0
+  body.position.set(0, 0, 0)
+  body.rotation.set(0, 0, 0)
+  body.scale.set(1, 1, 1)
+  const petted = act?.k === 'petted' ? act.progress : undefined
+  const hit = act?.k === 'attack' ? Math.sin(Math.PI * act.progress) : undefined
+  if (act?.k === 'jump') {
+    object.position.y += 0.7 * scale * Math.sin(Math.PI * act.progress)
+    object.scale.setScalar(scale * (0.35 + 0.65 * ease(Math.min(1, act.progress * 1.5))))
+  }
+  if (hit !== undefined) {
+    object.position.x += Math.cos(kept.angle) * 0.18 * scale * hit
+    object.position.z += Math.sin(kept.angle) * 0.18 * scale * hit
+  }
+  if (petted !== undefined) {
+    const squash = 0.06 * Math.sin(now * 0.02)
+    body.scale.set(1 + squash, 1 - squash, 1 + squash)
+  }
+  const named = (name: string): THREE.Object3D | undefined => object.getObjectByName(name)
+  if (pet.kind === 'straw-golem') {
+    const step = Math.sin(phase) * walk
+    body.rotation.x = 0.14 * step
+    body.position.y = 0.03 * Math.abs(Math.cos(phase)) * walk
+    const [legL, legR, armL, armR] = ['leg-l', 'leg-r', 'arm-l', 'arm-r'].map(named)
+    if (legL) legL.rotation.z = 0.6 * step
+    if (legR) legR.rotation.z = -0.6 * step
+    for (const [arm, side] of [[armL, -1], [armR, 1]] as const) {
+      if (!arm) continue
+      arm.rotation.set(0, 0, 0.5 * step * side)
+      // A punch: both arms swung forward.
+      if (hit !== undefined) arm.rotation.z = 1.4 * hit
+      // Petted: arms up and out, waving.
+      if (petted !== undefined) arm.rotation.x = side * (0.7 + 0.25 * Math.sin(now * 0.015))
+    }
+    if (hit !== undefined) body.rotation.z = -0.25 * hit
+  } else if (pet.kind === 'mushroom-guy') {
+    const hop = Math.abs(Math.sin(phase))
+    body.position.y = 0.09 * hop * walk
+    body.scale.y *= 1 - 0.08 * (1 - hop) * walk
+    const [footL, footR, cap, spores] = ['foot-l', 'foot-r', 'cap', 'spores'].map(named)
+    if (footL) footL.rotation.z = 0.5 * Math.sin(phase) * walk
+    if (footR) footR.rotation.z = -0.5 * Math.sin(phase) * walk
+    if (cap) {
+      cap.rotation.set(0.08 * Math.sin(phase * 2) * walk, 0, 0)
+      if (petted !== undefined) cap.rotation.x = 0.22 * Math.sin(now * 0.018)
+    }
+    // A headbutt, in a puff of spores.
+    if (spores) {
+      spores.visible = act?.k === 'attack'
+      if (act?.k === 'attack') {
+        spores.scale.setScalar(0.6 + 1.6 * act.progress)
+        spores.position.set(0.1 * act.progress, 0, 0)
+      }
+    }
+    if (hit !== undefined) body.rotation.z = -0.55 * hit
+  } else if (pet.kind === 'pet-wolf') {
+    const step = Math.sin(phase) * 0.7 * walk
+    const [legFL, legFR, legBL, legBR, tail, head] = ['leg-fl', 'leg-fr', 'leg-bl', 'leg-br', 'tail', 'head'].map(named)
+    for (const leg of [legFL, legBR]) if (leg) leg.rotation.z = step
+    for (const leg of [legFR, legBL]) if (leg) leg.rotation.z = -step
+    body.position.y = 0.02 * Math.abs(Math.cos(phase)) * walk
+    if (tail) tail.rotation.set(0, Math.sin(now * (petted !== undefined ? 0.045 : 0.012)) * (petted !== undefined ? 0.75 : 0.35), 0)
+    if (head) head.rotation.set(0, 0, 0)
+    if (act?.k === 'crouch') {
+      // Low and still, head down and tail low, ready to spring.
+      body.position.y = -0.07
+      body.rotation.z = -0.1
+      if (head) head.rotation.z = -0.15
+      if (tail) tail.rotation.z = 0.5
+    }
+    if (hit !== undefined && head) head.rotation.z = -0.45 * hit
+    if (petted !== undefined) {
+      // Sat down, looking up, its head tilting.
+      body.rotation.z = 0.3
+      body.position.y = -0.03
+      for (const leg of [legBL, legBR]) if (leg) leg.rotation.z = 0.9
+      if (head) head.rotation.set(0.2 * Math.sin(now * 0.008), 0, -0.25)
+    }
+  }
+}
+
+// What placeCreature needs of an animal or a monster (or a pet).
+type CreatureLook = Pick<AnimalView & MonsterView, 'id' | 'x' | 'y' | 'facing' | 'hurt' | 'dying' | 'poisoned'>
 
 // A new animal or monster's model, kept from frame to frame (see placeCreature).
 function keptCreature(object: THREE.Object3D, creature: CreatureLook): KeptCreature {
   object.rotation.order = 'YXZ'
   rememberMaterials(object)
-  return { object, hurt: false, angle: creature.facing, last: { x: creature.x, y: creature.y } }
+  return { object, tint: '', angle: creature.facing, last: { x: creature.x, y: creature.y } }
 }
 
 // Stands an animal or monster's model where it is: turned smoothly towards where it faces, bobbing as it walks (or,
 // `floats`, bobbing in the air), `scale` times the model's size, lit up red while it has just been hurt, and, killed,
-// keeling over onto its side and in the last moment shrinking away (into its drops).
+// keeling over onto its side and in the last moment shrinking away (into its drops). Poisoned, it is drawn green.
 function placeCreature(kept: KeptCreature, creature: CreatureLook, scale: number, now: number, floats = false): void {
   const object = kept.object
   object.userData.spot = { x: creature.x, y: creature.y }
@@ -1338,9 +1734,10 @@ function placeCreature(kept: KeptCreature, creature: CreatureLook, scale: number
   object.rotation.x = (1 - (1 - fall) * (1 - fall)) * (Math.PI / 2)
   const shrink = dying !== undefined && dying > 0.75 ? Math.max(0.05, 1 - (dying - 0.75) / 0.25) : 1
   object.scale.setScalar(scale * shrink)
-  if (kept.hurt !== creature.hurt) {
-    kept.hurt = creature.hurt
-    tint(object, creature.hurt)
+  const how: Tint = creature.hurt ? 'hurt' : creature.poisoned ? 'poison' : ''
+  if (kept.tint !== how) {
+    kept.tint = how
+    tint(object, how)
   }
 }
 
@@ -1454,24 +1851,49 @@ function rememberMaterials(object: THREE.Object3D): void {
   })
 }
 
-// Lights a model up red while it has just been hurt, or puts its own materials back. What glows rather than being lit
-// by the sun (a lich's crystal, a wisp's light) stays as it is.
-function tint(object: THREE.Object3D, hurt: boolean): void {
+// How a model is lit up: red while it has just been hurt, green while it is poisoned, or in its own colours ('').
+type Tint = '' | 'hurt' | 'poison'
+const TINTS: Readonly<Record<Exclude<Tint, ''>, { color: THREE.Color; emissive: number; mix: number }>> = {
+  hurt: { color: new THREE.Color(0xff2020), emissive: 0x801010, mix: 0.6 },
+  poison: { color: new THREE.Color(0x58d040), emissive: 0x123a0c, mix: 0.45 },
+}
+
+// Lights a model up red while it has just been hurt (`true`, or 'hurt'), green while it is poisoned, or puts its own
+// materials back. What glows rather than being lit by the sun (a lich's crystal, a wisp's light) stays as it is.
+function tint(object: THREE.Object3D, how: boolean | Tint): void {
+  const as: Tint = how === true ? 'hurt' : how === false ? '' : how
   object.traverse((part) => {
     if (!(part instanceof THREE.Mesh)) return
     const base = (part.userData.material as THREE.Material | undefined) ?? (part.material as THREE.Material)
-    if (base instanceof THREE.MeshStandardMaterial) part.material = hurt ? hurtMaterial(base) : base
+    if (base instanceof THREE.MeshStandardMaterial) part.material = as ? tintMaterial(base, as) : base
   })
 }
 
-const hurtMaterials = new Map<THREE.Material, THREE.Material>()
-// A material lit up red, for something that has just been hurt.
-function hurtMaterial(base: THREE.Material): THREE.Material {
-  let made = hurtMaterials.get(base)
+const tintMaterials = new Map<string, Map<THREE.Material, THREE.Material>>()
+// A material lit up (see TINTS: its colour, and how far its own colours are taken towards it). A baked part (see
+// bake.ts), its colours on its corners, has each corner's colour taken towards it, as a part of one colour has its
+// colour.
+function tintMaterial(base: THREE.Material, how: Exclude<Tint, ''>): THREE.Material {
+  let made = tintMaterials.get(how)?.get(base)
   if (!made) {
-    const color = (base as THREE.MeshStandardMaterial).color?.clone() ?? new THREE.Color(0xffffff)
-    made = new THREE.MeshStandardMaterial({ color: color.lerp(new THREE.Color(0xff2020), 0.6), emissive: 0x801010, flatShading: true, roughness: 0.9 })
-    hurtMaterials.set(base, made)
+    const { color: into, emissive, mix } = TINTS[how]
+    const standard = base as THREE.MeshStandardMaterial
+    if (standard.vertexColors) {
+      const corners = new THREE.MeshStandardMaterial({ vertexColors: true, emissive, flatShading: true, roughness: 0.9 })
+      corners.onBeforeCompile = (shader) => {
+        shader.uniforms.tintInto = { value: into }
+        shader.fragmentShader = shader.fragmentShader
+          .replace('void main() {', 'uniform vec3 tintInto;\nvoid main() {')
+          .replace('#include <color_fragment>', `diffuseColor.rgb = mix(vColor, tintInto, ${mix.toFixed(2)});`)
+      }
+      corners.customProgramCacheKey = () => `${how}-corners`
+      made = corners
+    } else {
+      const color = standard.color?.clone() ?? new THREE.Color(0xffffff)
+      made = new THREE.MeshStandardMaterial({ color: color.lerp(into, mix), emissive, flatShading: true, roughness: 0.9 })
+    }
+    if (!tintMaterials.has(how)) tintMaterials.set(how, new Map())
+    tintMaterials.get(how)!.set(base, made)
   }
   return made
 }
@@ -1527,12 +1949,12 @@ function poseArms(object: THREE.Object3D, player: PlayerView, stride: number): v
   const sling = heldKey === 'sling'
   left.rotation.z = stride
   right.rotation.z = carrying ? CARRY_ARM - stride * 0.25 : -stride
-  // At rest it is raised in the fist (a sling's cords hang from it).
-  let grip = wielded && !sling ? (heldKey.endsWith('spear') || heldKey === 'oar' || heldKey === 'skewer' || heldKey === 'permafrost' ? SPEAR_GRIP : REST_GRIP) : 0
+  // At rest it is raised in the fist (a sling's cords hang from it; a crossbow is carried pointing ahead).
+  let grip = wielded && !sling ? (heldKey.endsWith('spear') || heldKey === 'oar' || heldKey === 'skewer' || heldKey === 'permafrost' || heldKey === 'bronze-crossbow' ? SPEAR_GRIP : REST_GRIP) : 0
   // Whether a sling's cords stand out to be whirled (or hang), and whether its stone has gone.
   let slingOut = false
   let slung = false
-  const string = leftHand.getObjectByName('bow-string') as THREE.Line | undefined
+  const string = leftHand.getObjectByName('bow-string')
   let draw = 0
   let crouch = 0
   let lean = 0
@@ -1588,13 +2010,13 @@ function poseArms(object: THREE.Object3D, player: PlayerView, stride: number): v
         lean = 0.55
         break
       case 'spin':
-        // Arm out to the side, level, as the whole player turns (see `spunFacing` in game.ts).
+        // Arm out to the side, level, as the whole player turns (see `spunFacing` in game/players.ts).
         right.rotation.z = Math.PI / 2 - 0.1
         rightArm.rotation.y = -1.1
         break
       case 'strike': {
-        // Up overhead, then down hard in front, the head of it coming over.
-        const t = ease(Math.min(1, pose.progress / 0.55))
+        // Up overhead, then down hard in front, the head of it coming over (by STRIKE_DOWN of the swing).
+        const t = ease(Math.min(1, pose.progress / STRIKE_DOWN))
         right.rotation.z = Math.PI - 0.25 - (Math.PI / 2 + 0.15) * t
         grip = wielded ? 0.6 * (1 - t) + 0.2 : 0
         break
@@ -1630,11 +2052,49 @@ function poseArms(object: THREE.Object3D, player: PlayerView, stride: number): v
         break
       case 'release': {
         // The arm whips forward, letting fly (a sling's cords flung out after the stone); a bow is still held out in
-        // front.
+        // front; a crossbow kicks up a little in both hands.
         right.rotation.z = Math.PI / 2 + 0.3 * (1 - pose.progress)
         if (isBow(heldKey)) left.rotation.z = Math.PI / 2
+        if (heldKey === 'bronze-crossbow') {
+          right.rotation.z = Math.PI / 2 + 0.25 * (1 - pose.progress)
+          left.rotation.z = right.rotation.z - 0.15
+          leftArm.rotation.y = -0.45
+          grip = Math.PI / 2 - right.rotation.z
+        }
         slingOut = pose.progress < 0.5
         slung = true
+        break
+      }
+      case 'aim': {
+        // A crossbow raised level to the shoulder, the right hand on its stock and the left under it, out in front;
+        // steady once it is ready.
+        const t = ease(Math.min(1, pose.progress / 0.35))
+        right.rotation.z = Math.PI / 2 * t + CARRY_ARM * (1 - t)
+        left.rotation.z = right.rotation.z - 0.15
+        leftArm.rotation.y = -0.45 * t
+        grip = wielded ? Math.PI / 2 - right.rotation.z : 0
+        break
+      }
+      case 'pet': {
+        // Petting their pet: bent down to it, the right hand out, stroking it.
+        const stroke = Math.sin(pose.progress * Math.PI * 8)
+        right.rotation.z = 1.05 + 0.12 * stroke
+        rightArm.position.x = 0.06 * stroke
+        grip = 0
+        crouch = 0.45
+        lean = 0.3
+        break
+      }
+      case 'leap': {
+        // Up in the air (the whole player is lifted: see `lift`), the weapon held high overhead in both hands, legs
+        // tucked up under; at the end of it, brought down hard as they land.
+        const t = pose.progress
+        const down = t < 0.7 ? 0 : ease((t - 0.7) / 0.3)
+        right.rotation.z = Math.PI - 0.25 - (Math.PI / 2 + 0.15) * down
+        left.rotation.z = right.rotation.z - 0.1
+        leftArm.rotation.y = -0.35
+        grip = wielded ? 0.6 * (1 - down) + 0.2 : 0
+        crouch = 0.9 * Math.sin(Math.PI * Math.min(1, t / 0.9))
         break
       }
     }
@@ -1649,13 +2109,10 @@ function poseArms(object: THREE.Object3D, player: PlayerView, stride: number): v
     if (stone) stone.visible = !slung
   }
   // The bow's string, straight between its tips at rest, its middle drawn back as far as it is pulled.
-  if (string) {
-    const points = string.geometry.getAttribute('position') as THREE.BufferAttribute
-    points.setXYZ(1, 0, ((string.userData.rest as number | undefined) ?? 0) + 0.3 * draw, 0)
-    points.needsUpdate = true
-  }
+  if (string) models.pullString(string, [0, ((string.userData.rest as number | undefined) ?? 0) + 0.3 * draw, 0])
   // Crouched and leaning in, gathering for a dash or dashing (as a skeleton charges): the body forward from the hips,
-  // the knees bent and the whole player lowered so the feet stay on the ground.
+  // the knees bent and the whole player lowered so the feet stay on the ground. (Leaping, the legs are tucked up the same
+  // way, up in the air.)
   if (crouch > 0 || lean > 0) {
     const body = object.getObjectByName('body')
     if (body) body.rotation.z = -lean
@@ -1665,7 +2122,7 @@ function poseArms(object: THREE.Object3D, player: PlayerView, stride: number): v
       if (leg) leg.rotation.z = 0.45 * crouch
       if (knee) knee.rotation.z = -0.9 * crouch
     }
-    object.position.y -= 0.045 * crouch
+    if (!player.lift) object.position.y -= 0.045 * crouch
   }
 }
 

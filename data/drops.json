@@ -1,7 +1,7 @@
 {
   "tree": {
     "felled": [
-      { "item": "log", "min": 2, "max": 4 },
+      { "item": "oak-log", "min": 2, "max": 4 },
       { "item": "acorn", "min": 1, "max": 2 },
       { "item": "leaves", "min": 2, "max": 4 },
       { "item": "stick", "min": 1, "max": 1 }
@@ -30,7 +30,7 @@
   },
   "grass": {
     "pulled": [{ "item": "wheat-seed", "min": 1, "max": 1, "chance": 30 }, { "item": "grass-seed", "min": 1, "max": 1, "chance": 50 }],
-    "cut": [{ "item": "hay", "min": 1, "max": 1 }]
+    "cut": [{ "item": "straw", "min": 1, "max": 1 }]
   },
   "sapling": {
     "dug": [{ "item": "acorn", "min": 1, "max": 1 }]
@@ -42,10 +42,10 @@
     "broken": [{ "item": "clay", "min": 2, "max": 4 }]
   },
   "copper-rock": {
-    "broken": [{ "item": "copper-nugget", "min": 1, "max": 3 }]
+    "broken": [{ "item": "copper-chunk", "min": 1, "max": 3 }]
   },
   "tin-rock": {
-    "broken": [{ "item": "tin-nugget", "min": 1, "max": 3 }]
+    "broken": [{ "item": "tin-chunk", "min": 1, "max": 3 }]
   },
   "sand": {
     "broken": [{ "item": "sand", "min": 1, "max": 2 }]
@@ -54,9 +54,16 @@
     "broken": [{ "item": "cactus", "min": 2, "max": 3 }],
     "dug": [{ "item": "cactus", "min": 1, "max": 1 }]
   },
+  "palm-tree": {
+    "broken": [{ "item": "palm-log", "min": 2, "max": 4 }, { "item": "coconut", "min": 1, "max": 3 }],
+    "dug": [{ "item": "coconut", "min": 1, "max": 1 }]
+  },
   "sunflower": {
     "broken": [{ "item": "sunflower-seed", "min": 1, "max": 3 }],
     "dug": [{ "item": "sunflower-seed", "min": 1, "max": 1 }]
+  },
+  "frostgrass": {
+    "broken": [{ "item": "frostgrass", "min": 1, "max": 1 }, { "item": "frostgrass-seed", "min": 1, "max": 2 }]
   },
   "cobweb": {
     "broken": [{ "item": "string", "min": 1, "max": 1 }]

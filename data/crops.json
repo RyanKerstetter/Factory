@@ -10,5 +10,30 @@
     "produceMax": 2,
     "seedsMin": 1,
     "seedsMax": 3
+  },
+  {
+    "id": 2,
+    "key": "frostgrass",
+    "name": "Frostgrass",
+    "seed": "frostgrass-seed",
+    "growTicks": 50,
+    "produce": "frostgrass",
+    "produceMin": 1,
+    "produceMax": 1,
+    "seedsMin": 1,
+    "seedsMax": 2,
+    "snow": true
+  },
+  {
+    "id": 3,
+    "key": "sunflower",
+    "name": "Sunflower",
+    "seed": "sunflower-seed",
+    "growTicks": 6,
+    "produce": "sunflower-seed",
+    "produceMin": 1,
+    "produceMax": 3,
+    "seedsMin": 0,
+    "seedsMax": 0
   }
 ]

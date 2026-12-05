@@ -5,6 +5,7 @@ import {
   ITEMS,
   itemByKey,
   MACHINE_SLOTS,
+  NO_ITEM,
   type DropState,
   type EntityState,
   type LinkState,
@@ -14,6 +15,7 @@ import {
 } from '../../../packages/shared/src/index.ts'
 import type { AnimalSave } from './animals.ts'
 import type { SwarmSave } from './bees.ts'
+import type { PipeSave } from './pipes.ts'
 import type { RaftSave } from './rafts.ts'
 
 // A world, saved: everything that is not worked out again from the seed (the ground, ponds, ore are). Written as JSON to
@@ -31,7 +33,7 @@ export type PlayerSave = {
   x: number
   y: number
   health: number
-  // The tile of the sleeping bag they last slept in, if any.
+  // The tile of the bed they last slept in, if any.
   bed?: [number, number]
   // Slot by slot: [item key, count], or null for an empty slot.
   inventory: Array<[string, number] | null>
@@ -75,12 +77,19 @@ export type WorldSave = {
   swarms?: SwarmSave
   // The rafts on the water (see the server's rafts.ts).
   rafts?: RaftSave
+  // What the pipes hold: [pipe ID, the liquid in it, how many buckets] for each pipe holding any (see the server's
+  // pipes.ts).
+  pipes?: PipeSave
   // Everyone who has played in it, by name (lower case, which is how players are linked to their save).
   players: Record<string, PlayerSave>
   // The host (the player who made it), whether players can hurt each other, and whether item spawning is on.
   host?: string
   pvp?: boolean
   itemSpawning?: boolean
+  // The time of day (ticks into it, see daylight.ts) as it was saved, and whether day and night are off (they are on
+  // unless this says not).
+  time?: number
+  dayNight?: boolean
   // Items on the ground only one player can pick up: [drop ID, the player's name, lower case].
   bound?: Array<[number, string]>
 }
@@ -102,9 +111,15 @@ export function itemRemap(saved: readonly string[]): (id: number) => number {
 }
 
 // An entity's state from a save, as it is now: brought up to date if it was saved by an older version (see
-// `upgradeEntity`), and with its item numbers put right: in its slots, on its belt, and a miner's ore.
-export function remapEntity(saved: EntityState, remap: (id: number) => number): EntityState {
+// `upgradeEntity`), and with its item numbers put right: in its slots, on its belt, a miner's ore, and what lies loose
+// in the ground (a spear stuck there). Undefined for something loose whose item is no longer in the game (it would give
+// nothing, and there is nothing to draw).
+export function remapEntity(saved: EntityState, remap: (id: number) => number): EntityState | undefined {
   const copy = upgradeEntity(saved) as EntityState & { inv?: number[]; lane?: number[]; ore?: number }
+  if (copy.kind === 'loose') {
+    copy.item = remap(copy.item)
+    if (copy.item === NO_ITEM) return undefined
+  }
   if (copy.inv) copy.inv = copy.inv.map((value, i) => (i % 2 === 0 ? remap(value) : value))
   if (copy.lane) copy.lane = copy.lane.map((value, i) => (i % 2 === 0 ? remap(value) : value))
   if (copy.ore !== undefined) copy.ore = remap(copy.ore)
@@ -127,7 +142,8 @@ export function remapEntity(saved: EntityState, remap: (id: number) => number): 
 // - a stump saved before it was a station like the workbench: its numbers by name, and its slots fewer;
 // - a workbench saved with a `repeat` number (since dropped), or before it had its tool slot;
 // - a barrel saved with three slots of solids: it keeps its first, and its output;
-// - an altar or a pedestal saved before they had a slot (only their hits then).
+// - an altar or a pedestal saved before they had a slot (only their hits then), or an alchemy table saved before it was a
+//   station.
 type SavedState = Record<string, unknown> & { kind: string; inv?: number[]; n?: number[] }
 function upgradeEntity(saved: EntityState): EntityState {
   const state = { ...(saved as unknown as SavedState) }
@@ -140,7 +156,7 @@ function upgradeEntity(saved: EntityState): EntityState {
   }
   if (state.kind === 'workbench' && state.n?.length === 5) state.n = [state.n[0], state.n[1], state.n[3], state.n[4]]
   if (state.kind === 'barrel' && state.inv?.length === 8) state.inv = [...state.inv.slice(0, 2), ...state.inv.slice(6, 8)]
-  if ((state.kind === 'altar' || state.kind === 'pedestal') && state.n === undefined) {
+  if ((state.kind === 'altar' || state.kind === 'pedestal' || state.kind === 'alchemy-table') && state.n === undefined) {
     state.n = [typeof state.hp === 'number' ? state.hp : 6]
     delete state.hp
   }

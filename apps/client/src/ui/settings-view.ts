@@ -1,4 +1,5 @@
 import { ACTIONS, keyName, RESERVED_KEYS, VOLUME_CHANNELS, type Action, type Settings, type VolumeChannel } from '../settings.ts'
+import { DAY_TICKS, FLY_PERCENT_MAX, FLY_PERCENT_MIN, MAX_CLOCK_SPEED, TPS } from '../../../../packages/shared/src/index.ts'
 import { button, element } from './dom.ts'
 
 export type SettingsView = {
@@ -13,18 +14,34 @@ const FIXED: ReadonlyArray<[string, string]> = [
   ['Attack / break', 'Left mouse'],
   ['Place / plant / open', 'Right mouse'],
   ['Hotbar slot', 'Mouse wheel'],
-  ['Zoom', 'Ctrl + mouse wheel'],
+  ['Zoom', 'Alt + mouse wheel'],
   ['Menu', 'Esc'],
 ]
 
 type Tab = 'controls' | 'audio' | 'game'
 
-// The settings of the game being played, kept by the server: who the host is, whether players can hurt each other, and
-// whether item spawning is on, which only the host can change.
+// How often a slider being dragged sends what it is set to (ms).
+const SLIDER_SEND_MS = 120
+
+// A time of day (ticks into it, from sunrise: see daylight.ts) as a clock would show it, the 24 minutes of a day as 24
+// hours, sunrise at 06:00.
+function clockText(time: number): string {
+  const minutes = Math.floor(((time / DAY_TICKS) * 24 * 60 + 6 * 60) % (24 * 60))
+  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+}
+
+// The settings of the game being played, kept by the server: who the host is, whether players can hurt each other,
+// whether item spawning is on, and day and night (on or off, and fast for testing), which only the host can change; and
+// flying (the host's own: over and through everything, at `flySpeed` percent of walking speed; `fly` is how fast
+// they fly now, 0 for not flying).
 export type GameSettings = {
-  get: () => { host: string; pvp: boolean; items: boolean; isHost: boolean }
+  get: () => { host: string; pvp: boolean; items: boolean; dayNight: boolean; time: number; speed: number; isHost: boolean; fly: number; flySpeed: number }
+  setFly: (on: boolean, percent: number) => void
   setPvp: (on: boolean) => void
   setItems: (on: boolean) => void
+  setDayNight: (on: boolean) => void
+  setTime: (time: number) => void
+  setClockSpeed: (speed: number) => void
   // Calls `listener` whenever they change. Gives back a function that stops it.
   subscribe: (listener: () => void) => () => void
 }
@@ -103,6 +120,49 @@ export function createSettingsView(settings: Settings, onBack: () => void, game?
   const itemsBox = element('input', 'checkbox')
   itemsBox.type = 'checkbox'
   itemsBox.addEventListener('change', () => game?.setItems(itemsBox.checked))
+  const dayNightBox = element('input', 'checkbox')
+  dayNightBox.type = 'checkbox'
+  dayNightBox.addEventListener('change', () => game?.setDayNight(dayNightBox.checked))
+  const flyBox = element('input', 'checkbox')
+  flyBox.type = 'checkbox'
+  flyBox.addEventListener('change', () => game?.setFly(flyBox.checked, game.get().flySpeed))
+  // A slider sending what it is set to as it is dragged, at most every SLIDER_SEND_MS, and once more when let go.
+  const slider = (min: number, max: number, step: number, send: (value: number) => void, label: (value: number) => string) => {
+    const input = element('input', 'range')
+    input.type = 'range'
+    input.min = String(min)
+    input.max = String(max)
+    input.step = String(step)
+    const value = element('span', 'range-value mono')
+    let sentAt = 0
+    let dragging = false
+    input.addEventListener('input', () => {
+      dragging = true
+      value.textContent = label(Number(input.value))
+      const now = performance.now()
+      if (now - sentAt < SLIDER_SEND_MS) return
+      sentAt = now
+      send(Number(input.value))
+    })
+    input.addEventListener('change', () => {
+      dragging = false
+      send(Number(input.value))
+    })
+    return {
+      input,
+      value,
+      // Shows a value (unless it is being dragged).
+      show(to: number): void {
+        if (dragging) return
+        input.value = String(to)
+        value.textContent = label(to)
+      },
+    }
+  }
+  const time = slider(0, DAY_TICKS - TPS, TPS, (value) => game?.setTime(value), clockText)
+  const speed = slider(1, MAX_CLOCK_SPEED, 1, (value) => game?.setClockSpeed(value), (value) => `×${value}`)
+  // How fast to fly, in percent of walking speed (shown as times as fast): it is sent while flying.
+  const flySpeed = slider(FLY_PERCENT_MIN, FLY_PERCENT_MAX, 25, (value) => game?.setFly(game.get().fly > 0, value), (value) => `×${value / 100}`)
   const hostNote = element('p', 'settings-note')
   const gamePanel = element(
     'div',
@@ -111,9 +171,12 @@ export function createSettingsView(settings: Settings, onBack: () => void, game?
       'div',
       'audio-rows',
       element('label', 'settings-row', element('span', 'controls-label', 'PvP'), pvpBox),
-      element('p', 'settings-note', 'With PvP on, players can hurt each other.'),
       element('label', 'settings-row', element('span', 'controls-label', 'Item spawning'), itemsBox),
-      element('p', 'settings-note', 'With item spawning on, everyone can take any item, as many as they like, from beside their inventory (for testing).'),
+      element('label', 'settings-row', element('span', 'controls-label', 'Day and night'), dayNightBox),
+      element('label', 'settings-row', element('span', 'controls-label', 'Time of day'), time.input, time.value),
+      element('label', 'settings-row', element('span', 'controls-label', 'Clock speed'), speed.input, speed.value),
+      element('label', 'settings-row', element('span', 'controls-label', 'Fly'), flyBox),
+      element('label', 'settings-row', element('span', 'controls-label', 'Fly speed'), flySpeed.input, flySpeed.value),
       hostNote,
     ),
   )
@@ -150,7 +213,17 @@ export function createSettingsView(settings: Settings, onBack: () => void, game?
     }
     mute.checked = settings.muted
     if (game) {
-      const { host, pvp, items, isHost } = game.get()
+      const { host, pvp, items, dayNight, time: now, speed: pace, isHost, fly, flySpeed: flyPercent } = game.get()
+      flyBox.checked = fly > 0
+      flyBox.disabled = !isHost
+      flySpeed.show(flyPercent)
+      flySpeed.input.disabled = !isHost
+      dayNightBox.checked = dayNight
+      dayNightBox.disabled = !isHost
+      time.show(Math.floor(now / TPS) * TPS)
+      time.input.disabled = !isHost
+      speed.show(pace)
+      speed.input.disabled = !isHost
       pvpBox.checked = pvp
       pvpBox.disabled = !isHost
       itemsBox.checked = items
@@ -207,6 +280,10 @@ export function createSettingsView(settings: Settings, onBack: () => void, game?
   window.addEventListener('pointerdown', onPointerDown, true)
   const unsubscribe = settings.subscribe(fill)
   const unsubscribeGame = game?.subscribe(fill)
+  // The time of day goes on: shown as it goes, while the game tab is open.
+  const ticking = window.setInterval(() => {
+    if (tab === 'game' && game) time.show(Math.floor(game.get().time / TPS) * TPS)
+  }, 250)
 
   fill()
   show('controls')
@@ -222,6 +299,7 @@ export function createSettingsView(settings: Settings, onBack: () => void, game?
       window.removeEventListener('pointerdown', onPointerDown, true)
       unsubscribe()
       unsubscribeGame?.()
+      window.clearInterval(ticking)
     },
   }
 }

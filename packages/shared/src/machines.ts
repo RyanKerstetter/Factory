@@ -1,12 +1,14 @@
 import stationsData from '../../../data/stations.json' with { type: 'json' }
 import { TPS } from './constants.ts'
-import { failIn, fieldsOf, onlyFields, secondsField, textField, wholeField, type Fail } from './data-check.ts'
+import { failIn, fieldsOf, numberField, onlyFields, secondsField, textField, wholeField, type Fail } from './data-check.ts'
 import { countIn, fitsIn, putIn, takeFromSlot, takeIn, type Inventory } from './inventory.ts'
 import type { FireKind } from './buildings.ts'
 import { getItem, itemFromKey, itemId, ITEMS, matches, matchesOf, matchName, type ItemId, type Match } from './items.ts'
 import { hashInts } from './rng.ts'
+import { meltRecipe } from './crucible.ts'
 
-// The campfire (and the oven), the barrel and the drying rack: what they do each tick, in the simulation (so the same everywhere).
+// The campfire (and the oven and the kiln), the barrel, the drying rack and stacks of bricks: what they do each tick, in
+// the simulation (so the same everywhere).
 
 // ---- heat
 
@@ -31,25 +33,26 @@ export function heatFrom(fireHeat: number, distance: number): number {
 
 // ---- the campfire, and the oven
 
-// The oven is a campfire of stone: it burns the same, but cooks OVEN_COOK_SPEED times as fast, and cooks what only an
-// oven can (its own recipes: dough into bread).
-export const OVEN_COOK_SPEED = 2
-
 // What a fire cooks, from data/stations.json: the campfire's list is "fire"; the oven is a station of its own, "oven",
-// `{ "includes": ["fire"], "recipes": [...] }`: its own recipes and everything a campfire cooks besides. One `input` at a
-// time in its cook slot becomes `into`, once the fire is at least `heat`, taking `ticks` at that heat (quicker the
-// hotter it is; an oven quicker still). `oven`: an oven's own (only an oven cooks it). `smoke`: it makes nothing, but
-// burns away into smoke (leaves), and the fire smokes while it cooks (see `isSmoking`: it calms angry bees).
+// `{ "speed": 2, "includes": ["fire"], "recipes": [...] }`: its own recipes and everything a campfire cooks besides. The
+// kiln is one too, "kiln", which includes "bricks" (the firing of bricks). As with the work stations (see stations.ts),
+// a fire's own recipes take their own `seconds`, and those it includes take theirs ÷ its `speed` (the campfire and a
+// stack of bricks are speed 1). One `input` at a time in its cook slot becomes `into`, once the fire is at least
+// `heat`, taking `ticks` at that heat (quicker the hotter it is). `oven`: an oven's own (only an oven cooks it). `smoke`: it makes nothing, but
+// burns away into smoke (leaves), and the fire smokes while it cooks (see `isSmoking`: it calms angry bees). What
+// needs more heat than logs give (the kiln's firing) needs charcoal.
 export type FireRecipe = { index: number; input: ItemId; into: ItemId; heat: number; ticks: number; oven: boolean; smoke: boolean }
 
-// What a fire of a kind cooks (an oven its own recipes first, then the campfire's).
+// What a fire of a kind cooks (an oven its own recipes first, then the campfire's; a kiln its own; a bronze heater
+// nothing: it only heats).
 export function fireRecipes(kind: FireKind): readonly FireRecipe[] {
-  return kind === 'oven' ? OVEN_RECIPES : CAMPFIRE_RECIPES
+  return kind === 'oven' ? OVEN_RECIPES : kind === 'kiln' ? KILN_RECIPES : kind === 'heater' ? [] : CAMPFIRE_RECIPES
 }
 
-// What a fire of a kind cooks an item into, if it can.
+// What a fire of a kind cooks an item into, if it can. A kiln also melts what is in a crucible (see crucible.ts), if it
+// is a mix that melts.
 export function cookingOf(item: ItemId, kind: FireKind): FireRecipe | undefined {
-  return fireRecipes(kind).find((recipe) => recipe.input === item)
+  return fireRecipes(kind).find((recipe) => recipe.input === item) ?? (kind === 'kiln' ? meltRecipe(item) : undefined)
 }
 
 // Its slots: fuel; something to cook; what it has cooked; the charcoal its logs leave.
@@ -60,10 +63,25 @@ export const CAMPFIRE_CHARCOAL = 3
 export const CAMPFIRE_SLOTS = 4
 // Each log burnt leaves charcoal one time in CHARCOAL_ODDS.
 const CHARCOAL_ODDS = 4
-const LOG = itemId('log')
+const LOG = itemId('oak-log')
 const CHARCOAL = itemId('charcoal')
-// How long each fuel burns, by the heat it burns at (each burns at a heat of its own: see `fuel` in items.json).
-const BURN_TICKS = new Map(ITEMS.flatMap((item) => (item.fuel ? [[item.fuel.heat, item.fuel.ticks] as const] : [])))
+// How long a fuel burns, by the heat it burns at: a fire keeps only the heat of what it is burning (`target`), so that is
+// how its flame tells how much is left (see `burnFraction`). Two fuels that burn at one heat count as the longer-burning.
+const BURN_TICKS = new Map<number, number>()
+for (const item of ITEMS) if (item.fuel) BURN_TICKS.set(item.fuel.heat, Math.max(BURN_TICKS.get(item.fuel.heat) ?? 0, item.fuel.ticks))
+
+// How many times as long as in a campfire fuel lasts in a fire of a kind: in a bronze heater, its `fuelLasts`
+// ("heater" in data/stations.json); in every other fire, as long.
+export const HEATER_FUEL_LASTS: number = (() => {
+  const fail = failIn('data/stations.json, heater')
+  const raw = fieldsOf((stationsData as Record<string, unknown>).heater ?? { fuelLasts: 1 }, 'it', fail)
+  onlyFields(raw, ['fuelLasts'], fail)
+  const lasts = numberField(raw, 'fuelLasts', fail, 0, 1)
+  return lasts > 0 ? lasts : fail('"fuelLasts" must be above 0')
+})()
+export function fuelLasts(kind: FireKind): number {
+  return kind === 'heater' ? HEATER_FUEL_LASTS : 1
+}
 
 export type Campfire = {
   id: number
@@ -81,10 +99,10 @@ export type Campfire = {
 
 // How much is left of what a campfire is burning, 1 when it has just caught to 0 when it is burnt out (each fuel burns
 // at a heat of its own, so its target heat says which it is).
-export function burnFraction(fire: Pick<Campfire, 'burn' | 'target'>): number {
+export function burnFraction(fire: Pick<Campfire, 'kind' | 'burn' | 'target'>): number {
   if (fire.burn <= 0) return 0
   const ticks = BURN_TICKS.get(fire.target)
-  return ticks ? Math.min(1, fire.burn / ticks) : 1
+  return ticks ? Math.min(1, fire.burn / Math.round(ticks * fuelLasts(fire.kind))) : 1
 }
 
 export function stepCampfire(fire: Campfire): void {
@@ -94,7 +112,7 @@ export function stepCampfire(fire: Campfire): void {
       const def = fuel.count > 0 ? getItem(fuel.item) : undefined
       if (def?.fuel) {
         takeFromSlot(fire.inv, CAMPFIRE_FUEL, 1)
-        fire.burn = def.fuel.ticks
+        fire.burn = Math.round(def.fuel.ticks * fuelLasts(fire.kind))
         fire.target = def.fuel.heat
         if (def.id === LOG) {
           fire.burnt++
@@ -117,7 +135,7 @@ export function stepCampfire(fire: Campfire): void {
     if (!cooks) fire.cook = 0
     return
   }
-  fire.cook += fire.heat * (fire.kind === 'oven' ? OVEN_COOK_SPEED : 1)
+  fire.cook += fire.heat
   if (fire.cook < cooks.heat * cooks.ticks) return
   fire.cook = 0
   takeFromSlot(fire.inv, CAMPFIRE_COOK, 1)
@@ -183,12 +201,14 @@ export type BarrelRecipe = {
   ticks: number
 }
 
-// The liquids: what the bucket items hold (see `bucket` in items.json), in the order they first come there. A barrel
-// keeps its liquid as its number here (0 for none).
-export const LIQUIDS: readonly string[] = ['', ...new Set(ITEMS.flatMap((item) => (item.bucket && item.bucket !== 'empty' ? [item.bucket] : [])))]
+// The liquids: what the bucket items hold (see `bucket` in items.json), in the order they first come there, and then
+// steam, which no bucket holds (only a boiler makes it, and pipes carry it: see steam.ts and pipes.ts). A barrel keeps
+// its liquid as its number here (0 for none), and so does a pipe's network.
+export const LIQUIDS: readonly string[] = ['', ...new Set(ITEMS.flatMap((item) => (item.bucket && item.bucket !== 'empty' ? [item.bucket] : []))), 'steam']
 export const LIQUID_NONE = 0
 export const LIQUID_WATER = LIQUIDS.indexOf('water')
 export const LIQUID_TANNIN = LIQUIDS.indexOf('tannin')
+export const LIQUID_STEAM = LIQUIDS.indexOf('steam')
 
 // The bucket that holds a liquid, and the liquid a bucket holds (0 for an empty one, or anything else).
 export function bucketFor(liquid: number): ItemId {
@@ -221,18 +241,26 @@ function fireList(list: unknown[], station: string, first: number, oven: boolean
   })
 }
 const CAMPFIRE_RECIPES: readonly FireRecipe[] = fireList(listOf('fire'), 'fire', 0, false)
-const OVEN_RECIPES: readonly FireRecipe[] = (() => {
-  const fail = failIn('data/stations.json, oven')
-  const raw = fieldsOf(stationLists.oven ?? { recipes: [] }, 'it', fail)
-  onlyFields(raw, ['includes', 'recipes'], fail)
-  const includes = raw.includes ?? []
-  if (!Array.isArray(includes) || !includes.every((name) => name === 'fire')) fail('"includes" can only be ["fire"]')
+// A fire that is a station of its own (the oven, the kiln): its own recipes, numbered on from `first`, and all it cooks.
+// It can include "fire" (everything a campfire cooks) and "bricks" (the firing of bricks, as one recipe: an unfired brick
+// into a brick, at its heat; see "stacks of bricks" below), each taking its `seconds` ÷ the fire's `speed` (1 if left out).
+function fireStation(name: 'oven' | 'kiln', first: number): { own: FireRecipe[]; all: FireRecipe[] } {
+  const fail = failIn(`data/stations.json, ${name}`)
+  const raw = fieldsOf(stationLists[name] ?? { recipes: [] }, 'it', fail)
+  onlyFields(raw, ['speed', 'includes', 'recipes'], fail)
+  const speed = numberField(raw, 'speed', fail, 0, 1)
+  if (speed <= 0) fail('"speed" must be above 0')
+  const includes = (raw.includes ?? []) as unknown[]
+  if (!Array.isArray(includes) || !includes.every((one) => one === 'fire' || one === 'bricks')) fail('"includes" can only name "fire" and "bricks", or be left out')
   if (!Array.isArray(raw.recipes)) fail('"recipes" must be a list of recipes')
-  const own = fireList(raw.recipes as unknown[], 'oven', CAMPFIRE_RECIPES.length, true)
-  // Its own first, then the campfire's it has no recipe of its own for.
-  const included = (includes as unknown[]).length > 0 ? CAMPFIRE_RECIPES.filter((recipe) => !own.some((mine) => mine.input === recipe.input)) : []
-  return [...own, ...included]
-})()
+  const own = fireList(raw.recipes as unknown[], name, first, name === 'oven')
+  // Its own first, then those it includes that it has no recipe of its own for.
+  const included: FireRecipe[] = []
+  if (includes.includes('fire')) included.push(...CAMPFIRE_RECIPES)
+  if (includes.includes('bricks')) included.push(BRICKS_RECIPE)
+  const quicker = included.filter((recipe) => !own.some((mine) => mine.input === recipe.input)).map((recipe) => ({ ...recipe, ticks: Math.max(1, Math.round(recipe.ticks / speed)) }))
+  return { own, all: [...own, ...quicker] }
+}
 
 export const RACK_RECIPES: readonly RackRecipe[] = listOf('rack').map((entry, index) => {
   const fail = failIn(`data/stations.json, rack recipe ${index + 1}`)
@@ -279,6 +307,72 @@ export const BARREL_RECIPES: readonly BarrelRecipe[] = listOf('barrel').map((ent
   if (recipe.liquidOut && (recipe.liquid !== 0 || recipe.output || recipe.dry)) fail('a "liquidOut" recipe makes its liquid from solids alone: no "liquid", "output" or "dry"')
   return recipe
 })
+
+// ---- stacks of bricks
+
+// Unfired bricks put down stack up on their tile, in one slot, up to `most` (a right click with another adds it), and
+// fire into bricks beside a fire at least `heat` hot (more than logs give: a campfire, an oven or a kiln on charcoal,
+// on any of the eight tiles round it): in `seconds`, beside any of them alike. The whole stack fires at once, and a brick added
+// starts it over; with no such fire beside it, it waits, keeping how far it had got. From data/stations.json
+// ("bricks").
+export const BRICKS_SLOT = 0
+export const BRICKS_SLOTS = 1
+export type BrickFiring = { input: ItemId; output: ItemId; ticks: number; most: number; heat: number }
+export const BRICK_FIRING: BrickFiring = (() => {
+  const fail = failIn('data/stations.json, bricks')
+  const raw = fieldsOf(stationLists.bricks, 'it', fail)
+  onlyFields(raw, ['input', 'output', 'seconds', 'most', 'heat'], fail)
+  return {
+    input: itemFromKey(raw.input, fail),
+    output: itemFromKey(raw.output, fail),
+    ticks: secondsField(raw, 'seconds', fail),
+    most: wholeField(raw, 'most', fail, 1),
+    heat: wholeField(raw, 'heat', fail, 1),
+  }
+})()
+
+// `speed`: how fast it fires now (0: not at all; 1 beside a fire hot enough), from the fires in its own
+// chunk each tick, or over a chunk's edge (`border`, which the server sends).
+export type Bricks = { inv: Inventory; progress: number; speed: number }
+
+// The firing of bricks as a fire's recipe, for a fire that includes "bricks" (the kiln): numbered after every fire's own.
+const BRICKS_RECIPE: FireRecipe = { index: 1_000, input: BRICK_FIRING.input, into: BRICK_FIRING.output, heat: BRICK_FIRING.heat, ticks: BRICK_FIRING.ticks, oven: false, smoke: false }
+const OVEN = fireStation('oven', CAMPFIRE_RECIPES.length)
+const OVEN_RECIPES: readonly FireRecipe[] = OVEN.all
+const KILN_RECIPES: readonly FireRecipe[] = fireStation('kiln', CAMPFIRE_RECIPES.length + OVEN.own.length).all
+
+// How fast a fire this far away (in tiles, the larger of across and down) fires bricks: only beside them, and only
+// while it is hot enough.
+export function firingSpeed(fire: Pick<Campfire, 'heat'>, distance: number): number {
+  return distance > 1 || fire.heat < BRICK_FIRING.heat ? 0 : 1
+}
+
+// Why a stack of bricks will not take an item put on it (a right click holding it), or undefined if it will: only
+// unfired bricks, on unfired bricks, up to `most`.
+export function bricksRefusal(stack: Pick<Bricks, 'inv'>, item: ItemId): 'notUnfiredBrick' | 'bricksFired' | 'stackFull' | undefined {
+  if (item !== BRICK_FIRING.input) return 'notUnfiredBrick'
+  const slot = stack.inv.slots[BRICKS_SLOT]
+  if (slot.count > 0 && slot.item !== BRICK_FIRING.input) return 'bricksFired'
+  return slot.count >= BRICK_FIRING.most ? 'stackFull' : undefined
+}
+
+// Whether a stack of bricks has fired.
+export function bricksFired(stack: Pick<Bricks, 'inv'>): boolean {
+  const slot = stack.inv.slots[BRICKS_SLOT]
+  return slot.count > 0 && slot.item === BRICK_FIRING.output
+}
+
+export function stepBricks(stack: Bricks): void {
+  const slot = stack.inv.slots[BRICKS_SLOT]
+  if (slot.count === 0 || slot.item !== BRICK_FIRING.input) {
+    stack.progress = 0
+    return
+  }
+  stack.progress += stack.speed
+  if (stack.progress < BRICK_FIRING.ticks) return
+  stack.progress = 0
+  slot.item = BRICK_FIRING.output
+}
 
 // A machine's list of recipes in stations.json.
 function listOf(machine: 'fire' | 'rack' | 'barrel'): unknown[] {
@@ -362,10 +456,9 @@ export function barrelPlan(barrel: Barrel, words = true): { recipe?: BarrelRecip
   )
   if (!recipe) return { ready: false, reason: say(() => 'Nothing to work on: see the recipes at the side.') }
   const notStarted = (why: () => string): { recipe: BarrelRecipe; ready: boolean; reason: string } => ({ recipe, ready: false, reason: say(() => `Not started: ${why()}`) })
+  const lots = batchOf(barrel, recipe)
   if (recipe.liquidPerSolid > 0) {
-    const lots = batchOf(barrel, recipe)
     if (barrel.amount < lots * recipe.liquidPerSolid) return notStarted(() => `${lots} need ${lots * recipe.liquidPerSolid} buckets of ${LIQUIDS[recipe.liquid]}.`)
-    if (!fitsIn(barrel.inv, BARREL_OUTPUT, recipe.output, lots * recipe.count)) return notStarted(() => 'take out what it made first.')
   } else if (recipe.liquid && barrel.amount < recipe.liquidMin) {
     return notStarted(() => `it needs ${recipe.liquidMin} buckets of ${LIQUIDS[recipe.liquid]} (${barrel.amount} in).`)
   }
@@ -378,7 +471,8 @@ export function barrelPlan(barrel: Barrel, words = true): { recipe?: BarrelRecip
     const need = per * barrel.amount
     if (have < need) return notStarted(() => `${barrel.amount} buckets of ${LIQUIDS[recipe.liquid]} need ${need} ${matchName(match, need > 1)} (${have} in).`)
   }
-  if (recipe.output && !fitsIn(barrel.inv, BARREL_OUTPUT, recipe.output)) return notStarted(() => 'take out what it made first.')
+  // Room for all it makes: `count` for each lot it works on.
+  if (recipe.output && !fitsIn(barrel.inv, BARREL_OUTPUT, recipe.output, recipe.count * lots)) return notStarted(() => 'take out what it made first.')
   if (recipe.liquidOut && barrel.amount + recipe.count > BARREL_CAPACITY) return notStarted(() => `it is full of ${LIQUIDS[recipe.liquidOut]}: draw some off first.`)
   if (recipe.sealed && !barrel.sealed) return notStarted(() => 'seal the barrel to start.')
   if (barrel.heat < recipe.heat) return { recipe, ready: false, reason: say(() => `Not hot enough: put it beside a lit campfire (heat ${barrel.heat}/${recipe.heat}).`) }

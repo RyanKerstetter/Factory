@@ -1,8 +1,8 @@
 import type { TileBounds } from '../camera.ts'
 import type { WorldFrame } from './frame.ts'
 
-// How the world is shown on the page (three-view.ts: three.js, from above at a slant). game.ts works out what to draw
-// (a WorldFrame) and talks to the view only through this.
+// How the world is shown on the page (three-view.ts: three.js, from above at a slant). The game (game.ts) works out
+// what to draw (a WorldFrame) and talks to the view only through this.
 export type ViewStats = { renderMs: number; calls: number; triangles: number }
 
 export interface GameView {

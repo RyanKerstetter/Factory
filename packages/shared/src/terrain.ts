@@ -1,5 +1,6 @@
 import { hashInts, valueNoise } from './rng.ts'
-import { DUNGEON_AIR, isInDungeons } from './dungeon.ts'
+import { organicNoise } from './noise.ts'
+import { DUNGEON_AIR, dungeonKindAt } from './dungeon.ts'
 import { WORLD_GEN } from './world-gen-data.ts'
 import { CHUNK_SIZE } from './constants.ts'
 import { chunkId } from './geometry.ts'
@@ -418,11 +419,14 @@ export function islandChunks(terrain: Terrain): number[] {
 // The air temperature at a point (in tiles; a fraction of a tile is fine), in °C, not rounded: what the ground's snow is
 // drawn from, so it fades smoothly. In a biome after the first, it goes from its `edge` temperature where it meets the
 // biome before it to its `core` temperature at its far side, along the line from the one to the other (bent by its
-// `curve`); the sea takes the temperature of the biome nearest, and the dungeons are DUNGEON_AIR.
+// `curve`); the sea takes the temperature of the biome nearest, the ice crypt is DUNGEON_AIR, and the pyramid is as warm
+// as the desert outside it.
+const PYRAMID_AIR = BIOMES.find((biome) => biome.key === 'desert')!.temperature.edge
 export function airTemperatureAt(terrain: Terrain, x: number, y: number): number {
   const tileX = Math.floor(x)
   const tileY = Math.floor(y)
-  if (isInDungeons(tileX, tileY)) return DUNGEON_AIR
+  const dungeon = dungeonKindAt(tileX, tileY)
+  if (dungeon) return dungeon === 'crypt' ? DUNGEON_AIR : PYRAMID_AIR
   const site = biomeSiteAt(terrain, tileX, tileY) ?? nearestSite(terrain, x, y)
   const { edge, core, curve } = site.biome.temperature
   if (site.index === 0 || edge === core) return edge
@@ -471,8 +475,8 @@ function nearestSite(terrain: Terrain, x: number, y: number): BiomeSite {
   return best
 }
 
-// ---- landmarks: the skeletons' camps and the way into the dungeon, in the mountains (the goblins' camps, on the meadow,
-// are world-gen.ts's, as they keep clear of its rivers)
+// ---- landmarks: the skeletons' camps and the way into the dungeon, in the mountains, and the pyramid in the desert
+// (the goblins' camps, on the meadow, and the mummies' tombs are world-gen.ts's, as they keep clear of its rivers)
 
 // Whether there is sea within `distance` tiles of a tile (looked for on two rings round it, so a narrow inlet could slip
 // between the points looked at; near enough for keeping things off the shore).
@@ -500,9 +504,18 @@ const CAMP_APART = WORLD_GEN.camps.apartFromDungeon
 // Nothing grows within these many tiles of a camp's middle, or of the way into the dungeon.
 export const CAMP_CLEARING = WORLD_GEN.camps.clearing
 export const ENTRANCE_CLEARING = WORLD_GEN.dungeon.clearing
+// The pyramid: PYRAMID_SHARE of the way into the desert (from where it meets the meadow), on the nearest tile to there
+// with desert all round it out past its clearing, well clear of the sea; nothing grows within PYRAMID_CLEARING tiles of
+// its middle (each way). It stands on PYRAMID_HALF tiles each way round its middle tile (3 by 3), its doorway the middle
+// tile of its south side (towards the camera).
+const PYRAMID_SHARE = WORLD_GEN.pyramid.share
+export const PYRAMID_CLEARING = WORLD_GEN.pyramid.clearing
+export const PYRAMID_HALF = 1
 export type Landmarks = {
   entrance: { x: number; y: number } | undefined
   camps: ReadonlyArray<{ x: number; y: number }>
+  // The pyramid's middle tile; undefined in a world with no desert.
+  pyramid: { x: number; y: number } | undefined
 }
 const landmarksMade = new WeakMap<Terrain, Landmarks>()
 
@@ -526,6 +539,34 @@ export function campSites(terrain: Terrain): ReadonlyArray<{ x: number; y: numbe
   return landmarksOf(terrain).camps
 }
 
+// The pyramid's middle tile, and its doorway (the way in: the middle tile of its south side); undefined in a world with no
+// desert.
+export function pyramidSite(terrain: Terrain): { x: number; y: number } | undefined {
+  return landmarksOf(terrain).pyramid
+}
+export function pyramidDoorway(terrain: Terrain): { x: number; y: number } | undefined {
+  const pyramid = landmarksOf(terrain).pyramid
+  return pyramid ? { x: pyramid.x, y: pyramid.y + PYRAMID_HALF } : undefined
+}
+
+// Whether a tile is under the pyramid (its 3 by 3, the doorway too: nothing is built there); and whether the pyramid
+// stands on it (all of that but the doorway: nobody walks there).
+export function onPyramid(terrain: Terrain, x: number, y: number): boolean {
+  const pyramid = landmarksOf(terrain).pyramid
+  return pyramid !== undefined && Math.abs(x - pyramid.x) <= PYRAMID_HALF && Math.abs(y - pyramid.y) <= PYRAMID_HALF
+}
+export function pyramidBlocks(terrain: Terrain, x: number, y: number): boolean {
+  const pyramid = landmarksOf(terrain).pyramid
+  if (!pyramid || Math.abs(x - pyramid.x) > PYRAMID_HALF || Math.abs(y - pyramid.y) > PYRAMID_HALF) return false
+  return x !== pyramid.x || y !== pyramid.y + PYRAMID_HALF
+}
+
+// Whether a tile is in the clearing round the pyramid, where nothing grows (and no mummies' tomb stands).
+export function inPyramidClearing(terrain: Terrain, x: number, y: number): boolean {
+  const pyramid = landmarksOf(terrain).pyramid
+  return pyramid !== undefined && Math.abs(x - pyramid.x) <= PYRAMID_CLEARING && Math.abs(y - pyramid.y) <= PYRAMID_CLEARING
+}
+
 // Whether a tile is in the clearing round a camp or the way into the dungeon, where nothing grows.
 export function inLandmarkClearing(terrain: Terrain, x: number, y: number): boolean {
   const { entrance, camps } = landmarksOf(terrain)
@@ -534,8 +575,9 @@ export function inLandmarkClearing(terrain: Terrain, x: number, y: number): bool
 }
 
 function findLandmarks(terrain: Terrain): Landmarks {
+  const pyramid = findPyramid(terrain)
   const site = terrain.sites.find((candidate) => candidate.biome.key === 'mountain' && candidate.index > 0)
-  if (!site) return { entrance: undefined, camps: [] }
+  if (!site) return { entrance: undefined, camps: [], pyramid }
   const goodSpot = (x: number, y: number, clear: number): boolean => biomeSiteAt(terrain, x, y) === site && !seaWithin(terrain, x, y, clear)
   // The way in: the nearest good tile to the point DUNGEON_SHARE of the way in, looking outwards a ring at a time.
   let entrance: { x: number; y: number } | undefined
@@ -564,7 +606,28 @@ function findLandmarks(terrain: Terrain): Landmarks {
       camps.push({ x, y })
     }
   }
-  return { entrance, camps }
+  return { entrance, camps, pyramid }
+}
+
+// The pyramid's middle: the nearest tile to the point PYRAMID_SHARE of the way into the desert with desert all round it
+// out past its clearing and no sea near, looking outwards a ring at a time.
+function findPyramid(terrain: Terrain): { x: number; y: number } | undefined {
+  const site = terrain.sites.find((candidate) => candidate.biome.key === 'desert' && candidate.index > 0)
+  if (!site) return undefined
+  const reach = Math.ceil(PYRAMID_CLEARING) + 1
+  const good = (x: number, y: number): boolean => {
+    for (let dy = -reach; dy <= reach; dy += reach) for (let dx = -reach; dx <= reach; dx += reach) if (biomeSiteAt(terrain, x + dx, y + dy) !== site) return false
+    return !seaWithin(terrain, x, y, reach + 4)
+  }
+  const aim = pointAtShare(terrain, site, PYRAMID_SHARE)
+  for (let ring = 0; ring <= 40; ring++) {
+    for (let dy = -ring; dy <= ring; dy++) {
+      for (let dx = -ring; dx <= ring; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) === ring && good(aim.x + dx, aim.y + dy)) return { x: aim.x + dx, y: aim.y + dy }
+      }
+    }
+  }
+  return undefined
 }
 
 // ---- the snow
@@ -577,4 +640,27 @@ export const SNOW_FULL_AT = -45
 // How heavy the snow is at an air temperature, 0 (none) to 1 (a whiteout).
 export function snowAt(temperature: number): number {
   return Math.max(0, Math.min(1, (SNOW_STARTS_AT - temperature) / (SNOW_STARTS_AT - SNOW_FULL_AT)))
+}
+
+// Where snow lies in the mountains, a whole tile at a time: the same for the ground's picture, the map, footsteps, and
+// what grows only in the snow (frostgrass: see `snow` in data/crops.json), so what is seen is what counts.
+//
+// Snow lies where the air is SNOW_LIES_AT °C or colder, after the snow line's wander: it wanders SNOW_LINE_WANDER
+// degrees either way of where the air alone would put it, in big tongues and bays, and SNOW_BUMPS more in bumps along
+// its length, so it never runs straight across the mountains (the air's temperature changes in straight bands).
+const SNOW_LIES_AT = -7
+const SNOW_LINE_WANDER = 14
+const SNOW_BUMPS = 7
+
+// Whether snow lies at a point (tiles) where the air is `temperature`.
+export function isSnowAt(seed: number, temperature: number, x: number, y: number): boolean {
+  const drift = organicNoise(seed + 17, x, y, 11) * 0.65 + organicNoise(seed + 19, x, y, 4.5) * 0.35
+  const wobble = organicNoise(seed + 5, x, y, 8)
+  return temperature + (drift - 0.5) * SNOW_LINE_WANDER + (wobble - 0.5) * SNOW_BUMPS <= SNOW_LIES_AT
+}
+
+// Whether snow lies on a tile of the mountains (judged at its middle; nowhere off them).
+export function snowOnTile(terrain: Terrain, x: number, y: number): boolean {
+  if (biomeSiteAt(terrain, x, y)?.biome.ground !== 'rock') return false
+  return isSnowAt(terrain.seed, airTemperatureAt(terrain, x + 0.5, y + 0.5), x + 0.5, y + 0.5)
 }

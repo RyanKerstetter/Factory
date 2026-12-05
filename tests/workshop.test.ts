@@ -3,7 +3,7 @@ import test from 'node:test'
 import { GameRoom } from '../apps/server/src/game-room.ts'
 import {
   AMMO_SLOT,
-  FOOD_SLOT,
+  POTION_SLOT,
   barrelPlan,
   BARREL_RECIPES,
   BUILDINGS,
@@ -38,6 +38,14 @@ import {
   monsterDef,
   ALTAR_RECIPES,
   offeringsOf,
+  ARMOR_SLOT,
+  ARMOR_SLOTS,
+  canAfford,
+  countTakeable,
+  craftIn,
+  ITEMS,
+  playerInventory,
+  type Recipe,
 } from '../packages/shared/src/index.ts'
 import { differingChunks, run, TestClient } from './helpers.ts'
 
@@ -68,15 +76,15 @@ test('a workbench is made at the stump from planks and stone, and makes building
   assert.deepEqual(
     workbench.inputs.map(([item, count]) => [item, count]),
     [
-      [itemId('plank'), 20],
+      [itemId('oak-plank'), 20],
       [itemId('stone'), 10],
     ],
   )
   assert.ok(!RECIPES.some((recipe) => recipe.output === itemId('feed-trough')), 'feed troughs are made at the workbench')
-  const { room, client } = workshop('BENCH', { plank: 40, stone: 10, rope: 3, stump: 1 })
+  const { room, client } = workshop('BENCH', { 'oak-plank': 40, stone: 10, rope: 3, stump: 1 })
   const stumpSlot = client.player.inventory.slots.findIndex((candidate) => candidate.item === itemId('stump'))
   const stump = place(room, client, stumpSlot, -2, 2)
-  client.command({ k: 'put', id: stump.id, item: itemId('plank'), max: 20 })
+  client.command({ k: 'put', id: stump.id, item: itemId('oak-plank'), max: 20 })
   client.command({ k: 'put', id: stump.id, item: itemId('stone'), max: 10 })
   client.command({ k: 'work', id: stump.id, recipe: workbench.index })
   run(room, [client], workbench.ticks + 10)
@@ -88,13 +96,13 @@ test('a workbench is made at the stump from planks and stone, and makes building
   const trough = STATION_RECIPES.workbench.find((recipe) => recipe.output === itemId('feed-trough'))!
   const need = (key: string): number => trough.inputs.find(([item]) => item === itemId(key))![1]
   // Enough for one: it makes one, and stops.
-  client.command({ k: 'put', id: bench.id, item: itemId('plank'), max: need('plank') })
+  client.command({ k: 'put', id: bench.id, item: itemId('oak-plank'), max: need('oak-plank') })
   client.command({ k: 'work', id: bench.id, recipe: trough.index })
   run(room, [client], trough.ticks + 10)
   assert.equal(at(room, bench.id).inv.slots[3].count, trough.count, 'one feed trough, then it stopped')
   assert.equal(at(room, bench.id).active, 0)
   // Enough for two more: it keeps going until it has made them.
-  client.command({ k: 'put', id: bench.id, item: itemId('plank'), max: need('plank') * 2 })
+  client.command({ k: 'put', id: bench.id, item: itemId('oak-plank'), max: need('oak-plank') * 2 })
   client.command({ k: 'work', id: bench.id, recipe: trough.index })
   run(room, [client], trough.ticks * 2 + 10)
   assert.equal(at(room, bench.id).inv.slots[3].count, trough.count * 3, 'again and again until it ran out')
@@ -102,7 +110,7 @@ test('a workbench is made at the stump from planks and stone, and makes building
   // Walking off stops it.
   client.command({ k: 'take', id: bench.id, item: itemId('feed-trough'), max: 100 })
   run(room, [client], 5)
-  client.command({ k: 'put', id: bench.id, item: itemId('plank'), max: need('plank') })
+  client.command({ k: 'put', id: bench.id, item: itemId('oak-plank'), max: need('oak-plank') })
   client.command({ k: 'work', id: bench.id, recipe: trough.index })
   client.command({ k: 'use', id: 0 })
   run(room, [client], trough.ticks + 10)
@@ -110,12 +118,12 @@ test('a workbench is made at the stump from planks and stone, and makes building
 })
 
 test('a campfire burns fuel for heat (charcoal hotter than wood), cooks, and leaves charcoal from logs', () => {
-  const { room, client } = workshop('FIRE', { campfire: 1, log: 20, meat: 2 })
+  const { room, client } = workshop('FIRE', { campfire: 1, 'oak-log': 20, meat: 2 })
   const fire = place(room, client, 0, 2, 2)
   client.command({ k: 'machine', id: fire.id, action: 'light' })
   run(room, [client], 5)
   assert.equal(client.results.at(-1)?.why, 'noFuel')
-  client.command({ k: 'put', id: fire.id, item: itemId('log'), max: 20 })
+  client.command({ k: 'put', id: fire.id, item: itemId('oak-log'), max: 20 })
   client.command({ k: 'put', id: fire.id, item: itemId('meat'), max: 2 })
   client.command({ k: 'machine', id: fire.id, action: 'light' })
   run(room, [client], 10 * TPS)
@@ -296,8 +304,8 @@ test('stacks move between any two slots: onto their kind up to a stack (the rest
   run(room, [client], 5)
   const slots = client.player.inventory.slots
   Object.assign(slots[0], { item: itemId('chest'), count: 1 })
-  Object.assign(slots[1], { item: itemId('log'), count: 30 })
-  Object.assign(slots[2], { item: itemId('log'), count: 40 })
+  Object.assign(slots[1], { item: itemId('oak-log'), count: 30 })
+  Object.assign(slots[2], { item: itemId('oak-log'), count: 40 })
   Object.assign(slots[3], { item: itemId('stone'), count: 5 })
   const chest = place(room, client, 0, 2, 2)
   // Onto its kind: as many as fit (a stack is 50), the rest stays where it came from.
@@ -308,7 +316,7 @@ test('stacks move between any two slots: onto their kind up to a stack (the rest
   client.command({ k: 'slot', from: { id: 0, i: 3 }, to: { id: chest.id, i: 4 }, count: 5 })
   client.command({ k: 'slot', from: { id: 0, i: 1 }, to: { id: chest.id, i: 4 }, count: 20 })
   run(room, [client], 3)
-  assert.deepEqual(at(room, chest.id).inv.slots[4], { item: itemId('log'), count: 20 })
+  assert.deepEqual(at(room, chest.id).inv.slots[4], { item: itemId('oak-log'), count: 20 })
   assert.deepEqual({ item: slots[1].item, count: slots[1].count }, { item: itemId('stone'), count: 5 })
   // Half a stack (what Ctrl-dragging sends).
   client.command({ k: 'slot', from: { id: 0, i: 2 }, to: { id: 0, i: 5 }, count: 25 })
@@ -322,7 +330,7 @@ test('stacks move between any two slots: onto their kind up to a stack (the rest
   client.command({ k: 'drop', from: { id: 0, i: 5 }, count: 25, x: client.player.position.x + SUB * 3, y: client.player.position.y })
   run(room, [client], 40)
   assert.equal(slots[5].count, 0)
-  assert.ok(room.world.allDrops().some((drop) => drop.item === itemId('log') && drop.count === 25), 'the logs lie on the ground')
+  assert.ok(room.world.allDrops().some((drop) => drop.item === itemId('oak-log') && drop.count === 25), 'the logs lie on the ground')
   assert.deepEqual(differingChunks(room, client), [])
 })
 
@@ -368,9 +376,9 @@ test('an empty bucket fills with salt water at the sea (fresh water at a pond); 
 })
 
 test('an egg fries on a campfire', () => {
-  const { room, client } = workshop('EGG', { campfire: 1, log: 5, egg: 1 })
+  const { room, client } = workshop('EGG', { campfire: 1, 'oak-log': 5, egg: 1 })
   const fire = place(room, client, 0, 2, 2)
-  client.command({ k: 'put', id: fire.id, item: itemId('log'), max: 5 })
+  client.command({ k: 'put', id: fire.id, item: itemId('oak-log'), max: 5 })
   client.command({ k: 'put', id: fire.id, item: itemId('egg'), max: 1 })
   client.command({ k: 'machine', id: fire.id, action: 'light' })
   run(room, [client], 20 * TPS)
@@ -546,7 +554,7 @@ test('a well, made at the workbench from stone, rope, a bucket and planks with n
   const recipe = STATION_RECIPES.workbench.find((candidate) => candidate.output === itemId('well'))!
   assert.ok(recipe, 'the workbench makes a well')
   assert.equal(recipe.tool, undefined, 'with no tool')
-  assert.deepEqual(new Set(recipe.inputs.map(([item]) => item)), new Set(['stone', 'rope', 'bucket', 'plank'].map(itemId)))
+  assert.deepEqual(new Set(recipe.inputs.map(([item]) => item)), new Set(['stone', 'rope', 'bucket', 'oak-plank'].map(itemId)))
   const { room, client } = workshop('WELL', { well: 1, bucket: 1 })
   const tile = { x: Math.floor(client.player.position.x / 256) + 2, y: Math.floor(client.player.position.y / 256) }
   const well = place(room, client, 0, tile.x, tile.y)
@@ -566,8 +574,8 @@ test('a station makes what it includes faster by its speed, but its own recipes 
   assert.equal(hand.ticks, 4 * TPS, 'the knife: 4 s at the player speed of 1')
   assert.equal(at('stump', 'knife'), 2 * TPS, 'at the stump (speed 2): half that')
   assert.equal(at('workbench', 'knife'), Math.round((4 * TPS) / 3), 'at the workbench (speed 3): a third')
-  assert.equal(at('stump', 'plank'), 2 * TPS, 'the stump’s own planks take their own 2 s')
-  assert.equal(at('workbench', 'plank'), Math.round((2 * TPS * 2) / 3), 'and 2 s × 2 / 3 at the workbench')
+  assert.equal(at('stump', 'oak-plank'), 2 * TPS, 'the stump’s own planks take their own 2 s')
+  assert.equal(at('workbench', 'oak-plank'), Math.round((2 * TPS * 2) / 3), 'and 2 s × 2 / 3 at the workbench')
   assert.equal(at('stump', 'club'), 3 * TPS, 'the stump’s own clubs take their own 3 s')
   assert.equal(at('workbench', 'club'), Math.round((3 * TPS * 2) / 3), 'and 3 s × 2 / 3 at the workbench')
   // Nothing is declared twice: each output once in each station's list.
@@ -577,30 +585,30 @@ test('a station makes what it includes faster by its speed, but its own recipes 
   }
 })
 
-test('putting a kind into a chest takes it from the ordinary slots, never the food (or ammunition, armour, trash) slot, unless that is the slot clicked', () => {
+test('putting a kind into a chest takes it from the ordinary slots, never the potion (or ammunition, armour, trash) slot, unless that is the slot clicked', () => {
   const room = new GameRoom('PUTFOOD', 11, { animals: false, plants: false })
   const client = new TestClient(room, 'Stasher')
   run(room, [client], 5)
   const slots = client.player.inventory.slots
   Object.assign(slots[0], { item: itemId('chest'), count: 1 })
-  Object.assign(slots[1], { item: itemId('berries'), count: 6 })
-  Object.assign(slots[FOOD_SLOT], { item: itemId('berries'), count: 4 })
+  Object.assign(slots[1], { item: itemId('mushroom'), count: 6 })
+  Object.assign(slots[POTION_SLOT], { item: itemId('mushroom'), count: 4 })
   const chest = place(room, client, 0, 2, 2)
-  // A click on the berries in the inventory: all of that kind, but the food slot is left alone.
-  client.command({ k: 'put', id: chest.id, item: itemId('berries'), max: 100, slot: 1 })
+  // A click on the mushrooms in the inventory: all of that kind, but the potion slot is left alone.
+  client.command({ k: 'put', id: chest.id, item: itemId('mushroom'), max: 100, slot: 1 })
   run(room, [client], 3)
   assert.equal(slots[1].count, 0)
-  assert.equal(slots[FOOD_SLOT].count, 4, 'the food slot keeps its berries')
-  assert.equal(at(room, chest.id).inv.slots.reduce((sum, slot) => sum + (slot.item === itemId('berries') ? slot.count : 0), 0), 6)
+  assert.equal(slots[POTION_SLOT].count, 4, 'the potion slot keeps its mushrooms')
+  assert.equal(at(room, chest.id).inv.slots.reduce((sum, slot) => sum + (slot.item === itemId('mushroom') ? slot.count : 0), 0), 6)
   // Store all leaves it too.
   client.command({ k: 'put', id: chest.id, item: 0, max: 100_000 })
   run(room, [client], 3)
-  assert.equal(slots[FOOD_SLOT].count, 4)
-  // A click on the food slot itself puts those in.
-  client.command({ k: 'put', id: chest.id, item: itemId('berries'), max: 4, slot: FOOD_SLOT })
+  assert.equal(slots[POTION_SLOT].count, 4)
+  // A click on the potion slot itself puts those in.
+  client.command({ k: 'put', id: chest.id, item: itemId('mushroom'), max: 4, slot: POTION_SLOT })
   run(room, [client], 3)
-  assert.equal(slots[FOOD_SLOT].count, 0)
-  assert.equal(at(room, chest.id).inv.slots.reduce((sum, slot) => sum + (slot.item === itemId('berries') ? slot.count : 0), 0), 10)
+  assert.equal(slots[POTION_SLOT].count, 0)
+  assert.equal(at(room, chest.id).inv.slots.reduce((sum, slot) => sum + (slot.item === itemId('mushroom') ? slot.count : 0), 0), 10)
 })
 
 test('a recipe that takes any of a kind (a breakfast sandwich, any cooked meat) puts in one kind only, so its other ingredients still fit', () => {
@@ -627,12 +635,12 @@ test('a recipe that takes any of a kind (a breakfast sandwich, any cooked meat) 
   assert.equal(left[2][0], itemId('cooked-meat'), 'the steak already in it')
 })
 
-test('meat in the food slot does not count towards a station recipe: the kind picked is one that can be put in', () => {
+test('meat in the potion slot (from an older save, when it was the food slot) does not count towards a station recipe: the kind picked is one that can be put in', () => {
   const sandwich = STATION_RECIPES.workbench.find((recipe) => recipe.output === itemId('breakfast-sandwich'))!
   const { room, client } = workshop('SANDWICHFOOD', { workbench: 1, bread: 1, salt: 1, 'cooked-chicken': 1, 'fried-egg': 1 })
   const bench = place(room, client, 0, 2, 2)
-  // More steak than chicken, but all of it in the food slot, which nothing is put into a station from.
-  Object.assign(client.player.inventory.slots[FOOD_SLOT], { item: itemId('cooked-meat'), count: 5 })
+  // More steak than chicken, but all of it in the potion slot, which nothing is put into a station from.
+  Object.assign(client.player.inventory.slots[POTION_SLOT], { item: itemId('cooked-meat'), count: 5 })
   const inputs = oneKindEach('workbench', at(room, bench.id).inv as never, client.player.inventory, sandwich.inputs)
   assert.equal(inputs[2][0], itemId('cooked-chicken'), 'the chicken, not the steak in the food slot')
   for (const [item, need] of inputs) client.command({ k: 'put', id: bench.id, item: item as number, max: need })
@@ -640,7 +648,7 @@ test('meat in the food slot does not count towards a station recipe: the kind pi
   run(room, [client], sandwich.ticks + 10)
   assert.ok(client.results.every((result) => result.ok), `all went in (${client.results.map((result) => result.why ?? 'ok').join(', ')})`)
   assert.equal(at(room, bench.id).inv.slots[STATION_LAYOUT.workbench.output].count, 1, 'a sandwich')
-  assert.equal(client.player.inventory.slots[FOOD_SLOT].count, 5, 'the food slot keeps its steak')
+  assert.equal(client.player.inventory.slots[POTION_SLOT].count, 5, 'the potion slot keeps its steak')
 })
 
 test('a station knows how far up the stations each of its recipes first comes: by hand 0, the stump 1, the workbench 2', () => {
@@ -649,5 +657,24 @@ test('a station knows how far up the stations each of its recipes first comes: b
   assert.equal(level('stump', 'workbench'), 1, 'new at the stump')
   assert.equal(level('workbench', 'stump'), 0)
   assert.equal(level('workbench', 'workbench'), 1)
-  assert.equal(level('workbench', 'chest'), 2, 'new at the workbench')
+  assert.equal(level('workbench', 'beebox'), 2, 'new at the workbench')
+})
+
+test('making something by hand never uses what the player wears: worn, it does not count towards a recipe, and is not taken', () => {
+  const boots = ITEMS.find((item) => item.armor?.slot === 'feet')!.id
+  const feet = ARMOR_SLOT + ARMOR_SLOTS.indexOf('feet')
+  // A recipe that takes a pair of boots (none in the data does, for now).
+  const recipe: Recipe = { id: 0, category: 'Test', output: itemId('stick'), count: 1, inputs: [[boots, 1]], ticks: 1 }
+  const inventory = playerInventory()
+  // (Filled in place, so it stays marked as the feet's.)
+  Object.assign(inventory.slots[feet], { item: boots, count: 1 })
+  assert.equal(canAfford(inventory, recipe), false)
+  assert.equal(craftIn(inventory, recipe), 'lacking')
+  assert.equal(inventory.slots[feet].count, 1, 'still worn')
+  inventory.slots[3] = { item: boots, count: 1 }
+  assert.equal(canAfford(inventory, recipe), true)
+  assert.equal(craftIn(inventory, recipe), undefined)
+  assert.equal(countTakeable(inventory, boots), 0, 'the spare pair went into it')
+  assert.equal(inventory.slots[feet].count, 1, 'the worn pair did not')
+  assert.equal(countOf(inventory, itemId('stick')), 1)
 })

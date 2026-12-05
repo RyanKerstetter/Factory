@@ -1,0 +1,256 @@
+import {
+  BODY_NORMAL,
+  BUILDINGS,
+  getItem,
+  HOTBAR_SLOTS,
+  inventoryTotals,
+  PLAYER_MAX_HEALTH,
+  playerInventory,
+  rotateCW,
+  SUB,
+  type AnimalInfo,
+  type BuildingKind,
+  type Command,
+  type Direction,
+  type EffectKind,
+  type Inventory,
+  type ItemId,
+  type MonsterInfo,
+  type PipeNetInfo,
+  type WaystoneInfo,
+} from '../../../../packages/shared/src/index.ts'
+import type { Sounds } from '../audio/sounds.ts'
+import type { Connection } from '../connection.ts'
+import type { CreatureTracks } from '../creature-tracks.ts'
+import type { TrackedPet } from './pets.ts'
+import type { FactoryMirror, RoomSettings } from '../factory-mirror.ts'
+import type { LocalPlayer } from '../local-player.ts'
+import type { Prediction } from '../prediction.ts'
+import type { RaftTracks } from '../raft-tracks.ts'
+import type { RemotePlayers } from '../remote-players.ts'
+import type { GameView } from '../render3d/game-view.ts'
+import type { Settings } from '../settings.ts'
+import type { HudView } from '../ui/hud-view.ts'
+import type { PauseMenu } from '../ui/pause-menu-view.ts'
+
+// A running game as its parts (the files in this folder) see it: what they share. startGame (game.ts) makes it and the
+// parts, and ties them to the server's messages, the player's input and each frame.
+export type Game = {
+  // The name the player asked for, the game's code, and whether the world is run in this browser (singleplayer).
+  readonly name: string
+  readonly code: string
+  readonly solo: boolean
+  readonly settings: Settings
+  readonly view: GameView
+  readonly sounds: Sounds
+  readonly hud: HudView
+  readonly pause: PauseMenu
+  // The page's copy of the world (see factory-mirror.ts), and the connection to the server it comes over.
+  readonly mirror: FactoryMirror
+  readonly connection: Connection
+  // This player (see local-player.ts), the others, and what this player has asked for that the server has not yet
+  // answered (see prediction.ts).
+  readonly local: LocalPlayer
+  readonly remotes: RemotePlayers
+  readonly prediction: Prediction
+  // The animals, the monsters and the rafts near the player, as the server last said (see creature-tracks.ts and
+  // raft-tracks.ts).
+  readonly animalTracks: CreatureTracks<AnimalInfo>
+  readonly monsterTracks: CreatureTracks<MonsterInfo>
+  // The pets near the player (see game/pets.ts).
+  readonly petTracks: CreatureTracks<TrackedPet>
+  readonly raftTracks: RaftTracks
+  readonly session: Session
+  readonly selection: Selection
+  readonly open: OpenPanel
+  readonly pointer: Pointer
+  // The tick the other players, the creatures and the rafts were drawn at on the last frame (a little in the past: see
+  // REMOTE_DELAY_TICKS).
+  remoteTick: number
+  // Sends a command; gives its number (undefined if not sent).
+  send(command: Command): number | undefined
+  // The player's inventory and the buildings', as they will be once what has been asked for is done; and the player's
+  // alone.
+  predicted(): Predicted
+  predictedInventory(): Inventory
+  // Whether a point (tiles) is under the far islands' fog for this player (no truesight): what is there is not drawn,
+  // and cannot be used.
+  inFog(x: number, y: number): boolean
+  // Does `go` in `ms`, unless the game has ended by then.
+  later(ms: number, go: () => void): void
+}
+
+export type Predicted = ReturnType<Prediction['predictInventories']>
+
+// A point in units, in tiles (where something is drawn, or a sound comes from).
+export function tilesOf(spot: { x: number; y: number }): { x: number; y: number } {
+  return { x: spot.x / SUB, y: spot.y / SUB }
+}
+
+// How many of each kind of item an inventory has (a crucible's variants all one kind: see `variantOf`), and an item of
+// that kind it has.
+function totalsByKind(inventory: Inventory): Map<ItemId, { item: ItemId; count: number }> {
+  const kinds = new Map<ItemId, { item: ItemId; count: number }>()
+  for (const { item, count } of inventoryTotals(inventory)) {
+    const kind = getItem(item).variantOf ?? item
+    const total = kinds.get(kind)
+    if (total) total.count += count
+    else kinds.set(kind, { item, count })
+  }
+  return kinds
+}
+
+// What the server has said about the player and the room they are in, as it last said it.
+export class Session {
+  // Whether the server has welcomed the page (nothing is sent before it has), and whether the player has been put where
+  // it first said they are (see LocalPlayer.place).
+  welcomed = false
+  placed = false
+  // Who is in the game, by ID; and whether the page has heard yet (so those already here are not announced as joining).
+  readonly roster = new Map<number, string>()
+  private rosterHeard = false
+  // The world's name (the server says it when the page joins).
+  worldName: string
+  // The room's settings: who the host is, whether players can hurt each other, item spawning, and day and night (the
+  // host can change them); and the clock (see daylight.ts), all day until the server says.
+  room: RoomSettings = { host: '', pvp: true, items: false, dayNight: true, clock: { time: 0, at: 0, speed: 0 } }
+  inventory: Inventory = playerInventory()
+  health = PLAYER_MAX_HEALTH
+  // Whether the player has truesight (they ate a truesight flesh): until then the far islands are under fog, and
+  // nothing on them is drawn or can be walked onto. And whether they have just eaten one (to say the fog lifts).
+  truesight = false
+  expectingSight = false
+  // What the player ate that is still working on them (see `effects` in protocol.ts): each its kind, the food, and
+  // when it wears off and how long it lasts all told (page time, ms).
+  effects: Array<{ kind: EffectKind; item: number; until: number; total: number }> = []
+  // Whether the player flies, and how fast (percent of walking speed; 0: not flying), as the server last said; and how
+  // fast they have set it to fly (see the settings' Game tab).
+  fly = 0
+  flySpeed = 300
+  // How warm the player's body is, in tenths of a °C, as the server last said (see cold.ts).
+  bodyTenths = BODY_NORMAL * 10
+  // Every waystone in the world.
+  waystones: WaystoneInfo[] = []
+  // What the server last said the network of the open pipe holds (see `net` in protocol.ts), and of which pipe.
+  pipeNet: { id: number; net: PipeNetInfo } | undefined
+
+  constructor(worldName: string) {
+    this.worldName = worldName
+  }
+
+  // Who is in the game now: gives who has come and who has gone since the last time (nobody, the first time).
+  setRoster(players: ReadonlyArray<[number, string]>): { joined: Array<[number, string]>; left: string[] } {
+    const before = new Map(this.roster)
+    this.roster.clear()
+    for (const [id, name] of players) this.roster.set(id, name)
+    const heard = this.rosterHeard
+    this.rosterHeard = true
+    if (!heard) return { joined: [], left: [] }
+    return {
+      joined: [...this.roster].filter(([id]) => !before.has(id)),
+      left: [...before].filter(([id]) => !this.roster.has(id)).map(([, name]) => name),
+    }
+  }
+
+  // The player's inventory now: gives how many more of each item there are than before (those there are more of). A
+  // crucible holding something else now (each mix it can hold is an item of its own: see crucible-items.ts) is the same
+  // crucible, not one more.
+  setInventory(inventory: Inventory): Array<{ item: ItemId; count: number }> {
+    const before = totalsByKind(this.inventory)
+    this.inventory = inventory
+    const gained: Array<{ item: ItemId; count: number }> = []
+    for (const [kind, { item, count }] of totalsByKind(inventory)) {
+      const more = count - (before.get(kind)?.count ?? 0)
+      if (more > 0) gained.push({ item, count: more })
+    }
+    return gained
+  }
+}
+
+// What the player has picked on the hotbar, and the way what they put down faces.
+export class Selection {
+  // The hotbar slot picked, 0 to HOTBAR_SLOTS - 1, or -1 for bare hands: what is held, and what a right click puts down.
+  slot = 0
+  // The slot that was picked before bare hands (Q), to go back to.
+  private beforeHand = 0
+  // The way what is put down faces, turned a quarter clockwise with R (see `rotatable`): kept from one thing put down
+  // to the next.
+  private placeDir: Direction = 0
+
+  // Bare hands, or, already bare-handed, back to what was held before.
+  toggleHand(): void {
+    if (this.slot === -1) this.slot = this.beforeHand
+    else {
+      this.beforeHand = this.slot
+      this.slot = -1
+    }
+  }
+
+  // `steps` slots on (back, if less than 0), wrapping round; from bare hands, from the slot held before.
+  scroll(steps: number): void {
+    const from = this.slot === -1 ? this.beforeHand : this.slot
+    this.slot = (((from + steps) % HOTBAR_SLOTS) + HOTBAR_SLOTS) % HOTBAR_SLOTS
+  }
+
+  rotate(): void {
+    this.placeDir = rotateCW(this.placeDir)
+  }
+
+  // The way a kind of building goes down: turned with R, if it turns.
+  facingFor(kind: BuildingKind): Direction {
+    return BUILDINGS[kind].rotatable ? this.placeDir : 0
+  }
+}
+
+// What the player can have open over the world, one at a time: their inventory; the panel of a building (a chest, a
+// station, a pipe); a waystone's (see waystones.ts); or a crucible's, the crucible in a slot of theirs (see crucible.ts).
+export type Opened = { k: 'inventory' } | { k: 'building'; id: number } | { k: 'waystone'; id: number } | { k: 'crucible'; slot: number }
+
+export class OpenPanel {
+  private opened: Opened | undefined
+
+  get anything(): boolean {
+    return this.opened !== undefined
+  }
+
+  get inventory(): boolean {
+    return this.opened?.k === 'inventory'
+  }
+
+  get building(): number | undefined {
+    return this.opened?.k === 'building' ? this.opened.id : undefined
+  }
+
+  get waystone(): number | undefined {
+    return this.opened?.k === 'waystone' ? this.opened.id : undefined
+  }
+
+  get crucible(): number | undefined {
+    return this.opened?.k === 'crucible' ? this.opened.slot : undefined
+  }
+
+  // Opens one (closing whatever else was open).
+  show(opened: Opened): void {
+    this.opened = opened
+  }
+
+  close(): void {
+    this.opened = undefined
+  }
+}
+
+// The mouse over the world: where it is on the canvas (CSS pixels from its top left), while it is over it; and the
+// animal under it, as last drawn.
+export class Pointer {
+  at: { x: number; y: number } | undefined
+  animal: number | undefined
+
+  constructor(private readonly view: GameView) {}
+
+  // The tile under it.
+  tile(): { x: number; y: number } | undefined {
+    if (!this.at) return undefined
+    const at = this.view.pick(this.at)
+    return { x: Math.floor(at.x), y: Math.floor(at.y) }
+  }
+}

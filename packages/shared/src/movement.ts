@@ -1,4 +1,4 @@
-import { BUSH_SPEED_PERCENT, PLAYER_HALF_SIZE, PLAYER_SPEED, PLAYER_SPEED_DIAGONAL, SUB, WORLD_MAX_TILE, WORLD_MIN_TILE } from './constants.ts'
+import { BUSH_SPEED_PERCENT, PLAYER_HALF_SIZE, PLAYER_SPEED, SUB, WORLD_MAX_TILE, WORLD_MIN_TILE } from './constants.ts'
 import { floorDiv } from './geometry.ts'
 
 // Player movement: one input a tick, which is the movement keys held, as bits. It is whole numbers only, so the
@@ -125,16 +125,18 @@ export function stepPlayer(start: PlayerPosition, keys: number, solid?: IsSolid,
   return { x, y }
 }
 
-// How far a player walks in a tick along each axis it moves on (units), for its keys: slower going diagonally, at
-// `speedPercent` (the cold), through a bush (`slowed`), just after an attack and while charging one.
+// How far a player walks in a tick along each axis it moves on (units), for its keys: PLAYER_SPEED along the way the
+// keys point, at `speedPercent` (the cold, or flying), through a bush (`slowed`), just after an attack and while
+// charging one; going diagonally, that is shared out between the two axes (each gets it over the square root of two),
+// so a player goes no faster one way than another. Whole units, rounded, as everything in the simulation moves by.
 function walkSpeed(keys: number, speedPercent: number, slowed: boolean): number {
   const { dx, dy } = keysDirection(keys)
-  let speed = dx !== 0 && dy !== 0 ? PLAYER_SPEED_DIAGONAL : PLAYER_SPEED
+  let speed = PLAYER_SPEED
   if (speedPercent !== 100) speed = Math.floor((speed * speedPercent) / 100)
   if (slowed) speed = Math.floor((speed * BUSH_SPEED_PERCENT) / 100)
   if (keys & KEY_SLOW) speed = Math.floor((speed * ATTACK_SPEED_PERCENT) / 100)
   if (keys & KEY_CHARGE) speed = Math.floor((speed * CHARGE_SPEED_PERCENT) / 100)
-  return speed
+  return dx !== 0 && dy !== 0 ? Math.round(speed * Math.SQRT1_2) : speed
 }
 
 // How far a tick of keys moves a player, along x and y (units), with nothing in the way: its push if it has one, else

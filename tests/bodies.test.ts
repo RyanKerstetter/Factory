@@ -48,3 +48,9 @@ test('a fixed body (the frost lich) never moves; whoever is on it takes the whol
   assert.deepEqual([lich.x, lich.y], [1000, 1000])
   assert.ok(player.x - lich.x >= 177 - 1)
 })
+
+test('big bodies, wider than a tile between them, are pushed apart as surely as small ones', () => {
+  const bodies = crowd(5, { x: 5000, y: 5000 }, 200)
+  for (let tick = 0; tick < 30; tick++) separateBodies(bodies)
+  assert.ok(worstOverlap(bodies) <= 4, `still overlapping by ${worstOverlap(bodies)} units`)
+})

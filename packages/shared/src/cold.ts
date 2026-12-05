@@ -1,5 +1,6 @@
 import { SUB, TPS } from './constants.ts'
 import { floorDiv } from './geometry.ts'
+import { isFireKind } from './buildings.ts'
 import type { PlayerPosition } from './movement.ts'
 import type { FactoryWorld } from './sim/factory-world.ts'
 import { airTemperatureAt, type Terrain } from './terrain.ts'
@@ -44,12 +45,12 @@ export function coldLevel(body: number): ColdLevel {
   return 'warm'
 }
 
-// Whether a lit campfire (or oven) is within CAMPFIRE_WARMTH_RADIUS tiles.
+// Whether a lit campfire (or oven, or kiln, or bronze heater) is within CAMPFIRE_WARMTH_RADIUS tiles.
 export function byFire(world: FactoryWorld, tileX: number, tileY: number): boolean {
   for (let y = tileY - CAMPFIRE_WARMTH_RADIUS; y <= tileY + CAMPFIRE_WARMTH_RADIUS; y++) {
     for (let x = tileX - CAMPFIRE_WARMTH_RADIUS; x <= tileX + CAMPFIRE_WARMTH_RADIUS; x++) {
       const entity = world.entityAt(x, y)
-      if ((entity?.kind === 'campfire' || entity?.kind === 'oven') && entity.lit !== 0) return true
+      if (entity && isFireKind(entity.kind) && 'lit' in entity && entity.lit !== 0) return true
     }
   }
   return false

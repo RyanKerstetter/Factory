@@ -2,6 +2,7 @@ import { BODY_MAX, COLD_AT, DEADLY_COLD_AT, FREEZING_AT, getItem, HOTBAR_SLOTS, 
 import { showIcon } from './icons.ts'
 import { itemTip } from './item-tip.ts'
 import { element, pixelImage } from './dom.ts'
+import { cooldownPicture, createBuffBarView, type BuffView } from './buff-bar-view.ts'
 
 export type HotbarState = {
   // The player's whole inventory; the hotbar is its first HOTBAR_SLOTS slots.
@@ -14,18 +15,21 @@ export type HotbarState = {
   health: number
   maxHealth: number
   body: number
-  // The food slot, its key, and how far through the eating cooldown the player is (1: ready to eat).
-  food: Slot
-  foodKey: string
-  foodReady: number
+  // The potion slot, its key, and how far through the potion cooldown the player is (1: ready to drink).
+  potion: Slot
+  potionKey: string
+  potionReady: number
+  // What the player ate that is still working on them (the buff bar), and the time now (page time, ms).
+  buffs: readonly BuffView[]
+  now: number
 }
 
 export type HotbarView = { update(state: HotbarState): void }
 
 // The hotbar along the bottom: the first HOTBAR_SLOTS slots of the player's inventory, one of them picked (with its
-// key, or a click), or none for bare hands; and at its right end the food slot. Joined to it along its top, the player's health and, beside it, how warm their body
+// key, or a click), or none for bare hands; and at its right end the potion slot. Joined to it along its top, the player's health and, beside it, how warm their body
 // is (a gauge from deadly cold to warm, its colour going from deep blue through pale blue to orange as it warms, and the
-// degrees in it); over both, the name of what is picked.
+// degrees in it); over both, the name of what is picked; and over its left end the buff bar (see buff-bar-view.ts).
 export function createHotbarView(container: HTMLElement, onSelect: (slot: number) => void): HotbarView {
   const caption = element('div', 'hotbar-caption')
   const healthFill = element('div', 'health-fill')
@@ -47,20 +51,22 @@ export function createHotbarView(container: HTMLElement, onSelect: (slot: number
     return { slot, key, icon, count }
   })
   const bar = element('div', 'hotbar', ...cells.map((cell) => cell.slot))
-  // The food slot, at the right end: what F eats. Grey while the player cannot eat yet, its colour coming back as the
-  // cooldown runs down, with a shade drawing back up over it.
-  const foodKey = element('span', 'slot-key')
-  const foodIcon = pixelImage('hotbar-icon')
-  const foodCount = element('span', 'slot-count')
-  const foodShade = element('span', 'food-shade')
-  const foodSlot = element('div', 'hotbar-slot food-slot', foodKey, foodIcon, foodShade, foodCount)
-  bar.append(element('div', 'hotbar-gap'), foodSlot)
-  // The health bar is the top edge of the hotbar's own panel, so the two read as one.
-  container.append(element('div', 'hotbar-wrap', caption, element('div', 'hotbar-panel', vitals, bar)))
+  // The potion slot, at the right end: what F drinks. While the player cannot take another potion yet, its picture greys
+  // out clockwise from the top as the cooldown runs down, as the buff bar's pictures do as they wear off; in full colour
+  // again (and its border gold) once they can.
+  const potionKey = element('span', 'slot-key')
+  const potionIcon = cooldownPicture('hotbar-icon')
+  const potionCount = element('span', 'slot-count')
+  const potionSlot = element('div', 'hotbar-slot potion-slot', potionKey, potionIcon.root, potionCount)
+  bar.append(element('div', 'hotbar-gap'), potionSlot)
+  const buffBar = createBuffBarView()
+  // The health bar is the top edge of the hotbar's own panel, so the two read as one; the buff bar sits over its left end.
+  container.append(element('div', 'hotbar-wrap', element('div', 'hotbar-over', buffBar.root, caption), element('div', 'hotbar-panel', vitals, bar)))
 
   let shown = ''
   return {
-    update({ slots, selected, keys, health, maxHealth, body, food, foodKey: eatKey, foodReady }) {
+    update({ slots, selected, keys, health, maxHealth, body, potion, potionKey: drinkKey, potionReady, buffs, now }) {
+      buffBar.update(buffs, now)
       // The body's warmth, from deadly cold (empty) to as warm as it gets (full).
       const low = DEADLY_COLD_AT - 5
       bodyFill.style.transform = `scaleX(${Math.max(0.02, Math.min(1, (body - low) / (BODY_MAX - low)))})`
@@ -68,17 +74,15 @@ export function createHotbarView(container: HTMLElement, onSelect: (slot: number
       if (!bodyFill.classList.contains(tone)) bodyFill.className = `body-fill ${tone}`
       const degrees = `${Math.round(body)}°`
       if (bodyText.textContent !== degrees) bodyText.textContent = degrees
-      const hasFood = isFilled(food)
-      foodSlot.classList.toggle('is-empty', !hasFood)
-      foodKey.textContent = eatKey
-      foodIcon.hidden = !hasFood
-      if (hasFood) showIcon(foodIcon, food.item)
-      foodSlot.dataset.tip = hasFood ? itemTip(food.item) : `Food slot: put food here to eat it with ${eatKey}`
-      foodCount.textContent = hasFood && food.count > 1 ? String(food.count) : ''
-      const ready = Math.max(0, Math.min(1, foodReady))
-      foodIcon.style.filter = `grayscale(${(1 - ready).toFixed(2)}) brightness(${(0.6 + 0.4 * ready).toFixed(2)})`
-      foodShade.style.transform = `scaleY(${(1 - ready).toFixed(3)})`
-      foodSlot.classList.toggle('is-ready', ready >= 1 && hasFood)
+      const hasPotion = isFilled(potion)
+      potionSlot.classList.toggle('is-empty', !hasPotion)
+      potionKey.textContent = drinkKey
+      const ready = Math.max(0, Math.min(1, potionReady))
+      if (hasPotion) potionIcon.show(potion.item, ready >= 1 ? 0 : ready)
+      else potionIcon.hide()
+      potionSlot.dataset.tip = hasPotion ? itemTip(potion.item) : `Potion slot: put a potion (a mushroom) here to drink it with ${drinkKey}`
+      potionCount.textContent = hasPotion && potion.count > 1 ? String(potion.count) : ''
+      potionSlot.classList.toggle('is-ready', ready >= 1 && hasPotion)
       healthFill.style.transform = `scaleX(${Math.max(0, Math.min(1, health / Math.max(1, maxHealth)))})`
       if (healthText.textContent !== `${health}`) healthText.textContent = `${health}`
       const key = `${selected}|${keys.join(',')}|${slots

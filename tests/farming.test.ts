@@ -66,7 +66,7 @@ function farm(code: string, items: Record<string, number> = {}, options: { anima
   return { room, client }
 }
 
-test('grass grows in clumps; pulled up by hand it sometimes gives a wheat seed, and cut with a knife it gives hay', () => {
+test('grass grows in clumps; pulled up by hand it sometimes gives a wheat seed, and cut with a knife it gives straw', () => {
   const { room, client } = farm('GRASS', {}, { animals: false })
   const tufts = entitiesOf(room, 'grass')
   assert.ok(tufts.length > 100, `there is grass (${tufts.length})`)
@@ -87,7 +87,7 @@ test('grass grows in clumps; pulled up by hand it sometimes gives a wheat seed, 
     run(room, [client], PUNCH_COOLDOWN_TICKS)
   }
   run(room, [client], 5)
-  assert.equal(countOf(client.player.inventory, itemId('hay')), 5)
+  assert.equal(countOf(client.player.inventory, itemId('straw')), 5)
   assert.deepEqual(differingChunks(room, client), [])
 })
 
@@ -131,14 +131,14 @@ test('a seed sown in farmland grows, and breaking it when grown gives the crop a
 })
 
 test('the chopping stump makes planks from logs with an axe, and keeps going while there are logs', () => {
-  const { room, client } = farm('STUMP', { stump: 1, axe: 1, log: 3, acorn: 2 })
+  const { room, client } = farm('STUMP', { stump: 1, axe: 1, 'oak-log': 3, acorn: 2 })
   client.command({ k: 'place', x: 2, y: 2, slot: 0 })
   run(room, [client], 5)
   const stump = room.world.entityAt(2, 2)!
   assert.equal(stump.kind, 'stump')
-  const planks = STATION_RECIPES.stump.find((recipe) => recipe.output === itemId('plank'))!
+  const planks = STATION_RECIPES.stump.find((recipe) => recipe.output === itemId('oak-plank'))!
   client.command({ k: 'work', id: stump.id, recipe: planks.index })
-  client.command({ k: 'put', id: stump.id, item: itemId('log'), max: 3 })
+  client.command({ k: 'put', id: stump.id, item: itemId('oak-log'), max: 3 })
   client.command({ k: 'put', id: stump.id, item: itemId('acorn'), max: 2 })
   client.command({ k: 'work', id: stump.id, recipe: planks.index })
   run(room, [client], 5)
@@ -152,7 +152,7 @@ test('the chopping stump makes planks from logs with an axe, and keeps going whi
     [
       [itemId('axe'), 1],
       [0, 0],
-      [itemId('plank'), 6],
+      [itemId('oak-plank'), 6],
       [0, 0],
       [0, 0],
       [0, 0],
@@ -160,9 +160,9 @@ test('the chopping stump makes planks from logs with an axe, and keeps going whi
   )
   assert.equal(done.active, 0, 'it stopped when the logs ran out')
   assert.deepEqual(differingChunks(room, client), [], 'the page worked them out the same')
-  client.command({ k: 'take', id: stump.id, item: itemId('plank'), max: 100 })
+  client.command({ k: 'take', id: stump.id, item: itemId('oak-plank'), max: 100 })
   run(room, [client], 5)
-  assert.equal(countOf(client.player.inventory, itemId('plank')), 6)
+  assert.equal(countOf(client.player.inventory, itemId('oak-plank')), 6)
 })
 
 test('animals cannot walk through fences, nor through a gate while nobody is at it', () => {
@@ -538,14 +538,14 @@ test('animals and players on top of each other are pushed apart', () => {
 })
 
 test('a station swaps in the tool its recipe needs: with a knife in the stump, picking planks puts the axe in and gives the knife back', () => {
-  const { room, client } = farm('SWAP', { stump: 1, knife: 1, axe: 1, log: 4 })
+  const { room, client } = farm('SWAP', { stump: 1, knife: 1, axe: 1, 'oak-log': 4 })
   client.command({ k: 'place', x: 2, y: 2, slot: 0 })
   run(room, [client], 5)
   const stump = room.world.entityAt(2, 2)!
   client.command({ k: 'put', id: stump.id, item: itemId('knife'), max: 1 })
-  client.command({ k: 'put', id: stump.id, item: itemId('log'), max: 2 })
+  client.command({ k: 'put', id: stump.id, item: itemId('oak-log'), max: 2 })
   run(room, [client], 3)
-  const planks = STATION_RECIPES.stump.find((recipe) => recipe.output === itemId('plank'))!
+  const planks = STATION_RECIPES.stump.find((recipe) => recipe.output === itemId('oak-plank'))!
   client.command({ k: 'work', id: stump.id, recipe: planks.index })
   run(room, [client], 3)
   assert.equal(client.results.at(-1)?.ok, true)
@@ -553,7 +553,7 @@ test('a station swaps in the tool its recipe needs: with a knife in the stump, p
   assert.equal(inv.slots[STATION_LAYOUT.stump.tool].item, itemId('axe'), 'the axe in its tool slot')
   assert.equal(countOf(client.player.inventory, itemId('knife')), 1, 'the knife back with the player')
   run(room, [client], planks.ticks + 5)
-  assert.ok(inv.slots[2].item === itemId('plank') || (room.world.entity(stump.id) as typeof stump & { inv: typeof inv }).inv.slots[2].item === itemId('plank'), 'planks, not a spear')
+  assert.ok(inv.slots[2].item === itemId('oak-plank') || (room.world.entity(stump.id) as typeof stump & { inv: typeof inv }).inv.slots[2].item === itemId('oak-plank'), 'planks, not a spear')
   // The workbench, campfire and club come from the stump; the workbench, campfire and sleeping bag are not made by hand.
   for (const key of ['workbench', 'campfire', 'club']) assert.ok(STATION_RECIPES.stump.some((recipe) => recipe.output === itemId(key)), `${key} at the stump`)
   for (const key of ['workbench', 'campfire', 'sleeping-bag']) assert.ok(!RECIPES.some((recipe) => recipe.output === itemId(key)), `${key} not by hand`)

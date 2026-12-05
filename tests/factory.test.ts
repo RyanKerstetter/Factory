@@ -146,7 +146,7 @@ test('a snapshot loaded into another world hashes the same', () => {
     createEntity(1, 'belt', 3, 3, NORTH, 0),
     createEntity(2, 'chest', 3, 2, EAST, 0),
   ])
-  insertIntoLane((world.entity(1) as BeltEntity).lane, itemId('log'), 0, 0)
+  insertIntoLane((world.entity(1) as BeltEntity).lane, itemId('oak-log'), 0, 0)
   tick(world, 5)
   const chunk = chunkOfTile(3, 3)
   const copy = new FactoryWorld()

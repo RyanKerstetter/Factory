@@ -9,6 +9,22 @@ const MAX_AHEAD = 6
 type Sample = { tick: number; x: number; y: number }
 export type RemotePosition = { id: number; x: number; y: number; dx: number; dy: number }
 
+// The two samples (oldest first) a tick falls between, and how far it is from the one to the other, 0 to 1: before the
+// first, the first; past the last, the last.
+export function bracket<S extends { tick: number }>(list: readonly S[], tick: number): { before: S; after: S; t: number } {
+  let before = list[0]
+  let after = list[list.length - 1]
+  for (let i = 0; i < list.length; i++) {
+    if (list[i].tick <= tick) before = list[i]
+    if (list[i].tick >= tick) {
+      after = list[i]
+      break
+    }
+  }
+  const span = after.tick - before.tick
+  return { before, after, t: span > 0 ? Math.min(1, Math.max(0, (tick - before.tick) / span)) : 1 }
+}
+
 export class RemotePlayers {
   private readonly samples = new Map<number, Sample[]>()
   // The positions last worked out, and for which tick: asked for again and again in a frame, they are worked out once.
@@ -35,17 +51,7 @@ export class RemotePlayers {
     const found: RemotePosition[] = []
     for (const [id, list] of this.samples) {
       if (list.length === 0) continue
-      let before = list[0]
-      let after = list[list.length - 1]
-      for (let i = 0; i < list.length; i++) {
-        if (list[i].tick <= tick) before = list[i]
-        if (list[i].tick >= tick) {
-          after = list[i]
-          break
-        }
-      }
-      const span = after.tick - before.tick
-      const t = span > 0 ? Math.min(1, Math.max(0, (tick - before.tick) / span)) : 1
+      const { before, after, t } = bracket(list, tick)
       // Which way it is going, from the two positions it is drawn between (0, 0 when it stands still).
       found.push({ id, x: before.x + (after.x - before.x) * t, y: before.y + (after.y - before.y) * t, dx: after.x - before.x, dy: after.y - before.y })
     }

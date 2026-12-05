@@ -7,12 +7,13 @@ import {
   STATION_LAYOUT,
   animalDef,
   createEntity,
-  EAT_COOLDOWN_TICKS,
-  FOOD_SLOT,
+  fitsSlot,
   itemId,
   KEY_DOWN,
   NO_ITEM,
   playerInventory,
+  POTION_COOLDOWN_TICKS,
+  POTION_SLOT,
   stackLimit,
   STATION_RECIPES,
   SUB,
@@ -140,30 +141,32 @@ test('pressing Craft while the workbench makes something else does not stop it',
   assert.equal((room.world.entity(bench.id) as typeof bench).recipe, first + 1, 'still on the first')
 })
 
-test('the food slot takes only food, fills with more of what it holds, and is eaten from on a cooldown', () => {
+test('the potion slot takes only potions, fills with more of what it holds, and is drunk from on a cooldown', () => {
   const inventory = playerInventory()
-  assert.equal(inventory.slots[FOOD_SLOT].only, 'food')
-  inventory.slots[FOOD_SLOT] = { ...inventory.slots[FOOD_SLOT], item: itemId('cooked-meat'), count: 1 }
-  addItems(inventory, itemId('cooked-meat'), 3)
-  assert.equal(inventory.slots[FOOD_SLOT].count, 4, 'more steak goes onto it')
-  addItems(inventory, itemId('berries'), 3)
-  assert.equal(inventory.slots[FOOD_SLOT].count, 4, 'other food does not')
+  assert.equal(inventory.slots[POTION_SLOT].only, 'potion')
+  assert.ok(!fitsSlot(inventory.slots[POTION_SLOT], itemId('cooked-meat')), 'food that is not a potion does not go in')
+  assert.ok(!fitsSlot(inventory.slots[POTION_SLOT], itemId('poisonous-mushroom')), 'nor a poisonous mushroom')
+  assert.ok(!fitsSlot(inventory.slots[POTION_SLOT], itemId('truesight-flesh')), 'nor a truesight flesh')
+  inventory.slots[POTION_SLOT] = { ...inventory.slots[POTION_SLOT], item: itemId('mushroom'), count: 1 }
+  addItems(inventory, itemId('mushroom'), 3)
+  assert.equal(inventory.slots[POTION_SLOT].count, 4, 'more mushrooms go onto it')
   const { room, client } = arena('FOOD')
-  client.player.inventory.slots[FOOD_SLOT] = { ...client.player.inventory.slots[FOOD_SLOT], item: itemId('cooked-chicken'), count: 3 }
+  client.player.inventory.slots[POTION_SLOT] = { ...client.player.inventory.slots[POTION_SLOT], item: itemId('mushroom'), count: 3 }
   client.player.health = 4
-  client.command({ k: 'eat', slot: FOOD_SLOT })
+  client.command({ k: 'eat', slot: POTION_SLOT })
   run(room, [client], 3)
-  client.command({ k: 'eat', slot: FOOD_SLOT })
+  client.command({ k: 'eat', slot: POTION_SLOT })
   run(room, [client], 3)
-  assert.equal(client.player.inventory.slots[FOOD_SLOT].count, 2, 'once, then the cooldown')
-  run(room, [client], EAT_COOLDOWN_TICKS)
-  client.command({ k: 'eat', slot: FOOD_SLOT })
+  assert.equal(client.player.inventory.slots[POTION_SLOT].count, 2, 'once, then the cooldown')
+  assert.equal(client.results.at(-1)?.why, 'eatTooSoon')
+  run(room, [client], POTION_COOLDOWN_TICKS)
+  client.command({ k: 'eat', slot: POTION_SLOT })
   run(room, [client], 3)
-  assert.equal(client.player.inventory.slots[FOOD_SLOT].count, 1)
+  assert.equal(client.player.inventory.slots[POTION_SLOT].count, 1)
 })
 
 test('holding something that is not a weapon or a tool, the attack is a punch, as with nothing in hand', () => {
-  const { room, client } = arena('NOFIST', { log: 5 })
+  const { room, client } = arena('NOFIST', { 'oak-log': 5 })
   const deer = room.animals!.spawn(animalDef('deer'), client.player.position.x + SUB / 2, client.player.position.y)
   const hp = deer.hp
   client.command({ k: 'attack', slot: 0, x: deer.x, y: deer.y })
@@ -197,7 +200,7 @@ test('a chest sorts, tops up the stacks it has (and no more), and takes a name',
   run(room, [client], 5)
   const chest = createEntity(600, 'chest', 1, 0, 0, NO_ITEM) as Entity & { kind: 'chest' }
   chest.inv.slots[3] = { item: itemId('stone'), count: 4 }
-  chest.inv.slots[0] = { item: itemId('log'), count: 5 }
+  chest.inv.slots[0] = { item: itemId('oak-log'), count: 5 }
   chest.inv.slots[7] = { item: itemId('stone'), count: 3 }
   room.world.addEntity(chest)
   const at = (): Entity & { kind: 'chest' } => room.world.entity(chest.id) as Entity & { kind: 'chest' }
@@ -208,13 +211,13 @@ test('a chest sorts, tops up the stacks it has (and no more), and takes a name',
   assert.ok(sorted[0].item < sorted[1].item, 'in item order')
   // Top up: 50 logs in the inventory (not the hotbar) and some sticks; the log stack fills to a full stack, no further,
   // and the sticks stay.
-  client.player.inventory.slots[12] = { ...client.player.inventory.slots[12], item: itemId('log'), count: 50 }
+  client.player.inventory.slots[12] = { ...client.player.inventory.slots[12], item: itemId('oak-log'), count: 50 }
   client.player.inventory.slots[13] = { ...client.player.inventory.slots[13], item: itemId('stick'), count: 9 }
   client.command({ k: 'chest', id: chest.id, action: 'stash' })
   run(room, [client], 3)
-  const logs = at().inv.slots.filter((slot) => slot.item === itemId('log'))
+  const logs = at().inv.slots.filter((slot) => slot.item === itemId('oak-log'))
   assert.equal(logs.length, 1, 'no new stack')
-  assert.equal(logs[0].count, Math.min(50 + 5, stackLimit(itemId('log'), at().inv.stack)))
+  assert.equal(logs[0].count, Math.min(50 + 5, stackLimit(itemId('oak-log'), at().inv.stack)))
   assert.equal(client.player.inventory.slots[13].count, 9, 'nothing it did not have')
   client.command({ k: 'rename', id: chest.id, name: '  Wood  store ' })
   run(room, [client], 3)
@@ -223,8 +226,8 @@ test('a chest sorts, tops up the stacks it has (and no more), and takes a name',
 
 test('the stump makes a spear with a knife, and planks need an axe in the workbench too', () => {
   const stumpSpear = STATION_RECIPES.stump.find((recipe) => recipe.output === itemId('wood-spear'))
-  assert.ok(stumpSpear && stumpSpear.tool === 'knife' && stumpSpear.inputs[0][0] === itemId('log'))
-  const planks = STATION_RECIPES.workbench.find((recipe) => recipe.output === itemId('plank'))
+  assert.ok(stumpSpear && stumpSpear.tool === 'knife' && stumpSpear.inputs[0][0] === itemId('oak-log'))
+  const planks = STATION_RECIPES.workbench.find((recipe) => recipe.output === itemId('oak-plank'))
   assert.equal(planks?.tool, 'axe')
 })
 

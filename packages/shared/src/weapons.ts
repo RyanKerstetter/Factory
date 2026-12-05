@@ -1,12 +1,12 @@
 import weaponsData from '../../../data/weapons.json' with { type: 'json' }
 import { BUILDINGS, type BuildingKind } from './buildings.ts'
 import { SUB, TPS } from './constants.ts'
-import { failIn, fieldsOf, numberField, onlyFields, secondsField, speedField, tilesField, type Fail, type Fields } from './data-check.ts'
+import { failIn, fieldsOf, numberField, onlyFields, secondsField, speedField, ticksField, tilesField, type Fail, type Fields } from './data-check.ts'
 import { floorDiv, tileMiddle } from './geometry.ts'
 import { dungeonBlocks } from './dungeon.ts'
 import { isHittable, type Entity } from './sim/entity.ts'
 import type { FactoryWorld } from './sim/factory-world.ts'
-import type { PlayerPosition } from './movement.ts'
+import { PUSH_MAX, type PlayerPosition } from './movement.ts'
 import type { Inventory } from './inventory.ts'
 import { getItem, itemByKey, itemFromKey, NO_ITEM, type ItemId, type ToolKind } from './items.ts'
 
@@ -17,7 +17,11 @@ import { getItem, itemByKey, itemFromKey, NO_ITEM, type ItemId, type ToolKind } 
 // is for using things).
 //
 // - `damage`: what the attack does to a creature, before the creature's armour (see `damageAfterArmor`). Every hit
-//   also knocks the creature back a little and stuns it for a moment (see the server's combat.ts).
+//   also knocks the creature back (its `knockback`) and stuns it for a moment (see the server's combat.ts).
+// - `knockback`: how far (tiles) a hit knocks a creature (or another player) back: HIT_KNOCKBACK if not given (a shot's
+//   or a cast's, SHOT_KNOCKBACK). A creature in the middle of its own attack is not knocked back (see the server's
+//   monsters.ts). Swinging again and again at one that walks up to hit, it is knocked back at least as far as it can
+//   walk (and the player lunge) before the next swing, so it is kept away.
 // - `harvest`: what it does to a plant, a rock or something put down: an axe to trees and what was put down, a pickaxe
 //   to rocks, anything to a bush (see `resourceDamage`).
 // - `range`, `arc`: how far and how wide the attack reaches. A jab or a thrust is narrow and straight; a swing wide.
@@ -26,7 +30,10 @@ import { getItem, itemByKey, itemFromKey, NO_ITEM, type ItemId, type ToolKind } 
 //   A "strike" is a small circle instead, `radius` across, `range` ahead (a pickaxe's point coming down).
 // - `cooldown`: how long after it before the next attack (with anything: every weapon shares it).
 // - `windup`: how long (seconds) between the button and the attack: a melee attack lands, a shot or a cast flies
-//   (the bow drawn, the sling whirled once round, the staff raised), that long after it.
+//   (the bow drawn, the sling whirled once round, the staff raised), that long after it. The player stands still through
+//   it, and is free to move again the moment the attack comes out.
+// - `swing`: how long (seconds) the swing takes to finish once the attack has come out (the arm sweeping on, a hammer
+//   brought down and held, a bow let go): only drawn. SWING_SECONDS if not given (an oar's stroke, ROW_SECONDS).
 // - `lunge`: how far (tiles) a melee attack steps the player forward as it is made (0, or left out: they stand), over
 //   LUNGE_TICKS, so walking backwards and swinging is cut short.
 // - `basic`: "jab", "swing", "thrust" or "strike" (melee), "row" (an oar: a stroke pulled in towards the player from
@@ -47,12 +54,21 @@ import { getItem, itemByKey, itemFromKey, NO_ITEM, type ItemId, type ToolKind } 
 //   - "throw": the weapon itself flies `range` tiles at `speed`, and sticks in the ground where it comes down, to be
 //     knocked loose and picked up again (a spear);
 //   - "shot": the ammo flies at `speed` instead (the bow, the sling: drawn while held, so its `windup` is usually 0),
-//     at most `range` tiles (the weapon's own if not given).
+//     at most `range` tiles (the weapon's own if not given); with `pierce` (the crossbow), through every creature (and
+//     player) on its way, hurting each once, rather than stopping in the first;
 //   - "blast" (a staff): its `projectile` (an icicle) comes down from high above on the spot aimed at (at most `range`
-//     tiles away), `delay` seconds later, hurting every creature within `radius` tiles of it.
+//     tiles away), `delay` seconds later, hurting every creature within `radius` tiles of it;
+//   - "rush" (the bronze sword): the player dashes to the spot aimed at (at most `range` tiles away) over DASH_TICKS,
+//     through whatever is in the way, and where they stop, swipes all round, hitting everything within `radius`;
+//   - "leap" (the bronze hammer): the player launches up into the air and comes down on the spot aimed at (at most
+//     `range` tiles away) `air` seconds later, hitting everything within `radius` of where they land, and knocking each
+//     `knockback` tiles away (much further than a hit does).
 //   `damage` is what it does, `cooldown` how long after it before the next attack, `windup` how long after the
-//   button is let go it lands (or flies), and (a spin, a strike, a slam) `lunge` how far it steps the player forward.
-//   A dash runs the player its `range` instead.
+//   button is let go it lands (or flies), `knockback` how far its hits knock what they hurt back (as a basic attack's),
+//   `swing` how long its swing takes to finish once it has come out (a slam's, a strike's or a leap's coming down
+//   SLAM_SECONDS, a dash's follow-through half SWING_SECONDS, anything else's SWING_SECONDS, if not given; a spin's
+//   turns take what they take), and (a spin, a strike, a slam) `lunge` how far it steps the player forward. A dash runs
+//   the player its `range` instead; a rush, a dash and a leap leave the player unhurt by anything on the way.
 export type BasicStyle = 'jab' | 'swing' | 'thrust' | 'strike' | 'shot' | 'row' | 'cast'
 
 // What an attack covers, in units, from where the attacker stands, aimed along `facing`: everything within `range` and
@@ -63,12 +79,20 @@ export type AttackArea =
   | { kind: 'band'; length: number; width: number }
   | { kind: 'circle'; distance: number; radius: number }
 
-export type ChargedKind = 'spin' | 'strike' | 'dash' | 'slam' | 'throw' | 'shot' | 'blast'
+export type ChargedKind = 'spin' | 'strike' | 'dash' | 'slam' | 'throw' | 'shot' | 'blast' | 'rush' | 'leap'
 export type ChargedAttack = {
   kind: ChargedKind
   damage: number
-  // A melee one's reach.
+  // A melee one's reach (a rush's or a leap's: all round where the player stops).
   area?: AttackArea
+  // A shot that goes through what it hits (see `pierce`).
+  pierce?: boolean
+  // A leap's: how long the player is in the air (ticks).
+  air?: number
+  // How far its hits knock what they hurt back (units), and how long its swing takes to finish once it has come out
+  // (milliseconds, only drawn).
+  knockback: number
+  swingMs: number
   // How many times it hits (a spin's turns), SPIN_TICKS apart.
   hits: number
   // A throw's or a shot's: how fast it flies (units a tick), and how far at most (units).
@@ -89,6 +113,15 @@ export type ChargedAttack = {
 // How long the attack button has to be held for a charged attack that does not say (its `charge`), in ticks (half a
 // second).
 export const CHARGE_TICKS = 15
+// How far a hit knocks what it hurts back, if its weapon does not say (units): a melee attack's, and a shot's or a
+// cast's.
+export const HIT_KNOCKBACK = Math.round(0.45 * SUB)
+export const SHOT_KNOCKBACK = Math.round(0.3 * SUB)
+// How long a swing takes to finish once it has come out, if its weapon does not say (seconds): most attacks'; a slam's,
+// a big strike's or a leap's coming down, slower and heavier; and an oar's stroke.
+export const SWING_SECONDS = 0.28
+export const SLAM_SECONDS = 0.42
+export const ROW_SECONDS = 0.45
 // How long each turn of a spin takes, in ticks.
 export const SPIN_TICKS = 8
 // A melee attack steps the player forward its `lunge` over LUNGE_TICKS (so walking backwards and swinging is cut
@@ -118,21 +151,28 @@ export type Weapon = {
   windup: number
   speed: number
   lunge: number
+  // How far its hits knock what they hurt back (units), and how long its swing takes to finish once it has come out
+  // (milliseconds, only drawn).
+  knockback: number
+  swingMs: number
   // What it does held down and let go, if anything.
   charged?: ChargedAttack
 }
 
 const BASICS: readonly BasicStyle[] = ['jab', 'swing', 'thrust', 'strike', 'shot', 'row', 'cast']
-const WEAPON_FIELDS = ['name', 'damage', 'harvest', 'range', 'arc', 'width', 'radius', 'cooldown', 'basic', 'ammo', 'projectile', 'windup', 'speed', 'charged', 'lunge']
-// The fields of each kind of charged attack, besides `kind`.
+const WEAPON_FIELDS = ['name', 'damage', 'harvest', 'range', 'arc', 'width', 'radius', 'cooldown', 'basic', 'ammo', 'projectile', 'windup', 'swing', 'knockback', 'speed', 'charged', 'lunge']
+// The fields of each kind of charged attack, besides `kind` (and `charge`, `knockback` and, but for a spin,
+// `swing`, which any can have).
 const CHARGED_FIELDS: Readonly<Record<ChargedKind, readonly string[]>> = {
   spin: ['damage', 'spins', 'cooldown', 'windup', 'lunge'],
   strike: ['damage', 'range', 'radius', 'cooldown', 'windup', 'lunge'],
   dash: ['damage', 'range', 'width', 'cooldown', 'windup'],
   slam: ['damage', 'range', 'width', 'cooldown', 'windup', 'lunge'],
   throw: ['damage', 'speed', 'range', 'cooldown', 'windup'],
-  shot: ['damage', 'speed', 'range', 'cooldown', 'windup'],
+  shot: ['damage', 'speed', 'range', 'pierce', 'cooldown', 'windup'],
   blast: ['projectile', 'damage', 'range', 'radius', 'delay', 'cooldown', 'windup'],
+  rush: ['damage', 'range', 'radius', 'cooldown', 'windup'],
+  leap: ['damage', 'range', 'radius', 'air', 'cooldown', 'windup'],
 }
 
 export const WEAPONS: ReadonlyMap<string, Weapon> = parseWeapons(weaponsData)
@@ -155,9 +195,11 @@ function parseWeapons(data: unknown): Map<string, Weapon> {
     if (basic === 'strike' && !(typeof raw.radius === 'number' && raw.radius > 0)) fail('a "strike" weapon needs a "radius"')
     const range = tilesField(raw, 'range', fail, 0)
     const charged = raw.charged === undefined ? undefined : chargedOf(fieldsOf(raw.charged, '"charged"', fail), range, basic, fail)
+    const item = itemByKey(key)
     weapons.set(key, {
       key,
-      name: typeof raw.name === 'string' ? raw.name : getItem(itemByKey(key)!.id).name,
+      // Bare hands are no item, so they need a name of their own.
+      name: typeof raw.name === 'string' ? raw.name : item ? item.name : fail('"name" must be given: it is no item'),
       damage: numberField(raw, 'damage', fail),
       harvest: numberField(raw, 'harvest', fail),
       range,
@@ -168,9 +210,11 @@ function parseWeapons(data: unknown): Map<string, Weapon> {
       basic,
       ...(ammo !== undefined ? { ammo } : {}),
       ...(projectile !== undefined ? { projectile } : {}),
-      windup: Math.round(numberField(raw, 'windup', fail, 0, 0) * TPS),
-      speed: Math.round((numberField(raw, 'speed', fail, 0, 0) * SUB) / TPS),
+      windup: ticksField(raw, 'windup', fail, 0),
+      speed: speedField(raw, 'speed', fail, 0),
       lunge: tilesField(raw, 'lunge', fail, 0),
+      knockback: raw.knockback === undefined ? (basic === 'shot' || basic === 'cast' ? SHOT_KNOCKBACK : HIT_KNOCKBACK) : tilesField(raw, 'knockback', fail),
+      swingMs: Math.round(numberField(raw, 'swing', fail, 0, basic === 'row' ? ROW_SECONDS : SWING_SECONDS) * 1000),
       ...(charged ? { charged } : {}),
     })
   }
@@ -182,16 +226,20 @@ function parseWeapons(data: unknown): Map<string, Weapon> {
 function chargedOf(raw: Fields, range: number, basic: BasicStyle, fail: Fail): ChargedAttack {
   const kind = raw.kind as ChargedKind
   if (!Object.hasOwn(CHARGED_FIELDS, kind)) fail(`"charged.kind" must be one of ${Object.keys(CHARGED_FIELDS).join(', ')}`)
-  onlyFields(raw, ['kind', 'charge', ...CHARGED_FIELDS[kind]], fail, '"charged": ')
+  onlyFields(raw, ['kind', 'charge', 'knockback', ...(kind === 'spin' ? [] : ['swing']), ...CHARGED_FIELDS[kind]], fail, '"charged": ')
   if ((kind === 'shot') !== (basic === 'shot')) fail('a "shot" weapon charges a "shot", and only it does')
   const tiles = (field: string): number => tilesField(raw, field, fail)
+  const flies = kind === 'throw' || kind === 'shot' || kind === 'blast'
+  const swing = kind === 'slam' || kind === 'strike' || kind === 'leap' ? SLAM_SECONDS : kind === 'dash' ? SWING_SECONDS / 2 : SWING_SECONDS
   const base = {
     kind,
     damage: numberField(raw, 'damage', fail, 1),
     cooldown: secondsField(raw, 'cooldown', fail),
     charge: secondsField(raw, 'charge', fail, CHARGE_TICKS / TPS),
-    windup: Math.round(numberField(raw, 'windup', fail, 0, 0) * TPS),
+    windup: ticksField(raw, 'windup', fail, 0),
     lunge: raw.lunge === undefined ? 0 : tiles('lunge'),
+    knockback: raw.knockback === undefined ? (flies ? SHOT_KNOCKBACK : HIT_KNOCKBACK) : tiles('knockback'),
+    swingMs: Math.round(numberField(raw, 'swing', fail, 0, swing) * 1000),
     hits: 1,
     speed: 0,
     range: 0,
@@ -208,7 +256,18 @@ function chargedOf(raw: Fields, range: number, basic: BasicStyle, fail: Fail): C
     case 'throw':
       return { ...base, speed: speed(), range: tiles('range') }
     case 'shot':
-      return { ...base, speed: speed(), range: raw.range === undefined ? range : tiles('range') }
+      if (raw.pierce !== undefined && typeof raw.pierce !== 'boolean') fail('"pierce" must be true or false')
+      return { ...base, speed: speed(), range: raw.range === undefined ? range : tiles('range'), ...(raw.pierce === true ? { pierce: true } : {}) }
+    case 'rush':
+      // All round where the player stops (a circle about them: `distance` 0).
+      return { ...base, range: tiles('range'), area: { kind: 'circle', distance: 0, radius: tiles('radius') } }
+    case 'leap':
+      return {
+        ...base,
+        range: tiles('range'),
+        area: { kind: 'circle', distance: 0, radius: tiles('radius') },
+        air: secondsField(raw, 'air', fail),
+      }
     case 'blast':
       return {
         ...base,
@@ -245,14 +304,33 @@ export function inArea(area: AttackArea, origin: { x: number; y: number }, facin
 }
 
 // How a player steps as they attack: its `lunge` (a dash: its range), in units, over how many ticks; nothing for an
-// attack with no lunge, which they make standing.
-export function lungeOf(weapon: Weapon, charged: boolean): { distance: number; ticks: number } | undefined {
+// attack with no lunge, which they make standing. A rush or a leap goes to the spot aimed at, `aim` units away, but no
+// further than its range (a rush over DASH_TICKS, a leap over its time in the air).
+export function lungeOf(weapon: Weapon, charged: boolean, aim = Number.POSITIVE_INFINITY): { distance: number; ticks: number } | undefined {
   if (charged && weapon.charged) {
     const attack = weapon.charged
     if (attack.kind === 'dash') return { distance: attack.area?.kind === 'band' ? attack.area.length : 0, ticks: DASH_TICKS }
+    if (attack.kind === 'rush' || attack.kind === 'leap') return { distance: Math.round(Math.max(0, Math.min(attack.range, aim))), ticks: travelTicks(attack) }
     return attack.lunge > 0 ? { distance: attack.lunge, ticks: LUNGE_TICKS } : undefined
   }
   return weapon.lunge > 0 ? { distance: weapon.lunge, ticks: LUNGE_TICKS } : undefined
+}
+
+// How long a rush or a leap takes the player to get where it goes, in ticks (0 for any other attack): the hit all round
+// comes once they are there. However near the spot aimed at, it takes as long (a rush DASH_TICKS, a leap its time in the
+// air), and never so little that its whole range would be a step longer than a tick's push can be (PUSH_MAX): so the
+// pages that see someone else's (who know only which way it went) know when it lands.
+export function travelTicks(attack: ChargedAttack): number {
+  if (attack.kind !== 'rush' && attack.kind !== 'leap') return 0
+  return Math.max(attack.kind === 'rush' ? DASH_TICKS : (attack.air ?? DASH_TICKS), Math.ceil(attack.range / PUSH_MAX))
+}
+
+// How many ticks an attack keeps its player from the next (basic, or charged): its windup, the time a rush or a leap
+// takes to get there (travelTicks), and its cooldown. The server holds the player to it, and the page waits as long, so
+// it never shows an attack the server would refuse as too soon.
+export function attackTicks(weapon: Weapon, charged: boolean): number {
+  const attack = charged ? weapon.charged : undefined
+  return attack ? attack.windup + travelTicks(attack) + attack.cooldown : weapon.windup + weapon.cooldown
 }
 
 // How many ticks something shot or thrown flies before it comes down: as long as it takes to go `range` units at
@@ -279,7 +357,8 @@ export function weaponIn(inventory: Inventory, slot: number): Weapon {
 // What an attack with a weapon does to a plant, a rock or a building: a tree only gives way to an axe and a rock to a
 // pickaxe, and what a player put down only to an axe, each by the weapon's `harvest` (0: it cannot be broken that way;
 // a tree hit with anything else gives up sticks, or bark to a knife). A bush takes any weapon's; grass, saplings and
-// sprouts come up at a touch.
+// sprouts come up at a touch. The sandstone walls between the pyramid's rooms only give way to a bronze pickaxe, a hit
+// at a time (their hits in data/buildings.json are how many it takes). A palm tree only to a bronze axe.
 export function resourceDamage(kind: BuildingKind, weapon: Weapon, tool: ToolKind | undefined): number {
   switch (kind) {
     case 'tree':
@@ -295,9 +374,16 @@ export function resourceDamage(kind: BuildingKind, weapon: Weapon, tool: ToolKin
     case 'skeleton-camp':
     case 'goblin-camp':
       return tool === 'axe' ? weapon.harvest : 0
-    // A stone floor, put down by a player, comes up only to a pickaxe.
+    // A stone floor, put down by a player, comes up only to a pickaxe; a stone or a brick wall comes down only to one.
     case 'stone-floor':
+    case 'stone-wall':
+    case 'brick-wall':
       return tool === 'pickaxe' ? weapon.harvest : 0
+    case 'sandstone-wall':
+      return weapon.key === 'bronze-pickaxe' ? 1 : 0
+    // A palm tree only comes down to a bronze axe.
+    case 'palm-tree':
+      return weapon.key === 'bronze-axe' ? weapon.harvest : 0
     case 'bush':
     case 'sand':
     case 'cactus':

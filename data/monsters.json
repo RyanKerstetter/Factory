@@ -61,7 +61,7 @@
       "blizzard": { "radius": 5.5, "duration": 4, "every": 0.5, "damage": 8 },
       "wisps": { "perPlayer": 4, "over": 6, "clear": 5, "apart": 1.5 },
       "icicles": { "warning": 0.75, "radius": 0.9, "damage": 40, "extra": 4, "spread": 2 },
-      "shards": { "count": 8, "arc": 70, "speed": 10, "duration": 2, "damage": 25 },
+      "shards": { "count": 7, "arc": 70, "speed": 10, "duration": 2, "damage": 25 },
       "summon": { "chance": 0.25, "afterCasts": 10, "base": 3, "perExtraPlayer": 2 }
     },
     "drops": [
@@ -131,7 +131,7 @@
   "mummy": {
     "id": 8,
     "name": "Mummy",
-    "hp": 120,
+    "hp": 160,
     "armor": 26,
     "speed": 3.2,
     "size": 1.0,
@@ -140,24 +140,50 @@
     "aggroRadius": 6,
     "leash": 30,
     "attack": {
-      "kind": "melee", "reach": 0.3, "windup": 0, "damage": 52, "cooldown": 1.5, "knockback": 0.8,
+      "kind": "melee", "reach": 0.5, "windup": 0, "damage": 52, "cooldown": 1.5, "knockback": 0.8,
       "slam": { "windup": 0.7, "ahead": 1.3, "radius": 1.5, "damage": 55, "knockback": 1.2, "cooldown": 6 }
     },
-    "drops": []
+    "drops": [{ "item": "mummy-bandages", "min": 1, "max": 2 }]
   },
   "dust-elemental": {
     "id": 12,
     "name": "Dust elemental",
-    "hp": 50,
-    "armor": 20,
+    "hp": 100,
+    "armor": 24,
     "speed": 3,
     "size": 1.0,
     "halfSize": 0.3,
     "unclump": 3,
     "aggroRadius": 7,
     "leash": 30,
-    "attack": { "kind": "twister", "range": 8, "aim": 0.7, "lead": 0.1, "cooldown": 1.7, "speed": 11, "damage": 49, "width": 0.8, "linger": 3, "item": "twister" },
-    "drops": []
+    "attack": { "kind": "twister", "range": 8, "aim": 0.7, "lead": 0.1, "cooldown": 1.4, "speed": 11, "damage": 49, "width": 0.8, "past": 1.5, "linger": 6, "item": "twister" },
+    "drops": [{ "item": "essence", "min": 1, "max": 2 }]
+  },
+  "golem": {
+    "id": 13,
+    "name": "Golem",
+    "hp": 2000,
+    "armor": 38,
+    "speed": 2.6,
+    "size": 2.2,
+    "halfSize": 0.7,
+    "unclump": 0,
+    "aggroRadius": 0,
+    "leash": 0,
+    "boss": true,
+    "attack": {
+      "kind": "golem",
+      "closeRange": 3,
+      "firstAttack": 1.5,
+      "cooldown": 1.3,
+      "afterLeap": 0.4,
+      "stomp": { "windup": 0.3, "radius": 2.6, "damage": 40, "knockback": 1.6 },
+      "swing": { "windup": 0.7, "between": 0.45, "lunge": 1, "reach": 1.5, "radius": 1.3, "damage": 35, "knockback": 1.2 },
+      "launch": { "windup": 0.8, "count": 3, "between": 0.5, "miss": 10, "speed": 16, "range": 14, "width": 0.9, "damage": 35, "item": "boulder" },
+      "leap": { "windup": 0.7, "air": 0.8, "lead": 0, "range": 12, "radius": 2.6, "damage": 50, "knockback": 1.8 },
+      "rockfall": { "first": 12, "every": 22, "faster": 2, "fastest": 10, "windup": 0.6, "waves": 4, "between": 1.4, "rocks": 45, "warning": 1.1, "radius": 0.9, "damage": 30, "item": "falling-rock" }
+    },
+    "drops": [{ "item": "golem-core", "min": 1, "max": 1 }]
   },
   "bee": {
     "id": 6,

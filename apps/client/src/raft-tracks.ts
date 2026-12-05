@@ -1,4 +1,5 @@
 import type { RaftPose } from '../../../packages/shared/src/index.ts'
+import { bracket } from './remote-players.ts'
 
 // The rafts near the player (see rafts.ts), drawn like the other players: a little in the past, between two poses the
 // server sent, so they glide and turn smoothly whatever the network does.
@@ -36,17 +37,7 @@ export class RaftTracks {
   poseAt(id: number, tick: number): RaftPose | undefined {
     const list = this.samples.get(id)
     if (!list || list.length === 0) return undefined
-    let before = list[0]
-    let after = list[list.length - 1]
-    for (let i = 0; i < list.length; i++) {
-      if (list[i].tick <= tick) before = list[i]
-      if (list[i].tick >= tick) {
-        after = list[i]
-        break
-      }
-    }
-    const span = after.tick - before.tick
-    const t = span > 0 ? Math.min(1, Math.max(0, (tick - before.tick) / span)) : 1
+    const { before, after, t } = bracket(list, tick)
     return {
       x: before.pose.x + (after.pose.x - before.pose.x) * t,
       y: before.pose.y + (after.pose.y - before.pose.y) * t,

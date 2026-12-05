@@ -1,7 +1,7 @@
 import animalsData from '../../../data/animals.json' with { type: 'json' }
 import { LEAD_LENGTH, ROPE_FRICTION, ROPE_MAX_SPEED, ROPE_MIN_MASS, ROPE_PULL, SUB, TPS } from './constants.ts'
-import { failIn, fieldsOf, numberField, onlyFields, secondsField, speedField, textField, tilesField, wholeField, type Fail, type Fields } from './data-check.ts'
-import { ITEMS, itemFromKey, type ItemId } from './items.ts'
+import { failIn, fieldsOf, numberField, onlyFields, rangeFields, secondsField, speedField, textField, ticksField, tilesField, wholeField, type Fail, type Fields } from './data-check.ts'
+import { ITEMS, itemFromKey, type EffectKind, type ItemId } from './items.ts'
 
 // The animals, from data/animals.json. Animals are not part of the factory's simulation: they wander across chunk
 // edges, so the server runs them (apps/server/src/animals.ts) and sends where they are with the players, and what
@@ -168,8 +168,7 @@ function parseAnimals(data: unknown): AnimalDef[] {
       return {
         item: itemFromKey(drop.item, fail),
         ...(drop.stat !== undefined ? { stat: statIndex(drop.stat) } : {}),
-        min: numberField(drop, 'min', fail, 0, 1),
-        max: numberField(drop, 'max', fail, 0, 1),
+        ...rangeFields(drop, fail, 1, '"drops": '),
       }
     })
     const life = fieldsOf(raw.life ?? {}, '"life"', fail)
@@ -246,15 +245,15 @@ function huntOf(hunt: Fields, fail: Fail): Hunt {
 
 function rollOf(roll: Fields, fail: Fail): Roll {
   onlyFields(roll, ['chaseMin', 'chaseMax', 'windup', 'past', 'distance', 'speed', 'width', 'damage'], fail, '"roll": ')
-  const chaseMin = Math.round(numberField(roll, 'chaseMin', fail, 0) * TPS)
-  const chaseMax = Math.round(numberField(roll, 'chaseMax', fail, 0) * TPS)
+  const chaseMin = ticksField(roll, 'chaseMin', fail)
+  const chaseMax = ticksField(roll, 'chaseMax', fail)
   if (chaseMin > chaseMax) fail('"roll": "chaseMin" is more than "chaseMax"')
   return {
     chaseMin,
     chaseMax,
     damage: numberField(roll, 'damage', fail, 1),
     past: tilesField(roll, 'past', fail, 0),
-    windup: secondsField(roll, 'windup', fail),
+    windup: ticksField(roll, 'windup', fail),
     distance: tilesField(roll, 'distance', fail),
     speed: speedField(roll, 'speed', fail),
     width: tilesField(roll, 'width', fail),
@@ -296,6 +295,8 @@ export type AnimalInfo = {
   act?: { k: 'curl' | 'roll'; angle: number; ticks: number; at: number }
   // The tick of its last bite (a hunter), for the pages to show it biting.
   bit?: number
+  // What is working on it, if anything (see `effect` in items.ts): a poisoned one is drawn so.
+  fx?: EffectKind[]
 }
 
 // Tying to a fence (an animal or a raft, on a rope: see the server's commands.ts): the rope goes from the fence's post

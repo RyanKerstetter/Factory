@@ -10,6 +10,7 @@ import {
   chunksAround,
   fenceBoxes,
   wallBoxes,
+  isWallKind,
   fenceMask,
   floorDiv,
   gateBoxes,
@@ -94,6 +95,11 @@ const GRAZE_TICKS = 45
 const NIBBLE_RADIUS = 3
 // An animal that has just been hit runs from whoever hit it for FLEE_TICKS, at FLEE_PACE times its speed.
 const FLEE_TICKS = 3 * TPS
+// An animal hurt heals by itself, once it has gone ANIMAL_HEAL_DELAY_TICKS without being hurt: a share of its full
+// health (1 / ANIMAL_HEAL_STEPS, at least a point) every ANIMAL_HEAL_EVERY_TICKS, back to whole.
+const ANIMAL_HEAL_DELAY_TICKS = 10 * TPS
+const ANIMAL_HEAL_EVERY_TICKS = TPS
+const ANIMAL_HEAL_STEPS = 20
 const FLEE_DISTANCE = 7
 // How far an animal looks, in tiles: for others of its kind, a feed trough, and a mate. It stays within HERD_SPREAD of
 // the middle of its herd.
@@ -177,6 +183,8 @@ export type Animal = {
   goal: Goal
   decideAt: number
   stuck: number
+  // When it was last hurt (a tick; none: not since it came), for healing (see ANIMAL_HEAL_DELAY_TICKS).
+  hurtAt?: number
   // Being knocked back (units a tick), stunned until, running from a hit until.
   vx: number
   vy: number
@@ -218,6 +226,9 @@ export type AnimalSave = {
   nextId: number
   rng: number
   lastSpawn: number
+  // Each kind's stats by name, in the order each animal's `stats` are saved in, so they load right however the kind's
+  // stats in animals.json are ordered since (a save from before this kept them in that order).
+  statKeys?: Record<string, string[]>
   animals: Array<{
     id: number
     kind: string
@@ -293,6 +304,7 @@ export class Animals extends CreatureSet<Animal> {
       nextId: this.nextId,
       rng: this.rng.state,
       lastSpawn: this.lastSpawn,
+      statKeys: Object.fromEntries(ANIMALS.map((def) => [def.kind, def.stats.map((stat) => stat.key)])),
       animals: this.list().map((animal) => ({
         id: animal.id,
         kind: animal.def.kind,
@@ -328,8 +340,10 @@ export class Animals extends CreatureSet<Animal> {
     for (const animal of [...saved.animals].sort((a, b) => a.id - b.id)) {
       const def = ANIMALS.find((candidate) => candidate.kind === animal.kind)
       if (!def) continue
-      // Stats the kind has gained since are its base; ones it has lost are dropped.
-      const stats = def.stats.map((stat, i) => animal.stats[i] ?? stat.base)
+      // Each stat by its name (by its place, in a save from before they were named); stats the kind has gained since
+      // are its base, and ones it has lost are dropped.
+      const keys = saved.statKeys?.[animal.kind]
+      const stats = def.stats.map((stat, i) => animal.stats[keys ? keys.indexOf(stat.key) : i] ?? stat.base)
       this.all.set(animal.id, {
         ...animal,
         def,
@@ -369,6 +383,7 @@ export class Animals extends CreatureSet<Animal> {
       ...(animal.target !== 0 ? { angry: true } : {}),
       ...(animal.roll ? { act: { k: animal.roll.k, angle: Math.round(animal.roll.angle * 100) / 100, ticks: animal.roll.until - animal.roll.at, at: animal.roll.at } } : {}),
       ...(animal.bitAt !== undefined ? { bit: animal.bitAt } : {}),
+      ...(this.effectKinds(animal) ? { fx: this.effectKinds(animal) } : {}),
     }
   }
 
@@ -475,6 +490,14 @@ export class Animals extends CreatureSet<Animal> {
 
   // ---- each tick
 
+  // An animal hurt heals a little, now and then, once it has gone a while without being hurt (see ANIMAL_HEAL_DELAY_TICKS).
+  private heal(animal: Animal, tick: number): void {
+    if (animal.hp <= 0 || animal.hp >= animal.def.hp) return
+    if (animal.hurtAt !== undefined && tick - animal.hurtAt < ANIMAL_HEAL_DELAY_TICKS) return
+    if ((tick + animal.id) % ANIMAL_HEAL_EVERY_TICKS !== 0) return
+    animal.hp = Math.min(animal.def.hp, animal.hp + Math.max(1, Math.ceil(animal.def.hp / ANIMAL_HEAL_STEPS)))
+  }
+
   step(context: AnimalContext): void {
     const { tick } = context
     this.tickNow = tick
@@ -486,6 +509,7 @@ export class Animals extends CreatureSet<Animal> {
       stepped.push(animal)
       animal.age++
       if (tick % animal.def.life.hungerEvery === 0) animal.hunger = Math.min(HUNGER_MAX, animal.hunger + 1)
+      this.heal(animal, tick)
       this.produce(context, animal)
       this.spin(context, animal)
       this.slide(animal, this.blockedFor(animal, context))
@@ -1025,10 +1049,10 @@ export class Animals extends CreatureSet<Animal> {
         const entity = context.world.entityAt(x, y)
         if (!entity || !BUILDINGS[entity.kind].blocksAnimals) return false
         if (entity.kind === 'fence') return fenceBoxes(fenceMask(kindAt, x, y))
-        if (entity.kind === 'wood-wall') return wallBoxes(fenceMask(kindAt, x, y))
+        if (isWallKind(entity.kind)) return wallBoxes(fenceMask(kindAt, x, y))
         if (entity.kind === 'gate' || entity.kind === 'wood-door') return gateIsOpen(entity, players) ? !through : gateBoxes(fenceMask(kindAt, x, y), entity.kind)
         // A solid building stands in the way with its own shape (a barrel's round, a tree's trunk).
-        return boundsOf(entity.kind) ?? true
+        return boundsOf(entity.kind, entity.dir) ?? true
       }
       this.blocking = { context, throughGates: blocks(true), notThroughGates: blocks(false) }
     }
@@ -1249,7 +1273,10 @@ export class Animals extends CreatureSet<Animal> {
   damage(id: number, amount: number, from: PlayerPosition, tick: number, effects: HitEffects = {}, by = 0): Dropped | undefined {
     const animal = this.all.get(id)
     if (!animal) return undefined
+    animal.hurtAt = tick
     this.takeBlow(animal, amount, from, tick, effects)
+    // Poison working on it: nothing more to it than the health lost.
+    if (animal.hp > 0 && effects.quiet) return undefined
     if (animal.hp > 0) {
       if (animal.def.hunt && !onRope(animal)) {
         // Hurt, it goes for whoever hurt it, and calls the others of its kind near it (even one already on a chase);

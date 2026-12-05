@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { GameRoom } from '../apps/server/src/game-room.ts'
 import { LocalPlayer } from '../apps/client/src/local-player.ts'
+import { RequestMessageSchema } from '../packages/shared/src/protocol-schemas.ts'
 import {
   CHUNK_SIZE,
   chunkOfTile,
@@ -24,7 +25,7 @@ import {
 
 // Any two kinds of item.
 const STONE = itemId('stone')
-const LOG = itemId('log')
+const LOG = itemId('oak-log')
 import { differingChunks, run, TestClient } from './helpers.ts'
 
 // A random number generator with a seed, so a failing run can be run again.
@@ -242,4 +243,15 @@ test('aboard a moving raft, the raft moving on is not taken for a correction: on
   local.reconcile(fromRaft(pose, { x: 60, y: 0 }), local.lastInput, { raft: 1, x: 60, y: 0 })
   const eased = local.smoothing(performance.now())
   assert.ok(Math.abs(Math.hypot(eased.x, eased.y) - 60) < 2, `eased from where it was drawn (${Math.hypot(eased.x, eased.y).toFixed(1)})`)
+})
+
+test('the server reads a command naming an item only if it is an item in the game (or 0, every kind, where a command means that)', () => {
+  const reads = (command: unknown): boolean => RequestMessageSchema.safeParse({ s: 1, r: { k: 'cmd', tick: 0, c: command } }).success
+  assert.equal(reads({ k: 'put', id: 1, item: STONE, max: 1 }), true)
+  assert.equal(reads({ k: 'take', id: 1, item: 0, max: 1 }), true, 'every kind')
+  // An unknown number would throw where the command looks the item up, taking the whole tick down with it.
+  assert.equal(reads({ k: 'put', id: 1, item: 99_999, max: 1 }), false)
+  assert.equal(reads({ k: 'take', id: 1, item: 999, max: 1 }), false)
+  assert.equal(reads({ k: 'give', item: 0, count: 1 }), false, 'nothing is no item to give')
+  assert.equal(reads({ k: 'give', item: LOG, count: 1 }), true)
 })

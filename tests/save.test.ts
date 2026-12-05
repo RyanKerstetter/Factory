@@ -6,7 +6,7 @@ import test from 'node:test'
 import { GameRoom } from '../apps/server/src/game-room.ts'
 import { checkSave, type WorldSave } from '../apps/server/src/save.ts'
 import { fromBytes, SaveFolder, toBytes } from '../apps/server/src/save-folder.ts'
-import { animalDef, countOf, isSeaAt, itemId, PLAYER_SPAWN, SUB } from '../packages/shared/src/index.ts'
+import { animalDef, countOf, createEntity, isSeaAt, itemId, ITEMS, PLAYER_SPAWN, STATION_LAYOUT, STATION_RECIPES, SUB, type StationEntity } from '../packages/shared/src/index.ts'
 import { run, TestClient } from './helpers.ts'
 
 const center = (x: number, y: number): { x: number; y: number } => ({ x: x * SUB + SUB / 2, y: y * SUB + SUB / 2 })
@@ -33,6 +33,69 @@ test('a world saved and loaded again is the same, chunk by chunk, with its anima
   assert.equal(loaded.world.entityAt(2, 2)?.kind, 'fence')
   const cows = (r: GameRoom) => r.animals!.list().map((animal) => [animal.def.kind, animal.x, animal.y, animal.sex, animal.stats])
   assert.deepEqual(cows(loaded), cows(room))
+})
+
+test("an animal's stats are saved by name: loaded after the kind's stats in animals.json were put in another order, each is still its own", () => {
+  const room = new GameRoom('SAVESTATS', 77, { wildAnimals: false, plants: false, animals: true })
+  const cow = room.animals!.spawn(animalDef('cow'), center(3, 3).x, center(3, 3).y, { sex: 'f' })
+  const save = throughFile(room.exportSave())
+  const keys = save.animals!.statKeys!.cow
+  assert.deepEqual(keys, animalDef('cow').stats.map((stat) => stat.key))
+  // As if saved when the cow's stats were the other way round (and one more, since taken out).
+  save.animals!.statKeys!.cow = ['gone', ...[...keys].reverse()]
+  const saved = save.animals!.animals.find((animal) => animal.id === cow.id)!
+  saved.stats = [123, ...[...saved.stats].reverse()]
+  const loaded = GameRoom.fromSave(save, { wildAnimals: false, plants: false, animals: true })
+  assert.deepEqual(loaded.animals!.get(cow.id)!.stats, cow.stats)
+})
+
+test('a building of a kind no longer in the game is left out of a save when it loads, with a warning, and the rest loads', () => {
+  const room = new GameRoom('SAVEGONE', 77, { wildAnimals: false })
+  const client = new TestClient(room, 'Ada')
+  run(room, [client], 5)
+  client.player.inventory.slots[0] = { item: itemId('fence'), count: 1 }
+  client.command({ k: 'place', x: 2, y: 2, slot: 0 })
+  run(room, [client], 3)
+  const save = throughFile(room.exportSave())
+  const chunk = save.chunks.find((saved) => saved.entities.some((state) => state.kind === 'fence'))!
+  chunk.entities.push({ ...chunk.entities.find((state) => state.kind === 'fence')!, id: 999_999, x: 3, kind: 'casting' } as never)
+  const loaded = GameRoom.fromSave(save, { wildAnimals: false })
+  assert.equal(loaded.world.entityAt(2, 2)?.kind, 'fence')
+  assert.equal(loaded.world.entity(999_999), undefined)
+  assert.ok(loaded.loadWarnings.some((warning) => warning.includes('casting')))
+})
+
+test('what is stuck in the ground (a spear) keeps its item through a save, even with the items numbered otherwise; one whose item is gone is left out', () => {
+  const room = new GameRoom('SAVELOOSE', 77, { wildAnimals: false, plants: false })
+  room.world.addEntity(createEntity(900_010, 'loose', 2, 2, 0, itemId('wood-spear')))
+  room.world.addEntity(createEntity(900_011, 'loose', 4, 2, 0, itemId('wood-spear')))
+  const save = throughFile(room.exportSave())
+  // As if saved when the spear was item 5000, and the second's item was one taken out of the game since.
+  const states = save.chunks.flatMap((chunk) => chunk.entities) as Array<{ id: number; item: number }>
+  states.find((state) => state.id === 900_010)!.item = 5000
+  states.find((state) => state.id === 900_011)!.item = 5001
+  save.items[5000] = 'wood-spear'
+  save.items[5001] = 'no-such-thing'
+  const loaded = GameRoom.fromSave(throughFile(save), { wildAnimals: false, plants: false })
+  assert.equal((loaded.world.entity(900_010) as { item?: number } | undefined)?.item, itemId('wood-spear'))
+  assert.equal(loaded.world.entity(900_011), undefined)
+  assert.ok(loaded.loadWarnings.some((warning) => warning.includes('loose')))
+})
+
+test('a work station saved while it was working stops once the world is loaded, as nobody is at it', () => {
+  const room = new GameRoom('SAVEWORK', 77, { wildAnimals: false, plants: false })
+  const recipe = STATION_RECIPES.workbench.find((one) => one.inputs.every(([match]) => typeof match === 'number'))!
+  const layout = STATION_LAYOUT.workbench
+  const bench = createEntity(900_020, 'workbench', 3, 3, 0, 0) as StationEntity
+  // Enough in it to go on making the recipe for a good while.
+  recipe.inputs.forEach(([item, need], i) => (bench.inv.slots[layout.inputs[i]] = { item: item as number, count: need * 10 }))
+  if (recipe.tool) bench.inv.slots[layout.tool] = { item: ITEMS.find((one) => one.tool === recipe.tool)!.id, count: 1 }
+  Object.assign(bench, { recipe: recipe.index + 1, active: 1 })
+  room.world.addEntity(bench)
+  const loaded = GameRoom.fromSave(throughFile(room.exportSave()), { wildAnimals: false, plants: false })
+  assert.equal((loaded.world.entity(bench.id) as StationEntity).active, 1, 'saved working')
+  loaded.step()
+  assert.equal((loaded.world.entity(bench.id) as StationEntity).active, 0, 'and stopped, with nobody at it')
 })
 
 test('a player is linked to what they had by their name: they come back where they were, with their things', () => {
@@ -73,20 +136,21 @@ test('item numbers in a save are put right by key when the items have changed si
   client.command({ k: 'place', x: 2, y: 2, slot: 0 })
   run(room, [client], 5)
   const stump = room.world.entityAt(2, 2) as { inv: { slots: Array<{ item: number; count: number }> } }
-  stump.inv.slots[1] = { item: itemId('log'), count: 4 }
+  stump.inv.slots[1] = { item: itemId('oak-log'), count: 4 }
   const save = throughFile(room.exportSave())
-  // As if the save were made when logs were item 999, and an item no longer in the game was in the stump.
+  // As if the save were made when logs were item 999 (and still called "log", the key they had before they were oak
+  // logs), and an item no longer in the game was in the stump.
   const oldLog = 999
   save.items[oldLog] = 'log'
-  save.items[itemId('log')] = 'gone-item'
+  save.items[itemId('oak-log')] = 'gone-item'
   const chunk = save.chunks.find((candidate) => candidate.entities.some((entity) => entity.kind === 'stump'))!
   const state = chunk.entities.find((entity) => entity.kind === 'stump') as { inv: number[] }
   state.inv[2] = oldLog
-  state.inv[4] = itemId('log')
+  state.inv[4] = itemId('oak-log')
   state.inv[5] = 2
   const loaded = GameRoom.fromSave(save)
   const slots = (loaded.world.entityAt(2, 2) as unknown as typeof stump).inv.slots
-  assert.deepEqual(slots[1], { item: itemId('log'), count: 4 }, 'the log came back as a log')
+  assert.deepEqual(slots[1], { item: itemId('oak-log'), count: 4 }, 'the log came back as an oak log')
   assert.equal(slots[2].count, 0, 'the item that is gone left its slot empty')
 })
 

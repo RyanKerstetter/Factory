@@ -1,9 +1,9 @@
-import { isFloorKind } from '../buildings.ts'
+import { isFireKind, isFloorKind } from '../buildings.ts'
 import { CHUNK_SIZE, RANDOM_TICKS_PER_CHUNK } from '../constants.ts'
 import { localTileIndex } from '../geometry.ts'
 import { hashInts } from '../rng.ts'
-import { heatFrom } from '../machines.ts'
-import { hashEntity, randomTick, stepEntity, stepsEachTick, WATER_FALL_EVERY, type Entity } from './entity.ts'
+import { firingSpeed, heatFrom } from '../machines.ts'
+import { hashEntity, isHeated, randomTick, stepEntity, stepsEachTick, WATER_FALL_EVERY, type Entity } from './entity.ts'
 import { Hasher } from './hash.ts'
 
 // Inserts an entity into a list kept in ID order.
@@ -111,17 +111,20 @@ export class Chunk {
     }
   }
 
-  // What takes heat (a barrel, a drying rack) gets it from the hottest campfire near it in this chunk, as it was at the
-  // end of the last tick (see `heatFrom`), or from one over the chunk's edge (`border`, which the server sends).
+  // What takes heat (a barrel, a drying rack, a boiler) gets it from the hottest fire near it in this chunk, as it was
+  // at the end of the last tick (see `heatFrom`), or from one over the chunk's edge (`border`, which the server sends).
+  // A stack of bricks fires as fast as the fastest fire burning charcoal beside it lets it (see `firingSpeed`).
   private spreadHeat(): void {
     for (const entity of this.stepped) {
-      if (entity.kind !== 'barrel' && entity.kind !== 'rack') continue
+      if (!isHeated(entity)) continue
       let heat = entity.border
       for (const fire of this.stepped) {
-        if ((fire.kind !== 'campfire' && fire.kind !== 'oven') || fire.heat === 0) continue
-        heat = Math.max(heat, heatFrom(fire.heat, Math.max(Math.abs(fire.x - entity.x), Math.abs(fire.y - entity.y))))
+        if (!isFireKind(fire.kind) || !('heat' in fire) || fire.heat === 0) continue
+        const distance = Math.max(Math.abs(fire.x - entity.x), Math.abs(fire.y - entity.y))
+        heat = Math.max(heat, entity.kind === 'bricks' ? firingSpeed(fire, distance) : heatFrom(fire.heat, distance))
       }
-      entity.heat = heat
+      if (entity.kind === 'bricks') entity.speed = heat
+      else entity.heat = heat
     }
   }
 

@@ -3,6 +3,7 @@
     "respawnSeconds": 150,
     "patrolRadius": 11,
     "rocks": { "kind": "rock", "count": 2 },
+    "frostgrass": 1,
     "monsters": [
       { "kind": "skeleton", "min": 3, "max": 3 },
       { "kind": "skeleton-archer", "min": 1, "max": 2 }
@@ -11,7 +12,7 @@
   "goblin-camp": {
     "respawnSeconds": 150,
     "patrolRadius": 10,
-    "rocks": { "kind": "tin-rock", "count": 3 },
+    "rocks": { "kind": "copper-rock", "count": 3 },
     "monsters": [
       { "kind": "goblin", "min": 2, "max": 4 },
       { "kind": "goblin-archer", "min": 1, "max": 2 },
@@ -21,10 +22,10 @@
   "tomb": {
     "respawnSeconds": 150,
     "patrolRadius": 10,
-    "rocks": { "kind": "copper-rock", "count": 3 },
+    "rocks": { "kind": "tin-rock", "count": 3 },
     "monsters": [
-      { "kind": "mummy", "min": 3, "max": 4 },
-      { "kind": "dust-elemental", "min": 2, "max": 3 }
+      { "kind": "mummy", "min": 2, "max": 3 },
+      { "kind": "dust-elemental", "min": 1, "max": 2 }
     ]
   }
 }

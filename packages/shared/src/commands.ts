@@ -3,12 +3,14 @@ import { PLAYER_REACH, SUB } from './constants.ts'
 import { distanceToTileSquared, isInsideWorld, type Direction } from './geometry.ts'
 import { getItem, NO_ITEM, type ItemId } from './items.ts'
 import type { Inventory } from './inventory.ts'
-import { fenceBoxes, fenceMask, wallBoxes } from './fences.ts'
+import type { PetMode } from './pets.ts'
+import { fenceBoxes, fenceMask, isWallKind, wallBoxes } from './fences.ts'
 import { playerOverlapsTile, type Box, type IsSlow, type IsSolid } from './movement.ts'
 import type { FactoryWorld } from './sim/factory-world.ts'
 import { CAMP_BIOME, groundBlocks, oreAt, waterAt } from './world-gen.ts'
 import { isInDungeons } from './dungeon.ts'
-import { biomeAt, canGrowAt, isSandAt, type Terrain } from './terrain.ts'
+import { biomeAt, canGrowAt, isSandAt, onPyramid, snowOnTile, type Terrain } from './terrain.ts'
+import { cropOfSeed } from './crops.ts'
 
 // What a player asks to happen to the factory. A client sends it stamped with the tick it should run on; the server
 // checks it on that tick and runs it, runs part of it ("take up to 50"), or turns it down, and logs what happened.
@@ -71,14 +73,26 @@ export type Command =
   // can take any item, as many as they like, out of nothing, from beside their inventory).
   | { k: 'pvp'; on: boolean }
   | { k: 'items'; on: boolean }
+  // The host's: day and night on or off (off, it is always day); and, for testing, the time of day set (ticks into the
+  // day: see daylight.ts) and how many times as fast as it should its clock runs (1 to MAX_CLOCK_SPEED).
+  | { k: 'dayNight'; on: boolean }
+  | { k: 'setTime'; time: number }
+  | { k: 'clockSpeed'; speed: number }
   // `count` of an item out of nothing, into the player's inventory (as much as fits), while item spawning is on.
   | { k: 'give'; item: number; count: number }
-  // Back to the world spawn, or to the sleeping bag last slept in (from the menu: for a player stuck somewhere, a raft
+  // Back to the world spawn, or to the bed last slept in (from the menu: for a player stuck somewhere, a raft
   // lost out at sea). They keep their health and their things.
   | { k: 'respawn'; at: 'spawn' | 'bed' }
-  // Eat one of the food in slot `slot` (the food slot, with F), for the health it gives back (`heals` in items.json),
-  // at most once every EAT_COOLDOWN_TICKS.
+  // Eat one of what is in slot `slot`: the potion slot (with F), or the hotbar slot held (the attack button, holding
+  // food). What it does is in data/food.json: a potion (a mushroom) heals at once, at most once every
+  // POTION_COOLDOWN_TICKS; other food heals over a while, gives armour or poisons (one of each kind on a player at once);
+  // a truesight flesh hurts and gives truesight.
   | { k: 'eat'; slot: number }
+  // Flying (from the settings, the host only): over and through everything, at `percent` of walking speed.
+  | { k: 'fly'; on: boolean; percent: number }
+  // The player's pet (the one in their pet slot: see pets.ts), from the menu over it: what it goes for (its mode), or
+  // "pet": it comes to them and is petted.
+  | { k: 'pet'; act: PetMode | 'pet' }
   // A chest: sort what is in it (stacks merged, in item order), or top up the stacks it has from the player's inventory
   // (each to a full stack, no further: nothing new goes in), or name it (`name`, up to CHEST_NAME_LENGTH; empty for none).
   // A waystone is named the same way.
@@ -86,13 +100,26 @@ export type Command =
   | { k: 'rename'; id: number; name: string }
   // Which hotbar slot the player has picked (-1: bare hands), so others see what they hold.
   | { k: 'hold'; slot: number }
-  // Sleep in a sleeping bag: the player wakes up beside it when they are next knocked out.
+  // Sleep in a bed (a sleeping bag, a straw mat, a bed: see isBedKind): the player wakes up beside it when they are next
+  // knocked out.
   | { k: 'sleep'; id: number }
   // Put one of the item in slot `slot` of the player's inventory down on a tile, as what it places (an acorn is
-  // planted as a sapling). A raft goes on the water with its middle at `at` (units, on tile x, y), wherever that is.
-  | { k: 'place'; x: number; y: number; slot: number; at?: { x: number; y: number } }
+  // planted as a sapling), facing `dir` (turned with R; none: the way it is made) if it turns (see `rotatable`). A raft
+  // goes on the water with its middle at `at` (units, on tile x, y), wherever that is.
+  | { k: 'place'; x: number; y: number; slot: number; dir?: Direction; at?: { x: number; y: number } }
   // Travel from the waystone `id` (in reach) to the waystone `to` (see waystones.ts).
   | { k: 'warp'; id: number; to: number }
+  // The crucible in slot `slot` of the player's inventory (its panel, see crucible.ts): put one of what is in their slot
+  // `i` into it (`put`), or take out the thing at `i` in it, in item order, back into their inventory (`take`).
+  | { k: 'crucible'; slot: number; action: 'put' | 'take'; i: number }
+  // A right click on an ingot mold put down, holding slot `slot` (see crucible.ts): a crucible of molten metal pours one
+  // ingot's worth into it (from within CASTING.reach); or the ingot hardened in it comes out, into the player's
+  // inventory, and the mold is gone.
+  | { k: 'cast'; id: number; slot: number }
+  // A right click on a pipe holding the wrench in slot `slot`: the pipe's end facing `dir` goes on to the next it can be
+  // against what is beside it (an input, an export, not there: see `nextEnd` in pipes.ts). A joint between two pipes is
+  // undone, or made again, at both ends.
+  | { k: 'wrench'; id: number; dir: Direction; slot: number }
 
 // Why a command can be turned down, in words a player reads.
 export const REFUSALS = {
@@ -114,13 +141,12 @@ export const REFUSALS = {
   water: 'You cannot build on water.',
   raftWater: 'A raft goes on open water, clear of the shore and other rafts.',
   dungeon: 'Nothing can be built down here.',
-  guarded: 'The skeletons guard the chest: defeat them all first.',
   sealed: 'The barrel is sealed.',
   inventoryFull: 'Your inventory is full.',
   unripe: 'It is still growing: it takes a tool to dig it up.',
   notHost: 'Only the host can change that.',
   noSpawning: 'The host has not turned item spawning on.',
-  noBed: 'You have not slept in a sleeping bag that is still there.',
+  noBed: 'You have not slept in a bed that is still there.',
   barren: 'Nothing grows there.',
   cannotApply: 'There is nothing to use that on there.',
   noFuel: 'Put some fuel in first.',
@@ -143,6 +169,16 @@ export const REFUSALS = {
   notEmpty: 'Something is already growing there.',
   notDryable: 'That does not dry on a drying rack.',
   rackFull: 'There is already a hide on the rack.',
+  notUnfiredBrick: 'Only unfired bricks stack there.',
+  bricksFired: 'Those bricks are fired.',
+  stackFull: 'The stack is full.',
+  noCrucible: 'That is not a crucible.',
+  molten: 'The crucible is molten.',
+  notMeltable: 'That does not melt.',
+  crucibleFull: 'The crucible is full.',
+  notMolten: 'Nothing molten to pour.',
+  hardening: 'Still hardening.',
+  pourReach: 'Too far away to pour.',
   noRecipe: 'There is no such recipe.',
   lacking: 'You do not have what that needs.',
   full: 'There is no room for it.',
@@ -152,14 +188,26 @@ export const REFUSALS = {
   wouldKill: 'Eating that now would kill you: you need more health.',
   fogged: 'That is lost in the fog: eat a truesight flesh to see your way there.',
   onlySand: 'A cactus only grows on sand.',
+  palmOnlySand: 'A palm only grows on sand.',
+  needsBronzeAxe: 'Only a bronze axe fells a palm tree.',
   campBiome: 'A camp only goes in its own land: a skeleton camp in the mountains, a goblin camp on the meadow, a mummy camp in the desert.',
-  notBed: 'That is not a sleeping bag.',
+  notBed: 'That is not a bed.',
   invalid: 'The server could not read that.',
   busy: 'It is making something else.',
-  eatTooSoon: 'Not hungry yet.',
+  eatTooSoon: 'You cannot take another potion yet.',
+  notPotion: 'Only potions are drunk from the potion slot.',
+  noPet: 'You have no pet out.',
+  needsSnow: 'Frostgrass only grows where snow lies.',
+  needsBronzePickaxe: 'Only a bronze pickaxe breaks this sandstone.',
+  onlyFarmland: 'Seeds are sown in farmland.',
   tooSoon: 'Too quick.',
   natural: 'Punch it instead.',
   late: 'The command was too far ahead of the server.',
+  noWrench: 'Hold a wrench to set a pipe\'s ends.',
+  notPipe: 'That is not a pipe.',
+  nothingToJoin: 'There is nothing beside that end for a pipe to join.',
+  wrongLiquid: 'That does not go in there (a boiler takes fresh water).',
+  tankFull: 'There is no room in it for more.',
 } as const
 export type Refusal = keyof typeof REFUSALS
 
@@ -182,10 +230,12 @@ function checkTile(world: FactoryWorld, terrain: Terrain | undefined, player: { 
   } else if (world.entityAt(x, y)) return 'occupied'
   if (isInDungeons(x, y)) return 'dungeon'
   if (terrain !== undefined && waterAt(terrain, x, y)) return 'water'
-  // A plant only on ground it grows in: not sand, not the mountains' rock and snow (a sunflower seed needs no garden
-  // plot, only soil); a cactus (planted young) only on sand.
-  if (terrain !== undefined && (kind === 'grass' || kind === 'sprout' || kind === 'sapling' || kind === 'seedling') && !canGrowAt(terrain, x, y)) return 'barren'
+  if (terrain !== undefined && onPyramid(terrain, x, y)) return 'occupied'
+  // A plant only on ground it grows in: not sand, not the mountains' rock and snow (a mushroom needs no garden plot,
+  // only soil); a cactus or a palm (planted young) only on sand.
+  if (terrain !== undefined && (kind === 'grass' || kind === 'sprout' || kind === 'sapling' || kind === 'seedling' || kind === 'mushroom') && !canGrowAt(terrain, x, y)) return 'barren'
   if (terrain !== undefined && (kind === 'cactus' || kind === 'young-cactus') && !isSandAt(terrain, x, y)) return 'onlySand'
+  if (terrain !== undefined && (kind === 'palm-tree' || kind === 'young-palm') && !isSandAt(terrain, x, y)) return 'palmOnlySand'
   // A camp only in its own biome: a skeleton camp in the mountains, a goblin camp on the meadow, a mummy camp in the desert.
   if (terrain !== undefined && isCampKind(kind) && biomeAt(terrain, x, y)?.key !== CAMP_BIOME[kind]) return 'campBiome'
   if (BUILDINGS[kind].solid && playerOverlapsTile(player, x, y)) return 'standing'
@@ -207,15 +257,25 @@ export function checkBuild(
   return undefined
 }
 
-// The boxes a solid building stands in the way with in its tile (see BUILDING_BOUNDS), in units; undefined: all of it.
-const boundsInUnits = new Map<BuildingKind, readonly Box[]>()
-export function boundsOf(kind: BuildingKind): readonly Box[] | undefined {
+// The boxes a solid building stands in the way with in its tile (see BUILDING_BOUNDS), in units, turned the way it
+// faces (`dir`, if it turns: see `rotatable`); undefined: all of it.
+const boundsInUnits = new Map<string, readonly Box[]>()
+export function boundsOf(kind: BuildingKind, dir: Direction = 0): readonly Box[] | undefined {
   const fractions = BUILDING_BOUNDS[kind]
   if (!fractions) return undefined
-  let boxes = boundsInUnits.get(kind)
+  const turns = BUILDINGS[kind].rotatable ? dir : 0
+  const key = `${kind}|${turns}`
+  let boxes = boundsInUnits.get(key)
   if (!boxes) {
-    boxes = fractions.map((box) => box.map((edge) => Math.round(edge * SUB)) as unknown as Box)
-    boundsInUnits.set(kind, boxes)
+    // Each quarter turn (clockwise, as a building is turned: east to south) takes [left, top, right, bottom] to
+    // [1 - bottom, left, 1 - top, right].
+    const turned = fractions.map((box) => {
+      let [left, top, right, bottom] = box
+      for (let i = 0; i < turns; i++) [left, top, right, bottom] = [1 - bottom, left, 1 - top, right]
+      return [left, top, right, bottom]
+    })
+    boxes = turned.map((box) => box.map((edge) => Math.round(edge * SUB)) as unknown as Box)
+    boundsInUnits.set(key, boxes)
   }
   return boxes
 }
@@ -230,8 +290,8 @@ export function solidIn(world: FactoryWorld, terrain: () => Terrain | undefined 
     const entity = world.entityAt(x, y)
     if (!entity || !BUILDINGS[entity.kind].solid) return false
     if (entity.kind === 'fence') return fenceBoxes(fenceMask(kindAt, x, y))
-    if (entity.kind === 'wood-wall') return wallBoxes(fenceMask(kindAt, x, y))
-    return boundsOf(entity.kind) ?? true
+    if (isWallKind(entity.kind)) return wallBoxes(fenceMask(kindAt, x, y))
+    return boundsOf(entity.kind, entity.dir) ?? true
   }
 }
 
@@ -262,10 +322,13 @@ export function checkPlace(
   if (item.crop !== undefined && there?.kind === 'plot') {
     if (!isWithinReach(player, x, y)) return { ok: false, why: 'reach' }
     if (there.crop !== 0) return { ok: false, why: 'notEmpty' }
+    // A crop of the snow (frostgrass) only where snow lies.
+    if (terrain !== undefined && cropOfSeed(item.id)?.snow && !snowOnTile(terrain, x, y)) return { ok: false, why: 'needsSnow' }
     return { ok: true, sow: there.id }
   }
   const kind = item.places
-  if (!kind) return { ok: false, why: 'notPlaceable' }
+  // A seed (wheat's, a sunflower's, frostgrass's) is only sown in farmland.
+  if (!kind) return { ok: false, why: item.crop !== undefined ? 'onlyFarmland' : 'notPlaceable' }
   const refused = checkTile(world, terrain, player, x, y, kind)
   return refused ? { ok: false, why: refused } : { ok: true, kind }
 }

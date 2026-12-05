@@ -17,6 +17,7 @@ import {
   CAMPFIRE_COOKED,
   CAMPFIRE_FUEL,
   countOf,
+  cropIsGrown,
   createEntity,
   floorDiv,
   JOIN_OVERLAP_PERCENT,
@@ -26,6 +27,8 @@ import {
   tombSites,
   isFoggedAt,
   isFood,
+  isPotion,
+  getItem,
   isSandAt,
   isSeaAt,
   isSmoking,
@@ -165,22 +168,25 @@ test('the meadow grows grass, sunflowers and beehives (no rocks), with rivers ru
     }
   }
   const of = (key: string): Entity[] => kinds.get(key) ?? []
-  for (const key of ['meadow:grass', 'meadow:sunflower', 'meadow:hive', 'meadow:clay', 'meadow:goblin-camp', 'meadow:tin-rock', 'desert:cactus', 'desert:sand', 'desert:tomb', 'desert:copper-rock']) {
+  // The metal by each kind of camp, as data/camps.json has it.
+  const goblinRock = CAMPS['goblin-camp'].rocks.kind
+  const tombRock = CAMPS.tomb.rocks.kind
+  for (const key of ['meadow:grass', 'meadow:sunflower', 'meadow:hive', 'meadow:clay', 'meadow:goblin-camp', `meadow:${goblinRock}`, 'desert:cactus', 'desert:sand', 'desert:tomb', `desert:${tombRock}`]) {
     assert.ok(of(key).length > 0, `${key}: ${of(key).length}`)
   }
   for (const [key] of kinds) {
     const [biome, kind] = key.split(':')
-    if (biome === 'meadow') assert.ok(['grass', 'sunflower', 'hive', 'clay', 'goblin-camp', 'tin-rock'].includes(kind), `nothing else on the meadow (${kind})`)
-    if (biome === 'desert') assert.ok(['cactus', 'sand', 'tomb', 'copper-rock'].includes(kind), `nothing else in the desert (${kind})`)
-    if (biome === 'forest' || biome === 'mountain') assert.ok(!['sunflower', 'hive', 'copper-rock', 'clay', 'cactus', 'sand', 'tin-rock', 'goblin-camp', 'tomb'].includes(kind), `no ${kind} in the ${biome}`)
+    if (biome === 'meadow') assert.ok(['grass', 'sunflower', 'hive', 'clay', 'goblin-camp', goblinRock].includes(kind), `nothing else on the meadow (${kind})`)
+    if (biome === 'desert') assert.ok(['cactus', 'palm-tree', 'sand', 'tomb', tombRock].includes(kind), `nothing else in the desert (${kind})`)
+    if (biome === 'forest' || biome === 'mountain') assert.ok(!['sunflower', 'hive', 'copper-rock', 'clay', 'cactus', 'palm-tree', 'sand', 'tin-rock', 'goblin-camp', 'tomb'].includes(kind), `no ${kind} in the ${biome}`)
   }
-  // The tin only by the goblins' camps, the copper only by the tombs: within two tiles of what keeps the camp, as many
-  // by each as world-gen.json says.
+  // Each camp's metal only by its kind of camp: within two tiles of what keeps the camp, as many by each as camps.json
+  // says.
   const near = (rock: Entity, keepers: Entity[]): number => keepers.filter((keeper) => Math.max(Math.abs(keeper.x - rock.x), Math.abs(keeper.y - rock.y)) <= 2).length
-  for (const tin of of('meadow:tin-rock')) assert.equal(near(tin, of('meadow:goblin-camp')), 1, 'tin by a goblins\' camp')
-  for (const copper of of('desert:copper-rock')) assert.equal(near(copper, of('desert:tomb')), 1, 'copper by a tomb')
-  assert.equal(of('meadow:tin-rock').length, of('meadow:goblin-camp').length * CAMPS['goblin-camp'].rocks.count)
-  assert.equal(of('desert:copper-rock').length, of('desert:tomb').length * CAMPS.tomb.rocks.count)
+  for (const rock of of(`meadow:${goblinRock}`)) assert.equal(near(rock, of('meadow:goblin-camp')), 1, `${goblinRock} by a goblins' camp`)
+  for (const rock of of(`desert:${tombRock}`)) assert.equal(near(rock, of('desert:tomb')), 1, `${tombRock} by a tomb`)
+  assert.equal(of(`meadow:${goblinRock}`).length, of('meadow:goblin-camp').length * CAMPS['goblin-camp'].rocks.count)
+  assert.equal(of(`desert:${tombRock}`).length, of('desert:tomb').length * CAMPS.tomb.rocks.count)
   for (const wild of of('meadow:hive') as HiveEntity[]) assert.deepEqual([wild.queen, wild.bees, wild.honey], [1, BEES.workers, 0], 'a wild hive has its colony')
   // Rivers: fresh water on the meadow, reaching the sea, and every clay on a river's bank.
   const river = tilesOf(terrain, meadow, (x, y) => waterAt(terrain, x, y))
@@ -221,7 +227,7 @@ test('a truesight flesh comes from the altar; eaten it hurts 99, is not eaten if
     ]),
   )
   assert.deepEqual(ritual.liquids, [[LIQUIDS.indexOf('blood'), 16]])
-  assert.ok(isFood(itemId('truesight-flesh')), 'it goes in the food slot, to be eaten with F')
+  assert.ok(isFood(itemId('truesight-flesh')) && !isPotion(itemId('truesight-flesh')), 'it is eaten held, not from the potion slot')
 
   const terrain = terrainOf(11)
   const meadow = terrain.sites.find((site) => site.biome.key === 'meadow')!
@@ -337,8 +343,8 @@ test('what the meadow and the desert are broken for: copper, tin and clay only t
   for (const id of [900_014, 900_015, 900_016, 900_017]) for (let i = 0; i < 12 && room.world.entity(id); i++) punch(id, 5)
   for (const thing of things) assert.equal(room.world.entity(thing.id), undefined, `${thing.kind} broken`)
   for (const [key, least, most] of [
-    ['copper-nugget', 1, 3],
-    ['tin-nugget', 1, 3],
+    ['copper-chunk', 1, 3],
+    ['tin-chunk', 1, 3],
     ['clay', 2, 4],
     ['sand', 1, 2],
     ['cactus', DROP_TABLES.cactus.broken[0].min, DROP_TABLES.cactus.broken[0].max],
@@ -351,13 +357,19 @@ test('what the meadow and the desert are broken for: copper, tin and clay only t
   assert.deepEqual(differingChunks(room, client), [])
 })
 
-test('a sunflower seed grows into a sunflower on bare ground with soil (no farmland); a cactus is only put down on sand, young, and grows', () => {
+test('a sunflower seed is only sown in farmland, and grows into a sunflower there; a cactus is only put down on sand, young, and grows', () => {
   const { room, client } = bare('SOWING')
-  give(client, { 'sunflower-seed': 2, cactus: 3 })
+  give(client, { 'sunflower-seed': 2, cactus: 3, farmland: 1 })
   client.command({ k: 'place', x: 2, y: 0, slot: 0 })
   run(room, [client], 3)
-  const seedling = room.world.entityAt(2, 0)
-  assert.equal(seedling?.kind, 'seedling', 'planted straight in the ground')
+  assert.equal(room.world.entityAt(2, 0), undefined, 'not straight in the ground')
+  assert.equal(client.results.at(-1)?.why, 'onlyFarmland')
+  client.command({ k: 'place', x: 2, y: 0, slot: 2 })
+  run(room, [client], 3)
+  client.command({ k: 'place', x: 2, y: 0, slot: 0 })
+  run(room, [client], 3)
+  const sown = room.world.entityAt(2, 0)
+  assert.ok(sown?.kind === 'plot' && getItem(itemId('sunflower-seed')).crop === 'sunflower' && sown.crop !== 0, 'sown in the farmland')
   client.command({ k: 'place', x: 2, y: 1, slot: 1 })
   run(room, [client], 3)
   assert.equal(client.results.at(-1)?.why, 'onlySand', 'no cactus on grass')
@@ -393,21 +405,30 @@ test('a sunflower seed grows into a sunflower on bare ground with soil (no farml
   assert.equal(room.world.entity(young!.id)?.kind, 'cactus', 'it grew')
   client.player.position = tileMiddle(0, 0)
   run(room, [client], 3)
-  for (let i = 0; i < 300 && room.world.entity(seedling!.id)?.kind !== 'sunflower'; i++) run(room, [client], 100)
-  assert.equal(room.world.entity(seedling!.id)?.kind, 'sunflower', 'it grew')
+  const grown = (): boolean => {
+    const plot = room.world.entity(sown!.id)
+    return plot?.kind === 'plot' && cropIsGrown(plot)
+  }
+  for (let i = 0; i < 300 && !grown(); i++) run(room, [client], 100)
+  assert.ok(grown(), 'it grew')
+  // Picked: its seeds.
+  const seeds = countOf(client.player.inventory, itemId('sunflower-seed'))
+  client.command({ k: 'punch', id: sown!.id, slot: 5 })
+  run(room, [client], PUNCH_COOLDOWN_TICKS + 1)
+  assert.ok(countOf(client.player.inventory, itemId('sunflower-seed')) > seeds, 'seeds back')
   assert.deepEqual(differingChunks(room, client), [])
 })
 
 test('leaves put in a fire are cooked into smoke: they burn away and make nothing, and the fire smokes while it cooks them', () => {
   const fire = createEntity(900_021, 'campfire', 2, 0, 0, 0) as CampfireEntity
   const { room, client } = bare('SMOKE', [fire])
-  give(client, { log: 4, leaves: 3 })
+  give(client, { 'oak-log': 4, leaves: 3 })
   client.command({ k: 'put', id: fire.id, item: itemId('leaves'), max: 3, slot: 1 })
-  client.command({ k: 'put', id: fire.id, item: itemId('log'), max: 4, slot: 0 })
+  client.command({ k: 'put', id: fire.id, item: itemId('oak-log'), max: 4, slot: 0 })
   run(room, [client], 3)
   const lit = (): CampfireEntity => room.world.entity(fire.id) as CampfireEntity
   assert.deepEqual([lit().inv.slots[CAMPFIRE_COOK].item, lit().inv.slots[CAMPFIRE_COOK].count], [itemId('leaves'), 3], 'leaves go to be cooked')
-  assert.equal(lit().inv.slots[CAMPFIRE_FUEL].item, itemId('log'))
+  assert.equal(lit().inv.slots[CAMPFIRE_FUEL].item, itemId('oak-log'))
   client.command({ k: 'machine', id: fire.id, action: 'light' })
   run(room, [client], 3)
   for (let i = 0; i < 100 && !isSmoking(lit()); i++) run(room, [client], 5)
@@ -424,7 +445,7 @@ test('bees gather from sunflowers near their hive for honey (none without them);
   const barrel = createEntity(900_034, 'barrel', -2, 0, 0, 0)
   const fire = createEntity(900_035, 'campfire', -2, 1, 0, 0) as CampfireEntity
   fire.lit = 1
-  fire.inv.slots[CAMPFIRE_FUEL] = { item: itemId('log'), count: 10 }
+  fire.inv.slots[CAMPFIRE_FUEL] = { item: itemId('oak-log'), count: 10 }
   const { room, client } = bare('HONEY', [hive(900_030, 3, 0, { queen: 1, bees: 3 }), hive(900_033, 0, 22, { queen: 1, bees: 3 }), ...sunflowers, barrel, fire])
   for (let i = 0; i < 120 && hiveIn(room, 900_030)!.honey < 2; i++) run(room, [client], TPS)
   assert.ok(hiveIn(room, 900_030)!.honey >= 2, `honey (${hiveIn(room, 900_030)!.honey})`)
@@ -461,7 +482,7 @@ test('bees gather from sunflowers near their hive for honey (none without them);
 test('angry bees calm down in the smoke of a fire cooking leaves, and go home', () => {
   const fire = createEntity(900_041, 'campfire', 1, 1, 0, 0) as CampfireEntity
   fire.lit = 1
-  fire.inv.slots[CAMPFIRE_FUEL] = { item: itemId('log'), count: 5 }
+  fire.inv.slots[CAMPFIRE_FUEL] = { item: itemId('oak-log'), count: 5 }
   fire.inv.slots[CAMPFIRE_COOK] = { item: itemId('leaves'), count: 20 }
   const { room, client } = bare('CALM', [hive(900_040, 6, 0, { queen: 1, bees: 3 }), fire])
   for (let i = 0; i < 100 && !isSmoking(room.world.entity(fire.id) as CampfireEntity); i++) run(room, [client], 5)
@@ -662,10 +683,10 @@ test('mummies keep tombs in the desert: slower than a player, tougher than a gob
   const mummies = room.monsters!.list().filter((monster) => monster.def.kind === 'mummy' && Math.hypot(monster.homeX - middle.x, monster.homeY - middle.y) < SUB)
   const mummy_ = CAMPS.tomb.monsters.find((monster) => monster.kind === 'mummy')!
   assert.ok(mummies.length >= mummy_.min && mummies.length <= mummy_.max, `${mummies.length} mummies at the tomb`)
-  // Nothing grows round a tomb: there is only the tomb itself, and its copper.
+  // Nothing grows round a tomb: there is only the tomb itself, and its metal.
   for (const chunk of room.world.chunkIds) {
     for (const entity of room.world.chunk(chunk)!.entities) {
-      if (entity.kind === 'tomb' || entity.kind === 'copper-rock') continue
+      if (entity.kind === 'tomb' || entity.kind === CAMPS.tomb.rocks.kind) continue
       assert.ok(Math.hypot(entity.x - tomb.x, entity.y - tomb.y) > TOMB_CLEARING, `${entity.kind} in the tomb's clearing`)
     }
   }
@@ -676,7 +697,7 @@ test('mummies keep tombs in the desert: slower than a player, tougher than a gob
   assert.ok(mummy.speed < PLAYER_SPEED, 'slower than a player')
   assert.ok(mummy.hp > goblin.hp && mummy.armor > goblin.armor, 'tougher than a goblin')
   assert.ok(mummy.attack.kind === 'melee' && goblin.attack.kind === 'spear')
-  assert.deepEqual(mummy.drops, [], 'drops nothing yet')
+  assert.deepEqual(mummy.drops.map((drop) => getItem(drop.item).key), ['mummy-bandages'], 'drops its bandages')
   const { room: arena, client: visitor } = bare('MUMMY')
   const at = visitor.player.position
   const one = arena.monsters!.spawn(mummy, at.x + SUB, at.y)

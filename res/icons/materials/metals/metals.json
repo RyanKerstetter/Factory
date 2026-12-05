@@ -1,0 +1,53 @@
+{
+    "base" : {
+        "highlight" : "ffffff",
+        "accent1" : "00ffff",
+        "accent2" : "ffff00",
+        "front" : "ff00ff",
+        "edge-light" : "ff0000",
+        "edge-dark" : "000000",
+        "edge-medium" : "00ff00",
+        "side" : "0000ff"
+    },
+    "metals" : [
+        {
+            "name" : "tin",
+            "colors" : {
+                "highlight" : "f8fae4",
+                "accent1" : "aae4de",
+                "accent2" : "daf9e8",
+                "front" : "b2b5d7",
+                "edge-light" : "6d7da2",
+                "edge-dark" : "263657",
+                "edge-medium" : "5f6989",
+                "side" : "394f74"
+            }
+        },
+        {
+            "name" : "copper",
+            "colors" : {
+                "highlight" : "f6c189",
+                "accent1" : "f18658",
+                "accent2" : "f19f6d",
+                "front" : "c96f3e",
+                "edge-light" : "b24c30",
+                "edge-medium" : "6e2121",
+                "edge-dark" : "5d2422",
+                "side" : "943a2a"
+            }
+        },
+        {
+            "name" : "bronze",
+            "colors" : {
+                "highlight" : "f9dfc4",
+                "accent1" : "f7b279",
+                "accent2" : "f6c99e",
+                "front" : "c36648",
+                "edge-light" : "9a402d",
+                "edge-medium" : "5d2422",
+                "edge-dark" : "3c171b",
+                "side" : "531e1b"
+            }
+        }
+    ]
+}

@@ -19,6 +19,7 @@ export type Action =
   | 'hotbar9'
   | 'hand'
   | 'eat'
+  | 'rotate'
   | 'players'
   | 'map'
   | 'debug'
@@ -42,7 +43,8 @@ export const ACTIONS: readonly ActionInfo[] = [
   { action: 'hotbar8', label: 'Hotbar slot 8', group: 'Inventory' },
   { action: 'hotbar9', label: 'Hotbar slot 9', group: 'Inventory' },
   { action: 'hand', label: 'Put away (bare hands)', group: 'Inventory' },
-  { action: 'eat', label: 'Eat from the food slot', group: 'Inventory' },
+  { action: 'eat', label: 'Drink from the potion slot', group: 'Inventory' },
+  { action: 'rotate', label: 'Turn what you put down', group: 'Inventory' },
   { action: 'players', label: 'Who is playing (hold)', group: 'Other' },
   { action: 'map', label: 'Map', group: 'Other' },
   { action: 'debug', label: 'Debug view', group: 'Other' },
@@ -72,6 +74,7 @@ export const DEFAULT_BINDINGS: Readonly<Bindings> = {
   hotbar9: ['Digit9', null],
   hand: ['KeyQ', null],
   eat: ['KeyF', null],
+  rotate: ['KeyR', null],
   players: ['Tab', null],
   map: ['KeyM', null],
   debug: ['F3', null],

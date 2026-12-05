@@ -38,8 +38,15 @@ const LAYERS: readonly Layer[] = [
 
 // Shared by every sheet: the time, and where the clearing is (`clearAt`, in the world; `clearOn` 0 for none) along the
 // way the camera looks (`viewDir`).
+// How light it is for the fog, which is not lit (see lighting.ts): 1 by day, down to nothing in the dark.
+export function setFogLight(level: number): void {
+  shared.daylight.value = level
+}
+
 const shared = {
   time: { value: 0 },
+  // How light it is (dark at night: see lighting.ts).
+  daylight: { value: 1 },
   clearAt: { value: new THREE.Vector3() },
   clearOn: { value: 0 },
   viewDir: { value: new THREE.Vector3(0, -1, 0) },
@@ -133,6 +140,7 @@ function sheetMaterial(layer: Layer, density: THREE.Texture, corner: THREE.Vecto
       uniform float speed;
       uniform vec3 shade;
       uniform vec3 light;
+      uniform float daylight;
       uniform vec3 clearAt;
       uniform float clearOn;
       uniform vec3 viewDir;
@@ -167,7 +175,7 @@ function sheetMaterial(layer: Layer, density: THREE.Texture, corner: THREE.Vecto
           float clear = smoothstep(${(CLEAR_RADIUS - CLEAR_SOFT).toFixed(2)}, ${CLEAR_RADIUS.toFixed(2)}, away + (wisp - 0.5) * 1.8 + (n - 0.5) * 0.5);
           alpha *= max(clear, smoothstep(0.55, 0.8, wisp) * 0.45);
         }
-        gl_FragColor = vec4(mix(shade, light, n), clamp(alpha, 0.0, 1.0));
+        gl_FragColor = vec4(mix(shade, light, n) * daylight, clamp(alpha, 0.0, 1.0));
         #include <colorspace_fragment>
       }
     `,

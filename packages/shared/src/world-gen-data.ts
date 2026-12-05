@@ -16,6 +16,8 @@ import { failIn, fieldsOf, numberField, onlyFields, wholeField, type Fail, type 
 //   growing within `clearing` of the fire. (What keeps each kind of camp, how fast they come back, and its rocks are
 //   in data/camps.json.)
 // - `dungeon`: the way into the dungeon, `share` of the way into the mountains, nothing growing within `clearing`.
+// - `pyramid`: the pyramid (the desert's dungeon), `share` of the way into the desert from where it meets the meadow,
+//   nothing growing within `clearing` of its middle (and no mummies' tomb that near it).
 // - `islands`: each biome is an island (see terrain.ts): how ragged the coasts are (`bumpiness`, 0 to 100); the least sea
 //   between two islands next to each other (`gap`) and how far their coasts facing each other wander in and out
 //   (`facingBump`: the islands are placed so these never close the gap); how far out the shallow shelf reaches from
@@ -25,9 +27,11 @@ import { failIn, fieldsOf, numberField, onlyFields, wholeField, type Fail, type 
 //   running from inland down to the sea, with clay on `clayChance` percent of the tiles along their banks; patches of
 //   sunflowers (one in each `sunflowerCell` square, `sunflowerChance` percent of the time, `sunflowersMin` to
 //   `sunflowersMax` of them) and of grass the same way; and a beehive in each `hiveCell` square, `hiveChance` percent
-//   of the time. (No rocks: its only stone is the goblins' camps' tin.)
-// - `desert`: what is on the desert (all of it sand): cacti (`cactusScatter` per 1000 tiles) and pockets of sand to
-//   break (patches, as on the meadow). (Its copper is only at the mummies' tombs.)
+//   of the time. (No rocks: its only stone is the goblins' camps' metal: see data/camps.json.)
+// - `forest`: clumps of mushrooms on the forest's floor (`mushroomScatter` per 1000 tiles), each one bulb to start.
+// - `desert`: what is on the desert (all of it sand): cacti (`cactusScatter` per 1000 tiles), pockets of sand to
+//   break (patches, as on the meadow), and palm trees near its shore (`palmScatter` per 1000 tiles within `palmShore`
+//   tiles of the sea, never two side by side). (Its metal is only at the mummies' tombs: see data/camps.json.)
 // - `goblinCamps`: the goblins' camps on the meadow (clear of its rivers): one in each `cell` square, `chance` percent
 //   of the time, nothing growing within `clearing` of the lean-to.
 // - `tombs`: the mummies' tombs in the desert, found the same way.
@@ -60,6 +64,7 @@ export type WorldGenData = {
     clearing: number
   }
   dungeon: { share: number; clearing: number }
+  pyramid: { share: number; clearing: number }
   islands: { bumpiness: number; gap: number; facingBump: number; shelf: number; shelfFacing: number; shelfJoin: number }
   meadow: {
     rivers: number
@@ -76,7 +81,8 @@ export type WorldGenData = {
     hiveCell: number
     hiveChance: number
   }
-  desert: { cactusScatter: number; sandCell: number; sandChance: number; sandMin: number; sandMax: number }
+  forest: { mushroomScatter: number }
+  desert: { cactusScatter: number; sandCell: number; sandChance: number; sandMin: number; sandMax: number; palmScatter: number; palmShore: number }
   goblinCamps: { cell: number; chance: number; clearing: number }
   tombs: { cell: number; chance: number; clearing: number }
 }
@@ -106,7 +112,7 @@ export const WORLD_GEN: Readonly<WorldGenData> = parseWorldGen(worldGenData)
 function parseWorldGen(data: unknown): WorldGenData {
   const fail: Fail = failIn('data/world-gen.json')
   const raw = fieldsOf(data, 'it', fail)
-  onlyFields(raw, ['plants', 'cells', 'ponds', 'camps', 'dungeon', 'islands', 'meadow', 'desert', 'goblinCamps', 'tombs'], fail)
+  onlyFields(raw, ['plants', 'cells', 'ponds', 'camps', 'dungeon', 'pyramid', 'islands', 'meadow', 'forest', 'desert', 'goblinCamps', 'tombs'], fail)
   const part = (name: string, fields: readonly string[]): Fields => {
     const fields_ = fieldsOf(raw[name], `"${name}"`, fail)
     onlyFields(fields_, fields, fail, `"${name}": `)
@@ -153,6 +159,9 @@ function parseWorldGen(data: unknown): WorldGenData {
   const dungeonRaw = part('dungeon', ['share', 'clearing'])
   const dungeon = { share: numberField(dungeonRaw, 'share', fail), clearing: numberField(dungeonRaw, 'clearing', fail) }
   if (dungeon.share > 1) fail('"dungeon": "share" must be from 0 to 1')
+  const pyramidRaw = part('pyramid', ['share', 'clearing'])
+  const pyramid = { share: numberField(pyramidRaw, 'share', fail), clearing: numberField(pyramidRaw, 'clearing', fail, 2) }
+  if (pyramid.share > 1) fail('"pyramid": "share" must be from 0 to 1')
   const islandFields = ['bumpiness', 'gap', 'facingBump', 'shelf', 'shelfFacing', 'shelfJoin'] as const
   const islandsRaw = part('islands', islandFields)
   const islands = Object.fromEntries(islandFields.map((name) => [name, whole(islandsRaw, name)])) as WorldGenData['islands']
@@ -173,7 +182,9 @@ function parseWorldGen(data: unknown): WorldGenData {
   between(meadow.sunflowersMin, meadow.sunflowersMax, '"meadow" sunflowers')
   between(meadow.grassMin, meadow.grassMax, '"meadow" grass')
   if (Math.max(meadow.sunflowersMax, meadow.grassMax) > 9) fail('"meadow": a patch is at most 9 (a 3x3 cluster)')
-  const desert = wholes('desert', ['cactusScatter', 'sandCell', 'sandChance', 'sandMin', 'sandMax'] as const, ['sandCell'])
+  const forest = wholes('forest', ['mushroomScatter'] as const, [])
+  const desert = wholes('desert', ['cactusScatter', 'sandCell', 'sandChance', 'sandMin', 'sandMax', 'palmScatter', 'palmShore'] as const, ['sandCell'])
+  if (desert.palmShore < 1) fail('"desert": "palmShore" must be at least 1')
   between(desert.sandMin, desert.sandMax, '"desert" sand')
   if (desert.sandMax > 9) fail('"desert": a patch is at most 9 (a 3x3 cluster)')
   // Where the goblins' camps and the mummies' tombs grow.
@@ -183,5 +194,5 @@ function parseWorldGen(data: unknown): WorldGenData {
   }
   const goblinCamps = haunt('goblinCamps')
   const tombs = haunt('tombs')
-  return { plants, cells, ponds, camps, dungeon, islands, meadow, desert, goblinCamps, tombs }
+  return { plants, cells, ponds, camps, dungeon, pyramid, islands, meadow, forest, desert, goblinCamps, tombs }
 }

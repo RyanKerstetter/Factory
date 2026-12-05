@@ -19,18 +19,22 @@ export const SEPARATE_PASSES = 3
 // How heavy a body that never moves counts as.
 const FIXED_MASS = 1_000_000
 
-// A tile as one number, for the grid bodies are sorted into (the world is well within 65,536 tiles each way).
+// A cell of the grid bodies are sorted into as one number (the world is well within 65,536 tiles each way).
 const cellKey = (x: number, y: number): number => (x + 65_536) * 131_072 + (y + 65_536)
 
 export function separateBodies(bodies: readonly Body[]): void {
   if (bodies.length < 2) return
-  // Bodies by the tile they stand on, so each is only checked against those in the tiles round it (made again each
-  // pass, as they move).
+  // Bodies by the square of the grid they stand in, so each is only checked against those in the squares round it (made
+  // again each pass, as they move). A square is at least as wide as the two biggest bodies reach together, so any two
+  // that overlap are in squares side by side.
+  let biggest = 0
+  for (const body of bodies) biggest = Math.max(biggest, body.half)
+  const size = Math.max(SUB, 2 * biggest)
   const cells = new Map<number, number[]>()
   for (let pass = 0; pass < SEPARATE_PASSES; pass++) {
     cells.clear()
     for (let i = 0; i < bodies.length; i++) {
-      const key = cellKey(floorDiv(bodies[i].x, SUB), floorDiv(bodies[i].y, SUB))
+      const key = cellKey(floorDiv(bodies[i].x, size), floorDiv(bodies[i].y, size))
       const list = cells.get(key)
       if (list) list.push(i)
       else cells.set(key, [i])
@@ -38,8 +42,8 @@ export function separateBodies(bodies: readonly Body[]): void {
     let moved = false
     for (let i = 0; i < bodies.length; i++) {
       const a = bodies[i]
-      const cx = floorDiv(a.x, SUB)
-      const cy = floorDiv(a.y, SUB)
+      const cx = floorDiv(a.x, size)
+      const cy = floorDiv(a.y, size)
       for (let dy = -1; dy <= 1; dy++) {
         for (let dx = -1; dx <= 1; dx++) {
           const near = cells.get(cellKey(cx + dx, cy + dy))

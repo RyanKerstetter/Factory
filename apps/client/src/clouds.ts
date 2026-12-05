@@ -1,14 +1,16 @@
 import type { PuffView } from './render3d/frame.ts'
 
-// The clouds game.ts has the 3D view draw as soft puffs (see PuffView and puffs.ts), worked out from what they show,
+// The clouds the game has the 3D view draw as soft puffs (see PuffView and puffs.ts), worked out from what they show,
 // each covering the ground as far as what it shows reaches, with no hard edge: frost flowing out where ice lands, cold
-// mist gathering where it is about to, poison billowing out of a hex, and a blizzard (and the frost lich calling one).
+// mist gathering where it is about to, poison billowing out of a hex, dust thrown up where a rock lands, and a blizzard
+// (and the frost lich calling one).
 // All in tiles; worked out afresh each frame from how far through each is and the time, the same every frame for the
 // same `seed` (one per cloud), so nothing is kept.
 
 const FROST = [0xf2f9ff, 0xd8ecff, 0xbfe0ff] as const
 const POISON = [0x8fdc58, 0x6cbf3e, 0xa8ec74, 0x4f9a2c] as const
 const SNOW = [0xffffff, 0xf2f8ff, 0xe4f0fb] as const
+const DUST = [0xd8bf8a, 0xc4a670, 0xe6d2a4, 0xb08f5c] as const
 
 // A number from 0 to 1 for a cloud (`seed`), a puff in it (`i`) and something about the puff (`k`), always the same.
 function rand(seed: number, i: number, k: number): number {
@@ -81,6 +83,50 @@ export function poisonBurst(x: number, y: number, reach: number, age: number, se
       size,
       color: POISON[i % POISON.length],
       alpha: 0.62 * strength,
+    })
+  }
+  return puffs
+}
+
+// Dust thrown up where a rock fell (x, y; it hurt within `reach`), `age` 0 to 1 through it: sandy clouds bursting out to
+// the reach and rising a little, then settling away.
+export function dustBurst(x: number, y: number, reach: number, age: number, seed: number): PuffView[] {
+  const puffs: PuffView[] = []
+  const out = 1 - (1 - age) ** 3
+  const strength = swell(age, 0.08)
+  const count = Math.round(10 + reach * 10)
+  for (let i = 0; i < count; i++) {
+    const angle = ((i + rand(seed, i, 1)) / count) * Math.PI * 2
+    const size = (0.3 + 0.3 * rand(seed, i, 3)) * (0.6 + 0.7 * age) * Math.max(0.6, Math.min(1.3, reach))
+    const far = Math.max(0, reach * Math.sqrt(rand(seed, i, 2)) - size * 0.3)
+    puffs.push({
+      x: x + Math.cos(angle) * far * out,
+      y: y + Math.sin(angle) * far * out,
+      height: 0.08 + age * (0.2 + 0.35 * rand(seed, i, 4)),
+      size,
+      color: DUST[i % DUST.length],
+      alpha: 0.6 * strength,
+    })
+  }
+  return puffs
+}
+
+// A wisp of steam off metal that has just hardened in a mold at x, y, `age` 0 to 1 through it: a few small puffs rising
+// and spreading a little, fading as they go.
+const STEAM = [0xffffff, 0xeef0f2, 0xdde2e6] as const
+export function steamPuff(x: number, y: number, age: number, seed: number): PuffView[] {
+  const puffs: PuffView[] = []
+  const strength = swell(age, 0.15)
+  for (let i = 0; i < 7; i++) {
+    const angle = rand(seed, i, 1) * Math.PI * 2
+    const far = 0.05 + 0.15 * rand(seed, i, 2) * (0.4 + age)
+    puffs.push({
+      x: x + Math.cos(angle) * far,
+      y: y + Math.sin(angle) * far,
+      height: 0.15 + age * (0.4 + 0.4 * rand(seed, i, 3)),
+      size: (0.12 + 0.1 * rand(seed, i, 4)) * (0.6 + 0.8 * age),
+      color: STEAM[i % STEAM.length],
+      alpha: 0.55 * strength,
     })
   }
   return puffs

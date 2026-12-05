@@ -4,6 +4,7 @@ import {
   chunkCoords,
   chunkId,
   dungeonEntrance,
+  pyramidSite,
   floorDiv,
   isFloorKind,
   grownCamps,
@@ -79,7 +80,7 @@ const SOIL: Rgb = [0x4e, 0x36, 0x24]
 const SPROUT: Rgb = [0x7c, 0xb0, 0x4a]
 const FIRE: Rgb = [0xf0, 0x8a, 0x2c]
 const BONE: Rgb = [0xe6, 0xdf, 0xc8]
-const HAY: Rgb = [0xd8, 0xc2, 0x7a]
+const STRAW: Rgb = [0xd8, 0xc2, 0x7a]
 const BLOOD: Rgb = [0x7a, 0x0f, 0x1a]
 const DARK_STONE: Rgb = [0x2c, 0x28, 0x30]
 const WAYSTONE: Rgb = [0x87, 0x8c, 0xa7]
@@ -89,13 +90,21 @@ const SEED: Rgb = [0x5a, 0x3a, 0x1c]
 const STEM: Rgb = [0x4f, 0x8a, 0x3a]
 const CLAY: Rgb = [0xa4, 0x9a, 0x9a]
 const CLAY_DARK: Rgb = [0x84, 0x7d, 0x7d]
+const BRICK: Rgb = [0xc1, 0x4e, 0x2f]
+const BRICK_DARK: Rgb = [0x8a, 0x32, 0x20]
 const COPPER: Rgb = [0xd2, 0x7a, 0x3c]
 const TIN: Rgb = [0xdc, 0xdf, 0xd4]
 const CACTUS: Rgb = [0x3c, 0x7a, 0x3a]
+const PALM_TRUNK: Rgb = [0xa4, 0x7d, 0x55]
+const PALM_FROND: Rgb = [0x58, 0x99, 0x3f]
 const SAND_DARK: Rgb = [0xc0, 0xa4, 0x68]
 const WEB: Rgb = [0xee, 0xee, 0xe8]
+const MUSHROOM_CAP: Rgb = [0xd2, 0x3a, 0x2a]
+const FROSTGRASS: Rgb = [0xcf, 0xe6, 0xf2]
 const HONEY: Rgb = [0xe8, 0xa8, 0x2c]
 const COMB: Rgb = [0xb8, 0x7a, 0x1c]
+const LINEN: Rgb = [0xf0, 0xec, 0xe0]
+const STRAW_DARK: Rgb = [0x9a, 0x6a, 0x22]
 type Glyph = { rows: readonly string[]; colors: Readonly<Record<string, Rgb>> }
 const GLYPHS: Partial<Record<BuildingKind, Glyph>> = {
   tree: { rows: ['.ll.', 'lLLL', 'LLLL', '.tt.'], colors: { l: LEAF_LIGHT, L: LEAF, t: TRUNK } },
@@ -112,7 +121,7 @@ const GLYPHS: Partial<Record<BuildingKind, Glyph>> = {
   altar: { rows: ['b..b', 'bRRb', 'sRRs', 'ssss'], colors: { b: BONE, R: BLOOD, s: DARK_STONE } },
   pedestal: { rows: ['ssss', '.s..', '.s..', 'ssss'], colors: { s: STONE } },
   waystone: { rows: ['.ss.', 'sees', 'ssss', 'dddd'], colors: { s: WAYSTONE, e: ESSENCE, d: DARK_STONE } },
-  dummy: { rows: ['.hh.', 'hhhh', '.hh.', '.ww.'], colors: { h: HAY, w: WOOD } },
+  dummy: { rows: ['.hh.', 'hhhh', '.hh.', '.ww.'], colors: { h: STRAW, w: WOOD } },
   worker: { rows: ['.bb.', '.eb.', 'bbbb', '.bb.'], colors: { b: BONE, e: ESSENCE } },
   sunflower: { rows: ['.pp.', 'pssp', '.pp.', '.g..'], colors: { p: PETAL, s: SEED, g: STEM } },
   seedling: { rows: ['....', '.g..', '.gg.', '....'], colors: { g: SPROUT } },
@@ -121,19 +130,29 @@ const GLYPHS: Partial<Record<BuildingKind, Glyph>> = {
   'tin-rock': { rows: ['....', '.so.', 'sSoS', 'SoSS'], colors: { s: STONE_LIGHT, S: STONE, o: TIN } },
   cactus: { rows: ['.c..', 'cc.c', '.ccc', '.c..'], colors: { c: CACTUS } },
   'young-cactus': { rows: ['....', '.c..', '.cc.', '....'], colors: { c: CACTUS } },
+  'palm-tree': { rows: ['f.f.', '.ff.', '.t..', 'tt..'], colors: { f: PALM_FROND, t: PALM_TRUNK } },
+  'young-palm': { rows: ['....', '.f..', '.t..', '....'], colors: { f: PALM_FROND, t: PALM_TRUNK } },
   sand: { rows: ['....', '.dd.', 'dddd', '....'], colors: { d: SAND_DARK } },
   cobweb: { rows: ['w..w', '.ww.', '.ww.', 'w..w'], colors: { w: WEB } },
+  mushroom: { rows: ['....', '.mm.', 'mmmm', '.ww.'], colors: { m: MUSHROOM_CAP, w: WEB } },
+  frostgrass: { rows: ['f.f.', '.ff.', 'f.ff', '.ff.'], colors: { f: FROSTGRASS } },
   hive: { rows: ['.hh.', 'hcch', 'hcch', '.hh.'], colors: { h: HONEY, c: COMB } },
   'beebox': { rows: ['wwww', 'whhw', 'whhw', 'wwww'], colors: { w: WOOD, h: HONEY } },
   'wood-wall': { rows: ['dddd', 'dddd', 'dddd', 'dddd'], colors: { d: WOOD_DARK } },
+  'stone-wall': { rows: ['SsSS', 'SSsS', 'SsSS', 'SSsS'], colors: { s: STONE_LIGHT, S: STONE } },
+  'brick-wall': { rows: ['bbdb', 'dbbb', 'bbdb', 'dbbb'], colors: { b: BRICK, d: BRICK_DARK } },
+  'armor-stand': { rows: ['.ww.', 'wwww', '.ww.', 'w..w'], colors: { w: WOOD } },
+  torch: { rows: ['.f..', '.f..', '.w..', '.w..'], colors: { f: FIRE, w: WOOD } },
+  'straw-mat': { rows: ['....', 'hdhh', 'hhdh', '....'], colors: { h: STRAW, d: STRAW_DARK } },
+  'wood-bed': { rows: ['dddd', 'dlld', 'dssd', 'dssd'], colors: { d: WOOD_DARK, l: WEB, s: LINEN } },
   'wood-door': { rows: ['dddd', 'wwww', 'wwww', 'dddd'], colors: { d: WOOD_DARK, w: WOOD } },
   'wood-floor': { rows: ['wwww', 'dddd', 'wwww', 'dddd'], colors: { w: WOOD, d: WOOD_DARK } },
   'stone-floor': { rows: ['sSss', 'ssSs', 'Ssss', 'ssSs'], colors: { s: STONE_LIGHT, S: STONE } },
 }
 // Anything else a player put down (a chest, the stations, a barrel...): a block of wood.
 const BUILT: Glyph = { rows: ['dddd', 'dwwd', 'dwwd', 'dddd'], colors: { d: WOOD_DARK, w: WOOD } }
-// Not drawn: grass (it would cover the forest), flint, the dungeon's door.
-const UNDRAWN = new Set<BuildingKind>(['grass', 'loose', 'door'])
+// Not drawn: grass (it would cover the forest), flint, the dungeon's door and the pyramid's walls.
+const UNDRAWN = new Set<BuildingKind>(['grass', 'loose', 'door', 'sandstone-wall'])
 
 // A square of explored ground: which of its cells are explored, and its picture (painted into `image`, then put on
 // `picture` when `changed`).
@@ -216,7 +235,7 @@ export function createMapView(container: HTMLElement): MapView {
   let savedAt = 0
   // The way into the dungeon, and the camps as the seed grew them (each camp's mark is where what keeps it stands: as it
   // is now on ground the page has loaded, see `marks`).
-  let landmarks: Array<{ x: number; y: number; kind: 'camp' | 'goblins' | 'tomb' | 'dungeon' }> = []
+  let landmarks: Array<{ x: number; y: number; kind: 'camp' | 'goblins' | 'tomb' | 'dungeon' | 'pyramid' }> = []
   let seedCamps: ReadonlyArray<{ x: number; y: number; kind: BuildingKind }> = []
   let fogLifted = false
   // How far the view has been dragged from round the player (tiles), the drag going on, and how far it is zoomed
@@ -371,16 +390,17 @@ export function createMapView(container: HTMLElement): MapView {
     }
     flush()
     const entrance = dungeonEntrance(next)
-    landmarks = entrance ? [{ ...entrance, kind: 'dungeon' as const }] : []
+    const pyramid = pyramidSite(next)
+    landmarks = [...(entrance ? [{ ...entrance, kind: 'dungeon' as const }] : []), ...(pyramid ? [{ ...pyramid, kind: 'pyramid' as const }] : [])]
     seedCamps = grownCamps(next)
   }
 
-  // Every mark on the map: the way into the dungeon, and each camp (its tent, lean-to or tomb) as the seed grew it, or,
-  // on ground the page has loaded, as it stands now (one broken is gone; one put down is there). The goblins' camps and
-  // the mummies' tombs are under the fog until the player has truesight.
+  // Every mark on the map: the way into the dungeon, the pyramid, and each camp (its tent, lean-to or tomb) as the seed
+  // grew it, or, on ground the page has loaded, as it stands now (one broken is gone; one put down is there). The
+  // goblins' camps, the mummies' tombs and the pyramid are under the fog until the player has truesight.
   const CAMP_MARK = { 'skeleton-camp': 'camp', 'goblin-camp': 'goblins', tomb: 'tomb' } as const
-  const marks = (): Array<{ x: number; y: number; kind: 'camp' | 'goblins' | 'tomb' | 'dungeon' }> => {
-    const found = [...landmarks]
+  const marks = (): Array<{ x: number; y: number; kind: 'camp' | 'goblins' | 'tomb' | 'dungeon' | 'pyramid' }> => {
+    const found = landmarks.filter((mark) => mark.kind !== 'pyramid' || fogLifted)
     const camp = (x: number, y: number, kind: BuildingKind): void => {
       if (!isCampKind(kind) || (kind !== 'skeleton-camp' && !fogLifted)) return
       found.push({ x, y, kind: CAMP_MARK[kind] })
@@ -441,12 +461,18 @@ export function createMapView(container: HTMLElement): MapView {
     for (const mark of marks()) {
       if (!isExplored(mark.x, mark.y)) continue
       const [px, py] = at(mark.x + 0.5, mark.y + 0.5)
-      context.fillStyle = mark.kind === 'camp' ? '#d9483b' : mark.kind === 'goblins' ? '#7fae3a' : mark.kind === 'tomb' ? '#d9b56a' : '#9fd6ff'
+      context.fillStyle = mark.kind === 'camp' ? '#d9483b' : mark.kind === 'goblins' ? '#7fae3a' : mark.kind === 'tomb' ? '#d9b56a' : mark.kind === 'pyramid' ? '#e8c050' : '#9fd6ff'
       context.strokeStyle = '#0d1218'
       context.lineWidth = 2
       context.beginPath()
-      if (mark.kind !== 'dungeon') context.arc(px, py, 5, 0, Math.PI * 2)
-      else context.rect(px - 5, py - 5, 10, 10)
+      // The way into the dungeon a square, the pyramid a triangle, the camps round.
+      if (mark.kind === 'dungeon') context.rect(px - 5, py - 5, 10, 10)
+      else if (mark.kind === 'pyramid') {
+        context.moveTo(px, py - 7)
+        context.lineTo(px + 7, py + 5)
+        context.lineTo(px - 7, py + 5)
+        context.closePath()
+      } else context.arc(px, py, 5, 0, Math.PI * 2)
       context.fill()
       context.stroke()
     }

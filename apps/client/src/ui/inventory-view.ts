@@ -1,4 +1,4 @@
-import { AMMO_SLOT, ARMOR_SLOT, ARMOR_SLOTS, CHEST_NAME_LENGTH, FOOD_SLOT, getItem, HOTBAR_SLOTS, isFilled, NO_ITEM, STACK_SIZE, stackLimit, TRASH_SLOT, type BuildingKind, type ItemId, type Slot } from '../../../../packages/shared/src/index.ts'
+import { AMMO_SLOT, ARMOR_SLOT, ARMOR_SLOTS, CHEST_NAME_LENGTH, PET_SLOT, POTION_SLOT, getItem, HOTBAR_SLOTS, isFilled, NO_ITEM, STACK_SIZE, stackLimit, TRASH_SLOT, type BuildingKind, type ItemId, type Slot } from '../../../../packages/shared/src/index.ts'
 import type { LiquidTone } from '../liquids.ts'
 import { iconUrl, showIcon } from './icons.ts'
 import { itemTip } from './item-tip.ts'
@@ -7,37 +7,48 @@ import { createItemSpawner } from './item-spawner.ts'
 import { createRecipeBook, type BookEntry, type RecipeBook } from './recipe-book.ts'
 
 // What goes in each of the inventory's special slots, drawn faintly in it while it is empty (outlines on a 24 by 24
-// grid): a helmet, a tunic, a boot, an arrow, an apple.
-type SlotMark = 'head' | 'body' | 'feet' | 'ammo' | 'food'
+// grid): a helmet, a tunic, a boot, an arrow, a flask, a paw.
+type SlotMark = 'head' | 'body' | 'feet' | 'ammo' | 'potion' | 'pet'
 const SLOT_MARKS: Readonly<Record<SlotMark, string>> = {
   head: '<path d="M5 16a7 7 0 0 1 14 0z"/><path d="M3 16h18v2.5H3z"/><path d="M12 9v4"/>',
   body: '<path d="M8.5 3.5 3 6.5l2 5 3-1.2V20.5h8V10.3l3 1.2 2-5-5.5-3c-.7 1.8-2 2.8-3.5 2.8s-2.8-1-3.5-2.8z"/>',
   feet: '<path d="M7.5 3h6v9.5l5.5 2.6c1.2.6 2 1.6 2 2.9v2H5.5v-3.5L7.5 15z"/><path d="M5.5 17.5h15.5"/>',
   ammo: '<path d="M5 19 18 6"/><path d="M12.5 5H19v6.5"/><path d="M4 15.5 6 18l2.5 2"/><path d="M3 18.5 5.5 21"/>',
-  food: '<path d="M12 7.5c-2.5-2-8-1.3-8 4.8 0 4.7 3 8.7 5 8.7 1.2 0 2-.8 3-.8s1.8.8 3 .8c2 0 5-4 5-8.7 0-6.1-5.5-6.8-8-4.8z"/><path d="M12 7.5c0-2 .8-3.6 2.8-4.5"/>',
+  potion: '<path d="M9.5 3h5"/><path d="M10 3v5.5L5.2 16.2A3.3 3.3 0 0 0 8 21h8a3.3 3.3 0 0 0 2.8-4.8L14 8.5V3"/><path d="M7 14.5h10"/>',
+  pet: '<path d="M12 13c-3 0-5.5 3.2-5.5 5.4 0 1.6 1.2 2.1 2.6 2.1 1.1 0 1.9-.6 2.9-.6s1.8.6 2.9.6c1.4 0 2.6-.5 2.6-2.1C17.5 16.2 15 13 12 13z"/><circle cx="6" cy="10" r="1.8"/><circle cx="9.5" cy="6.5" r="1.8"/><circle cx="14.5" cy="6.5" r="1.8"/><circle cx="18" cy="10" r="1.8"/>',
 }
 function slotMark(mark: SlotMark): HTMLElement {
   const made = element('span', 'slot-mark')
   made.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${SLOT_MARKS[mark]}</svg>`
   return made
 }
+// Special slots (the player's armour, ammunition, potion and pet; an armour stand's): each with a faint picture of what goes in
+// it while it is empty, and a tip saying so.
+function marked(grid: Grid, marks: readonly SlotMark[], tips: readonly string[]): HTMLElement {
+  grid.cells.forEach((cell, i) => {
+    cell.button.classList.add('marked-slot')
+    cell.button.append(slotMark(marks[i]))
+  })
+  const boxed = element('div', 'gear-box', grid.root)
+  boxed.dataset.tip = tips.join(' · ')
+  return boxed
+}
 
 export type BuildingPanelView = {
   id: number
-  kind: BuildingKind
+  // (A crucible's panel is no building's: opened holding one, it shows what is in it.)
+  kind: BuildingKind | 'crucible'
   title: string
   slots: readonly Slot[]
   // A miner: what it digs. How far through the next one it is goes to `setProgress`, every frame.
   mining?: { item: ItemId }
-  // A machine (the stump, the workbench, a campfire, a barrel, a drying rack): see MachineView. How far through what it
-  // is doing it is goes to `setProgress` too.
+  // A machine (the stump, the workbench, a campfire, a barrel): see MachineView. How far through what it
+  // is doing it is goes to `setProgress` too. (A pipe's panel is one with no slots, only what its network holds.)
   machine?: MachineView
   acceptsDeposits: boolean
   inReach: boolean
-  // Nothing can be taken out or put in (a sealed barrel, a guarded chest).
+  // Nothing can be taken out or put in (a sealed barrel).
   locked?: boolean
-  // A dungeon's chest, shut while its skeletons stand.
-  guarded?: boolean
   // A chest's name, if it has one.
   name?: string
 }
@@ -256,7 +267,8 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
   let playerGrid: Grid | undefined
   let hotbarGrid: Grid | undefined
   let ammoGrid: Grid | undefined
-  let foodGrid: Grid | undefined
+  let potionGrid: Grid | undefined
+  let petGrid: Grid | undefined
   let trashGrid: Grid | undefined
   let armourGrid: Grid | undefined
   let buildingGrids: Grid[] = []
@@ -269,7 +281,6 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
   // The line at the foot of a machine's panel saying what it is doing.
   let statusLine: HTMLElement | undefined
   let miningNote: HTMLElement | undefined
-  let guardNote: HTMLElement | undefined
   let machineButtons = new Map<string, HTMLButtonElement>()
   let gaugeBars: Array<{ fill: HTMLElement; text: HTMLElement }> = []
   let book: RecipeBook | undefined
@@ -344,7 +355,8 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
       return grid?.cells[index - grid.offset]
     }
     if (index === AMMO_SLOT) return ammoGrid?.cells[0]
-    if (index === FOOD_SLOT) return foodGrid?.cells[0]
+    if (index === POTION_SLOT) return potionGrid?.cells[0]
+    if (index === PET_SLOT) return petGrid?.cells[0]
     if (index === TRASH_SLOT) return trashGrid?.cells[0]
     if (index >= ARMOR_SLOT) return armourGrid?.cells[index - ARMOR_SLOT]
     return index < HOTBAR_SLOTS ? hotbarGrid?.cells[index] : playerGrid?.cells[index - HOTBAR_SLOTS]
@@ -501,20 +513,13 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
 
   const inventoryPanel = (view: PanelsView): HTMLElement => {
     playerGrid = createGrid('player', HOTBAR_SLOTS, Math.max(0, Math.min(AMMO_SLOT, view.player.length) - HOTBAR_SLOTS), put, press, wasDrag, middleDown)
-    // The special slots: each with a faint picture of what goes in it while it is empty, and a tip saying so.
-    const marked = (grid: Grid, marks: readonly SlotMark[], tips: readonly string[]): HTMLElement => {
-      grid.cells.forEach((cell, i) => {
-        cell.button.classList.add('marked-slot')
-        cell.button.append(slotMark(marks[i]))
-      })
-      const boxed = element('div', 'gear-box', grid.root)
-      boxed.dataset.tip = tips.join(' · ')
-      return boxed
-    }
     ammoGrid = createGrid('player', AMMO_SLOT, view.player.length > AMMO_SLOT ? 1 : 0, put, press, wasDrag, middleDown)
     ammoGrid.root.classList.add('is-ammo')
-    foodGrid = createGrid('player', FOOD_SLOT, view.player.length > FOOD_SLOT ? 1 : 0, put, press, wasDrag, middleDown)
-    foodGrid.root.classList.add('is-ammo')
+    potionGrid = createGrid('player', POTION_SLOT, view.player.length > POTION_SLOT ? 1 : 0, put, press, wasDrag, middleDown)
+    potionGrid.root.classList.add('is-ammo')
+    // The pet: the one in it is out, at the player's side.
+    petGrid = createGrid('player', PET_SLOT, view.player.length > PET_SLOT ? 1 : 0, put, press, wasDrag, middleDown)
+    petGrid.root.classList.add('is-ammo')
     // The trash: whatever is put there stays until something else is, and then it is gone for good.
     trashGrid = createGrid('player', TRASH_SLOT, view.player.length > TRASH_SLOT ? 1 : 0, put, press, wasDrag, middleDown)
     trashGrid.root.classList.add('is-ammo', 'is-trash')
@@ -542,7 +547,8 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
           'div',
           'gear-side',
           marked(ammoGrid, ['ammo'], ['Ammo: arrows for a bow, stones for a sling']),
-          marked(foodGrid, ['food'], ['Food: F eats from here']),
+          marked(potionGrid, ['potion'], ['Potion: F drinks from here (a mushroom heals at once)']),
+          marked(petGrid, ['pet'], ['Pet: the one here follows you and fights for you (hold right click on it for its menu)']),
           trashBox,
         ),
       ),
@@ -558,15 +564,16 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
   // on what it is doing, and its buttons.
   const machinePanel = (building: BuildingPanelView, machine: MachineView): HTMLElement => {
     // What goes in: with a tool slot (a station), the tool slot on the left of the slots it works from; else a column
-    // (a campfire's with its flame between what cooks and the fuel).
+    // (a campfire's with its flame between what cooks and the fuel; a bronze heater's flame over its fuel), or four two
+    // by two (a loom's).
     const stationInputs = (): HTMLElement => {
       const tool = machine.inputs.find((slot) => slot.tool)
       if (!tool) {
         const boxes = machine.inputs.map((slot) => slotBox(slot.index, false))
         if (machine.flame !== undefined) {
           flameFill = element('div', 'station-flame-fill')
-          boxes.splice(1, 0, element('div', 'station-flame', flameFill))
-        }
+          boxes.splice(boxes.length > 1 ? 1 : 0, 0, element('div', 'station-flame', flameFill))
+        } else if (boxes.length === 4) return element('div', 'station-inputs', element('div', 'station-input-square', ...boxes))
         return element('div', 'station-inputs', ...boxes)
       }
       const rest = machine.inputs.filter((slot) => !slot.tool)
@@ -609,8 +616,9 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
       machineButtons.set(spec.id, made)
       actions.append(made)
     }
-    actions.append(takeAll())
-    const body: Node[] = [row]
+    // (One with no slots, a boiler or a pipe, shows only its gauges and what it is doing.)
+    if (building.slots.length > 0) actions.append(takeAll())
+    const body: Node[] = machine.inputs.length > 0 || machine.outputs.length > 0 ? [row] : []
     if (machine.gauges.length > 0) body.push(gauges)
     statusLine = element('p', 'machine-status')
     statusLine.hidden = true
@@ -620,7 +628,7 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
 
   const build = (view: PanelsView): void => {
     const building = view.building
-    progressFill = miningNote = guardNote = flameFill = statusLine = undefined
+    progressFill = miningNote = flameFill = statusLine = undefined
     machineButtons = new Map()
     gaugeBars = []
     buildingGrids = []
@@ -647,11 +655,13 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
         miningNote = element('p', 'panel-note')
         body.push(miningNote, element('div', 'progress', progressFill))
       }
-      guardNote = element('p', 'panel-note is-warning', 'The skeletons guard this chest: defeat them all to open it.')
-      body.push(guardNote)
       const grid = createGrid('building', 0, building.slots.length, take, press, wasDrag, middleDown)
       buildingGrids.push(grid)
-      body.push(grid.root)
+      // An armour stand's slots, as the player's own armour: head, body and feet.
+      if (building.kind === 'armor-stand') {
+        grid.root.classList.add('armour-row')
+        body.push(marked(grid, ['head', 'body', 'feet'], ['Armour on show: head, body and feet']))
+      } else body.push(grid.root)
       const actions = element('div', 'panel-actions', takeAll())
       if (building.acceptsDeposits) actions.append(button('btn btn-small', 'Store all', forBuilding((id) => handlers.put(id, NO_ITEM, EVERYTHING))))
       if (building.kind === 'chest') {
@@ -719,14 +729,14 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
       const depositing = building?.acceptsDeposits === true && building.inReach && !building.locked
       fillGrid(playerGrid!, view.player, depositing, true)
       fillGrid(ammoGrid!, view.player, depositing, true)
-      fillGrid(foodGrid!, view.player, depositing, true)
+      fillGrid(potionGrid!, view.player, depositing, true)
+      fillGrid(petGrid!, view.player, depositing, true)
       fillGrid(trashGrid!, view.player, depositing || !building, true)
       fillGrid(armourGrid!, view.player, true, true)
       fillGrid(hotbarGrid!, view.player, depositing || !building, true)
       hotbarGrid!.cells.forEach((cell, index) => cell.button.classList.toggle('is-selected', index === view.selected))
       const usable = building !== undefined && building.inReach && !building.locked
       if (building) for (const grid of buildingGrids) fillGrid(grid, building.slots, usable, usable)
-      if (guardNote) guardNote.hidden = building?.guarded !== true
       book?.update(machine?.recipes?.entries ?? view.recipes ?? [])
       if (handGauge && handFill && handText) {
         const crafting = building ? undefined : view.crafting

@@ -11,8 +11,12 @@ import {
   DEFAULT_ZOOM,
   floorDiv,
   isFoggedAt,
+  isWallKind,
+  LightMap,
+  LIGHTS,
   plantsInChunk,
   terrainOf,
+  type LightSource,
   type Terrain,
 } from '../../../packages/shared/src/index.ts'
 import type { BuildingView, PlayerView, RaftView, WorldFrame } from './render3d/frame.ts'
@@ -84,12 +88,34 @@ function scenes(): Scene[] {
   return wanted ? list.filter((scene) => scene.name === wanted) : list
 }
 
+// Each scene's light of fires and torches (see light.ts), worked out once.
+const lightMaps = new Map<Scene, LightMap>()
+function lightOf(scene: Scene): LightMap {
+  let map = lightMaps.get(scene)
+  if (!map) {
+    map = new LightMap(128)
+    const sources: LightSource[] = []
+    const walls = new Set<string>()
+    for (const building of scene.buildings) {
+      if (isWallKind(building.kind)) walls.add(`${building.x},${building.y}`)
+      const light = building.kind === 'torch' || building.lit ? LIGHTS[building.kind as keyof typeof LIGHTS] : undefined
+      if (light) sources.push({ x: building.x, y: building.y, ...light })
+    }
+    map.fill(scene.x - 64, scene.y - 64, sources, (x, y) => walls.has(`${x},${y}`))
+    lightMaps.set(scene, map)
+  }
+  return map
+}
+
 function frameOf(scene: Scene, now: number): WorldFrame {
   const you: PlayerView = { id: 1, name: 'You', x: scene.x + 0.5, y: scene.y + 0.5, facing: Math.PI, local: true }
   const raft: RaftView = { id: 1, x: scene.x + 0.5, y: scene.y + 0.5, angle: 0 }
   return {
     terrain,
     fogLifted: !scene.fog,
+    // All day, or (?daylight=0) the depth of the night, to see what the lights cost.
+    daylight: Number(params.get('daylight') ?? 1),
+    light: { map: lightOf(scene), version: 0 },
     buildings: scene.buildings,
     removingIds: new Set(),
     shaking: new Map(),
@@ -99,6 +125,7 @@ function frameOf(scene: Scene, now: number): WorldFrame {
     drops: [],
     animals: [],
     monsters: [],
+    pets: [],
     traps: [],
     rafts: scene.fog ? [raft] : [],
     attacks: { marks: [], swishes: [], shots: [], sparks: [], numbers: [], puffs: [] },

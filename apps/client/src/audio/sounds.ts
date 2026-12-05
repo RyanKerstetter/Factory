@@ -5,11 +5,11 @@
 //
 // A new sound is a recipe in RECIPES (its name is its key there) and a volume in SOUND_VOLUME.
 
-import { biomeAt, isInDungeons, isSeaAt, WARP_LIGHT_LEVELS, WARP_SECONDS, warpLightAt, type Terrain } from '../../../../packages/shared/src/index.ts'
+import { biomeAt, dungeonKindAt, isSeaAt, WARP_LIGHT_LEVELS, WARP_SECONDS, warpLightAt, type Terrain } from '../../../../packages/shared/src/index.ts'
 import { snowOnTile } from '../snow.ts'
 
 // What the ground underfoot sounds like: grass in the forest and on the meadow, sand on the beaches and all over the
-// desert, rock in the mountains and snow where it lies, and the ice crypt's frozen flagstones. A new surface needs a footstep recipe in FOOTSTEPS (or only its files)
+// desert, rock in the mountains and snow where it lies, the ice crypt's frozen flagstones, and the pyramid's sandstone. A new surface needs a footstep recipe in FOOTSTEPS (or only its files)
 // and a place in `surfaceAt`.
 export type Surface = 'grass' | 'sand' | 'stone' | 'snow' | 'ice' | 'wood'
 
@@ -18,7 +18,8 @@ export type SoundId = keyof typeof RECIPES
 
 // The surface a player standing on tile x, y walks on.
 export function surfaceAt(terrain: Terrain | undefined, x: number, y: number): Surface {
-  if (isInDungeons(x, y)) return 'ice'
+  const dungeon = dungeonKindAt(x, y)
+  if (dungeon) return dungeon === 'crypt' ? 'ice' : 'stone'
   if (!terrain) return 'grass'
   const biome = biomeAt(terrain, x, y)
   // Snow exactly where the ground is drawn white (a whole tile at a time: see isSnowAt), so what you hear is what you see.
@@ -38,10 +39,10 @@ export function animalSound(kind: string): SoundId {
   return 'animal/cow'
 }
 
-// The sound a monster of a kind makes when it is hurt: a skeleton's bones rattle; a wisp tinkles like ice; a goblin
-// squeals; a mummy groans; a bee buzzes.
+// The sound a monster of a kind makes when it is hurt: a skeleton's bones rattle; a wisp tinkles like ice, and the golem
+// cracks like stone; a goblin squeals; a mummy groans; a bee buzzes.
 export function monsterSound(kind: string): SoundId {
-  if (kind === 'frost-wisp') return 'punch/stone'
+  if (kind === 'frost-wisp' || kind === 'golem') return 'punch/stone'
   if (kind === 'goblin') return 'animal/goblin'
   if (kind === 'mummy') return 'animal/mummy'
   if (kind === 'bee' || kind === 'queen-bee') return 'animal/bee'

@@ -11,6 +11,12 @@ import {
   dropFromState,
   entityFromState,
   BUILDINGS,
+  isBuildingKind,
+  isBedKind,
+  clockFrom,
+  isNight,
+  timeOfDay,
+  type Clock,
   hashInts,
   type BuildingKind,
   type DropState,
@@ -25,13 +31,16 @@ import {
   TPS,
   BORDER_HEAT_EVERY,
   BORDER_HEAT_STEP,
+  HEATED_KINDS,
   heatFrom,
+  firingSpeed,
   waterAt,
   withPush,
   withMachine,
   GATE_SHUT,
   isWithinReach,
   isStation,
+  STATION_KINDS,
   STATION_LAYOUT,
   roomFor,
   cloneInventory,
@@ -88,6 +97,7 @@ import {
   canGrowAt,
   groundBlocks,
   dungeonSlotAt,
+  dungeonKindAt,
   inventoryToWire,
   applyWorldEvent,
   FactoryWorld,
@@ -139,6 +149,8 @@ import {
   type WorldEvent,
   tileMiddle,
   isFoggedAt,
+  isFireKind,
+  pipeFlow,
 } from '../../../packages/shared/src/index.ts'
 import { Bees, type HiveContext } from './bees.ts'
 import { Animals, type Animal, type AnimalContext } from './animals.ts'
@@ -146,8 +158,11 @@ import { Combat } from './combat.ts'
 import { Rafts } from './rafts.ts'
 import { PositionHistory, type CreatureSet, type Creature } from './creatures.ts'
 import { Dungeons, type DungeonContext } from './dungeons.ts'
-import { Monsters, type Monster, type MonsterContext } from './monsters.ts'
+import { isBee, Monsters, type Monster, type MonsterContext } from './monsters.ts'
+import { Pets, type Foe, type FoeSet, type Pet, type PetContext } from './pets.ts'
 import { drawRitual, giveDrops, handCraft, runCommand, scatterAt, type CommandContext } from './commands.ts'
+import { Pipes } from './pipes.ts'
+import { armorFromEffects, effectsEvent, stepEffects, type ActiveEffect } from './effects.ts'
 import { itemKeys, itemRemap, remapEntity, SAVE_VERSION, type PlayerSave, type WorldSave } from './save.ts'
 
 // How a room reaches one player. The Geckos channel in index.ts, or a pipe straight into a client in the tests.
@@ -182,8 +197,9 @@ export type ServerPlayer = {
   lastPunchTick: number
   // What this player's page has been told about each animal near it (as JSON, to see when it changes).
   readonly animalsSent: Map<number, string>
-  // The same, of the monsters near it.
+  // The same, of the monsters near it, and of the pets.
   readonly monstersSent: Map<number, string>
+  readonly petsSent: Map<number, string>
   // The work station this player has open (0 for none): a station only works while someone is at it.
   using: number
   // The tick the player can attack again (every weapon shares it), when they started charging an attack, and their
@@ -200,13 +216,18 @@ export type ServerPlayer = {
   body: number
   // A push that moves them over a few ticks (a knockback): units a tick, for so many more ticks.
   slide?: Slide
-  // Where they slept last (the tile of a sleeping bag), to wake up at when knocked out.
+  // Where they slept last (the tile of a bed: a sleeping bag, a straw mat, a bed), to wake up at when knocked out.
   bed?: { x: number; y: number }
   // The hotbar slot they have picked (-1: bare hands), and what everyone was last told they hold and wear.
   holding: number
   gearSent: string
-  // When they can eat again (see EAT_COOLDOWN_TICKS).
-  eatReadyAt?: number
+  // When they can take a potion again (see POTION_COOLDOWN_TICKS), and what they ate that is still working on them (see
+  // effects.ts).
+  potionReadyAt?: number
+  effects?: ActiveEffect[]
+  // Flying (a setting the host has: see the `fly` command), at this percent of walking speed: over and through
+  // everything, nothing in their way and nothing pushing them about.
+  fly?: number
   // The raft they are aboard, and where on it they stand (see rafts.ts): their position goes where the raft takes it.
   aboard?: Aboard
   // How fast the ropes they hold are pulling them along (units a tick), while they are (see the animals' `pullRopes`).
@@ -225,8 +246,12 @@ export type ServerPlayer = {
   truesight?: boolean
   // Until when they go through creatures, dashing (see combat.ts and `separateBodies`).
   dashingUntil?: number
+  // Until when (that tick included) nothing hurts them: leaping, rushing or dashing (see combat.ts and `hurtPlayer`).
+  invulnerableUntil?: number
   // The most health they could have on the last tick (see `playerMaxHealth`).
   mostHealth?: number
+  // What they were last told of the network of the pipe they have open (see `sendPipeInfo`), as text to compare with.
+  pipeSent?: string
 }
 
 // How far a player may push themselves (lunging, dashing) in a while, in units (more than a knife's dash, and a lunge
@@ -272,13 +297,13 @@ export type GameRoomOptions = {
   wholeWorld?: boolean
 }
 
-// How many entities and links go in one part of a chunk snapshot, so no part is too long to send.
 // Animals are run only in chunks within ACTIVE_RADIUS chunks of a player (more than a page is shown, so none is seen
 // standing still), or where something has been built (see `builtChunks`, worked out every BUILT_EVERY ticks).
 const ACTIVE_RADIUS = SUBSCRIBE_RADIUS + 1
 const BUILT_EVERY = 2 * TPS
 // The kinds a player puts down (not trees, rocks and the like), for `builtChunks`.
 const BUILT_KINDS = (Object.keys(BUILDINGS) as BuildingKind[]).filter((kind) => !BUILDINGS[kind].natural)
+// How many entities, links and items on the ground go in one part of a chunk snapshot, so no part is too long to send.
 const SNAPSHOT_ENTITIES_PER_PART = 50
 const SNAPSHOT_LINKS_PER_PART = 200
 const SNAPSHOT_DROPS_PER_PART = 200
@@ -310,6 +335,8 @@ const NEIGHBOURS: ReadonlyArray<readonly [number, number]> = [
 const DUMPS_KEPT = 4
 // The fewest ticks between two resyncs of the same chunk for the same client.
 const RESYNC_COOLDOWN = HASH_INTERVAL
+// How often a player with a pipe open is told what its network holds (if that has changed), in ticks.
+const PIPE_INFO_EVERY = 10
 
 // One game: its world, its players, and the tick that moves them on.
 //
@@ -320,7 +347,8 @@ const RESYNC_COOLDOWN = HASH_INTERVAL
 //   3. the animals and monsters, what is in flight, and what grows and heals by itself;
 //   4. phase A: every chunk moves its own buildings on;
 //   5. phase B: the links move items between buildings; a result is logged to each client that simulates exactly
-//      one end of the link (one that simulates both works it out itself);
+//      one end of the link (one that simulates both works it out itself); then the pipes' networks move liquids, each
+//      bucket into or out of a building logged to the clients that simulate it;
 //   6. phase C: chunk hashes are sent, clients start and stop simulating chunks as they move, and each client gets
 //      its batch of the log for the tick, and where everyone is.
 export class GameRoom {
@@ -364,12 +392,16 @@ export class GameRoom {
   // The monsters (see monsters.ts): the skeletons' and goblins' camps, the dungeon's guards and boss, and the bees out of
   // their hives.
   readonly monsters: Monsters | undefined
+  // The players' pets (see pets.ts).
+  readonly pets = new Pets()
   // The bees' colonies (see bees.ts).
   readonly bees: Bees | undefined
   // The copies of the dungeon players are in (see dungeons.ts).
   readonly dungeons: Dungeons
   // The rafts on the water (see rafts.ts).
   readonly rafts: Rafts
+  // The pipes' networks (see pipes.ts), which the server alone runs.
+  readonly pipes = new Pipes()
   // Random numbers for what the room does by itself (grass spreading).
   private readonly rng: Rng
   // What slows players down (bushes).
@@ -399,6 +431,10 @@ export class GameRoom {
   private host: string | undefined
   private pvp = true
   private itemSpawning = false
+  // Day and night (see daylight.ts): whether there is any (on unless the host turns it off: then it is always day), and
+  // the clock, which starts in the morning (how fast it runs, for testing, is never saved).
+  private dayNight = true
+  private clock: Clock = { time: 0, at: 0, speed: 1 }
   // Items on the ground only one player can pick up (by drop ID: that player's name, lower case), what the frost lich
   // leaves each who fought it. They never go away by themselves. And every player's name by the IDs they have had, so
   // one who has left can still be given one.
@@ -425,6 +461,11 @@ export class GameRoom {
       near: (point, reach, seen, except) => this.playersNear(point, reach, seen, except),
       hurt: (id, damage, from, knockback) => this.hurtPlayer(id, damage, from, knockback),
       position: (id) => this.players.get(id)?.position,
+      // What a player hurts, a neutral pet of theirs goes for (see pets.ts).
+      struck: (id, creatures, creature) => {
+        const set = creatures === this.animals ? 'animals' : creatures === this.monsters ? 'monsters' : undefined
+        if (set) this.pets.struck(id, set, creature, this.tick + 1)
+      },
       // A set that heals its wearer for every hurt they do (see armor-sets.ts).
       dealt: (id) => {
         const player = this.players.get(id)
@@ -476,6 +517,7 @@ export class GameRoom {
       lastPunchTick: -PUNCH_COOLDOWN_TICKS,
       animalsSent: new Map(),
       monstersSent: new Map(),
+      petsSent: new Map(),
       using: 0,
       attackReadyAt: 0,
       graceUntil: 0,
@@ -492,7 +534,7 @@ export class GameRoom {
       player.position = { x: saved.x, y: saved.y }
       if (saved.bed) player.bed = { x: saved.bed[0], y: saved.bed[1] }
       // Back on the raft they were aboard, where it is now. If it is gone (or where they were is somewhere nobody can
-      // stand: the sea, rock), they wake at their sleeping bag, or the spawn, rather than stuck out there.
+      // stand: the sea, rock), they wake at their bed, or the spawn, rather than stuck out there.
       const raft = saved.aboard ? this.rafts.get(saved.aboard[0]) : undefined
       if (saved.aboard && raft) {
         player.aboard = { raft: raft.id, x: saved.aboard[1], y: saved.aboard[2] }
@@ -536,14 +578,18 @@ export class GameRoom {
 
   leave(player: ServerPlayer): void {
     if (!this.players.delete(player.id)) return
+    // What this changes in the world, between two ticks, the pages do at the start of the next one (they may have
+    // simulated the last one already, and would never do it).
+    const next = this.tick + 1
     // The tools Craft lent from their things come back with them; a warp they were on is called off.
-    this.returnLentTools([...this.players.values()], this.tick, player)
+    this.returnLentTools([...this.players.values()], next, player)
     if (player.warp) this.endWarp(player, false)
-    // Animals and rafts they were leading are let go, the ropes back in their things.
+    // Animals and rafts they were leading are let go, the ropes back in their things (or at their feet, with no room).
     for (const led of [...(this.animals?.list() ?? []), ...this.rafts.list()]) {
       if (led.leader !== player.id) continue
       led.leader = 0
-      addItems(player.inventory, itemId('rope'), 1)
+      if (addItems(player.inventory, itemId('rope'), 1) > 0) continue
+      scatterAt({ seed: this.seed, tick: next, emit: (event) => this.logWorldEvent(event, next) }, this.dropping(), player.position, led.id, itemId('rope'), 1)
     }
     this.savedPlayers.set(player.name.toLowerCase(), playerSave(player, this.terrain))
     for (const chunk of player.chunks) this.subscribersOf(chunk).delete(player)
@@ -657,6 +703,15 @@ export class GameRoom {
     if (tick % COLD_DAMAGE_EVERY === 0) {
       for (const player of players) if (coldLevel(player.body) === 'deadly') this.hurtPlayer(player.id, COLD_DAMAGE, player.position, 0, true)
     }
+    // What they ate works on them: food healing them over a while, poison hurting them (through any armour), and what
+    // has run out wears off (their page is told).
+    for (const player of players) {
+      const heal = (amount: number): void => {
+        player.health = Math.min(playerMaxHealth(player.inventory, player.truesight), player.health + amount)
+      }
+      const hurt = (amount: number): void => this.hurtPlayer(player.id, amount, player.position, 0, true)
+      if (stepEffects(player, tick, heal, hurt)) player.outbox.push(effectsEvent(player, tick))
+    }
 
     // 1b. Players step into and out of the dungeon (see dungeons.ts).
     this.dungeons.step(this.dungeonContext(tick), players)
@@ -703,8 +758,13 @@ export class GameRoom {
     this.bees?.step(this.hiveContext(tick))
     // Nobody stands on anybody: players, animals and monsters that overlap are pushed apart (see bodies.ts).
     this.separateBodies(players, animalContext, monsterContext)
+    // What is working on the creatures (a mushroom guy's poison: through any armour; what it kills drops what it drops on
+    // the ground); and the pets follow their owners and fight for them.
+    this.stepCreatureEffects(tick)
+    this.pets.step(this.petContext(tick))
     this.animals?.remember(tick)
     this.monsters?.remember(tick)
+    this.pets.remember(tick)
     // What comes down in water (an arrow over the sea) sinks, and is gone.
     const dropAt = (item: ItemId, count: number, x: number, y: number): void => {
       if (waterAt(this.terrain, tileOfUnits(x), tileOfUnits(y))) return
@@ -744,10 +804,11 @@ export class GameRoom {
     // 4. Phase A.
     this.world.stepInterior(tick, this.seed)
 
-    // 5. Phase B.
+    // 5. Phase B: the links, then the pipes' networks (see pipes.ts).
     const results: LinkResult[] = []
     this.world.exchange(undefined, results)
     for (const result of results) this.logLinkResult(result, tick)
+    this.pipes.step({ world: this.world, tick, flow: (id, liquid, delta) => this.logPipeFlow(id, liquid, delta, tick) })
 
     this.tick = tick
     // Where everyone is now, for attacks judged against where they were seen.
@@ -776,10 +837,14 @@ export class GameRoom {
     const monsters = this.monsters
     const animalNews = newsOf((animal: Animal) => animals!.info(animal), (info) => ({ k: 'animal', a: info }))
     const monsterNews = newsOf((monster: Monster) => monsters!.info(monster), (info) => ({ k: 'monster', m: info }))
+    const petPositions = new Map<number, Array<[number, number, number]>>()
+    const petNews = newsOf((pet: Pet) => this.pets.info(pet), (info) => ({ k: 'pet', p: info }))
     for (const player of players) {
       this.updateChunks(player, tick)
+      this.sendPipeInfo(player, tick)
       animalPositions.set(player.id, this.syncNear(player, animals, player.animalsSent, animalNews, (id, died) => ({ k: 'animal-', id, ...(died !== undefined ? { died } : {}) })))
       monsterPositions.set(player.id, this.syncNear(player, monsters, player.monstersSent, monsterNews, (id, died) => ({ k: 'monster-', id, ...(died !== undefined ? { died } : {}) })))
+      petPositions.set(player.id, this.syncNear(player, this.pets, player.petsSent, petNews, (id) => ({ k: 'pet-', id })))
       this.flush(player, tick)
     }
     this.animals?.forgetKills()
@@ -790,6 +855,7 @@ export class GameRoom {
     for (const player of players) {
       const near = animalPositions.get(player.id) ?? []
       const monsters = monsterPositions.get(player.id) ?? []
+      const pets = petPositions.get(player.id) ?? []
       const flying = this.combat.inChunks(player.chunks, tick)
       player.transport.sendState({
         t: tick,
@@ -800,6 +866,7 @@ export class GameRoom {
         b: bodyTenths(player.body),
         ...(near.length > 0 ? { n: near } : {}),
         ...(monsters.length > 0 ? { m: monsters } : {}),
+        ...(pets.length > 0 ? { e: pets } : {}),
         ...(flying.length > 0 ? { j: flying } : {}),
         ...this.raftsNear(player),
         ...(aboard.length > 0 ? { q: aboard } : {}),
@@ -837,7 +904,7 @@ export class GameRoom {
       player.outbox.push({ k: 'result', tick, seq: queued.seq, ok: true })
       return
     }
-    // Back to the spawn or their sleeping bag, from the menu (see `moveTo`): their health and things as they were.
+    // Back to the spawn or their bed, from the menu (see `moveTo`): their health and things as they were.
     if (queued.command.k === 'respawn') {
       const bed = queued.command.at === 'bed' ? this.bedPlace(player) : undefined
       if (queued.command.at === 'bed' && !bed) {
@@ -848,12 +915,32 @@ export class GameRoom {
       player.outbox.push({ k: 'result', tick, seq: queued.seq, ok: true })
       return
     }
+    // Their pet (see pets.ts): what it goes for, or petting it.
+    if (queued.command.k === 'pet') {
+      const ok = this.pets.command(player.id, queued.command.act)
+      player.outbox.push(ok ? { k: 'result', tick, seq: queued.seq, ok: true } : { k: 'result', tick, seq: queued.seq, ok: false, why: 'noPet' })
+      return
+    }
+    // Flying, for the host only: on or off, and how fast (see `movePlayer`). Their page is told, to fly as the server does.
+    if (queued.command.k === 'fly') {
+      const isHost = player.name.toLowerCase() === this.host?.toLowerCase()
+      if (isHost) {
+        player.fly = queued.command.on ? queued.command.percent : undefined
+        player.aboard = undefined
+        player.outbox.push({ k: 'fly', percent: player.fly ?? 0 })
+      }
+      player.outbox.push(isHost ? { k: 'result', tick, seq: queued.seq, ok: true } : { k: 'result', tick, seq: queued.seq, ok: false, why: 'notHost' })
+      return
+    }
     // The room's own settings, which only the host can change.
-    if (queued.command.k === 'pvp' || queued.command.k === 'items') {
+    if (queued.command.k === 'pvp' || queued.command.k === 'items' || queued.command.k === 'dayNight' || queued.command.k === 'setTime' || queued.command.k === 'clockSpeed') {
       const isHost = player.name.toLowerCase() === this.host?.toLowerCase()
       if (isHost) {
         if (queued.command.k === 'pvp') this.pvp = queued.command.on
-        else this.itemSpawning = queued.command.on
+        else if (queued.command.k === 'items') this.itemSpawning = queued.command.on
+        else if (queued.command.k === 'dayNight') this.dayNight = queued.command.on
+        else if (queued.command.k === 'setTime') this.clock = clockFrom(this.clock, this.tick, { time: queued.command.time })
+        else this.clock = clockFrom(this.clock, this.tick, { speed: queued.command.speed })
         this.sendRoom()
       }
       player.outbox.push(isHost ? { k: 'result', tick, seq: queued.seq, ok: true } : { k: 'result', tick, seq: queued.seq, ok: false, why: 'notHost' })
@@ -887,6 +974,8 @@ export class GameRoom {
       if (entity && BUILDINGS[entity.kind].maxHp > 0 && event.hp < hpOf(entity)) this.hurt.set(event.id, tick)
     }
     const chunks = chunksOfWorldEvent(this.world, event)
+    // (What a `remove` takes away, for the pipes beside it.)
+    const gone = event.t === 'remove' ? this.world.entity(event.id) : undefined
     applyWorldEvent(this.world, event)
     const told = new Set<ServerPlayer>()
     for (const chunk of chunks) {
@@ -896,6 +985,41 @@ export class GameRoom {
         player.outbox.push({ k: 'world', tick, ev: event })
       }
     }
+    // Pipes join what is put down beside them, and let go of what is taken away (see pipes.ts): their ends are set by
+    // events of their own, logged after this one.
+    const emit = (next: WorldEvent): void => this.logWorldEvent(next, tick)
+    if (event.t === 'add') {
+      const added = this.world.entity(event.e.id)
+      if (added) this.pipes.arrived(this.world, added, emit)
+    }
+    if (gone) this.pipes.left(this.world, gone, emit)
+  }
+
+  // A bucket of a liquid piped into (1) or out of (-1) a building by a pipes' network, in phase B: done to it here, and
+  // logged to every client that simulates its chunk, which does the same in its phase B (see `pipeFlow`).
+  private logPipeFlow(id: number, liquid: number, delta: number, tick: number): void {
+    const entity = this.world.entity(id)
+    const chunk = this.world.chunkOfEntity(id)
+    if (!entity || chunk === undefined) return
+    pipeFlow(entity, liquid, delta)
+    for (const player of this.subscribers.get(chunk) ?? []) player.outbox.push({ k: 'pipe', tick, id, f: liquid, d: delta })
+  }
+
+  // What the network of the pipe a player has open holds (see pipes.ts), every PIPE_INFO_EVERY ticks while it changes,
+  // and at once when they open it. It is only shown: no page simulates a network.
+  private sendPipeInfo(player: ServerPlayer, tick: number): void {
+    const open = player.using ? this.world.entity(player.using) : undefined
+    if (open?.kind !== 'pipe') {
+      player.pipeSent = undefined
+      return
+    }
+    if (player.pipeSent?.startsWith(`${open.id}|`) && tick % PIPE_INFO_EVERY !== 0) return
+    const net = this.pipes.info(this.world, open.id)
+    if (!net) return
+    const key = `${open.id}|${JSON.stringify(net)}`
+    if (key === player.pipeSent) return
+    player.pipeSent = key
+    player.outbox.push({ k: 'net', id: open.id, net })
   }
 
   // A link's result goes to each client that simulates one end of it and not the other.
@@ -936,9 +1060,6 @@ export class GameRoom {
     player.resync.clear()
   }
 
-  // Grows a chunk's first trees, bushes and rocks, and lays its flint on the ground (see world-gen.ts), the first time
-  // anyone comes near it. Nobody simulates the chunk yet, so they go straight into the world and reach clients in the
-  // chunk's snapshot.
   // What the dungeon's copies need from the room on a tick.
   private dungeonContext(tick: number): DungeonContext {
     return {
@@ -953,6 +1074,7 @@ export class GameRoom {
       combat: this.combat,
       hurtPlayer: (id, damage, from, knockback, pierce) => this.hurtPlayer(id, damage, from, knockback, pierce),
       dropRound: (middle, salt, drops) => giveDrops({ ...this.commandContext(tick), drops: this.dropping() }, middle, salt, drops),
+      playerWas: (id, ago) => this.playersPast.at(this.tick - ago)?.get(id) ?? this.players.get(id)?.position,
       tell: (slot, event) => {
         for (const player of this.players.values()) {
           if (dungeonSlotAt(tileOfUnits(player.position.x), tileOfUnits(player.position.y)) === slot) player.outbox.push(event)
@@ -969,6 +1091,9 @@ export class GameRoom {
     }
   }
 
+  // Grows a chunk's first trees, bushes and rocks, and lays its flint on the ground (see world-gen.ts), the first time
+  // anyone comes near it. Nobody simulates the chunk yet, so they go straight into the world and reach clients in the
+  // chunk's snapshot.
   private growPlants(chunk: number): void {
     if (this.grown.has(chunk)) return
     this.grown.add(chunk)
@@ -1019,7 +1144,7 @@ export class GameRoom {
   // Every player, animal and monster as a body, and those on top of each other pushed apart (see bodies.ts).
   private separateBodies(players: readonly ServerPlayer[], animalContext: AnimalContext, monsterContext: MonsterContext): void {
     // (A player dashing goes straight through: see combat.ts.)
-    const bodies: Body[] = players.filter((player) => !player.aboard && (player.dashingUntil ?? 0) <= this.tick).map((player) => ({
+    const bodies: Body[] = players.filter((player) => !player.aboard && player.fly === undefined && (player.dashingUntil ?? 0) <= this.tick).map((player) => ({
       x: player.position.x,
       y: player.position.y,
       half: PLAYER_HALF_SIZE,
@@ -1161,21 +1286,24 @@ export class GameRoom {
     }
   }
 
-  // The heat each barrel and drying rack gets from campfires in other chunks (which a page simulating its chunk may
-  // not have), worked out every BORDER_HEAT_EVERY ticks and sent, rounded down to BORDER_HEAT_STEP, when it changes.
+  // The heat each barrel, drying rack and boiler gets from fires in other chunks (which a page simulating its chunk may
+  // not have), worked out every BORDER_HEAT_EVERY ticks and sent, rounded down to BORDER_HEAT_STEP, when it changes; and
+  // how fast each stack of bricks fires from them (as it is: see `firingSpeed`).
   private spreadBorderHeat(tick: number): void {
     if (tick % BORDER_HEAT_EVERY !== 0) return
-    for (const entity of [...this.world.ofKind('barrel'), ...this.world.ofKind('rack')]) {
+    for (const entity of HEATED_KINDS.flatMap((kind) => this.world.ofKind(kind))) {
       const chunk = chunkOfTile(entity.x, entity.y)
       let heat = 0
       for (let y = entity.y - 2; y <= entity.y + 2; y++) {
         for (let x = entity.x - 2; x <= entity.x + 2; x++) {
           if (chunkOfTile(x, y) === chunk) continue
           const fire = this.world.entityAt(x, y)
-          if (fire?.kind === 'campfire' || fire?.kind === 'oven') heat = Math.max(heat, heatFrom(fire.heat, Math.max(Math.abs(x - entity.x), Math.abs(y - entity.y))))
+          if (!fire || !isFireKind(fire.kind) || !('heat' in fire)) continue
+          const distance = Math.max(Math.abs(x - entity.x), Math.abs(y - entity.y))
+          heat = Math.max(heat, entity.kind === 'bricks' ? firingSpeed(fire, distance) : heatFrom(fire.heat, distance))
         }
       }
-      heat -= heat % BORDER_HEAT_STEP
+      if (entity.kind !== 'bricks') heat -= heat % BORDER_HEAT_STEP
       if (heat !== entity.border) this.logWorldEvent({ t: 'border', id: entity.id, heat }, tick)
     }
   }
@@ -1228,6 +1356,9 @@ export class GameRoom {
       const free = saved.inventory.findIndex((slot) => slot === null)
       if (free >= 0) saved.inventory[free] = ['rope', 1]
     }
+    const swarms = this.bees?.toSave() ?? []
+    const rafts = this.rafts.toSave()
+    const pipes = this.pipes.toSave()
     return {
       version: SAVE_VERSION,
       code: this.code,
@@ -1251,12 +1382,15 @@ export class GameRoom {
       chunks: this.changedChunks(),
       links: [...this.world.linkIds].map((id) => linkToState(this.world.link(id)!)),
       ...(this.animals ? { animals: this.animals.toSave() } : {}),
-      ...(this.bees && this.bees.toSave().length > 0 ? { swarms: this.bees.toSave() } : {}),
-      ...(this.rafts.list().length > 0 ? { rafts: this.rafts.toSave() } : {}),
+      ...(swarms.length > 0 ? { swarms } : {}),
+      ...(rafts.length > 0 ? { rafts } : {}),
+      ...(pipes.length > 0 ? { pipes } : {}),
       players,
       ...(this.host ? { host: this.host } : {}),
       pvp: this.pvp,
       ...(this.itemSpawning ? { itemSpawning: true } : {}),
+      time: Math.floor(timeOfDay(this.clock, this.tick)),
+      ...(this.dayNight ? {} : { dayNight: false }),
       ...(this.bound.size > 0 ? { bound: [...this.bound].filter(([id]) => this.world.drop(id)).sort((a, b) => a[0] - b[0]) } : {}),
     }
   }
@@ -1334,8 +1468,11 @@ export class GameRoom {
     if (save.host) this.host = save.host
     if (save.pvp !== undefined) this.pvp = save.pvp
     if (save.itemSpawning) this.itemSpawning = true
+    if (save.dayNight === false) this.dayNight = false
     for (const [id, name] of save.bound ?? []) this.bound.set(id, name)
     this.tick = save.tick
+    // The clock as it was, going on from the tick the world was saved at.
+    this.clock = { time: save.time ?? 0, at: save.tick, speed: 1 }
     this.nextEntity = save.next.entity
     this.nextLink = save.next.link
     this.nextDrop = save.next.drop
@@ -1345,7 +1482,14 @@ export class GameRoom {
     const generated = new Map((save.generated ?? []).map(([chunk, entity, plants, drop, flint, checksum]) => [chunk, { entity, plants, drop, flint, checksum }]))
     for (const chunk of [...new Set([...generated.keys(), ...saved.keys()])].sort((a, b) => a - b)) {
       const kept = saved.get(chunk)
-      const entities = (kept?.entities ?? []).map((state) => remapEntity(state, remap))
+      // A building of a kind taken out of the game since (the casting table), or something loose in the ground whose
+      // item has been, is left out.
+      const entities = (kept?.entities ?? []).flatMap((state) => {
+        const remapped = isBuildingKind(state.kind) ? remapEntity(state, remap) : undefined
+        if (remapped) return [remapped]
+        this.loadWarnings.push(`chunk ${chunk}: a ${state.kind} at ${state.x},${state.y} is no longer in the game, and is left out`)
+        return []
+      })
       const drops = (kept?.drops ?? [])
         .map(([id, item, count, x, y, born]): DropState => [id, remap(item), count, x, y, born])
         .filter((drop) => drop[1] !== 0)
@@ -1372,9 +1516,13 @@ export class GameRoom {
       if (entities.length > 0 || drops.length > 0) this.world.loadChunk({ chunk, entities, links: [], drops })
     }
     for (const link of save.links) this.world.addLink(linkFromState(link))
+    // A station saved working is watched as one just started is, so it stops at once unless someone is at it (see
+    // `stopUnattendedStations`): nobody is, as the world loads.
+    for (const kind of STATION_KINDS) for (const station of this.world.ofKind(kind)) if (station.active !== 0) this.working.add(station.id)
     if (save.animals) this.animals?.loadSave(save.animals)
     if (save.swarms) this.bees?.loadSave(save.swarms)
     if (save.rafts) this.rafts.loadSave(save.rafts)
+    if (save.pipes) this.pipes.loadSave(save.pipes)
     for (const [name, player] of Object.entries(save.players)) this.savedPlayers.set(name.toLowerCase(), player)
   }
 
@@ -1410,13 +1558,14 @@ export class GameRoom {
         for (const other of this.players.values()) other.outbox.push({ k: 'hurt', id: player.id, amount, died: false })
       },
       onTruesight: () => this.players.get(player.id)?.outbox.push({ k: 'sight' }),
+      onEffects: () => this.players.get(player.id)?.outbox.push(effectsEvent(player, tick)),
+      onSlept: () => this.slept(),
       onWarp: (from, to) => {
         const traveller = this.players.get(player.id)
         if (traveller) traveller.warpFrom = { ...traveller.position }
         const event = { k: 'warp' as const, id: player.id, from: { x: from.x, y: from.y }, to: { x: to.x, y: to.y }, ticks: WARP_TICKS }
         for (const other of this.players.values()) other.outbox.push(event)
       },
-      guarded: (id) => this.dungeons.guarded(id, this.monsters),
       rafts: {
         // Put down with its middle at the point (units), on the rope of the player who put it down (see Rafts.tow), so
         // they can pull it in.
@@ -1494,6 +1643,12 @@ export class GameRoom {
   // A tick of a player's keys: aboard a raft, they walk about its deck, or step across onto another raft, or off it onto
   // land; on land, they step aboard a raft they walk onto, or else walk as usual.
   private movePlayer(player: ServerPlayer, keys: number, speed: number): void {
+    // Flying: over and through everything, at its own speed.
+    if (player.fly !== undefined) {
+      player.aboard = undefined
+      player.position = stepPlayer(player.position, keys, undefined, undefined, player.fly)
+      return
+    }
     const aboard = player.aboard
     const raft = aboard ? this.rafts.get(aboard.raft) : undefined
     if (aboard && raft) {
@@ -1625,7 +1780,7 @@ export class GameRoom {
       hurtPlayer: (id, damage, from, knockback) => this.hurtPlayer(id, damage, from, knockback),
       shoot: (item, x, y, angle, speed, damage, ttl) => this.combat.hostileShot(item, x, y, angle, speed, damage, ttl),
       lob: (item, x, y, toX, toY, ticks, peak, radius, damage) => this.combat.lob(item, x, y, toX, toY, ticks, peak, radius, damage),
-      twister: (item, x, y, angle, speed, damage, ttl, width) => this.combat.twister(item, x, y, angle, speed, damage, ttl, width),
+      twister: (item, x, y, toX, toY, speed, damage, linger, width) => this.combat.twister(item, x, y, toX, toY, speed, damage, linger, width),
       // Where a player was `ago` ticks back (as far back as is remembered), or is now.
       playerWas: (id, ago) => this.playersPast.at(this.tick - ago)?.get(id) ?? this.players.get(id)?.position,
       addRock: (kind, x, y) => this.logWorldEvent({ t: 'add', e: entityToState(createEntity(this.nextEntity++, kind, x, y, 0, NO_ITEM)) }, tick),
@@ -1787,7 +1942,20 @@ export class GameRoom {
   }
 
   private sendRoom(): void {
-    for (const player of this.players.values()) player.outbox.push({ k: 'room', host: this.host ?? '', pvp: this.pvp, items: this.itemSpawning })
+    const room = { k: 'room', host: this.host ?? '', pvp: this.pvp, items: this.itemSpawning, dayNight: this.dayNight, clock: { ...this.clock } } as const
+    for (const player of this.players.values()) player.outbox.push(room)
+  }
+
+  // The time of day now (see daylight.ts).
+  timeOfDay(): number {
+    return timeOfDay(this.clock, this.tick)
+  }
+
+  // Someone slept in a bed: at night (with day and night on), the morning comes, for everyone.
+  private slept(): void {
+    if (!this.dayNight || !isNight(this.timeOfDay())) return
+    this.clock = clockFrom(this.clock, this.tick, { time: 0 })
+    this.sendRoom()
   }
 
   // ---- players hurting each other
@@ -1812,21 +1980,28 @@ export class GameRoom {
   private hurtPlayer(id: number, damage: number, from: PlayerPosition, knockback: number, pierce = false): void {
     const player = this.players.get(id)
     if (!player) return
-    // Just hurt: a moment's grace (but not from the cold).
+    // Leaping, rushing or dashing (see combat.ts): nothing hurts them.
     const tick = this.tick + 1
+    if (tick <= (player.invulnerableUntil ?? -1)) return
+    // Just hurt: a moment's grace (but not from the cold).
     if (!pierce) {
       if (tick < player.graceUntil) return
       player.graceUntil = tick + HURT_GRACE_TICKS
     }
-    const amount = pierce ? Math.max(1, Math.round(damage)) : damageAfterArmor(damage, wornArmor(player.inventory).defense)
+    // (Armour worn, with a whole set's bonus, and armour from what they ate.)
+    const amount = pierce ? Math.max(1, Math.round(damage)) : damageAfterArmor(damage, wornArmor(player.inventory).defense + setBonus(player.inventory).armor + armorFromEffects(player))
     player.health -= amount
     const died = player.health <= 0
     if (died) {
       player.health = playerMaxHealth(player.inventory, player.truesight)
       player.body = BODY_NORMAL
-      player.slide = undefined
-      player.aboard = undefined
-      player.position = this.wakingPlace(player)
+      // What they ate is done with.
+      if (player.effects && player.effects.length > 0) {
+        player.effects = []
+        player.outbox.push(effectsEvent(player, tick))
+      }
+      // Woken where they last slept, as a respawn from the menu puts them there (see `moveTo`).
+      this.moveTo(player, this.wakingPlace(player))
       // The wolves that got them leave off the chase.
       this.animals?.forgetPlayer(id)
     } else if (knockback > 0) {
@@ -1842,23 +2017,23 @@ export class GameRoom {
     for (const other of this.players.values()) other.outbox.push({ k: 'hurt', id, amount, died })
   }
 
-  // Where a knocked-out player wakes up: beside the sleeping bag they last slept in, if it is still there; else the
+  // Where a knocked-out player wakes up: beside the bed they last slept in, if it is still there; else the
   // spawn.
   private wakingPlace(player: ServerPlayer): PlayerPosition {
     return this.bedPlace(player) ?? { ...PLAYER_SPAWN }
   }
 
-  // The sleeping bag a player last slept in, if it is still there (else they are told they have none).
+  // The bed a player last slept in, if it is still there (else they are told they have none).
   private bedPlace(player: ServerPlayer): PlayerPosition | undefined {
     const bed = player.bed ? this.world.entityAt(player.bed.x, player.bed.y) : undefined
-    if (!player.bed || bed?.kind !== 'bed') {
+    if (!player.bed || !isBedKind(bed?.kind)) {
       player.bed = undefined
       return undefined
     }
     return tileMiddle(player.bed.x, player.bed.y)
   }
 
-  // Puts a player somewhere else at once (respawning from the menu): off any raft, no longer knocked along or pulled by
+  // Puts a player somewhere else at once (respawning from the menu, waking up knocked out): off any raft, no longer knocked along or pulled by
   // a rope, and the inputs they already sent dropped (they were for where they were), so their page starts again from
   // there. A rope they held snaps once they are far enough from what is on it (LEAD_BREAK).
   private moveTo(player: ServerPlayer, position: PlayerPosition): void {
@@ -1867,6 +2042,89 @@ export class GameRoom {
     player.slide = undefined
     player.rope = undefined
     player.inputs = []
+    // Their pet jumps to them there.
+    this.pets.ownerMoved(player.id, player.position, this.tick + 1, this.petBlocked(this.tick + 1))
+  }
+
+  // What the pets need from the room on a tick: the players (each with their pet slot), what a pet that walks cannot
+  // walk into, and the animals and monsters to fight (each with whom it is after, and the last attack it made).
+  private petContext(tick: number): PetContext {
+    const foes: FoeSet[] = []
+    const animals = this.animals
+    const monsters = this.monsters
+    if (animals) {
+      const foe = (animal: Animal): Foe => ({
+        id: animal.id,
+        x: animal.x,
+        y: animal.y,
+        halfSize: animal.def.halfSize,
+        after: animal.target,
+        ...(animal.target !== 0 && (animal.bitAt !== undefined || animal.roll) ? { attacked: { player: animal.target, at: animal.roll?.at ?? animal.bitAt ?? 0 } } : {}),
+        hostile: animal.def.hunt !== undefined,
+      })
+      foes.push({ key: 'animals', all: () => animals.list().map(foe), get: (id) => { const animal = animals.get(id); return animal ? foe(animal) : undefined } })
+    }
+    if (monsters) {
+      const foe = (monster: Monster): Foe => ({
+        id: monster.id,
+        x: monster.x,
+        y: monster.y,
+        halfSize: monster.def.halfSize,
+        after: monster.target,
+        // (A boss fights whoever it is after all the while.)
+        ...(monster.def.boss && monster.target !== 0 ? { attacked: { player: monster.target, at: tick } } : monster.attacked ? { attacked: monster.attacked } : {}),
+        hostile: !isBee(monster) || monster.target !== 0,
+      })
+      foes.push({ key: 'monsters', all: () => monsters.list().map(foe), get: (id) => { const monster = monsters.get(id); return monster ? foe(monster) : undefined } })
+    }
+    const setOf = (key: 'animals' | 'monsters'): CreatureSet<Animal> | CreatureSet<Monster> | undefined => (key === 'animals' ? animals : monsters)
+    return {
+      tick,
+      players: [...this.players.values()],
+      blocked: this.petBlocked(tick),
+      foes,
+      hurt: (key, id, damage, from, knockback, owner) => {
+        const set = setOf(key)
+        const where = set?.where(id)
+        const drops = set?.damage(id, damage, from, tick, { knockback }, owner)
+        if (drops && where) giveDrops({ ...this.commandContext(tick), drops: this.dropping() }, where, id, drops)
+      },
+      poison: (key, id, perSecond, ticks, owner) => setOf(key)?.afflict(id, 'poison', perSecond, ticks, tick, owner),
+    }
+  }
+
+  // What a pet that walks cannot walk into: as for a monster, water, the dungeons' walls, ground not grown yet, and
+  // anything solid or that fences animals in.
+  private petBlocked(tick: number): IsSolid {
+    void tick
+    return (x, y) => {
+      if (!isInsideWorld(x, y) || !this.grown.has(chunkOfTile(x, y)) || groundBlocks(this.terrain, x, y) || dungeonBlocks(x, y)) return true
+      const entity = this.world.entityAt(x, y)
+      if (!entity) return false
+      return BUILDINGS[entity.kind].solid || BUILDINGS[entity.kind].blocksAnimals
+    }
+  }
+
+  // A tick of what is working on the animals and the monsters (see CreatureSet.stepEffects): poison hurting them
+  // through any armour, for whoever's pet poisoned them (what it kills drops on the ground round it).
+  private stepCreatureEffects(tick: number): void {
+    const sets: Array<CreatureSet<Animal> | CreatureSet<Monster>> = []
+    if (this.animals) sets.push(this.animals)
+    if (this.monsters) sets.push(this.monsters)
+    for (const set of sets) {
+      ;(set as CreatureSet<Animal | Monster>).stepEffects(
+        tick,
+        (creature, amount, by) => {
+          const where = { x: creature.x, y: creature.y }
+          const drops = set.damage(creature.id, amount, where, tick, { pierce: true, quiet: true }, by)
+          if (drops) giveDrops({ ...this.commandContext(tick), drops: this.dropping() }, where, creature.id, drops)
+        },
+        (creature, amount) => {
+          const most = 'maxHp' in creature ? creature.maxHp : creature.def.hp
+          creature.hp = Math.min(most, creature.hp + amount)
+        },
+      )
+    }
   }
 
   // Tells everyone what each player holds and wears when it changes (and a new player about everyone: see `join`).
@@ -1941,11 +2199,12 @@ function gearOf(player: ServerPlayer): { held: number; armor: number[] } {
   }
 }
 
-// A player as saved: where they are (outside the way into the dungeon, if they are in it), their health, and their
-// inventory by item key.
+// A player as saved: where they are (outside the way into the dungeon they are in, if they are in one), their health,
+// and their inventory by item key.
 function playerSave(player: ServerPlayer, terrain: Terrain): PlayerSave {
-  const inDungeon = isInDungeons(tileOfUnits(player.position.x), tileOfUnits(player.position.y))
-  const where = (inDungeon ? Dungeons.outside(terrain) : undefined) ?? player.position
+  const dungeon = dungeonKindAt(tileOfUnits(player.position.x), tileOfUnits(player.position.y))
+  const inDungeon = dungeon !== undefined
+  const where = (inDungeon ? Dungeons.outside(terrain, dungeon) : undefined) ?? player.position
   return {
     x: where.x,
     y: where.y,

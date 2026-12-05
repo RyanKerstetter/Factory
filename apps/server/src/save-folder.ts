@@ -45,6 +45,11 @@ export function adoptOldSaves(from: string, to: string): string[] {
 // The saves folder: a file per world, `<code>.json.gz`, named by its code. (Saves from before they were gzipped, plain
 // `<code>.json`, are read too, and replaced by a gzipped one the next time the world is saved.)
 export class SaveFolder {
+  // The write under way for each world, by code: a save of a world asked for while another of it is still being written
+  // (the minute's save and an export at once) waits for it, as both go through the same temporary file; the last one
+  // asked for is the one kept.
+  private readonly writing = new Map<string, Promise<void>>()
+
   constructor(readonly dir: string) {}
 
   private file(code: string): string {
@@ -57,6 +62,17 @@ export class SaveFolder {
 
   // Writes a save, through a file beside it that is then renamed over it, so a crash part way leaves the last good one.
   async write(save: WorldSave): Promise<void> {
+    const before = this.writing.get(save.code) ?? Promise.resolve()
+    const done = before.catch(() => undefined).then(() => this.writeNow(save))
+    this.writing.set(save.code, done)
+    try {
+      await done
+    } finally {
+      if (this.writing.get(save.code) === done) this.writing.delete(save.code)
+    }
+  }
+
+  private async writeNow(save: WorldSave): Promise<void> {
     await mkdir(this.dir, { recursive: true })
     const temporary = `${this.file(save.code)}.tmp`
     await writeFile(temporary, toBytes(save))

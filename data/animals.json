@@ -9,7 +9,7 @@
     "halfSize": 0.35,
     "unclump": 1,
     "mass": 0.7,
-    "foods": ["wheat", "hay"],
+    "foods": ["wheat", "straw"],
     "herd": [2, 4],
     "population": 6,
     "biomes": ["meadow"],
@@ -186,7 +186,9 @@
       "recoil": 1,
       "roll": { "chaseMin": 2, "chaseMax": 7, "windup": 0.1, "past": 5, "distance": 9, "speed": 15, "width": 0.6, "damage": 48 }
     },
-    "drops": [],
+    "drops": [
+      { "item": "scarab-shell", "min": 1, "max": 2 }
+    ],
     "life": {
       "hungerMinutes": 12,
       "hungryAt": 40,

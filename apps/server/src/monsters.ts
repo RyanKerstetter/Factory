@@ -4,6 +4,7 @@ import {
   CAMP_KINDS,
   CAMPS,
   CAMP_ROCKS,
+  campFrostgrassSpots,
   campRockSpots,
   chunkOfTile,
   dungeonBlocks,
@@ -25,6 +26,7 @@ import {
   type CampKind,
   type Entity,
   type FactoryWorld,
+  type GolemActKind,
   type IsSolid,
   type ItemId,
   type MonsterAct,
@@ -41,7 +43,7 @@ import { CreatureSet, type HitEffects } from './creatures.ts'
 import { pursue, sightClear, stepToward, straightClear, type Path } from './steering.ts'
 
 // The monsters (see data/monsters.json): the skeletons that keep the mountains' camps (see `tendCamps`) and guard the
-// dungeon's rooms (see dungeons.ts), the frost lich and what it calls up (see frost-lich.ts), the goblins (and their
+// dungeons' rooms (see dungeons.ts), the bosses (the frost lich and what it calls up, see frost-lich.ts, and the golem, see golem.ts), the goblins (and their
 // archers and shamans) that keep the meadow's camps and the mummies the desert's tombs, and the bees out of their hives (what they do is bees.ts's: here they are only kept, and hit). Like the animals,
 // they are the server's alone: pages are sent where they are with the players' positions, and what each one is
 // (MonsterInfo) whenever that changes.
@@ -81,7 +83,7 @@ const WISP_KNOCKBACK = Math.round(0.4 * SUB)
 // has in data/camps.json (see CAMPS), first put CAMP_POST tiles out from what keeps it. One that is killed comes back
 // its camp's `respawnSeconds` later, once a player is within CAMP_ACTIVE tiles of the camp and none is within
 // CAMP_UNSEEN tiles (so they never appear in front of anyone); and as one comes back, the camp's rocks that have been
-// broken come back too (see `refillRocks`). Broken, what keeps a camp is gone, and so is the camp: its monsters still
+// broken come back too, and its frostgrass that was picked (see `refillRocks`). Broken, what keeps a camp is gone, and so is the camp: its monsters still
 // standing stay, but none comes back. Looked after every CAMP_EVERY ticks.
 const CAMP_POST = 2.2
 // A camp's middle, where its monsters keep to (its fire), is this many tiles in front of (south of) what keeps it, which
@@ -123,12 +125,13 @@ export type Monster = {
   lostSince?: number
   calmUntil: number
   // When it can attack again (and charge again), and what it is doing: winding up a swing or a charge, dashing (and whom
-  // it has hit on the way), recovering, or aiming (`at` when it started, `until` when it is done, `angle` which way).
+  // it has hit on the way), recovering, or aiming (`at` when it started, `until` when it is done, `angle` which way); or
+  // the golem's attacks (see golem.ts: `to` where a blow or a leap comes down, units).
   readyAt: number
   chargeReadyAt?: number
   // A goblin's next attack, picked when it is ready (see `chance` in its spear's `throw`), kept until it has done it.
   next?: 'jab' | 'throw'
-  act?: { k: 'swing' | 'charge' | 'dash' | 'recover' | 'aim' | 'jab' | 'throw' | 'slam'; at: number; until: number; angle: number; hit?: Set<number> }
+  act?: { k: 'swing' | 'charge' | 'dash' | 'recover' | 'aim' | 'jab' | 'throw' | 'slam' | GolemActKind; at: number; until: number; angle: number; hit?: Set<number>; to?: { x: number; y: number } }
   // When a mummy can next slam (see `slam` in its attack).
   slamReadyAt?: number
   // A boss's spell being cast (shown on the pages; see frost-lich.ts).
@@ -136,9 +139,11 @@ export type Monster = {
   // When it came (a wisp lasts its `lifetime`).
   bornAt: number
   path?: Path
-  // A camp skeleton: which camp, and which of its places. A dungeon monster: the copy's slot.
+  // A camp skeleton: which camp, and which of its places. A dungeon monster: the copy's slot, and a guard its room (see
+  // DungeonPost).
   post?: { camp: number; slot: number }
   dungeon?: number
+  room?: number
   // A camp skeleton's patrol: where it is walking to (units), and until when it stands there once it has arrived.
   patrol?: { x: number; y: number; waitUntil?: number }
   // A bee: what it is doing (see bees.ts).
@@ -147,6 +152,9 @@ export type Monster = {
   hurtBy?: Set<number>
   // The tick of its last blow (a goblin's jab, a mummy's), for the pages.
   struckAt?: number
+  // The last attack it began (or blow it struck) on a player: on whom, and when (see Pets: a neutral pet goes for what
+  // has gone for its owner).
+  attacked?: { player: number; at: number }
 }
 
 // What the monsters need from the room on a tick.
@@ -165,16 +173,16 @@ export type MonsterContext = {
   // Looses something at the players (it flies through creatures): from a point, along `angle`, at `speed` units a
   // tick, for `ttl` ticks.
   shoot: (item: ItemId, x: number, y: number, angle: number, speed: number, damage: number, ttl: number) => void
-  // Looses a twister (it blows through everything, hurting each player it reaches once): from a point, along `angle`,
-  // at `speed` units a tick, for `ttl` ticks, `width` units across.
-  twister: (item: ItemId, x: number, y: number, angle: number, speed: number, damage: number, ttl: number, width: number) => void
+  // Looses a twister (it blows through everything, hurting each player it reaches once): from a point to a point, at
+  // `speed` units a tick, `width` units across, where it sits spinning for `linger` ticks.
+  twister: (item: ItemId, x: number, y: number, toX: number, toY: number, speed: number, damage: number, linger: number, width: number) => void
   // Lobs something up and over from a point to a point (units), coming down `ticks` later, `peak` units up at the top,
   // and bursting there, hurting every player within `radius` units.
   lob: (item: ItemId, x: number, y: number, toX: number, toY: number, ticks: number, peak: number, radius: number, damage: number) => void
   // Where a player was `ago` ticks before (or is, if that is not known), for aiming behind them.
   playerWas: (id: number, ago: number) => PlayerPosition | undefined
-  // Puts a camp's rock back on a tile (see `refillRocks`).
-  addRock?: (kind: 'rock' | 'tin-rock' | 'copper-rock', x: number, y: number) => void
+  // Puts a camp's rock, or its frostgrass, back on a tile (see `refillRocks`).
+  addRock?: (kind: 'rock' | 'tin-rock' | 'copper-rock' | 'frostgrass', x: number, y: number) => void
 }
 
 // A camp: what keeps it (its ID, kind and tile), its middle (units: the fire, CAMP_FRONT tiles in front of what keeps
@@ -215,13 +223,14 @@ export class Monsters extends CreatureSet<Monster> {
       ...(monster.target !== 0 ? { angry: true } : {}),
       ...(act ? { act } : {}),
       ...(monster.struckAt !== undefined ? { struck: monster.struckAt } : {}),
+      ...(this.effectKinds(monster) ? { fx: this.effectKinds(monster) } : {}),
     }
   }
 
   private actInfo(monster: Monster): MonsterAct | undefined {
     const act = monster.act
     if (!act || act.k === 'recover') return undefined
-    return { k: act.k, angle: Math.round(act.angle * 100) / 100, ticks: act.until - act.at, at: act.at }
+    return { k: act.k, angle: Math.round(act.angle * 100) / 100, ticks: act.until - act.at, at: act.at, ...(act.to ? { to: [Math.round(act.to.x), Math.round(act.to.y)] as [number, number] } : {}) }
   }
 
   position(monster: Monster): MonsterPosition {
@@ -235,7 +244,7 @@ export class Monsters extends CreatureSet<Monster> {
 
   // ---- making them
 
-  spawn(def: MonsterDef, x: number, y: number, options: { dungeon?: number; post?: { camp: number; slot: number }; hp?: number } = {}): Monster {
+  spawn(def: MonsterDef, x: number, y: number, options: { dungeon?: number; room?: number; post?: { camp: number; slot: number }; hp?: number } = {}): Monster {
     const hp = options.hp ?? def.hp
     const monster: Monster = {
       id: this.nextId++,
@@ -254,6 +263,7 @@ export class Monsters extends CreatureSet<Monster> {
       readyAt: 0,
       bornAt: this.tickNow,
       ...(options.dungeon !== undefined ? { dungeon: options.dungeon } : {}),
+      ...(options.room !== undefined ? { room: options.room } : {}),
       ...(options.post ? { post: options.post } : {}),
     }
     return this.add(monster)
@@ -333,10 +343,15 @@ export class Monsters extends CreatureSet<Monster> {
         this.drift(context, monster)
         continue
       }
-      if (monster.def.attack.kind === 'spells') continue
+      // A boss fights as its fight has it (see dungeons.ts).
+      if (monster.def.attack.kind === 'spells' || monster.def.attack.kind === 'golem') continue
       if (monster.stunnedUntil > context.tick) continue
       if ((context.tick + monster.id) % WATCH_EVERY === 0) this.watch(context, monster)
+      const was = { act: monster.act, struck: monster.struckAt }
       this.act(context, monster, blocked)
+      // An attack begun on a player (anything but standing after one), or a blow struck straight off (a mummy's).
+      const began = monster.act !== undefined && monster.act !== was.act && monster.act.k !== 'recover'
+      if (monster.target !== 0 && (began || monster.struckAt !== was.struck)) monster.attacked = { player: monster.target, at: context.tick }
     }
     this.spreadWisps()
     // Ones of a kind crowding together spread apart a little (a bee over anything); not one dashing.
@@ -407,11 +422,12 @@ export class Monsters extends CreatureSet<Monster> {
   }
 
   // Calls the monsters near one (within ALERT_RADIUS, that can see it) that are not after anyone onto a player; a camp's
-  // skeleton calls every other of its camp, wherever they are on their patrols.
+  // skeleton calls every other of its camp, wherever they are on their patrols, and a dungeon's guard every other in its
+  // room.
   private alert(monster: Monster, playerId: number, tick: number): void {
     for (const other of this.all.values()) {
       if (other === monster || other.target !== 0 || other.def.aggroRadius <= 0 || other.dungeon !== monster.dungeon) continue
-      const campmate = monster.post !== undefined && other.post?.camp === monster.post.camp
+      const campmate = (monster.post !== undefined && other.post?.camp === monster.post.camp) || (monster.room !== undefined && other.room === monster.room)
       if (!campmate) {
         if (Math.hypot(other.x - monster.x, other.y - monster.y) > ALERT_RADIUS * SUB) continue
         if (!sightClear(other, monster)) continue
@@ -459,11 +475,11 @@ export class Monsters extends CreatureSet<Monster> {
         if (attack.kind === 'bow') {
           context.shoot(attack.item, monster.x, monster.y, monster.act.angle, attack.speed, attack.damage, Math.ceil((attack.range * ARROW_FLIGHT) / Math.max(1, attack.speed)))
         } else if (attack.kind === 'twister') {
-          // On to where the player was, and `linger` past it.
+          // On to `past` beyond where the player was, the way it aimed, and there it sits spinning for `linger`.
           const at = context.playerWas(target.id, attack.lead) ?? target.position
-          const away = Math.hypot(at.x - monster.x, at.y - monster.y)
-          const ticks = Math.ceil(away / Math.max(1, attack.speed)) + attack.linger
-          context.twister(attack.item, monster.x, monster.y, monster.act.angle, attack.speed, attack.damage, ticks, attack.width)
+          const away = Math.hypot(at.x - monster.x, at.y - monster.y) + attack.past
+          const angle = monster.act.angle
+          context.twister(attack.item, monster.x, monster.y, monster.x + Math.cos(angle) * away, monster.y + Math.sin(angle) * away, attack.speed, attack.damage, attack.linger, attack.width)
         } else {
           const at = context.playerWas(target.id, attack.lead) ?? target.position
           const away = Math.hypot(at.x - monster.x, at.y - monster.y)
@@ -781,9 +797,9 @@ export class Monsters extends CreatureSet<Monster> {
   // cannot walk into; a boss never budges. Wisps are not bodies: they burst against whoever they touch.
   bodies(context: MonsterContext): Body[] {
     const blocked = this.blockedFor(context)
-    // A skeleton dashing goes straight through whoever is in its way.
+    // A skeleton dashing goes straight through whoever is in its way; the golem leaping goes over them.
     return [...this.all.values()]
-      .filter((monster) => monster.def.attack.kind !== 'touch' && !isBee(monster) && monster.act?.k !== 'dash')
+      .filter((monster) => monster.def.attack.kind !== 'touch' && !isBee(monster) && monster.act?.k !== 'dash' && monster.act?.k !== 'airborne')
       .map((monster) => ({
         x: monster.x,
         y: monster.y,
@@ -810,8 +826,8 @@ export class Monsters extends CreatureSet<Monster> {
 
   // ---- the camps
 
-  // Each camp keeps its monsters: a place whose one was killed waits its camp's `respawn` (CAMP_RESPAWN_TICKS,
-  // GOBLIN_RESPAWN_TICKS, MUMMY_RESPAWN_TICKS), then gets a new one, once a player is near enough for it to matter and
+  // Each camp keeps its monsters: a place whose one was killed waits its camp's `respawn` (`respawnSeconds` in
+  // data/camps.json), then gets a new one, once a player is near enough for it to matter and
   // none near enough to see it appear; and with it the camp's rocks that were broken come back. A camp is kept for as
   // long as what keeps it stands.
   private tendCamps(context: MonsterContext): void {
@@ -884,18 +900,24 @@ export class Monsters extends CreatureSet<Monster> {
     }
   }
 
-  // A camp's rocks (see CAMP_ROCKS and campRockSpots in world-gen.ts), each put back on its spot if it was broken: where
-  // that is open ground, with nothing on it and nobody standing there.
+  // A camp's rocks (see CAMP_ROCKS and campRockSpots in world-gen.ts) and its frostgrass (see `frostgrass` in
+  // data/camps.json and campFrostgrassSpots), each put back on its spot if it was broken or picked: where that is open
+  // ground, with nothing on it and nobody standing there.
   private refillRocks(context: MonsterContext, camp: Camp): void {
-    if (!context.addRock) return
+    const add = context.addRock
+    if (!add) return
     const { rock, count } = CAMP_ROCKS[camp.kind]
-    for (const spot of campRockSpots(context.seed, camp.tileX, camp.tileY, count)) {
-      if (context.world.entityAt(spot.x, spot.y) || context.world.floorAt(spot.x, spot.y) || groundBlocks(context.terrain, spot.x, spot.y)) continue
-      const middle = tileMiddle(spot.x, spot.y)
-      const on = (at: { x: number; y: number }): boolean => Math.abs(at.x - middle.x) < SUB && Math.abs(at.y - middle.y) < SUB
-      if ([...this.all.values()].some(on) || context.players.some((player) => on(player.position))) continue
-      context.addRock(rock, spot.x, spot.y)
+    const refill = (kind: 'rock' | 'tin-rock' | 'copper-rock' | 'frostgrass', spots: ReadonlyArray<{ x: number; y: number }>): void => {
+      for (const spot of spots) {
+        if (context.world.entityAt(spot.x, spot.y) || context.world.floorAt(spot.x, spot.y) || groundBlocks(context.terrain, spot.x, spot.y)) continue
+        const middle = tileMiddle(spot.x, spot.y)
+        const on = (at: { x: number; y: number }): boolean => Math.abs(at.x - middle.x) < SUB && Math.abs(at.y - middle.y) < SUB
+        if ([...this.all.values()].some(on) || context.players.some((player) => on(player.position))) continue
+        add(kind, spot.x, spot.y)
+      }
     }
+    refill(rock, campRockSpots(context.seed, camp.tileX, camp.tileY, count))
+    refill('frostgrass', campFrostgrassSpots(context.seed, camp.tileX, camp.tileY, count, CAMPS[camp.kind].frostgrass))
   }
 }
 

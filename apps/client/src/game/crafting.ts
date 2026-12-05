@@ -1,0 +1,223 @@
+import {
+  ALTAR_RECIPES,
+  altarBusy,
+  altarRoomFor,
+  altarSurroundings,
+  canAfford,
+  countMatching,
+  countTakeable,
+  fitsIn,
+  getItem,
+  getRecipe,
+  isStation,
+  LOOM_RECIPES,
+  loomHas,
+  loomState,
+  oneKindEach,
+  planRitual,
+  PLAYER_CRAFT_SPEED,
+  RECIPES,
+  roomFor,
+  STATION_LAYOUT,
+  STATION_RECIPES,
+  stationHas,
+  fitsTool,
+  stationHasTool,
+  TICK_MS,
+  type Entity,
+  type FactoryWorld,
+  type Inventory,
+  type Match,
+  type StateMessage,
+} from '../../../../packages/shared/src/index.ts'
+import type { SoundId } from '../audio/sounds.ts'
+import type { PanelsView } from '../ui/inventory-view.ts'
+import type { BookEntry } from '../ui/recipe-book.ts'
+import type { Game } from './context.ts'
+
+// How far apart the page's reckoning of how far along hand crafting is and a state message's can be (ticks) before the
+// state message is taken instead (see `heard`).
+const CRAFT_SLACK_TICKS = 3
+
+// What is on the pedestals and in the barrels round an altar.
+export function surroundingsOf(world: FactoryWorld, altar: Entity): ReturnType<typeof altarSurroundings> {
+  return altarSurroundings(altar.x, altar.y, (x, y) => world.entityAt(x, y))
+}
+
+// How many times over the player has what a recipe takes (each input `need` of it: an item, or any of a kind), up to
+// `times`.
+function timesAfford(player: Inventory, inputs: ReadonlyArray<readonly [Match, number]>, times: number): number {
+  return Math.min(times, ...inputs.map(([match, need]) => Math.floor(countMatching(player, match) / need)))
+}
+
+// The sound of a craft: one (a click), some (shift: five), or all you can (ctrl).
+function craftSound(times: number): SoundId {
+  return times === 1 ? 'craft/one' : Number.isFinite(times) ? 'craft/some' : 'craft/all'
+}
+
+// Making things: by hand (the recipes in the inventory), at a station (a stump, a workbench...), at a loom, and at an
+// altar; and machines' buttons. A craft that cannot be done only makes its sound.
+export class Crafting {
+  // What the player is making by hand, as the state messages say: the recipe, how many are waiting, and how far along
+  // it is (`elapsed` ticks at `at`, going on a tick every TICK_MS while the inventory is open).
+  private making: { recipe: number; elapsed: number; queued: number; at: number } | undefined
+  // What the server was last told this player has open (see `tellOpen`): the station or pipe (0, neither), and whether
+  // it is their inventory with nothing else.
+  private usingStation = 0
+  private handOpen = false
+
+  constructor(private readonly game: Game) {}
+
+  // Whether the player is making anything by hand.
+  get isMaking(): boolean {
+    return this.making !== undefined
+  }
+
+  // What a state message says is being made by hand (see StateMessage's `c`). State messages come unevenly, so a new
+  // one only moves it on if it is more than a few ticks out (a new item, or the inventory closed a while), and the bar
+  // goes on smoothly from one to the next.
+  heard(c: StateMessage['c'], now: number): void {
+    if (!c) {
+      this.making = undefined
+      return
+    }
+    const [recipe, elapsed, queued] = c
+    const making = this.making
+    if (making && making.recipe === recipe && Math.abs(this.elapsed(now) - elapsed) <= CRAFT_SLACK_TICKS) {
+      making.elapsed = this.elapsed(now)
+      making.at = now
+      making.queued = queued
+    } else this.making = { recipe, elapsed, queued, at: now }
+  }
+
+  // Tells the server what this player has open, when that changes: a work station works only while someone has it
+  // open, and a pipe's network is told of only to those who have it open (`id`, or 0); and whether it is their
+  // inventory with nothing else (`hand`), which hand crafting only goes on while.
+  tellOpen(id: number, hand: boolean): void {
+    if (id === this.usingStation && hand === this.handOpen) return
+    // (Until the server has welcomed the page nothing is sent: it is told once it has.)
+    if (this.game.send({ k: 'use', id, ...(hand ? { hand: true as const } : {}) }) === undefined) return
+    this.usingStation = id
+    this.handOpen = hand
+  }
+
+  // What is being made by hand, for the inventory's panel.
+  handView(): PanelsView['crafting'] {
+    if (!this.making) return undefined
+    const recipe = getRecipe(this.making.recipe)
+    if (!recipe) return undefined
+    return { name: getItem(recipe.output).name, fraction: this.handFraction(), queued: this.making.queued }
+  }
+
+  // How far along it is (0 to 1), drawn every frame (see `setHandProgress`).
+  handFraction(): number {
+    const recipe = this.making ? getRecipe(this.making.recipe) : undefined
+    if (!recipe) return 0
+    return Math.min(1, this.elapsed(performance.now()) / Math.ceil(recipe.ticks / PLAYER_CRAFT_SPEED))
+  }
+
+  // The hand recipes (the "player" station in stations.json), grouped by category.
+  book(player: Inventory): BookEntry[] {
+    const categories = [...new Set(RECIPES.map((recipe) => recipe.category))]
+    return [...RECIPES]
+      .sort((a, b) => categories.indexOf(a.category) - categories.indexOf(b.category))
+      .map((recipe) => ({
+        id: recipe.id,
+        category: recipe.category,
+        output: recipe.output,
+        count: recipe.count,
+        inputs: recipe.inputs.map(([item, need]) => ({ item, need, have: countTakeable(player, item) })),
+        ready: canAfford(player, recipe),
+      }))
+  }
+
+  // A hand recipe, `times` times (as many as the player can make, with Infinity).
+  byHand(index: number, times: number): void {
+    const recipe = getRecipe(index)
+    if (!recipe) return
+    const inventory = this.game.predictedInventory()
+    const count = timesAfford(inventory, recipe.inputs, times)
+    if (count === 0 || roomFor(inventory, recipe.output, recipe.count) < recipe.count) return this.failed()
+    this.game.sounds.play(craftSound(times))
+    for (let i = 0; i < count; i++) this.game.send({ k: 'craft', recipe: index })
+  }
+
+  // A machine's button: a campfire's Light and Put out, a barrel's Seal and Unseal. (A station's Craft is under each of
+  // its recipes: see `machineRecipe`.)
+  pressMachine(id: number, buttonId: string): void {
+    if (buttonId === 'light' || buttonId === 'douse' || buttonId === 'seal' || buttonId === 'unseal') this.game.send({ k: 'machine', id, action: buttonId })
+  }
+
+  // The Craft button under a station's recipe (the stump's or the workbench's, which work alike): what it takes for
+  // `times` more (or as many as the player has, with Infinity) goes in from the player's inventory, and it starts; the
+  // tool it needs goes into its tool slot (the server swaps it in, and gives back any other tool there). It keeps going
+  // while what is in it is enough. (A loom's and an altar's work their own ways: see `pickWeave`, `startRitual`.)
+  machineRecipe(id: number, index: number, times: number): void {
+    const { send, sounds } = this.game
+    const machine = this.game.mirror.world.entity(id)
+    if (machine?.kind === 'altar') return this.startRitual(machine, index)
+    if (machine?.kind === 'loom') return this.pickWeave(machine, index, times)
+    if (!machine || !isStation(machine)) return
+    const recipe = STATION_RECIPES[machine.kind][index]
+    if (!recipe) return
+    // Busy making something else (that carries on); what it would make has nowhere to go (the output slot holds
+    // something else, or is full); nothing to make it from; or the tool it needs neither there nor on the player: it
+    // does not start.
+    const predicted = this.game.predicted()
+    const station = predicted.buildings.get(id) ?? machine.inv
+    const player = predicted.player
+    if (machine.active !== 0 && machine.recipe - 1 !== index) return this.failed()
+    if (!fitsIn(station, STATION_LAYOUT[machine.kind].output, recipe.output, recipe.count)) return this.failed()
+    const ready = recipe.inputs.every(([item, need]) => stationHas(machine.kind, station, item) >= need)
+    // As many more as the player has of each ingredient, each one kind only (see `oneKindEach`), in it they go.
+    const inputs = oneKindEach(machine.kind, station, player, recipe.inputs)
+    const more = timesAfford(player, inputs, times)
+    if (more === 0 && !ready) return this.failed()
+    if (recipe.tool && !stationHasTool(machine.kind, station, recipe) && !player.slots.some((slot) => slot.count > 0 && fitsTool(recipe, slot.item))) {
+      return this.failed()
+    }
+    sounds.play(craftSound(times))
+    if (more > 0) for (const [item, need] of inputs) if (typeof item === 'number') send({ k: 'put', id, item, max: need * more })
+    send({ k: 'work', id, recipe: index })
+  }
+
+  // The Craft button under a loom's recipe: what it takes for `times` more (or as many as the player has, with
+  // Infinity) goes in from the player's inventory, as at a station, and the recipe is picked; then the loom weaves it by
+  // itself, while it has what it takes and the steam, whoever is there (see steam.ts). Not while it is weaving another.
+  private pickWeave(loom: Extract<Entity, { kind: 'loom' }>, index: number, times: number): void {
+    const recipe = LOOM_RECIPES[index]
+    if (!recipe) return
+    const predicted = this.game.predicted()
+    const inv = predicted.buildings.get(loom.id) ?? loom.inv
+    const player = predicted.player
+    if (loom.recipe !== index + 1 && loom.progress > 0 && loomState({ ...loom, inv }) === 'weaving') return this.failed()
+    const more = timesAfford(player, recipe.inputs, times)
+    const ready = recipe.inputs.every(([match, need]) => loomHas(inv, match) >= need)
+    if (more === 0 && !ready && loom.recipe === index + 1) return this.failed()
+    this.game.sounds.play(more > 0 ? craftSound(times) : 'craft/one')
+    if (more > 0) for (const [item, need] of recipe.inputs) if (typeof item === 'number') this.game.send({ k: 'put', id: loom.id, item, max: need * more })
+    this.game.send({ k: 'work', id: loom.id, recipe: index })
+  }
+
+  // The Craft button under one of an altar's rituals: it starts if everything it takes is round the altar, nothing else
+  // is under way there, and there is room on it for what it makes (the server takes it all, and the altar does the
+  // rest, and does it again while it can).
+  private startRitual(altar: Extract<Entity, { kind: 'altar' }>, index: number): void {
+    const recipe = ALTAR_RECIPES[index]
+    if (!recipe || altarBusy(altar) || !altarRoomFor(altar, recipe) || !planRitual(recipe, surroundingsOf(this.game.mirror.world, altar))) return this.failed()
+    this.game.sounds.play('craft/one')
+    this.game.send({ k: 'work', id: altar.id, recipe: index })
+  }
+
+  // How many ticks along what is being made by hand is now, going on while the server has been told the inventory is
+  // open with nothing else.
+  private elapsed(now: number): number {
+    if (!this.making) return 0
+    return this.making.elapsed + (this.handOpen ? (now - this.making.at) / TICK_MS : 0)
+  }
+
+  // A craft that cannot be done: its sound, and nothing more.
+  private failed(): void {
+    this.game.sounds.play('craft/fail')
+  }
+}

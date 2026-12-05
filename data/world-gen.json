@@ -1,8 +1,8 @@
 {
   "plants": {
-    "treeScatter": 2,
-    "forestCover": 20,
-    "forestDensity": 40,
+    "treeScatter": 12,
+    "forestCover": 35,
+    "forestDensity": 160,
     "bushPatchChance": 20,
     "bushesPerPatchMin": 3,
     "bushesPerPatchMax": 5,
@@ -41,6 +41,10 @@
     "share": 0.84,
     "clearing": 3
   },
+  "pyramid": {
+    "share": 0.85,
+    "clearing": 5
+  },
   "islands": {
     "bumpiness": 60,
     "gap": 6,
@@ -64,12 +68,17 @@
     "hiveCell": 24,
     "hiveChance": 55
   },
+  "forest": {
+    "mushroomScatter": 4
+  },
   "desert": {
     "cactusScatter": 5,
     "sandCell": 11,
     "sandChance": 50,
     "sandMin": 3,
-    "sandMax": 7
+    "sandMax": 7,
+    "palmScatter": 40,
+    "palmShore": 4
   },
   "goblinCamps": {
     "cell": 40,

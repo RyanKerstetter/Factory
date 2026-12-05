@@ -3,7 +3,7 @@ import { floorDiv } from './geometry.ts'
 import { NO_ITEM, type ItemId } from './items.ts'
 import { hashInts, valueNoise } from './rng.ts'
 import { dungeonBlocks, isInDungeons } from './dungeon.ts'
-import { biomeSiteAt, campSites, inLandmarkClearing, isSandAt, seaWithin, type BiomeKey, type BiomeSite, type Terrain } from './terrain.ts'
+import { biomeSiteAt, campSites, inLandmarkClearing, inPyramidClearing, isSandAt, PYRAMID_CLEARING, pyramidBlocks, pyramidSite, seaWithin, type BiomeKey, type BiomeSite, type Terrain } from './terrain.ts'
 import { CAMP_KINDS, type CampKind } from './buildings.ts'
 import { CAMPS, type CampRock } from './camps.ts'
 import { TileFacts } from './tile-facts.ts'
@@ -35,14 +35,15 @@ export function oreAt(_seed: number, _x: number, _y: number): ItemId {
 // ---- plants
 
 // Where trees, bushes and rocks are when the world is made, and the flint lying about: in the forest, trees, bushes,
-// grass and flint; in the mountains, rocks; in the desert, cacti and pockets of sand; on the meadow, grass, sunflowers,
-// beehives, and clay along its rivers. At each camp (see `campPlantAt`) what keeps it (the
+// grass, flint and clumps of mushrooms; in the mountains, rocks; in the desert, cacti and pockets of sand; on the meadow,
+// grass, sunflowers, beehives, and clay along its rivers. At each camp (see `campPlantAt`) what keeps it (the
 // skeletons' tent, the goblins' lean-to, the mummies' tomb) and its rocks by it: a few rocks at a skeletons' camp, the
-// meadow's only tin rocks at the goblins', the desert's only copper rocks at the mummies'; nothing else round them.
+// meadow's only metal at the goblins', the desert's only metal at the mummies' (which, data/camps.json says); and the world's only wild
+// frostgrass at the skeletons' (see `frostgrass` in data/camps.json); nothing else round them.
 // The server puts
 // them in a chunk the first time a player comes near it, as buildings (and items on the ground) like any other (they
 // are punched, and change), so after that the chunk is what it says.
-export type PlantKind = 'tree' | 'bush' | 'rock' | 'grass' | 'sunflower' | 'clay' | 'copper-rock' | 'tin-rock' | 'cactus' | 'sand' | 'hive' | CampKind
+export type PlantKind = 'tree' | 'bush' | 'rock' | 'grass' | 'sunflower' | 'clay' | 'copper-rock' | 'tin-rock' | 'cactus' | 'palm-tree' | 'sand' | 'hive' | 'mushroom' | 'frostgrass' | CampKind
 
 // How much grows, all in one place. A game can be given its own (GameRoomOptions.plantGeneration); every other world
 // uses these. Rates are whole numbers so the world comes out the same everywhere.
@@ -129,10 +130,9 @@ const grassPatches = (rates: PlantGeneration): PatchKind => ({
 // The tiles of a cell's patch of a kind, if it has one. The patch keeps a tile in from the cell's edge, so all of it is
 // inside the cell.
 function patchOf(seed: number, cx: number, cy: number, kind: PatchKind): Array<readonly [number, number]> | undefined {
-  if (hashInts(seed, cx, cy, kind.salt + 1) % 100 >= kind.chance) return undefined
-  const span = kind.cell - 2
-  const x = cx * kind.cell + 1 + (hashInts(seed, cx, cy, kind.salt + 2) % span)
-  const y = cy * kind.cell + 1 + (hashInts(seed, cx, cy, kind.salt + 3) % span)
+  const middle = patchMiddle(seed, cx, cy, kind)
+  if (!middle) return undefined
+  const { x, y } = middle
   const min = Math.max(1, Math.min(9, kind.min))
   const max = Math.max(min, Math.min(9, kind.max))
   const count = min + (hashInts(seed, cx, cy, kind.salt + 4) % (max - min + 1))
@@ -143,14 +143,28 @@ function patchOf(seed: number, cx: number, cy: number, kind: PatchKind): Array<r
   return [[x, y], ...neighbours.map(({ offset: [ox, oy] }) => [x + ox, y + oy] as const)]
 }
 
+// The middle tile of a cell's patch of a kind, if it has one.
+function patchMiddle(seed: number, cx: number, cy: number, kind: PatchKind): { x: number; y: number } | undefined {
+  if (hashInts(seed, cx, cy, kind.salt + 1) % 100 >= kind.chance) return undefined
+  const span = kind.cell - 2
+  return { x: cx * kind.cell + 1 + (hashInts(seed, cx, cy, kind.salt + 2) % span), y: cy * kind.cell + 1 + (hashInts(seed, cx, cy, kind.salt + 3) % span) }
+}
+
+// Whether a tile is in its cell's patch of a kind. (Every tile of the world is asked, when it is made: most are not
+// beside their cell's patch's middle, and so not in it, which is quick to see.)
 function inPatch(seed: number, x: number, y: number, kind: PatchKind): boolean {
-  const patch = patchOf(seed, floorDiv(x, kind.cell), floorDiv(y, kind.cell), kind)
+  const cx = floorDiv(x, kind.cell)
+  const cy = floorDiv(y, kind.cell)
+  const middle = patchMiddle(seed, cx, cy, kind)
+  if (!middle || Math.abs(x - middle.x) > 1 || Math.abs(y - middle.y) > 1) return false
+  const patch = patchOf(seed, cx, cy, kind)
   return patch !== undefined && patch.some(([px, py]) => px === x && py === y)
 }
 
 // The meadow's and the desert's patches (see `meadow` and `desert` in data/world-gen.json).
 const MEADOW = WORLD_GEN.meadow
 const DESERT = WORLD_GEN.desert
+const FOREST = WORLD_GEN.forest
 const SUNFLOWERS: PatchKind = { chance: MEADOW.sunflowerChance, min: MEADOW.sunflowersMin, max: MEADOW.sunflowersMax, salt: 340, cell: MEADOW.sunflowerCell }
 const MEADOW_GRASS: PatchKind = { chance: MEADOW.grassChance, min: MEADOW.grassMin, max: MEADOW.grassMax, salt: 380, cell: MEADOW.grassCell }
 const SAND_POCKETS: PatchKind = { chance: DESERT.sandChance, min: DESERT.sandMin, max: DESERT.sandMax, salt: 420, cell: DESERT.sandCell }
@@ -176,9 +190,14 @@ function meadowPlantAt(terrain: Terrain, site: BiomeSite, x: number, y: number):
   return undefined
 }
 
-// The desert (all of it sand): pockets of sand to break, and cacti.
+// Whether a palm might grow on a desert tile (by its `palmScatter`, before it is looked at whether the sea is near).
+const palmChance = (seed: number, x: number, y: number): boolean => hashInts(seed, x, y, 433) % 1000 < DESERT.palmScatter
+
+// The desert (all of it sand): palm trees here and there near its shore (within `palmShore` of the sea; one keeps clear
+// of those that might grow just before it, above it and to its left, as trees do), pockets of sand to break, and cacti.
 function desertPlantAt(terrain: Terrain, x: number, y: number): PlantKind | undefined {
   const seed = terrain.seed
+  if (palmChance(seed, x, y) && ![[-1, -1], [0, -1], [1, -1], [-1, 0]].some(([ox, oy]) => palmChance(seed, x + ox, y + oy)) && seaWithin(terrain, x, y, DESERT.palmShore)) return 'palm-tree'
   if (inPatch(seed, x, y, SAND_POCKETS)) return 'sand'
   if (hashInts(seed, x, y, 431) % 1000 < DESERT.cactusScatter) return 'cactus'
   return undefined
@@ -195,7 +214,7 @@ export function plantAt(terrain: Terrain, x: number, y: number, rates: PlantGene
   if (camp) return camp
   if (biome.key === 'mountain' && inLandmarkClearing(terrain, x, y)) return undefined
   if (biome.key === 'meadow' && inClearing(terrain, GOBLIN_CAMPS, x, y)) return undefined
-  if (biome.key === 'desert' && inClearing(terrain, TOMBS, x, y)) return undefined
+  if (biome.key === 'desert' && (inClearing(terrain, TOMBS, x, y) || inPyramidClearing(terrain, x, y))) return undefined
   const seed = terrain.seed
   if (biome.key === 'mountain') return inPatch(seed, x, y, rockPatches(rates)) ? 'rock' : undefined
   if (biome.key === 'meadow') return meadowPlantAt(terrain, site, x, y)
@@ -204,6 +223,8 @@ export function plantAt(terrain: Terrain, x: number, y: number, rates: PlantGene
   if (isSandAt(terrain, x, y)) return undefined
   if (inPatch(seed, x, y, bushPatches(rates))) return 'bush'
   if (inPatch(seed, x, y, grassPatches(rates))) return 'grass'
+  // A clump of mushrooms here and there (one bulb on it, to grow more: see data/plants.json).
+  if (hashInts(seed, x, y, 451) % 1000 < FOREST.mushroomScatter) return 'mushroom'
   if (!treeChance(seed, x, y, rates)) return undefined
   for (const [ox, oy] of [[-1, -1], [0, -1], [1, -1], [-1, 0]]) if (treeChance(seed, x + ox, y + oy, rates)) return undefined
   return 'tree'
@@ -279,14 +300,24 @@ export const CAMP_ROCKS: Readonly<Record<CampKind, { rock: CampRock; count: numb
 // Where a camp's rocks lie, round what keeps it (at its middle): CAMP_ROCK_SPOTS spots two tiles out to the sides and
 // back of it (the front, towards the camera, has the fire), never next to it, so it can always be got at. A camp takes
 // the first `count` of them in an order of its own (by a hash of the seed and where it is), and its rocks are put back on
-// those same spots as its monsters come back (see the server's monsters.ts).
+// those same spots as its monsters come back (see the server's monsters.ts). Its frostgrass grows on the next ones in
+// that order (see `campFrostgrassSpots`).
 const ROCK_OFFSETS: ReadonlyArray<readonly [number, number]> = [
   [-2, 0], [2, 0], [-2, -1], [2, -1], [-1, -2], [1, -2], [-2, 1], [2, 1],
 ]
 export function campRockSpots(seed: number, x: number, y: number, count: number): Array<{ x: number; y: number }> {
+  return campSpots(seed, x, y).slice(0, Math.max(0, Math.min(ROCK_OFFSETS.length, count)))
+}
+
+// Where a camp's frostgrass grows: `count` spots after its `rocks` in the camp's own order (see `campRockSpots`).
+export function campFrostgrassSpots(seed: number, x: number, y: number, rocks: number, count: number): Array<{ x: number; y: number }> {
+  return campSpots(seed, x, y).slice(rocks, Math.min(ROCK_OFFSETS.length, rocks + count))
+}
+
+// The spots round a camp, in its own order.
+function campSpots(seed: number, x: number, y: number): Array<{ x: number; y: number }> {
   return ROCK_OFFSETS.map((offset, i) => ({ offset, key: hashInts(seed, x, y, 770 + i) }))
     .sort((a, b) => a.key - b.key)
-    .slice(0, Math.max(0, Math.min(ROCK_OFFSETS.length, count)))
     .map(({ offset: [ox, oy] }) => ({ x: x + ox, y: y + oy }))
 }
 
@@ -308,15 +339,38 @@ const grownMade = new WeakMap<Terrain, ReadonlyArray<{ kind: CampKind; x: number
 // The biome each kind of camp is in: grown there, and only put down there.
 export const CAMP_BIOME: Readonly<Record<CampKind, BiomeKey>> = { 'skeleton-camp': 'mountain', 'goblin-camp': 'meadow', tomb: 'desert' }
 
-// What a camp grows on a tile, if anything: what keeps it, on its middle, or one of its rocks.
+// What a camp grows on a tile, if anything: what keeps it, on its middle, or one of its rocks (if the tile is in the
+// camp's biome). Where two camps' tiles meet, the first camp's (in `grownCamps`'s order) is grown.
 function campPlantAt(terrain: Terrain, biome: BiomeKey, x: number, y: number): PlantKind | undefined {
-  for (const camp of grownCamps(terrain)) {
-    if (CAMP_BIOME[camp.kind] !== biome || Math.abs(camp.x - x) > 2 || Math.abs(camp.y - y) > 2) continue
-    if (camp.x === x && camp.y === y) return camp.kind
-    const rocks = CAMP_ROCKS[camp.kind]
-    if (campRockSpots(terrain.seed, camp.x, camp.y, rocks.count).some((spot) => spot.x === x && spot.y === y)) return rocks.rock
+  const claims = campTilesOf(terrain).get((x + 65_536) * 131_072 + (y + 65_536))
+  return claims?.find((claim) => claim.biome === biome)?.kind
+}
+
+// The tiles the camps grow something on (by tile, as one number), each with what grows there for each camp that has
+// it, in the camps' order: worked out once per world, as every tile of it is asked when it is made.
+type CampClaim = { biome: BiomeKey; kind: PlantKind }
+const campTilesMade = new WeakMap<Terrain, Map<number, CampClaim[]>>()
+function campTilesOf(terrain: Terrain): Map<number, CampClaim[]> {
+  let tiles = campTilesMade.get(terrain)
+  if (tiles) return tiles
+  const made = new Map<number, CampClaim[]>()
+  const claim = (x: number, y: number, biome: BiomeKey, kind: PlantKind): void => {
+    const key = (x + 65_536) * 131_072 + (y + 65_536)
+    const claims = made.get(key)
+    if (claims) claims.push({ biome, kind })
+    else made.set(key, [{ biome, kind }])
   }
-  return undefined
+  for (const camp of grownCamps(terrain)) {
+    const biome = CAMP_BIOME[camp.kind]
+    claim(camp.x, camp.y, biome, camp.kind)
+    const rocks = CAMP_ROCKS[camp.kind]
+    for (const spot of campRockSpots(terrain.seed, camp.x, camp.y, rocks.count)) {
+      if (Math.abs(spot.x - camp.x) <= 2 && Math.abs(spot.y - camp.y) <= 2) claim(spot.x, spot.y, biome, rocks.rock)
+    }
+    for (const spot of campFrostgrassSpots(terrain.seed, camp.x, camp.y, rocks.count, CAMPS[camp.kind].frostgrass)) claim(spot.x, spot.y, biome, 'frostgrass')
+  }
+  campTilesMade.set(terrain, made)
+  return made
 }
 
 // ---- the goblins' camps and the mummies' tombs
@@ -324,8 +378,9 @@ function campPlantAt(terrain: Terrain, biome: BiomeKey, x: number, y: number): P
 // The goblins' camps on the meadow and the mummies' tombs in the desert (see `goblinCamps` and `tombs` in
 // data/world-gen.json), found the same way: one in each `cell` square of the island, `chance` percent of the time, on
 // a tile of it well clear of the sea and with no water (a river, the sea) within `clearing` + 1 of it, nothing growing
-// within `clearing` of the middle. Worked out once per world, from its terrain alone, so every page has them where the server does.
-// (`salt`: so each kind falls in its own places.)
+// within `clearing` of the middle; and a tomb none so near the pyramid that their clearings meet. Worked out once per
+// world, from its terrain alone, so every page has them where the server does. (`salt`: so each kind falls in its own
+// places.)
 type Haunts = { biome: BiomeKey; cell: number; chance: number; clearing: number; salt: number; made: WeakMap<Terrain, ReadonlyArray<{ x: number; y: number }>> }
 const GOBLIN_CAMPS: Haunts = { biome: 'meadow', ...WORLD_GEN.goblinCamps, salt: 731, made: new WeakMap() }
 const TOMBS: Haunts = { biome: 'desert', ...WORLD_GEN.tombs, salt: 751, made: new WeakMap() }
@@ -365,6 +420,9 @@ function findHaunts(terrain: Terrain, haunts: Haunts): Array<{ x: number; y: num
   const middleX = Math.floor(site.x / cell)
   const middleY = Math.floor(site.y / cell)
   const clear = Math.ceil(haunts.clearing) + 1
+  const pyramid = pyramidSite(terrain)
+  const apart = PYRAMID_CLEARING + haunts.clearing + 2
+  const nearPyramid = (x: number, y: number): boolean => pyramid !== undefined && Math.abs(x - pyramid.x) <= apart && Math.abs(y - pyramid.y) <= apart
   const waterNear = (x: number, y: number): boolean => {
     for (let dy = -clear; dy <= clear; dy++) for (let dx = -clear; dx <= clear; dx++) if (waterAt(terrain, x + dx, y + dy)) return true
     return false
@@ -375,6 +433,7 @@ function findHaunts(terrain: Terrain, haunts: Haunts): Array<{ x: number; y: num
       const x = gx * cell + 6 + (hashInts(terrain.seed, gx, gy, salt + 1) % (cell - 12))
       const y = gy * cell + 6 + (hashInts(terrain.seed, gx, gy, salt + 2) % (cell - 12))
       if (biomeSiteAt(terrain, x, y) !== site || seaWithin(terrain, x, y, 6) || waterNear(x, y)) continue
+      if (haunts === TOMBS && nearPyramid(x, y)) continue
       found.push({ x, y })
     }
   }
@@ -485,9 +544,9 @@ function pondClearOfSea(terrain: Terrain, cx: number, cy: number, pond: { x: num
   return clear
 }
 
-// Whether the ground itself stops anyone walking onto a tile: water, or a dungeon's walls.
+// Whether the ground itself stops anyone walking onto a tile: water, a dungeon's walls, or the pyramid.
 export function groundBlocks(terrain: Terrain, x: number, y: number): boolean {
-  return dungeonBlocks(x, y) || waterAt(terrain, x, y)
+  return dungeonBlocks(x, y) || waterAt(terrain, x, y) || pyramidBlocks(terrain, x, y)
 }
 
 // The flint lying on the ground in the forest in a chunk when the world is made, as positions in units (anywhere in a tile, kept a

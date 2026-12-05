@@ -7,6 +7,7 @@ import {
   type Command,
   type Inventory,
   type LogMessage,
+  type PipeNetInfo,
   type RequestMessage,
 } from '../packages/shared/src/index.ts'
 
@@ -26,6 +27,14 @@ export class TestClient {
   readonly animals = new Map<number, AnimalInfo>()
   // Whether the server has told this client its player has truesight (the far islands' fog lifted).
   sight = false
+  // What the server last said the player ate is still doing to them (see `effects` in protocol.ts), and how fast they
+  // fly (0: not flying).
+  effects: ReadonlyArray<readonly [string, number, number, number]> = []
+  fly = 0
+  // What the server has said the network of each pipe this client had open holds, and how many buckets it has said
+  // were piped into or out of buildings this client simulates (see `pipe` in protocol.ts).
+  readonly pipeNets = new Map<number, PipeNetInfo>()
+  pipeResults = 0
   private readonly receiver = new ReliableReceiver<LogMessage>()
   private readonly requests: ReliableSender<{ r: RequestMessage['r'] }>
   private inbox: LogMessage[] = []
@@ -46,6 +55,15 @@ export class TestClient {
       },
       onSight: () => {
         this.sight = true
+      },
+      onEffects: (list) => {
+        this.effects = list
+      },
+      onFly: (percent) => {
+        this.fly = percent
+      },
+      onPipeNet: (id, net) => {
+        this.pipeNets.set(id, net)
       },
       onDesync: (report) => {
         this.desyncReports++
@@ -75,6 +93,7 @@ export class TestClient {
       if (lose()) continue
       for (const ready of this.receiver.receive(message)) {
         this.linkResults += ready.ev.filter((event) => event.k === 'link').length
+        this.pipeResults += ready.ev.filter((event) => event.k === 'pipe').length
         this.mirror.receiveLog(ready)
       }
     }

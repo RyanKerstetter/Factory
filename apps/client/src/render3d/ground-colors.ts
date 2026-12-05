@@ -5,6 +5,7 @@ import {
   airTemperatureAt,
   biomeSiteAt,
   CHUNK_SIZE,
+  dungeonKindAt,
   dungeonMarkAt,
   dungeonPartAt,
   dungeonTrapAt,
@@ -14,6 +15,7 @@ import {
   NO_ITEM,
   oreAt,
   waterAt,
+  type DungeonKind,
   type DungeonPart,
   type Terrain,
 } from '../../../../packages/shared/src/index.ts'
@@ -68,38 +70,47 @@ const ROCK = rgb(0x8b8f96)
 const ROCK_DARK = rgb(0x676c75)
 const SNOW = rgb(0xf0f5ff)
 const SNOW_SHADE = rgb(0xcfdcef)
-// The ice crypt: frosted flagstones, the grout between them, the tops of its ice walls, the solid ice beyond, and the
-// walls' faces (for the 3D view's blocks).
-const CRYPT_FLOOR = rgb(0x9cb2c4)
-const CRYPT_FLOOR_DARK = rgb(0x7f95a8)
-const CRYPT_GROUT = rgb(0x56687a)
-const CRYPT_FROST = rgb(0xdbe8f4)
-const CRYPT_LINE = rgb(0x5aa8e8)
-const CRYPT_LINE_GLOW = rgb(0xc8ecff)
-export const CRYPT_WALL = 0x3b4c5e
-export const CRYPT_VOID = 0x0b1118
-export const CRYPT_WALL_FACE = 0xa9c2d8
-export const CRYPT_WALL_FOOT = 0x5d7389
-const CRYPT_VOID_RGB = rgb(CRYPT_VOID)
-const CRYPT_WALL_RGB = rgb(CRYPT_WALL)
-const CRYPT_WALL_FACE_RGB = rgb(CRYPT_WALL_FACE)
+// Each dungeon's stone: the ice crypt's frosted flagstones (frost on them in patches), the pyramid's sandstone (grains of
+// darker sand on it); the grout between them, the line across the mouth of the boss's hall, and the tops of its walls,
+// the solid rock beyond, and the walls' faces (for the 3D view's blocks: see DUNGEON_WALLS).
+export const DUNGEON_WALLS: Readonly<Record<DungeonKind, { wall: number; void: number; face: number; foot: number }>> = {
+  crypt: { wall: 0x3b4c5e, void: 0x0b1118, face: 0xa9c2d8, foot: 0x5d7389 },
+  pyramid: { wall: 0x6e5636, void: 0x140e07, face: 0xd2b47a, foot: 0x8f7046 },
+}
+type DungeonLook = { floor: Rgb; floorDark: Rgb; grout: Rgb; speck: Rgb; line: Rgb; lineGlow: Rgb; wall: Rgb; void: Rgb; face: Rgb }
+const lookOf = (kind: DungeonKind, floor: number, floorDark: number, grout: number, speck: number, line: number, lineGlow: number): DungeonLook => ({
+  floor: rgb(floor),
+  floorDark: rgb(floorDark),
+  grout: rgb(grout),
+  speck: rgb(speck),
+  line: rgb(line),
+  lineGlow: rgb(lineGlow),
+  wall: rgb(DUNGEON_WALLS[kind].wall),
+  void: rgb(DUNGEON_WALLS[kind].void),
+  face: rgb(DUNGEON_WALLS[kind].face),
+})
+const DUNGEON_LOOKS: Readonly<Record<DungeonKind, DungeonLook>> = {
+  crypt: lookOf('crypt', 0x9cb2c4, 0x7f95a8, 0x56687a, 0xdbe8f4, 0x5aa8e8, 0xc8ecff),
+  pyramid: lookOf('pyramid', 0xd6bc86, 0xbd9f68, 0x8a6d44, 0xa88a58, 0xe0a030, 0xffe6a0),
+}
 
 // What a tile of the ground is, for the 3D view's heights and walls.
 // Land says whether it is the mountains' rock (for the colour of the bank where it meets water).
 // (`fogged`: a far island's, under its fog.)
-export type GroundKind = Readonly<{ kind: 'sea' } | { kind: 'pond' } | { kind: 'land'; rocky: boolean; fogged?: boolean } | { kind: 'dungeon'; part: DungeonPart }>
+export type GroundKind = Readonly<{ kind: 'sea' } | { kind: 'pond' } | { kind: 'land'; rocky: boolean; fogged?: boolean } | { kind: 'dungeon'; part: DungeonPart; look: DungeonKind }>
 // One of each, shared by every tile (a chunk has a thousand tiles, and is painted as the player walks).
 const SEA_TILE: GroundKind = { kind: 'sea' }
 const POND_TILE: GroundKind = { kind: 'pond' }
 const LAND_TILE: GroundKind = { kind: 'land', rocky: false }
 const ROCK_TILE: GroundKind = { kind: 'land', rocky: true }
 const FOGGED_TILE: GroundKind = { kind: 'land', rocky: false, fogged: true }
-const DUNGEON_TILES = new Map<DungeonPart, GroundKind>()
-const dungeonTile = (part: DungeonPart): GroundKind => {
-  let tile = DUNGEON_TILES.get(part)
+const DUNGEON_TILES = new Map<string, GroundKind>()
+const dungeonTile = (part: DungeonPart, look: DungeonKind): GroundKind => {
+  const key = `${look}|${part}`
+  let tile = DUNGEON_TILES.get(key)
   if (!tile) {
-    tile = { kind: 'dungeon', part }
-    DUNGEON_TILES.set(part, tile)
+    tile = { kind: 'dungeon', part, look }
+    DUNGEON_TILES.set(key, tile)
   }
   return tile
 }
@@ -137,7 +148,7 @@ export function groundChunk(terrain: Terrain, cx: number, cy: number, perTile: n
     for (let x = left - fm; x < left + CHUNK_SIZE + fm; x++) {
       const i = near(x, y)
       if (inDungeonDark(x, y)) {
-        kinds[i] = dungeonTile(dungeonPartAt(x, y) ?? 'void')
+        kinds[i] = dungeonTile(dungeonPartAt(x, y) ?? 'void', dungeonKindAt(x, y) ?? 'crypt')
         continue
       }
       const site = land[index(x, y)] ? biomeSiteAt(terrain, x, y) : undefined
@@ -199,7 +210,7 @@ export function groundChunk(terrain: Terrain, cx: number, cy: number, perTile: n
         const mark: CryptMark = trap !== undefined && !DUNGEON_TRAPS[trap].wall ? 'spikes' : (dungeonMarkAt(tx, ty) ?? 'none')
         for (let py = 0; py < perTile; py++) {
           for (let px = 0; px < perTile; px++) {
-            paintCrypt(kind.part, (px + 0.5) / perTile, (py + 0.5) / perTile, stone, grain(x0 + px, y0 + py), mark, color)
+            paintDungeon(DUNGEON_LOOKS[kind.look], kind.part, (px + 0.5) / perTile, (py + 0.5) / perTile, stone, grain(x0 + px, y0 + py), mark, color)
             put(x0 + px, y0 + py)
           }
         }
@@ -268,28 +279,28 @@ export function groundChunk(terrain: Terrain, cx: number, cy: number, perTile: n
   }
 }
 
-// A pixel of the ice crypt: frosted flagstones with grout between them, ice walls, and solid ice beyond.
+// A pixel of a dungeon (in its look): flagstones with grout between them, walls, and solid rock beyond.
 // What is marked on a flagstone: spikes hidden under it (three rows of small dark holes, easy to miss unless you know
-// to look), the glowing line across the mouth of the frost lich's hall, the waiting room's smoother stone, or nothing.
+// to look), the glowing line across the mouth of the boss's hall, the waiting room's smoother stone, or nothing.
 type CryptMark = 'spikes' | 'line' | 'waiting' | 'none'
 
-function paintCrypt(part: DungeonPart, fx: number, fy: number, stone: number, speckle: number, mark: CryptMark, out: Rgb): void {
-  if (part === 'void') return void mixInto(out, CRYPT_VOID_RGB, CRYPT_VOID_RGB, 0)
-  if (part === 'wall') return void mixInto(out, CRYPT_WALL_RGB, CRYPT_WALL_FACE_RGB, speckle * 0.15)
-  if (Math.min(fx, fy, 1 - fx, 1 - fy) < 0.06) return void mixInto(out, CRYPT_GROUT, CRYPT_GROUT, 0)
+function paintDungeon(look: DungeonLook, part: DungeonPart, fx: number, fy: number, stone: number, speckle: number, mark: CryptMark, out: Rgb): void {
+  if (part === 'void') return void mixInto(out, look.void, look.void, 0)
+  if (part === 'wall') return void mixInto(out, look.wall, look.face, speckle * 0.15)
+  if (Math.min(fx, fy, 1 - fx, 1 - fy) < 0.06) return void mixInto(out, look.grout, look.grout, 0)
   if (mark === 'line') {
-    // A band of pale blue light across the tile, notched like runes.
+    // A band of light across the tile, notched like runes.
     const band = Math.abs(fy - 0.5) < 0.19
     const notch = Math.abs(fy - 0.5) < 0.07 && Math.floor(fx * 8) % 3 === 1
-    if (band) return void mixInto(out, CRYPT_LINE, CRYPT_LINE_GLOW, notch ? 0 : 0.6 + speckle * 0.4)
+    if (band) return void mixInto(out, look.line, look.lineGlow, notch ? 0 : 0.6 + speckle * 0.4)
   }
-  mixInto(out, CRYPT_FLOOR_DARK, CRYPT_FLOOR, mark === 'waiting' ? 0.7 : stone / 1000)
+  mixInto(out, look.floorDark, look.floor, mark === 'waiting' ? 0.7 : stone / 1000)
   if (mark === 'spikes') {
     const hole = (at: number): boolean => Math.abs(at - 0.2) < 0.07 || Math.abs(at - 0.5) < 0.07 || Math.abs(at - 0.8) < 0.07
-    if (hole(fx) && hole(fy)) return void mixInto(out, out, CRYPT_GROUT, 0.55)
+    if (hole(fx) && hole(fy)) return void mixInto(out, out, look.grout, 0.55)
   }
-  // Frost on the stones in small, sharp-edged patches.
-  if (speckle > 0.8) mixInto(out, out, CRYPT_FROST, 0.5)
+  // Frost (or grains of sand) on the stones in small, sharp-edged patches.
+  if (speckle > 0.8) mixInto(out, out, look.speck, 0.5)
 }
 
 // The value of a field kept on the corners of tiles (at c00, c10, c01, c11: top left, top right, bottom left, bottom

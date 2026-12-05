@@ -1,16 +1,14 @@
 import * as THREE from 'three'
 import { CHUNK_SIZE, chunkCoords, chunkId, DUNGEON_TRAPS, dungeonTrapAt, floorDiv, type Terrain } from '../../../../packages/shared/src/index.ts'
 import {
-  CRYPT_VOID,
-  CRYPT_WALL,
-  CRYPT_WALL_FACE,
-  CRYPT_WALL_FOOT,
+  DUNGEON_WALLS,
   groundChunk,
   PIXELS_PER_TILE_3D,
   SEA_SHELF_COLOR,
   type GroundKind,
 } from './ground-colors.ts'
 import type { TileBounds } from '../camera.ts'
+import { withTileLight } from './tile-light.ts'
 import { FOG_DEPTH_GLSL, FOG_RAMP, FOG_REACH, fogDepth, fogDepthAt, fogDepthTexture } from './fog-depth.ts'
 
 // How high the ice crypt's walls stand, in tiles; and the colour of the holes spikes come out of.
@@ -85,6 +83,8 @@ function seaUnderFog(material: THREE.MeshStandardMaterial, depths: THREE.Texture
           diffuseColor.rgb = mix(diffuseColor.rgb, under, vSea * smoothstep(-1.0, ${(FOG_RAMP - 1).toFixed(1)}, inside));
         }`,
       )
+    // The light of fires and torches, as every lit surface has (see tile-light.ts).
+    withTileLight(shader)
   }
 }
 
@@ -97,6 +97,11 @@ const surfUniforms = {
   time: { value: 0 },
   foam: { value: new THREE.Color(0xf4fbff) },
   froth: { value: new THREE.Color(0xc4e2f2) },
+  // How bright it is (dimmed at night: see lighting.ts).
+  light: { value: 1 },
+}
+export function setSurfLight(level: number): void {
+  surfUniforms.light.value = level
 }
 const surfMaterial = new THREE.ShaderMaterial({
   uniforms: surfUniforms,
@@ -117,6 +122,7 @@ const surfMaterial = new THREE.ShaderMaterial({
     uniform float time;
     uniform vec3 foam;
     uniform vec3 froth;
+    uniform float light;
     varying vec4 vCorners;
     varying vec2 vLocal;
     varying vec2 vWorld;
@@ -153,7 +159,7 @@ const surfMaterial = new THREE.ShaderMaterial({
         dense = white && d < wash * 0.5;
       }
       if (!white || d > reach + 0.6) discard;
-      gl_FragColor = vec4(dense ? foam : froth, 1.0);
+      gl_FragColor = vec4((dense ? foam : froth) * light, 1.0);
       #include <colorspace_fragment>
     }
   `,
@@ -400,7 +406,8 @@ function banksOf(left: number, top: number, tileAt: (x: number, y: number) => Gr
   return faces.mesh(false)
 }
 
-// The ice crypt's walls in a chunk, as blocks: a dark top, and faces of pale ice towards the floor.
+// The dungeons' walls in a chunk, as blocks: a dark top, and faces towards the floor (pale ice in the crypt, sandstone
+// in the pyramid).
 function cryptWalls(left: number, top: number, tileAt: (x: number, y: number) => GroundKind): THREE.Mesh | undefined {
   const faces = new ColoredFaces()
   const isFloor = (tile: GroundKind): boolean => tile.kind === 'dungeon' && tile.part === 'floor'
@@ -408,11 +415,12 @@ function cryptWalls(left: number, top: number, tileAt: (x: number, y: number) =>
     for (let x = left; x < left + CHUNK_SIZE; x++) {
       const tile = tileAt(x, y)
       if (tile.kind !== 'dungeon' || tile.part === 'floor') continue
-      const lid = tile.part === 'wall' ? CRYPT_WALL : CRYPT_VOID
+      const colors = DUNGEON_WALLS[tile.look]
+      const lid = tile.part === 'wall' ? colors.wall : colors.void
       const h = WALL_HEIGHT
       faces.add([[x, h, y], [x, h, y + 1], [x + 1, h, y + 1], [x + 1, h, y]], [lid, lid, lid, lid])
       const face = (ax: number, ay: number, bx: number, by: number): void =>
-        faces.add([[ax, h, ay], [ax, 0, ay], [bx, 0, by], [bx, h, by]], [CRYPT_WALL_FACE, CRYPT_WALL_FOOT, CRYPT_WALL_FOOT, CRYPT_WALL_FACE])
+        faces.add([[ax, h, ay], [ax, 0, ay], [bx, 0, by], [bx, h, by]], [colors.face, colors.foot, colors.foot, colors.face])
       if (isFloor(tileAt(x, y - 1))) face(x, y, x + 1, y)
       if (isFloor(tileAt(x + 1, y))) face(x + 1, y, x + 1, y + 1)
       if (isFloor(tileAt(x, y + 1))) face(x + 1, y + 1, x, y + 1)

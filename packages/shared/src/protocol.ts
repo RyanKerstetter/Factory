@@ -1,7 +1,11 @@
 import type { AnimalInfo, AnimalPosition } from './animals.ts'
 import type { LichSpell, MonsterInfo, MonsterPosition } from './monsters.ts'
 import type { Command, Refusal } from './commands.ts'
+import type { Clock } from './daylight.ts'
+import type { EffectKind } from './items.ts'
 import type { TerrainSettings } from './terrain.ts'
+import type { PipeNetInfo } from './pipes.ts'
+import type { PetInfo, PetPosition } from './pets.ts'
 import type { Numbered } from './reliable-stream.ts'
 import type { EntityState } from './sim/entity.ts'
 import type { ChunkSnapshot, LinkResult } from './sim/factory-world.ts'
@@ -27,8 +31,10 @@ export type StreamEvent =
   // Who is in the game, sent whenever it changes. Not part of the simulation, so used as soon as it arrives.
   | { k: 'roster'; players: Array<[number, string]> }
   // Who the host is (the player who made the game, who can change its settings), whether players can hurt each other,
-  // and whether item spawning is on; sent on joining and whenever it changes.
-  | { k: 'room'; host: string; pvp: boolean; items?: boolean }
+  // whether item spawning is on, whether there is day and night (`dayNight`, false for always day), and the clock (see
+  // daylight.ts: with how fast it runs); sent on joining and whenever any of it changes (the clock only when it is set:
+  // someone sleeping through the night, the host setting the time, or how fast it runs).
+  | { k: 'room'; host: string; pvp: boolean; items?: boolean; dayNight?: boolean; clock?: Clock }
   // A player was hurt by another (`amount`), and whether that knocked them out (back to the spawn, healed).
   | { k: 'hurt'; id: number; amount: number; died: boolean }
   // A target dummy was hit, this hard (it never breaks: this is only to show the number).
@@ -36,6 +42,11 @@ export type StreamEvent =
   // The player has truesight (they ate a truesight flesh): the fog over the far islands is lifted for them. Sent on
   // joining, if they have it, and when they get it.
   | { k: 'sight' }
+  // What the player has eaten that is still working on them (see `effect` in items.ts): each its kind, the food, and how
+  // many ticks it has left of how many it lasts. Sent whenever that changes (eaten, worn off, or gone with a knock-out).
+  | { k: 'effects'; list: Array<[EffectKind, number, number, number]> }
+  // Whether the player is flying, and how fast (percent of walking speed; 0: not flying). Sent when it changes.
+  | { k: 'fly'; percent: number }
   // What a player holds (an item ID, 0 for nothing) and wears (head, body, feet: item IDs, 0 for none), for drawing
   // them: sent to everyone when it changes, and of everyone to a player who joins.
   | { k: 'gear'; id: number; held: number; armor: number[] }
@@ -64,6 +75,13 @@ export type StreamEvent =
   | { k: 'animal'; a: AnimalInfo }
   // An animal is no longer near the player; `died` (the damage of the killing blow) if it was killed.
   | { k: 'animal-'; id: number; died?: number }
+  // What a pet near the player is (see pets.ts), sent when it comes near and whenever that changes; and one that is no
+  // longer near (or no longer out). Pets are not part of the simulation either (see the server's pets.ts).
+  | { k: 'pet'; p: PetInfo }
+  | { k: 'pet-'; id: number }
+  // The network of the pipe `id` (which the player has open: see `use`), as it is now (see PipeNetInfo): only shown,
+  // sent every PIPE_INFO_EVERY ticks while it changes. Networks are the server's alone (see pipes.ts).
+  | { k: 'net'; id: number; net: PipeNetInfo }
   // Before phase A of `tick`: what a command did to a chunk this page simulates.
   | { k: 'world'; tick: number; ev: WorldEvent }
   // Before phase A of `tick`: what became of one of this page's own commands (`seq` is the number it was sent with),
@@ -73,6 +91,9 @@ export type StreamEvent =
   | { k: 'pinv'; tick: number; inv: number[] }
   // Phase B of `tick`: what happened on a link that this page simulates only one end of.
   | { k: 'link'; tick: number; r: LinkResult }
+  // Phase B of `tick`, after the links: a bucket of liquid `f` (its number in LIQUIDS) piped into (`d` 1) or out of
+  // (`d` -1) building `id`, which this page simulates, by a pipes' network (see `pipeFlow` in steam.ts).
+  | { k: 'pipe'; tick: number; id: number; f: number; d: number }
   // After `tick`: a chunk's hash, to check the page's copy against.
   | { k: 'hash'; tick: number; chunk: number; hash: number }
   // After `tick`: a chunk the page now simulates, as it is at the end of `tick`. A big chunk comes in parts; the
@@ -97,6 +118,8 @@ export function eventPhase(event: StreamEvent): EventPhase {
     case 'hurt':
     case 'dummy':
     case 'sight':
+    case 'effects':
+    case 'fly':
     case 'gear':
     case 'swung':
     case 'monster':
@@ -108,12 +131,16 @@ export function eventPhase(event: StreamEvent): EventPhase {
     case 'warp-':
     case 'animal':
     case 'animal-':
+    case 'pet':
+    case 'pet-':
+    case 'net':
       return 'now'
     case 'world':
     case 'result':
     case 'pinv':
       return 'before'
     case 'link':
+    case 'pipe':
       return 'exchange'
     case 'hash':
     case 'chunk':
@@ -128,7 +155,7 @@ export function eventPhase(event: StreamEvent): EventPhase {
 // Where everyone is, once a tick: [player ID, x, y] in units. `t` is the server's tick, `s` the number of the last log
 // message sent before it (so a page that has every log message up to `s` has the whole log up to `t`), and `a` the
 // last of this page's movement inputs the server has played. `n` is where the animals near the player are, `m` the
-// monsters, `j` what is in flight near it (arrows, stones, spells: [id, item, x, y, 1 once it has stopped], and for
+// monsters, `e` the pets, `j` what is in flight near it (arrows, stones, spells: [id, item, x, y, 1 once it has stopped], and for
 // something lobbed up and over, a goblin shaman's hex, how high it is, in units), `h` the
 // player's own health, and `b` how warm their body is, in tenths of a °C (see cold.ts). `r` is where the rafts near the
 // player are ([id, x, y, angle in thousandths of a radian, the player leading it on a rope or 0, the fence it is tied
@@ -144,6 +171,7 @@ export type StateMessage = {
   p: Array<[number, number, number]>
   n?: AnimalPosition[]
   m?: MonsterPosition[]
+  e?: PetPosition[]
   j?: Array<[number, number, number, number, number] | [number, number, number, number, number, number]>
   h?: number
   b?: number

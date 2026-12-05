@@ -1,0 +1,7 @@
+{
+  "sapling": { "growTicks": 4 },
+  "sprout": { "growTicks": 9 },
+  "young-cactus": { "growTicks": 8 },
+  "young-palm": { "growTicks": 12 },
+  "mushroom": { "growTicksPerBulb": 6, "bulbs": 3 }
+}

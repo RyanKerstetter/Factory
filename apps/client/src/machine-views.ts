@@ -27,10 +27,12 @@ import {
   type Match,
   cookFraction,
   cookingOf,
+  holdsMetal,
+  MELT_INDEX,
   fireRecipes,
   countOf,
-  OVEN_COOK_SPEED,
   type FireKind,
+  fitsTool,
   getItem,
   HEAT_MAX,
   haveForStation,
@@ -38,6 +40,14 @@ import {
   STATION_LAYOUT,
   STATION_RECIPES,
   TPS,
+  BOILER,
+  boilerState,
+  LOOM,
+  LOOM_INPUTS,
+  LOOM_OUTPUT,
+  LOOM_RECIPES,
+  loomState,
+  type PipeNetInfo,
   type StationKind,
   type Entity,
   type Inventory,
@@ -70,7 +80,10 @@ export function machineView(entity: Entity, player: Inventory, inv: Inventory, a
     }
     case 'stump':
     case 'workbench':
-    case 'carpenter': {
+    case 'carpenter':
+    case 'pottery':
+    case 'anvil':
+    case 'alchemy-table': {
       // The tool slot first (marked as one), then what it works from, then what comes out.
       const layout = STATION_LAYOUT[entity.kind]
       return {
@@ -84,6 +97,7 @@ export function machineView(entity: Entity, player: Inventory, inv: Inventory, a
     }
     case 'campfire':
     case 'oven':
+    case 'kiln':
       return {
         // What cooks above, the flame, the fuel under it.
         inputs: [{ index: CAMPFIRE_COOK }, { index: CAMPFIRE_FUEL }],
@@ -91,9 +105,46 @@ export function machineView(entity: Entity, player: Inventory, inv: Inventory, a
         flame: entity.lit ? burnFraction(entity) : 0,
         gauges: [heatGauge(entity.heat)],
         buttons: [{ id: entity.lit ? 'douse' : 'light', label: entity.lit ? 'Put out' : 'Light', disabled: false, primary: !entity.lit }],
-        recipes: { title: entity.kind === 'oven' ? 'Oven' : 'Campfire', action: '', entries: fireBook(entity.kind, player, inv, entity.heat) },
+        recipes: { title: FIRE_BOOK_TITLES[entity.kind], action: '', entries: fireBook(entity.kind, player, inv, entity.heat) },
         status: fireStatus(entity.kind, entity.inv, entity.heat),
       }
+    case 'heater':
+      // Only fuel (its flame over it) and the charcoal its logs leave: it cooks nothing, it only heats.
+      return {
+        inputs: [{ index: CAMPFIRE_FUEL }],
+        outputs: [{ index: CAMPFIRE_CHARCOAL }],
+        flame: entity.lit ? burnFraction(entity) : 0,
+        gauges: [heatGauge(entity.heat)],
+        buttons: [{ id: entity.lit ? 'douse' : 'light', label: entity.lit ? 'Put out' : 'Light', disabled: false, primary: !entity.lit }],
+        status: entity.lit ? 'Heating' : 'Not lit',
+      }
+    case 'boiler': {
+      // No slots: water is piped in (or poured in by the bucket), steam piped out.
+      const state = boilerState(entity)
+      return {
+        inputs: [],
+        outputs: [],
+        gauges: [
+          liquidGauge('Water', 'water', entity.water, BOILER.water),
+          liquidGauge('Steam', 'steam', entity.steam, BOILER.steam),
+          { ...heatGauge(entity.heat), text: `${entity.heat}° (boils at ${BOILER.heat}°)` },
+        ],
+        buttons: [],
+        status: BOILER_STATUS[state],
+      }
+    }
+    case 'loom': {
+      const state = loomState({ ...entity, inv })
+      const making = LOOM_RECIPES[entity.recipe - 1]
+      return {
+        inputs: LOOM_INPUTS.map((index) => ({ index })),
+        outputs: [{ index: LOOM_OUTPUT }],
+        gauges: [liquidGauge('Steam', 'steam', entity.steam, LOOM.steam)],
+        buttons: [],
+        recipes: { title: 'Loom recipes', action: 'Craft', entries: loomBook(player, inv) },
+        status: making && state === 'weaving' ? `Weaving ${matchName(making.output, making.count > 1).toLowerCase()}` : making && state === 'noSteam' ? 'Waiting for steam' : 'Not weaving',
+      }
+    }
     case 'barrel': {
       const liquid = LIQUIDS[entity.liquid] || 'nothing'
       return {
@@ -119,7 +170,44 @@ export function machineView(entity: Entity, player: Inventory, inv: Inventory, a
 }
 
 // The heading over each station's recipes.
-const STATION_BOOK_TITLES: Readonly<Record<StationKind, string>> = { stump: 'Stump recipes', workbench: 'Workbench recipes', carpenter: "Carpenter's bench recipes" }
+const STATION_BOOK_TITLES: Readonly<Record<StationKind, string>> = {
+  stump: 'Stump recipes',
+  workbench: 'Workbench recipes',
+  carpenter: "Carpenter's bench recipes",
+  pottery: 'Pottery station recipes',
+  anvil: 'Anvil recipes',
+  'alchemy-table': 'Alchemy table recipes',
+}
+const FIRE_BOOK_TITLES: Readonly<Record<FireKind, string>> = { campfire: 'Campfire', oven: 'Oven', kiln: 'Kiln', heater: 'Bronze heater' }
+
+// What a boiler is doing, in a few words.
+const BOILER_STATUS: Readonly<Record<ReturnType<typeof boilerState>, string>> = {
+  boiling: 'Boiling water into steam',
+  noWater: 'Not boiling: no water',
+  cold: 'Not boiling: not hot enough',
+  full: 'Not boiling: full of steam',
+}
+
+// How much of a liquid something holds, as a gauge in that liquid's colour.
+function liquidGauge(label: string, liquid: string, amount: number, most: number): MachineView['gauges'][number] {
+  return { label, fraction: amount / most, text: `${amount}/${most} bucket${most === 1 ? '' : 's'}`, tone: liquidLook(liquid).tone }
+}
+
+// A pipe's panel: what its whole network holds (sent by the server, which alone keeps it: `net` is undefined until it
+// has said), out of how much it can hold, and how many pipes are in it and how many of their ends take in and give out.
+export function pipeView(net: PipeNetInfo | undefined): MachineView {
+  const liquid = net && net.fluid ? LIQUIDS[net.fluid] : ''
+  const plural = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`
+  return {
+    inputs: [],
+    outputs: [],
+    gauges: net
+      ? [{ label: 'Network', fraction: net.capacity > 0 ? net.amount / net.capacity : 0, text: `${net.amount}/${plural(net.capacity, 'bucket')}${liquid ? ` of ${liquid}` : ''}`, tone: liquid ? liquidLook(liquid).tone : 'plain' }]
+      : [],
+    buttons: [],
+    status: net ? `${plural(net.pipes, 'pipe')} · ${plural(net.inputs, 'input')} · ${plural(net.exports, 'export')}` : 'Looking at the network…',
+  }
+}
 
 // What a machine is doing now, in a few words for the foot of its panel ("Crafting planks"; "Not crafting" while it is
 // idle).
@@ -130,8 +218,12 @@ function stationStatus(kind: StationKind, recipe: number, active: boolean | numb
 function fireStatus(kind: FireKind, inv: Inventory, heat: number): string {
   const raw = inv.slots[CAMPFIRE_COOK]
   const cooks = raw.count > 0 ? cookingOf(raw.item, kind) : undefined
-  if (!cooks) return kind === 'oven' ? 'Not baking' : 'Not cooking'
+  // A crucible in a kiln whose mix does not melt.
+  if (!cooks && kind === 'kiln' && raw.count > 0 && holdsMetal(raw.item)) return 'Not melting'
+  if (!cooks) return kind === 'oven' ? 'Not baking' : kind === 'kiln' ? 'Not firing' : 'Not cooking'
   const what = matchName(raw.item).toLowerCase()
+  if (cooks.index === MELT_INDEX) return heat >= cooks.heat ? 'Melting' : `Waiting for ${cooks.heat}° to melt`
+  if (kind === 'kiln') return heat >= cooks.heat ? `Firing ${what}` : `Waiting for ${cooks.heat}° to fire ${what}`
   if (cooks.smoke) return heat >= cooks.heat ? `Making smoke from ${what}` : `Waiting for ${cooks.heat}° to make smoke from ${what}`
   return heat >= cooks.heat ? `${cooks.oven ? 'Baking' : 'Cooking'} ${what}` : `Waiting for ${cooks.heat}° to cook ${what}`
 }
@@ -147,12 +239,20 @@ export function machineProgress(entity: Entity, alpha: number): number | undefin
   switch (entity.kind) {
     case 'stump':
     case 'workbench':
-    case 'carpenter': {
+    case 'carpenter':
+    case 'pottery':
+    case 'anvil':
+    case 'alchemy-table': {
       const recipe = STATION_RECIPES[entity.kind][entity.recipe - 1]
       return recipe && entity.active ? (entity.progress + alpha) / recipe.ticks : 0
     }
+    case 'loom': {
+      const recipe = LOOM_RECIPES[entity.recipe - 1]
+      return recipe && loomState(entity) === 'weaving' ? (entity.progress + alpha) / recipe.ticks : recipe ? entity.progress / recipe.ticks : 0
+    }
     case 'campfire':
     case 'oven':
+    case 'kiln':
       return cookFraction(entity)
     case 'barrel':
       return barrelFraction(entity)
@@ -216,20 +316,33 @@ function stationBook(kind: StationKind, player: Inventory, inv: Inventory): Book
         recipe.ticks / TPS,
         recipe.tool
           ? {
-              name: `${recipe.tool[0].toUpperCase()}${recipe.tool.slice(1)} (kept)`,
-              have: [...player.slots, inv.slots[layout.tool]].some((slot) => slot !== undefined && slot.count > 0 && getItem(slot.item).tool === recipe.tool),
+              name: `${recipe.tool[0].toUpperCase()}${recipe.tool.slice(1)}${(recipe.tier ?? 1) > 1 ? `, tier ${recipe.tier} or better` : ''} (kept)`,
+              have: [...player.slots, inv.slots[layout.tool]].some((slot) => slot !== undefined && slot.count > 0 && fitsTool(recipe, slot.item)),
             }
           : undefined,
       ),
     )
 }
 
-// What a campfire or an oven cooks (and how hot it has to be: it is `heat` now; an oven quicker, and what only an oven
-// can). What burns away into smoke (leaves) shows smoke as what it makes.
+// A loom's recipes (see steam.ts): what each takes, what the player has to hand (in their inventory and already in the
+// loom), and the steam it uses, shown as a liquid it takes (each takes what is piped in, not buckets).
+function loomBook(player: Inventory, inv: Inventory): BookEntry[] {
+  return LOOM_RECIPES.map((recipe) => {
+    const inputs: Array<BookEntry['inputs'][number]> = recipe.inputs.map(([match, need]) =>
+      ingredient(match, need, haveForStation(player, inv, match, LOOM_INPUTS)),
+    )
+    return {
+      ...entry(recipe.index, recipe.category, recipe.output, recipe.count, inputs, recipe.ticks / TPS),
+      how: `Uses ${recipe.steam} bucket${recipe.steam === 1 ? '' : 's'} of steam each, piped in`,
+    }
+  })
+}
+
+// What a campfire, an oven or a kiln cooks (and how hot it has to be: it is `heat` now; what only an oven can; a kiln
+// fires its own). What burns away into smoke (leaves) shows smoke as what it makes.
 function fireBook(kind: FireKind, player: Inventory, inv: Inventory, heat: number): BookEntry[] {
-  const speed = kind === 'oven' ? OVEN_COOK_SPEED : 1
   return fireRecipes(kind).map((recipe) => ({
-    ...entry(recipe.index, recipe.oven ? 'Baking' : 'Cooking', recipe.smoke ? recipe.input : recipe.into, 1, [ingredient(recipe.input, 1, haveForStation(player, inv, recipe.input, [CAMPFIRE_COOK]))], recipe.ticks / TPS / speed),
+    ...entry(recipe.index, kind === 'kiln' ? 'Firing' : recipe.oven ? 'Baking' : 'Cooking', recipe.smoke ? recipe.input : recipe.into, 1, [ingredient(recipe.input, 1, haveForStation(player, inv, recipe.input, [CAMPFIRE_COOK]))], recipe.ticks / TPS),
     ...(recipe.smoke ? { outputSmoke: true } : {}),
     heat: { need: recipe.heat, now: heat },
   }))

@@ -1,10 +1,13 @@
 import {
+  attackTicks,
+  HIT_KNOCKBACK,
+  SHOT_KNOCKBACK,
   angleTo,
   areaReach,
   basicArea,
   BUILDINGS,
   chunkOfTile,
-  countOf,
+  countTakeable,
   DASH_TICKS,
   dungeonBlocks,
   floorDiv,
@@ -21,6 +24,7 @@ import {
   tilesHitBy,
   toolIn,
   TPS,
+  travelTicks,
   weaponIn,
   type AttackArea,
   type Command,
@@ -39,18 +43,21 @@ import type { Creatures } from './creatures.ts'
 // players' positions, and what an attack does to the world comes as world events. An attack runs from where the server
 // has the player, towards the point the page aimed at.
 
-// Every hit a player lands on a creature knocks it back HIT_KNOCKBACK units and stuns it for HIT_STUN_TICKS (a monster
-// in the middle of its own attack, and a boss, is not knocked back: see monsters.ts); something shot knocks it back
-// SHOT_KNOCKBACK.
-export const HIT_KNOCKBACK = Math.round(0.45 * SUB)
+// Every hit a player lands on a creature knocks it back its weapon's `knockback` (HIT_KNOCKBACK if it does not say;
+// something shot, SHOT_KNOCKBACK: see weapons.ts) and stuns it for HIT_STUN_TICKS (a monster in the middle of its own
+// attack, and a boss, is not knocked back: see monsters.ts). Another player hit by a melee attack is only knocked back
+// by a leap (a shot knocks them back as it does a creature).
+export { HIT_KNOCKBACK }
 export const HIT_STUN_TICKS = Math.round(0.3 * TPS)
-const SHOT_KNOCKBACK = Math.round(0.3 * SUB)
 // How close to a creature's middle (plus its size) something in flight has to come to hit it, in units.
 const HIT_MARGIN = SUB / 6
 // How many ticks early an attack is still let through (see `attack`).
 const COOLDOWN_GRACE_TICKS = 2
 // How long something in flight that stopped is still sent, where it stopped (see `end`).
 const ENDED_TICKS = 8
+// How many ticks after a rush or a leap should have got its player where it goes its hit all round comes: a tick's grace
+// for the page's steps getting here a little late (see `attack`).
+const ARRIVAL_GRACE_TICKS = 1
 
 type Projectile = {
   id: number
@@ -66,29 +73,39 @@ type Projectile = {
   // What lands on the ground where it comes down (an arrow or a sling stone that missed).
   lands: ItemId
   // A monster's (an archer's arrow, the frost lich's spells): it hurts any player, whether players can hurt each other
-  // or not, and passes through creatures.
+  // or not, and passes through creatures. `reach`: how near a player it must pass to hit them (units; a big one's, the
+  // golem's fist, half as wide as it is), else HIT_MARGIN.
   hostile?: boolean
+  reach?: number
   // Something that falls where it is (an icicle): when its time is up it hurts every player within `radius` units (a
   // monster's), or every creature (and, with players hurting each other, every other player) there (a player's: a
   // staff's charged blast).
   blast?: { radius: number }
   // A thrown weapon (a spear): wherever it stops, it sticks in the ground, as this item, to be knocked loose again.
   sticks?: ItemId
+  // A player's: how far it knocks what it hurts back (units: its weapon's), else SHOT_KNOCKBACK.
+  knockback?: number
   // A twister (a dust elemental's): it goes through everything solid (it is wind) and through players, hurting each one
-  // it reaches once (those in `blown`), `width` units across, until its time is up.
-  twister?: { width: number; blown: Set<number> }
+  // it reaches once (those in `blown`), `width` units across: on for `moving` more ticks, to `stop`, and then it sits
+  // there spinning until its time is up.
+  twister?: { width: number; blown: Set<number>; moving: number; stop: { x: number; y: number } }
+  // A player's shot that pierces (a crossbow's, charged): it flies on through every creature and player it reaches,
+  // hurting each once (those in it: "p" and a player's ID, or the creature set's place and the creature's ID), until it
+  // hits something solid or comes down.
+  pierced?: Set<string>
   // Something lobbed up and over (a goblin shaman's hex): from a point to a point (units) over `total` ticks, `peak`
   // units up at the top of its arc; it bursts (its `blast`) where it comes down.
   lob?: { fromX: number; fromY: number; toX: number; toY: number; total: number; peak: number }
 }
 
-// A hit still to come of a player's attack (the second turn of a spin): at tick `at`, from where its player is then.
-// (Its `damage` has the player's set bonus in it already.)
-type Later = { at: number; owner: number; area: AttackArea; facing: number; damage: number; weapon: Weapon; tool: ToolKind | undefined }
+// A hit still to come of a player's attack (the second turn of a spin; a rush's or a leap's, once the player is where
+// it takes them): at tick `at`, from where its player is then, knocking what it hurts `knockback` units away. (Its
+// `damage` has the player's set bonus in it already.)
+type Later = { at: number; owner: number; area: AttackArea; facing: number; damage: number; weapon: Weapon; tool: ToolKind | undefined; knockback: number }
 
 // A shot being wound up (the bow being drawn, the sling going round, a spear drawn back to throw): it flies at `at`, from
-// where its player is then (a thrown weapon sticking where it stops).
-type Winding = { at: number; owner: number; item: ItemId; angle: number; speed: number; damage: number; lands: ItemId; ttl: number; sticks?: ItemId }
+// where its player is then (a thrown weapon sticking where it stops; one that `pierce`s going through what it hits).
+type Winding = { at: number; owner: number; item: ItemId; angle: number; speed: number; damage: number; lands: ItemId; ttl: number; knockback: number; sticks?: ItemId; pierce?: boolean }
 
 // What flying things need from the room on a tick.
 export type CombatContext = {
@@ -120,6 +137,8 @@ export type PlayerTargets = {
   position: (id: number) => PlayerPosition | undefined
   // A player's attack hurt a creature or another player (for a set that heals them for it: see armor-sets.ts).
   dealt?: (id: number) => void
+  // A player's attack hurt a creature (for their pet: see pets.ts), of which set and which.
+  struck?: (id: number, creatures: Creatures, creature: number) => void
 }
 
 // How many ticks after a dash a player still goes through creatures (see GameRoom.separateBodies).
@@ -162,7 +181,7 @@ export class Combat {
     const seen = command.seen === undefined ? undefined : Math.min(command.seen, tick - 1)
 
     if (weapon.basic === 'shot') {
-      if (weapon.ammo === undefined || countOf(player.inventory, weapon.ammo) === 0) return { ok: false, why: 'noAmmo' }
+      if (weapon.ammo === undefined || countTakeable(player.inventory, weapon.ammo) === 0) return { ok: false, why: 'noAmmo' }
       removeItems(player.inventory, weapon.ammo, 1)
       // An arrow or a sling stone that misses (falls short at the end of its range, or hits a wall) lies where it came
       // down, to be picked up again. It flies once the windup is over; charged, it was drawn while the button was held,
@@ -170,12 +189,14 @@ export class Combat {
       const lands = weapon.ammo
       if (charged) {
         const ttl = flightTicks(charged.range, charged.speed)
-        if (charged.windup > 0) this.winding.push({ at: tick + charged.windup, owner: player.id, item: weapon.ammo, angle: facing, speed: charged.speed, damage: charged.damage + extra, lands, ttl })
-        else this.launch(origin, facing, weapon.ammo, charged.speed, charged.damage + extra, lands, player.id, { ttl })
+        const pierce = charged.pierce ? { pierce: true } : {}
+        const knockback = charged.knockback
+        if (charged.windup > 0) this.winding.push({ at: tick + charged.windup, owner: player.id, item: weapon.ammo, angle: facing, speed: charged.speed, damage: charged.damage + extra, lands, ttl, knockback, ...pierce })
+        else this.launch(origin, facing, weapon.ammo, charged.speed, charged.damage + extra, lands, player.id, { ttl, knockback, ...pierce })
         player.attackReadyAt = tick + charged.windup + charged.cooldown
       } else {
         const ttl = flightTicks(weapon.range, weapon.speed)
-        this.winding.push({ at: tick + weapon.windup, owner: player.id, item: weapon.ammo, angle: facing, speed: weapon.speed, damage: weapon.damage + extra, lands, ttl })
+        this.winding.push({ at: tick + weapon.windup, owner: player.id, item: weapon.ammo, angle: facing, speed: weapon.speed, damage: weapon.damage + extra, lands, ttl, knockback: weapon.knockback })
         player.attackReadyAt = tick + weapon.windup + weapon.cooldown
       }
       return { ok: true, moved: 0 }
@@ -200,6 +221,7 @@ export class Combat {
         damage: Math.max(1, Math.round(charged.damage + extra)),
         lands: 0,
         blast: { radius: charged.radius ?? SUB },
+        knockback: charged.knockback,
       })
       player.attackReadyAt = tick + charged.windup + charged.cooldown
       return { ok: true, moved: 0 }
@@ -208,7 +230,7 @@ export class Combat {
     if (weapon.basic === 'cast') {
       // A staff: what it casts flies once the windup is over, using nothing up and leaving nothing where it comes down.
       const ttl = flightTicks(weapon.range, weapon.speed)
-      this.winding.push({ at: tick + weapon.windup, owner: player.id, item: weapon.projectile ?? 0, angle: facing, speed: weapon.speed, damage: weapon.damage + extra, lands: 0, ttl })
+      this.winding.push({ at: tick + weapon.windup, owner: player.id, item: weapon.projectile ?? 0, angle: facing, speed: weapon.speed, damage: weapon.damage + extra, lands: 0, ttl, knockback: weapon.knockback })
       player.attackReadyAt = tick + weapon.windup + weapon.cooldown
       return { ok: true, moved: 0 }
     }
@@ -219,28 +241,45 @@ export class Combat {
       const item = held.item
       takeFromSlot(player.inventory, command.slot, 1)
       const ttl = flightTicks(charged.range, charged.speed)
-      if (charged.windup > 0) this.winding.push({ at: tick + charged.windup, owner: player.id, item, angle: facing, speed: charged.speed, damage: charged.damage + extra, lands: 0, ttl, sticks: item })
-      else this.launch(origin, facing, item, charged.speed, charged.damage + extra, 0, player.id, { ttl, sticks: item })
+      if (charged.windup > 0) this.winding.push({ at: tick + charged.windup, owner: player.id, item, angle: facing, speed: charged.speed, damage: charged.damage + extra, lands: 0, ttl, knockback: charged.knockback, sticks: item })
+      else this.launch(origin, facing, item, charged.speed, charged.damage + extra, 0, player.id, { ttl, knockback: charged.knockback, sticks: item })
       player.attackReadyAt = tick + charged.windup + charged.cooldown
       return { ok: true, moved: 0 }
     }
 
     const area = charged?.area ?? basicArea(weapon)!
     const damage = (charged?.damage ?? weapon.damage) + extra
+    const knockback = charged ? charged.knockback : weapon.knockback
     const tool = toolIn(player.inventory, command.slot)
-    // A dash runs the player through whatever is in the way (see GameRoom.separateBodies).
-    if (charged?.kind === 'dash') player.dashingUntil = tick + (charged.windup ?? 0) + DASH_THROUGH_TICKS
+    if (charged?.kind === 'rush' || charged?.kind === 'leap') {
+      // The player goes to the spot aimed at: their page moves them there, as for a dash (see `lungeOf`), through
+      // whatever is in the way (a leap over it, a rush through it); once they are there, it hits everything all round
+      // them, from where they are then (a leap knocking it all well away). Nothing hurts them on the way.
+      const travel = travelTicks(charged)
+      const arrives = tick + charged.windup + travel + ARRIVAL_GRACE_TICKS
+      player.dashingUntil = arrives + 1
+      player.invulnerableUntil = arrives
+      this.later.push({ at: arrives, owner: player.id, area, facing, damage, weapon, tool, knockback })
+      player.attackReadyAt = tick + attackTicks(weapon, true)
+      return { ok: true, moved: 0 }
+    }
+    // A dash runs the player through whatever is in the way (see GameRoom.separateBodies), and nothing hurts them on
+    // the way.
+    if (charged?.kind === 'dash') {
+      player.dashingUntil = tick + (charged.windup ?? 0) + DASH_THROUGH_TICKS
+      player.invulnerableUntil = tick + (charged.windup ?? 0) + DASH_TICKS
+    }
     // It lands after its windup (at once, without one): from where the player is then.
     const windup = charged ? charged.windup : weapon.windup
-    const moved = windup > 0 ? 0 : this.strike(context, area, origin, facing, damage, seen, weapon, tool)
-    if (windup > 0) this.later.push({ at: tick + windup, owner: player.id, area, facing, damage, weapon, tool })
+    const moved = windup > 0 ? 0 : this.strike(context, area, origin, facing, damage, seen, weapon, tool, knockback)
+    if (windup > 0) this.later.push({ at: tick + windup, owner: player.id, area, facing, damage, weapon, tool, knockback })
     // An oar's stroke also pushes the raft its player is aboard the way it is aimed.
     if (weapon.basic === 'row' && !charged) context.rafts?.row(facing)
     // A spin goes round again: each later turn hits from where the player is then.
     for (let turn = 1; turn < (charged?.hits ?? 1); turn++) {
-      this.later.push({ at: tick + windup + turn * SPIN_TICKS, owner: player.id, area, facing, damage, weapon, tool })
+      this.later.push({ at: tick + windup + turn * SPIN_TICKS, owner: player.id, area, facing, damage, weapon, tool, knockback })
     }
-    player.attackReadyAt = tick + windup + (charged?.cooldown ?? weapon.cooldown)
+    player.attackReadyAt = tick + attackTicks(weapon, charged !== undefined)
     return { ok: true, moved }
   }
 
@@ -256,6 +295,7 @@ export class Combat {
     seen: number | undefined,
     weapon: Weapon,
     tool: ToolKind | undefined,
+    knockback: number,
   ): number {
     let moved = 0
     const reach = areaReach(area)
@@ -264,13 +304,14 @@ export class Combat {
     for (const creatures of this.creatures) {
       for (const spot of creatures.nearAt(origin, reach, seen)) {
         if (!inArea(area, origin, facing, spot, spot.halfSize)) continue
-        moved += this.hurt(context, creatures, spot.id, damage, from)
+        moved += this.hurt(context, creatures, spot.id, damage, from, knockback)
         this.players?.dealt?.(context.player.id)
+        this.players?.struck?.(context.player.id, creatures, spot.id)
       }
     }
     for (const other of this.players?.near(origin, reach, seen, context.player.id) ?? []) {
       if (!inArea(area, origin, facing, other, PLAYER_HALF_SIZE)) continue
-      this.players!.hurt(other.id, damage, from, 0)
+      this.players!.hurt(other.id, damage, from, weapon.charged?.kind === 'leap' && area === weapon.charged.area ? knockback : 0)
       this.players!.dealt?.(context.player.id)
     }
     for (const target of tilesHitBy(this.world, area, origin, facing)) {
@@ -282,11 +323,11 @@ export class Combat {
     return moved
   }
 
-  // Hurts a creature (knocked back and stunned a little); if that kills it, what it drops goes where the player's drops
-  // go, round where it was. Gives how many items that was.
-  private hurt(context: CommandContext, creatures: Creatures, id: number, damage: number, from: PlayerPosition): number {
+  // Hurts a creature (knocked back `knockback` units, and stunned a little); if that kills it, what it drops goes where
+  // the player's drops go, round where it was. Gives how many items that was.
+  private hurt(context: CommandContext, creatures: Creatures, id: number, damage: number, from: PlayerPosition, knockback: number): number {
     const where = creatures.where(id)
-    const drops = creatures.damage(id, damage, from, context.tick, { knockback: HIT_KNOCKBACK, stun: HIT_STUN_TICKS }, context.player.id)
+    const drops = creatures.damage(id, damage, from, context.tick, { knockback, stun: HIT_STUN_TICKS }, context.player.id)
     return drops && where ? giveDrops(context, where, id, drops) : 0
   }
 
@@ -298,7 +339,7 @@ export class Combat {
     damage: number,
     lands: ItemId,
     owner: number,
-    options: { ttl: number; sticks?: ItemId },
+    options: { ttl: number; knockback: number; sticks?: ItemId; pierce?: boolean },
   ): void {
     const id = this.nextId++
     this.flying.set(id, {
@@ -312,24 +353,31 @@ export class Combat {
       ttl: options.ttl,
       damage: Math.max(1, Math.round(damage)),
       lands,
+      knockback: options.knockback,
       ...(options.sticks ? { sticks: options.sticks } : {}),
+      ...(options.pierce ? { pierced: new Set<string>() } : {}),
     })
   }
 
   // ---- monsters' attacks and spells
 
-  // Something a monster shoots (an arrow, a shard of ice) from a point (units) along `angle`, at `speed` units a tick,
-  // for `ttl` ticks. It only hurts players, and flies through creatures.
-  hostileShot(item: ItemId, x: number, y: number, angle: number, speed: number, damage: number, ttl: number): void {
+  // Something a monster shoots (an arrow, a shard of ice, the golem's fist) from a point (units) along `angle`, at
+  // `speed` units a tick, for `ttl` ticks (`width` units across, if it is wider than an arrow). It only hurts players,
+  // and flies through creatures.
+  hostileShot(item: ItemId, x: number, y: number, angle: number, speed: number, damage: number, ttl: number, width?: number): void {
     const id = this.nextId++
-    this.flying.set(id, { id, owner: 0, item, x, y, vx: Math.round(Math.cos(angle) * speed), vy: Math.round(Math.sin(angle) * speed), ttl, damage, lands: 0, hostile: true })
+    this.flying.set(id, { id, owner: 0, item, x, y, vx: Math.round(Math.cos(angle) * speed), vy: Math.round(Math.sin(angle) * speed), ttl, damage, lands: 0, hostile: true, ...(width !== undefined ? { reach: Math.max(HIT_MARGIN, Math.round(width / 2)) } : {}) })
   }
 
-  // A twister from a point along `angle` at `speed` units a tick for `ttl` ticks, `width` units across: it blows
-  // through everything, hurting each player it reaches once.
-  twister(item: ItemId, x: number, y: number, angle: number, speed: number, damage: number, ttl: number, width: number): void {
+  // A twister from a point to a point (units), at `speed` units a tick, `width` units across, which then sits there
+  // spinning for `linger` ticks: it blows through everything, hurting each player it reaches (or who walks into it) once.
+  twister(item: ItemId, x: number, y: number, toX: number, toY: number, speed: number, damage: number, linger: number, width: number): void {
     const id = this.nextId++
-    this.flying.set(id, { id, owner: 0, item, x, y, vx: Math.round(Math.cos(angle) * speed), vy: Math.round(Math.sin(angle) * speed), ttl, damage, lands: 0, hostile: true, twister: { width, blown: new Set() } })
+    const length = Math.hypot(toX - x, toY - y)
+    const moving = Math.max(1, Math.ceil(length / Math.max(1, speed)))
+    const angle = Math.atan2(toY - y, toX - x)
+    const stop = { x: Math.round(toX), y: Math.round(toY) }
+    this.flying.set(id, { id, owner: 0, item, x, y, vx: Math.round(Math.cos(angle) * speed), vy: Math.round(Math.sin(angle) * speed), ttl: moving + Math.max(1, linger), damage, lands: 0, hostile: true, twister: { width, blown: new Set(), moving, stop } })
   }
 
   // Something lobbed from one point to another (units) over `ticks` ticks, `peak` units up at the top of its arc: where
@@ -358,13 +406,13 @@ export class Combat {
     this.later = this.later.filter((later) => later.at > context.tick)
     for (const later of hits) {
       const as = context.asPlayer(later.owner)
-      if (as) this.strike(as, later.area, { ...as.player.position }, later.facing, later.damage, undefined, later.weapon, later.tool)
+      if (as) this.strike(as, later.area, { ...as.player.position }, later.facing, later.damage, undefined, later.weapon, later.tool, later.knockback)
     }
     const due = this.winding.filter((shot) => shot.at <= context.tick)
     this.winding = this.winding.filter((shot) => shot.at > context.tick)
     for (const shot of due) {
       const from = this.players?.position(shot.owner)
-      if (from) this.launch(from, shot.angle, shot.item, shot.speed, shot.damage, shot.lands, shot.owner, { ttl: shot.ttl, ...(shot.sticks ? { sticks: shot.sticks } : {}) })
+      if (from) this.launch(from, shot.angle, shot.item, shot.speed, shot.damage, shot.lands, shot.owner, { ttl: shot.ttl, knockback: shot.knockback, ...(shot.sticks ? { sticks: shot.sticks } : {}), ...(shot.pierce ? { pierce: true } : {}) })
     }
     for (const shot of [...this.flying.values()].sort((a, b) => a.id - b.id)) {
       // Lobbed: along the ground from where it was thrown to where it comes down (over everything), bursting there.
@@ -375,19 +423,24 @@ export class Combat {
         shot.x = Math.round(lob.fromX + (lob.toX - lob.fromX) * done)
         shot.y = Math.round(lob.fromY + (lob.toY - lob.fromY) * done)
         if (shot.ttl > 0) continue
-        for (const player of this.players?.everyone(shot, shot.blast?.radius ?? 0) ?? []) this.players!.hurt(player.id, shot.damage, shot, SHOT_KNOCKBACK)
+        for (const player of this.players?.everyone(shot, shot.blast?.radius ?? 0) ?? []) this.players!.hurt(player.id, shot.damage, shot, shot.knockback ?? SHOT_KNOCKBACK)
         this.end(context, shot)
         continue
       }
-      // A twister: on through everything, hurting each player it reaches once, until its time is up.
+      // A twister: on through everything to where it stops, then spinning there, hurting each player it reaches once,
+      // until its time is up.
       if (shot.twister) {
-        const blown = shot.twister.blown
-        shot.x += shot.vx
-        shot.y += shot.vy
+        const twister = shot.twister
+        const blown = twister.blown
+        if (twister.moving > 0) {
+          twister.moving--
+          shot.x = twister.moving === 0 ? twister.stop.x : shot.x + shot.vx
+          shot.y = twister.moving === 0 ? twister.stop.y : shot.y + shot.vy
+        }
         for (const player of this.players?.everyone(shot, shot.twister.width / 2) ?? []) {
           if (blown.has(player.id)) continue
           blown.add(player.id)
-          this.players!.hurt(player.id, shot.damage, { x: shot.x - shot.vx, y: shot.y - shot.vy }, SHOT_KNOCKBACK)
+          this.players!.hurt(player.id, shot.damage, { x: shot.x - shot.vx, y: shot.y - shot.vy }, shot.knockback ?? SHOT_KNOCKBACK)
         }
         if (--shot.ttl <= 0) this.end(context, shot)
         continue
@@ -395,18 +448,19 @@ export class Combat {
       if (shot.blast) {
         if (--shot.ttl > 0) continue
         if (shot.hostile) {
-          for (const player of this.players?.everyone(shot, shot.blast.radius) ?? []) this.players!.hurt(player.id, shot.damage, shot, SHOT_KNOCKBACK)
+          for (const player of this.players?.everyone(shot, shot.blast.radius) ?? []) this.players!.hurt(player.id, shot.damage, shot, shot.knockback ?? SHOT_KNOCKBACK)
         } else {
           // A player's: every creature round it, and every other player (with players hurting each other).
           for (const creatures of this.creatures) {
             for (const target of creatures.nearAt(shot, shot.blast.radius)) {
-              const drops = creatures.damage(target.id, shot.damage, shot, context.tick, { knockback: SHOT_KNOCKBACK, stun: HIT_STUN_TICKS }, shot.owner)
+              const drops = creatures.damage(target.id, shot.damage, shot, context.tick, { knockback: shot.knockback ?? SHOT_KNOCKBACK, stun: HIT_STUN_TICKS }, shot.owner)
               if (drops) context.dropRound({ x: target.x, y: target.y }, target.id, drops)
               this.players?.dealt?.(shot.owner)
+              this.players?.struck?.(shot.owner, creatures, target.id)
             }
           }
           for (const other of this.players?.near(shot, shot.blast.radius, undefined, shot.owner) ?? []) {
-            this.players!.hurt(other.id, shot.damage, shot, SHOT_KNOCKBACK)
+            this.players!.hurt(other.id, shot.damage, shot, shot.knockback ?? SHOT_KNOCKBACK)
             this.players!.dealt?.(shot.owner)
           }
         }
@@ -430,9 +484,14 @@ export class Combat {
         shot.x = x
         shot.y = y
         const from = { x: shot.x - shot.vx, y: shot.y - shot.vy }
-        const struck = shot.hostile ? this.players?.everyone(shot, HIT_MARGIN)[0] : this.players?.near(shot, HIT_MARGIN, undefined, shot.owner)[0]
+        // One that pierces hurts everything it reaches, each once, and flies on.
+        if (shot.pierced) {
+          this.pierce(context, shot, shot.pierced, from)
+          continue
+        }
+        const struck = shot.hostile ? this.players?.everyone(shot, shot.reach ?? HIT_MARGIN)[0] : this.players?.near(shot, HIT_MARGIN, undefined, shot.owner)[0]
         if (struck) {
-          this.players!.hurt(struck.id, shot.damage, from, SHOT_KNOCKBACK)
+          this.players!.hurt(struck.id, shot.damage, from, shot.knockback ?? SHOT_KNOCKBACK)
           if (!shot.hostile) this.players!.dealt?.(shot.owner)
           this.end(context, shot)
           this.stickIn(context, shot)
@@ -443,9 +502,10 @@ export class Combat {
         for (const creatures of this.creatures) {
           const target = creatures.nearAt(shot, HIT_MARGIN)[0]
           if (!target) continue
-          const drops = creatures.damage(target.id, shot.damage, from, context.tick, { knockback: SHOT_KNOCKBACK, stun: HIT_STUN_TICKS }, shot.owner)
+          const drops = creatures.damage(target.id, shot.damage, from, context.tick, { knockback: shot.knockback ?? SHOT_KNOCKBACK, stun: HIT_STUN_TICKS }, shot.owner)
           if (drops) context.dropRound({ x: target.x, y: target.y }, target.id, drops)
           this.players?.dealt?.(shot.owner)
+          this.players?.struck?.(shot.owner, creatures, target.id)
           this.end(context, shot)
           this.stickIn(context, shot)
           done = true
@@ -456,6 +516,27 @@ export class Combat {
       shot.ttl--
       if (shot.ttl <= 0) this.land(context, shot)
     }
+  }
+
+  // A player's piercing shot where it has got to: every other player (with players hurting each other) and every
+  // creature it reaches that it has not hurt yet is hurt (each once: `pierced`), and it flies on.
+  private pierce(context: CombatContext, shot: Projectile, pierced: Set<string>, from: PlayerPosition): void {
+    for (const player of this.players?.near(shot, HIT_MARGIN, undefined, shot.owner) ?? []) {
+      if (pierced.has(`p${player.id}`)) continue
+      pierced.add(`p${player.id}`)
+      this.players!.hurt(player.id, shot.damage, from, shot.knockback ?? SHOT_KNOCKBACK)
+      this.players!.dealt?.(shot.owner)
+    }
+    this.creatures.forEach((creatures, set) => {
+      for (const target of creatures.nearAt(shot, HIT_MARGIN)) {
+        if (pierced.has(`${set}:${target.id}`)) continue
+        pierced.add(`${set}:${target.id}`)
+        const drops = creatures.damage(target.id, shot.damage, from, context.tick, { knockback: shot.knockback ?? SHOT_KNOCKBACK, stun: HIT_STUN_TICKS }, shot.owner)
+        if (drops) context.dropRound({ x: target.x, y: target.y }, target.id, drops)
+        this.players?.dealt?.(shot.owner)
+        this.players?.struck?.(shot.owner, creatures, target.id)
+      }
+    })
   }
 
   // Something in flight comes down: what lands (an arrow, a sling stone) lies there, and a thrown spear sticks in the ground.

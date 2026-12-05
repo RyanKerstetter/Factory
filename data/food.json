@@ -1,12 +1,12 @@
 {
-  "berries": { "heals": 6 },
-  "meat": { "heals": 10 },
-  "raw-chicken": { "heals": 6 },
-  "egg": { "heals": 15 },
-  "cooked-meat": { "heals": 25 },
-  "cooked-chicken": { "heals": 20 },
-  "fried-egg": { "heals": 16 },
-  "bread": { "heals": 20 },
-  "breakfast-sandwich": { "heals": 50 },
+  "berries": { "regen": 1, "seconds": 15 },
+  "cooked-meat": { "regen": 2, "seconds": 60 },
+  "cooked-chicken": { "regen": 2, "seconds": 60 },
+  "fried-egg": { "regen": 1.5, "seconds": 30 },
+  "bread": { "regen": 1.5, "seconds": 30 },
+  "breakfast-sandwich": { "regen": 4, "seconds": 300 },
+  "bowl-frostgrass-soup": { "armor": 3, "seconds": 300 },
+  "mushroom": { "heals": 12 },
+  "poisonous-mushroom": { "poison": 2, "seconds": 10 },
   "truesight-flesh": { "hurts": 99, "truesight": true, "maxHealth": 25 }
 }

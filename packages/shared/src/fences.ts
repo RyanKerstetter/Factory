@@ -2,10 +2,11 @@ import type { BuildingKind } from './buildings.ts'
 import { GATE_OPEN_RADIUS, SUB } from './constants.ts'
 import type { Box } from './movement.ts'
 
-// Fences and gates, and wooden walls and doors, which work alike. A fence joins up with the fences and gates beside it
-// (north, east, south, west), and what is solid of it is only its post and the rails out towards those it joins, so
-// walking along a fence or round its end is tight to what is drawn. A gate is a rail right across its tile while it is
-// shut. A wooden wall joins the walls and doors beside it the same way, thicker; a door is a gate in a wall.
+// Fences and gates, and walls (wooden, stone and brick) and doors, which work alike. A fence joins up with the fences
+// and gates beside it (north, east, south, west), and what is solid of it is only its post and the rails out towards
+// those it joins, so walking along a fence or round its end is tight to what is drawn. A gate is a rail right across its
+// tile while it is shut. A wall joins the walls (of any kind) and doors beside it the same way, thicker; a door is a
+// gate in a wall.
 
 // Which sides a fence joins, added together.
 export const FENCE_N = 1
@@ -17,8 +18,14 @@ export function joinsFences(kind: BuildingKind | undefined): boolean {
   return kind === 'fence' || kind === 'gate'
 }
 
+// A wall, of wood, stone or brick: all alike but for how they look, and what takes them down.
+export type WallKind = 'wood-wall' | 'stone-wall' | 'brick-wall'
+export function isWallKind(kind: BuildingKind | undefined): kind is WallKind {
+  return kind === 'wood-wall' || kind === 'stone-wall' || kind === 'brick-wall'
+}
+
 export function joinsWalls(kind: BuildingKind | undefined): boolean {
-  return kind === 'wood-wall' || kind === 'wood-door'
+  return isWallKind(kind) || kind === 'wood-door'
 }
 
 // What opens to let players through: a gate, or a wooden door.
@@ -26,8 +33,8 @@ export function isGateKind(kind: BuildingKind | undefined): kind is 'gate' | 'wo
   return kind === 'gate' || kind === 'wood-door'
 }
 
-// Which sides the fence or gate (or wooden wall or door) on a tile joins, from what is on the tiles round it: fences
-// and gates join each other, and walls and doors each other.
+// Which sides the fence or gate (or wall or door) on a tile joins, from what is on the tiles round it: fences and gates
+// join each other, and walls and doors each other.
 export function fenceMask(kindAt: (x: number, y: number) => BuildingKind | undefined, x: number, y: number): number {
   const joins = joinsWalls(kindAt(x, y)) ? joinsWalls : joinsFences
   return (
@@ -62,8 +69,8 @@ export function fenceBoxes(mask: number): readonly Box[] {
   return FENCE_BOXES[mask & 15]
 }
 
-// A wooden wall: the same, in its own band, three quarters of a tile thick, as thick as it is drawn (see `woodWall` in
-// the 3D models; a floor beside it reaches over the eighth of a tile left on each side).
+// A wall: the same, in its own band, three quarters of a tile thick, as thick as it is drawn (see `woodWall` and
+// `masonryWall` in the 3D models; a floor beside it reaches over the eighth of a tile left on each side).
 const WALL_LOW = 4
 const WALL_HIGH = 28
 const WALL_BOXES: ReadonlyArray<readonly Box[]> = Array.from({ length: 16 }, (_, mask) => [

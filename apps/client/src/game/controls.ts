@@ -1,0 +1,250 @@
+import type { Zoom } from '../camera.ts'
+import { isMovementAction, isTypingIn, type HeldKeys } from '../input.ts'
+import { HOTBAR_ACTIONS } from '../settings.ts'
+import type { InventoryPanels } from '../ui/inventory-view.ts'
+import type { MapView } from '../ui/map-view.ts'
+import type { PetMenu } from '../ui/pet-menu-view.ts'
+import type { Attacks } from './attacks.ts'
+import type { Game } from './context.ts'
+import type { DebugInfo } from './debug.ts'
+import type { PageUi } from './page-ui.ts'
+import type { Pets } from './pets.ts'
+import type { Use } from './use.ts'
+
+// A notch of the mouse wheel, in pixels (about what browsers call one): a hotbar slot.
+const WHEEL_NOTCH = 100
+
+export type ControlParts = {
+  keys: HeldKeys
+  zoom: Zoom
+  attacks: Attacks
+  use: Use
+  pageUi: PageUi
+  map: MapView
+  panels: InventoryPanels
+  debug: DebugInfo
+  pets: Pets
+  petMenu: PetMenu
+}
+
+// The player's input, from when it is made until `dispose`: the mouse over the world (the left button attacks, the
+// right uses things, or, pressed over the player's pet, holds its menu open: see PetMenu; the wheel picks the hotbar
+// slot, or zooms with Alt held), and the keys (see settings.ts for which key does what). While the pause menu is open,
+// neither reaches the game.
+export class Controls {
+  // Whether the left button is held down (see Attacks.update); and the right, and the tile it was last over (dragged
+  // across tiles, it goes on putting down what is held: see Use.drag).
+  private leftHeld = false
+  private rightHeld = false
+  private lastDragTile = ''
+  // A trackpad's small turns of the wheel, added up, in hotbar slots (see `onWheel`).
+  private wheelSlots = 0
+
+  constructor(
+    private readonly game: Game,
+    private readonly parts: ControlParts,
+  ) {
+    const canvas = game.view.canvas
+    canvas.addEventListener('pointermove', this.onPointerMove)
+    canvas.addEventListener('pointerdown', this.onPointerDown)
+    canvas.addEventListener('pointerleave', this.onPointerLeave)
+    canvas.addEventListener('wheel', this.onWheel, { passive: false })
+    // No browser menu on a right click anywhere in the game (over the panels as much as the world).
+    window.addEventListener('contextmenu', this.onContextMenu)
+    window.addEventListener('pointerup', this.onPointerUp)
+    window.addEventListener('keydown', this.onKeyDown)
+    window.addEventListener('keyup', this.onKeyUp)
+    window.addEventListener('blur', this.onBlur)
+    // The browser lets the page make sound only once the player has pressed something.
+    window.addEventListener('pointerdown', this.unlockSound, true)
+    window.addEventListener('keydown', this.unlockSound, true)
+  }
+
+  get leftDown(): boolean {
+    return this.leftHeld
+  }
+
+  dispose(): void {
+    const canvas = this.game.view.canvas
+    canvas.removeEventListener('pointermove', this.onPointerMove)
+    canvas.removeEventListener('pointerdown', this.onPointerDown)
+    canvas.removeEventListener('pointerleave', this.onPointerLeave)
+    canvas.removeEventListener('wheel', this.onWheel)
+    window.removeEventListener('contextmenu', this.onContextMenu)
+    window.removeEventListener('pointerup', this.onPointerUp)
+    window.removeEventListener('keydown', this.onKeyDown)
+    window.removeEventListener('keyup', this.onKeyUp)
+    window.removeEventListener('blur', this.onBlur)
+    window.removeEventListener('pointerdown', this.unlockSound, true)
+    window.removeEventListener('keydown', this.unlockSound, true)
+  }
+
+  private readonly onPointerMove = (event: PointerEvent): void => {
+    const { pause, pointer } = this.game
+    pointer.at = { x: event.offsetX, y: event.offsetY }
+    if (this.parts.petMenu.isOpen) {
+      this.parts.petMenu.move(pointer.at)
+      return
+    }
+    const tile = pointer.tile()
+    if (!tile || pause.isOpen || !this.rightHeld || !this.parts.use.holdsPlaceable()) return
+    const key = `${tile.x},${tile.y}`
+    if (key === this.lastDragTile) return
+    this.lastDragTile = key
+    this.parts.use.drag(tile)
+  }
+
+  private readonly onPointerDown = (event: PointerEvent): void => {
+    const { pause, pointer } = this.game
+    pointer.at = { x: event.offsetX, y: event.offsetY }
+    const tile = pointer.tile()
+    if (!tile || pause.isOpen) return
+    this.lastDragTile = `${tile.x},${tile.y}`
+    if (event.button === 0) {
+      // Holding food, the left button eats it (it does not attack).
+      if (this.parts.use.eatHeld()) return
+      this.leftHeld = true
+      this.parts.attacks.press()
+    } else if (event.button === 2) {
+      // Over the player's own pet: its menu, held open while the button is.
+      const pet = this.parts.pets.hovered !== undefined ? this.parts.pets.mine() : undefined
+      if (pet && pet.id === this.parts.pets.hovered) {
+        this.parts.petMenu.open(pointer.at, pet.mode)
+        return
+      }
+      this.rightHeld = true
+      this.parts.use.click(tile, event.ctrlKey)
+    }
+  }
+
+  private readonly onPointerUp = (event: PointerEvent): void => {
+    if (event.button === 0) {
+      this.leftHeld = false
+      this.parts.attacks.release()
+    }
+    if (event.button === 2) {
+      this.rightHeld = false
+      if (this.parts.petMenu.isOpen) {
+        const choice = this.parts.petMenu.pick()
+        if (choice) this.game.send({ k: 'pet', act: choice })
+      }
+    }
+  }
+
+  private readonly onPointerLeave = (): void => {
+    this.game.pointer.at = undefined
+  }
+
+  // The wheel picks the hotbar slot, a slot a notch (down for the next, wrapping round; from bare hands, from the slot
+  // held before); with Alt held it zooms. A trackpad's many small turns are added up, a slot for each notch's worth.
+  private readonly onWheel = (event: WheelEvent): void => {
+    event.preventDefault()
+    // Lines or pages (some mice, some browsers) as pixels, a notch being about 100.
+    const scale = event.deltaMode === 1 ? 33 : event.deltaMode === 2 ? 800 : 1
+    if (event.altKey) {
+      this.parts.zoom.wheel(event.deltaY * scale)
+      return
+    }
+    const pixels = event.deltaY * scale
+    if (pixels === 0) return
+    let steps: number
+    if (Math.abs(pixels) >= WHEEL_NOTCH / 2) {
+      // A mouse wheel's notch (however many pixels the browser calls it): one slot.
+      steps = Math.sign(pixels)
+      this.wheelSlots = 0
+    } else {
+      // A trackpad's small turns, added up (starting again when it turns the other way).
+      if (Math.sign(pixels) !== Math.sign(this.wheelSlots)) this.wheelSlots = 0
+      this.wheelSlots += pixels / WHEEL_NOTCH
+      steps = Math.trunc(this.wheelSlots)
+      this.wheelSlots -= steps
+      if (steps === 0) return
+    }
+    this.game.selection.scroll(steps)
+  }
+
+  private readonly onContextMenu = (event: Event): void => event.preventDefault()
+
+  private readonly onKeyDown = (event: KeyboardEvent): void => {
+    const { open, pause, selection, settings } = this.game
+    const { debug, keys, map, pageUi, use } = this.parts
+    if (isTypingIn(event.target)) return
+    // Alt (held to zoom) is the game's: the browser does not take it to its menu.
+    if (event.key === 'Alt') event.preventDefault()
+    // Escape goes back: out of the pause menu, the map, or what is open; with nothing open, into the pause menu.
+    if (event.code === 'Escape') {
+      event.preventDefault()
+      if (this.parts.petMenu.isOpen) this.parts.petMenu.close()
+      else if (pause.isOpen) pause.back()
+      else if (map.isOpen) map.close()
+      else if (open.anything) open.close()
+      else {
+        this.letGo()
+        pause.open()
+      }
+      return
+    }
+    if (pause.isOpen) return
+    if (event.code === 'F9' && import.meta.env.DEV) {
+      event.preventDefault()
+      debug.corrupt()
+      return
+    }
+    const action = settings.actionOf(event.code)
+    if (!action) return
+    event.preventDefault()
+    if (isMovementAction(action)) {
+      keys.press(event.code)
+      return
+    }
+    if (event.repeat) return
+    const slot = HOTBAR_ACTIONS.indexOf(action)
+    if (slot >= 0) this.hotbarKey(slot)
+    else if (action === 'hand') selection.toggleHand()
+    else if (action === 'inventory') {
+      if (open.anything) open.close()
+      else open.show({ k: 'inventory' })
+    } else if (action === 'eat') use.drink()
+    else if (action === 'rotate') selection.rotate()
+    else if (action === 'players') pageUi.showingPlayers = true
+    else if (action === 'map') map.toggle()
+    else if (action === 'debug') debug.on = !debug.on
+  }
+
+  private readonly onKeyUp = (event: KeyboardEvent): void => {
+    if (event.key === 'Alt') event.preventDefault()
+    this.parts.keys.release(event.code)
+    this.parts.keys.modifierUp(event.code)
+    if (this.game.settings.actionOf(event.code) === 'players') this.parts.pageUi.showingPlayers = false
+  }
+
+  private readonly unlockSound = (): void => this.game.sounds.unlock()
+
+  private readonly onBlur = (): void => {
+    this.parts.pageUi.showingPlayers = false
+    this.letGo()
+  }
+
+  // A hotbar slot's key: that slot picked; or, over a stack in the open inventory, that stack swapped with the slot.
+  private hotbarKey(slot: number): void {
+    const { open, selection, send, sounds } = this.game
+    const over = open.inventory || open.building !== undefined ? this.parts.panels.hovered() : undefined
+    if (!over) {
+      selection.slot = slot
+      return
+    }
+    const from = over.side === 'player' ? { id: 0, i: over.index } : open.building !== undefined ? { id: open.building, i: over.index } : undefined
+    if (!from || (from.id === 0 && from.i === slot)) return
+    send({ k: 'slot', from, to: { id: 0, i: slot }, count: 100_000 })
+    sounds.play('move')
+  }
+
+  // Everything held let go (the keys, the buttons, a charge), as the game is left for the pause menu or another window.
+  private letGo(): void {
+    this.parts.keys.clear()
+    this.leftHeld = false
+    this.rightHeld = false
+    this.parts.attacks.cancelCharge()
+    this.parts.petMenu.close()
+  }
+}

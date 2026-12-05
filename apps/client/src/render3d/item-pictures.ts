@@ -18,12 +18,23 @@ function itemTexture(item: number): THREE.Texture {
   return made
 }
 
+// The light the pictures are in (red, green, blue: see lighting.ts), as they are not lit by the world's lights: what
+// players hold, by the light where the player is. (What lies on the ground, or floats over a pedestal, has a picture of
+// its own, in the light where it is.)
+const pictureLight = new THREE.Color(1, 1, 1)
+export function setPictureLight(r: number, g: number, b: number): void {
+  pictureLight.setRGB(r, g, b)
+  for (const made of spriteMaterials.values()) made.color.copy(pictureLight)
+  for (const made of planeMaterials.values()) made.color.copy(pictureLight)
+}
+
 const spriteMaterials = new Map<number, THREE.SpriteMaterial>()
 // An item's picture as a sprite's (its icon under res/, or its stand-in).
 export function itemMaterial(item: number): THREE.SpriteMaterial {
   let made = spriteMaterials.get(item)
   if (!made) {
     made = new THREE.SpriteMaterial({ map: itemTexture(item), transparent: true, alphaTest: 0.1 })
+    made.color.copy(pictureLight)
     spriteMaterials.set(item, made)
   }
   return made
@@ -45,6 +56,7 @@ export function itemPlaneMaterial(item: number): THREE.MeshBasicMaterial {
   let made = planeMaterials.get(item)
   if (!made) {
     made = new THREE.MeshBasicMaterial({ map: itemTexture(item), transparent: true, alphaTest: 0.1, side: THREE.DoubleSide })
+    made.color.copy(pictureLight)
     planeMaterials.set(item, made)
   }
   return made

@@ -1,6 +1,6 @@
 import stationsData from '../../../data/stations.json' with { type: 'json' }
 import { failIn, fieldsOf, onlyFields, secondsField, textField, wholeField, type Fail } from './data-check.ts'
-import { addItems, cloneInventory, countOf, removeItems, type Inventory } from './inventory.ts'
+import { addItems, cloneInventory, countTakeable, removeItems, type Inventory } from './inventory.ts'
 import { itemFromKey, type ItemId } from './items.ts'
 
 // What a player can make by hand from their inventory: the "player" station in data/stations.json. Made by hand it is
@@ -46,8 +46,9 @@ export function getRecipe(id: number): Recipe | undefined {
   return RECIPES.find((candidate) => candidate.id === id)
 }
 
+// Whether an inventory holds what a recipe takes, where it can be taken from (not what is worn: see `countTakeable`).
 export function canAfford(inventory: Inventory, recipe: Recipe): boolean {
-  return recipe.inputs.every(([item, count]) => countOf(inventory, item) >= count)
+  return recipe.inputs.every(([item, count]) => countTakeable(inventory, item) >= count)
 }
 
 // Makes a recipe in an inventory: takes what it needs and puts in what it makes, or changes nothing and says why not
@@ -55,7 +56,7 @@ export function canAfford(inventory: Inventory, recipe: Recipe): boolean {
 export function craftIn(inventory: Inventory, recipe: Recipe): 'lacking' | 'full' | undefined {
   if (!canAfford(inventory, recipe)) return 'lacking'
   const after = cloneInventory(inventory)
-  for (const [item, count] of recipe.inputs) removeItems(after, item, count)
+  for (const [item, count] of recipe.inputs) if (removeItems(after, item, count) < count) return 'lacking'
   if (addItems(after, recipe.output, recipe.count) < recipe.count) return 'full'
   after.slots.forEach((slot, i) => Object.assign(inventory.slots[i], slot))
   return undefined

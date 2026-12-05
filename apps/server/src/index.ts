@@ -106,17 +106,31 @@ async function freeName(name: string): Promise<string> {
   }
 }
 
-// Starts a saved world running (or gives the one already running).
+// The worlds being loaded now, by code, so two asking to load the same one at once (two players pressing Load) get the
+// one room, not one each (the second would replace the first, leaving anyone who joined it in a room nobody runs).
+const loading = new Map<string, Promise<GameRoom | undefined>>()
+
+// Starts a saved world running (or gives the one already running, or being started).
 async function loadWorld(code: string): Promise<GameRoom | undefined> {
   const running = rooms.get(code)
   if (running) return running
-  const save = await saves.read(code)
-  if (!save) return undefined
-  const room = GameRoom.fromSave(save, { keepDumps })
-  rooms.set(room.code, room)
-  for (const warning of room.loadWarnings) log.warn('loaded world differs', { game: room.code, warning })
-  log.info('game loaded', { game: room.code, name: room.name, games: rooms.size })
-  return room
+  const pending = loading.get(code)
+  if (pending) return pending
+  const load = (async (): Promise<GameRoom | undefined> => {
+    const save = await saves.read(code)
+    if (!save) return undefined
+    const room = GameRoom.fromSave(save, { keepDumps })
+    rooms.set(room.code, room)
+    for (const warning of room.loadWarnings) log.warn('loaded world differs', { game: room.code, warning })
+    log.info('game loaded', { game: room.code, name: room.name, games: rooms.size })
+    return room
+  })()
+  loading.set(code, load)
+  try {
+    return await load
+  } finally {
+    loading.delete(code)
+  }
 }
 
 // ---- the HTTP API

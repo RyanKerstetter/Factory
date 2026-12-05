@@ -1,5 +1,5 @@
 import dropsData from '../../../data/drops.json' with { type: 'json' }
-import { failIn, fieldsOf, numberField, onlyFields, wholeField, type Fail } from './data-check.ts'
+import { failIn, fieldsOf, numberField, onlyFields, rangeFields, wholeField, type Fail } from './data-check.ts'
 import { itemFromKey, type ItemId } from './items.ts'
 
 // What plants and rocks drop, from data/drops.json (where to tweak it; the animals' and monsters' drops are in their
@@ -11,8 +11,9 @@ import { itemFromKey, type ItemId } from './items.ts'
 //   `punchesPerBranch` punches (or knife hits) knock a `branch` loose (`branchWithKnife` with a knife), as long as it
 //   is punched.
 // - `bush`, `rock`: `broken` when it is gone; and so on the meadow and in the desert `clay`, `copper-rock`, `tin-rock`,
-//   `sand`, `cactus` (a young cactus `dug` back up gives its `dug`) and a `sunflower` (a sunflower seedling `dug` back up gives the sunflower's `dug`), and a spider's
-//   `cobweb`.
+//   `sand`, `cactus` (a young cactus `dug` back up gives its `dug`), a `palm-tree` (a young palm `dug` back up gives its
+//   `dug`) and a `sunflower` (a sunflower seedling `dug` back up gives the sunflower's `dug`), a spider's
+//   `cobweb`, and the `frostgrass` growing wild at the skeletons' camps.
 // - `grass`: `pulled` by hand, `cut` with a knife.
 // - `sapling`, `sprout`: `dug` back up.
 // - `skeleton-camp`, `goblin-camp`, `tomb`: `broken`, what keeps a camp (and the camp with it).
@@ -32,8 +33,10 @@ export type DropTables = {
   'tin-rock': { broken: DropList }
   sand: { broken: DropList }
   cactus: { broken: DropList; dug: DropList }
+  'palm-tree': { broken: DropList; dug: DropList }
   sunflower: { broken: DropList; dug: DropList }
   cobweb: { broken: DropList }
+  frostgrass: { broken: DropList }
   'skeleton-camp': { broken: DropList }
   'goblin-camp': { broken: DropList }
   tomb: { broken: DropList }
@@ -51,8 +54,10 @@ const SHAPE: Readonly<Record<keyof DropTables, readonly string[]>> = {
   'tin-rock': ['broken'],
   sand: ['broken'],
   cactus: ['broken', 'dug'],
+  'palm-tree': ['broken', 'dug'],
   sunflower: ['broken', 'dug'],
   cobweb: ['broken'],
+  frostgrass: ['broken'],
   'skeleton-camp': ['broken'],
   'goblin-camp': ['broken'],
   tomb: ['broken'],
@@ -83,9 +88,6 @@ function listOf(value: unknown, what: string, fail: Fail): DropList {
   return (value as unknown[]).map((entry) => {
     const drop = fieldsOf(entry, `each of ${what}`, fail)
     onlyFields(drop, ['item', 'min', 'max', 'chance'], fail, `${what}: `)
-    const min = wholeField(drop, 'min', fail)
-    const max = wholeField(drop, 'max', fail)
-    if (max < min) fail(`${what}: "max" must not be less than "min"`)
-    return { item: itemFromKey(drop.item, fail), min, max, chance: numberField(drop, 'chance', fail, 0, 100) }
+    return { item: itemFromKey(drop.item, fail), ...rangeFields(drop, fail, undefined, `${what}: `), chance: numberField(drop, 'chance', fail, 0, 100) }
   })
 }

@@ -7,10 +7,15 @@ import {
   inventoryFromWire,
   playerInventory,
   NO_ITEM,
+  pipeFlow,
   type AnimalInfo,
+  type Clock,
+  type EffectKind,
+  type PipeNetInfo,
   type LichSpell,
   type WaystoneInfo,
   type MonsterInfo,
+  type PetInfo,
   type ChunkSnapshot,
   type Inventory,
   type ItemId,
@@ -25,17 +30,24 @@ export type Welcome = Extract<StreamEvent, { k: 'welcome' }>
 export type CommandResult = { tick: number; seq: number; ok: boolean; why?: Refusal; moved?: number }
 export type DesyncReport = { chunk: number; tick: number; hash: number }
 
+// The room's settings, as the server last said (see the `room` message).
+export type RoomSettings = { host: string; pvp: boolean; items: boolean; dayNight: boolean; clock: Clock }
+
 export type MirrorCallbacks = {
   onWelcome?: (welcome: Welcome) => void
   onRoster?: (players: ReadonlyArray<[number, string]>) => void
-  // Who the host is, and whether players can hurt each other.
-  onRoom?: (room: { host: string; pvp: boolean; items: boolean }) => void
+  // Who the host is, whether players can hurt each other, whether item spawning is on, and the day and night (whether
+  // there is any, whether its clock runs fast, and the clock).
+  onRoom?: (room: RoomSettings) => void
   // A player was hurt by another, and whether it knocked them out.
   onHurt?: (hurt: { id: number; amount: number; died: boolean }) => void
   // A target dummy was hit, this hard.
   onDummyHit?: (id: number, amount: number) => void
   // The player has truesight (see `sight` in protocol.ts).
   onSight?: () => void
+  // What the player ate that is still working on them (see `effects` in protocol.ts), and whether they fly (`fly`).
+  onEffects?: (list: ReadonlyArray<[EffectKind, number, number, number]>) => void
+  onFly?: (percent: number) => void
   // What an animal near the player is, whenever it changes; and one that is gone.
   onAnimal?: (info: AnimalInfo) => void
   onAnimalGone?: (id: number, died?: number) => void
@@ -44,6 +56,9 @@ export type MirrorCallbacks = {
   // What a monster near the player is, whenever it changes; and one that is gone.
   onMonster?: (info: MonsterInfo) => void
   onMonsterGone?: (id: number, died?: number) => void
+  // What a pet near the player is, whenever it changes; and one that is gone (or put away).
+  onPet?: (info: PetInfo) => void
+  onPetGone?: (id: number) => void
   // A spike trap in the dungeon was set off; the frost lich cast a spell the page draws.
   onTrap?: (trap: { slot: number; trap: number; delay: number }) => void
   onSpell?: (spell: { spell: LichSpell; x: number; y: number; radius: number; ticks: number }) => void
@@ -51,6 +66,8 @@ export type MirrorCallbacks = {
   onWaystones?: (list: WaystoneInfo[]) => void
   onWarp?: (warp: { id: number; from: { x: number; y: number }; to: { x: number; y: number }; ticks: number }) => void
   onWarpEnd?: (id: number, arrived: boolean) => void
+  // What the network of the pipe the player has open holds (see `net` in protocol.ts).
+  onPipeNet?: (id: number, net: PipeNetInfo) => void
   // One of this page's commands has run (or been turned down), on the tick just simulated.
   onResult?: (result: CommandResult) => void
   // The player's inventory, as of the tick just simulated.
@@ -119,7 +136,8 @@ export class FactoryMirror {
   }
 
   // Simulates the next tick: the commands logged for it, phase A, phase B (with the server's results for the links
-  // this page sees only one end of), then the hashes to check and the chunks to start or stop simulating.
+  // this page sees only one end of, and then what the pipes' networks piped into and out of its buildings), then the
+  // hashes to check and the chunks to start or stop simulating.
   step(): void {
     const tick = this.simTick + 1
     const events = this.pending.get(tick) ?? []
@@ -149,6 +167,12 @@ export class FactoryMirror {
       blocked: (link) => blocked.get(link),
       mismatch: (link) => this.reportDesync(this.world.hasChunk(link.fromChunk) ? link.fromChunk : link.toChunk, tick),
     })
+    // The pipes' networks are the server's alone: what they did to buildings here comes as results, in the order done.
+    for (const event of events) {
+      if (event.k !== 'pipe') continue
+      const entity = this.world.entity(event.id)
+      if (entity) pipeFlow(entity, event.f, event.d)
+    }
 
     for (const event of events) {
       switch (event.k) {
@@ -193,13 +217,23 @@ export class FactoryMirror {
     } else if (event.k === 'roster') {
       this.callbacks.onRoster?.(event.players)
     } else if (event.k === 'room') {
-      this.callbacks.onRoom?.({ host: event.host, pvp: event.pvp, items: event.items === true })
+      this.callbacks.onRoom?.({
+        host: event.host,
+        pvp: event.pvp,
+        items: event.items === true,
+        dayNight: event.dayNight !== false,
+        clock: event.clock ?? { time: 0, at: 0, speed: 0 },
+      })
     } else if (event.k === 'hurt') {
       this.callbacks.onHurt?.(event)
     } else if (event.k === 'dummy') {
       this.callbacks.onDummyHit?.(event.id, event.amount)
     } else if (event.k === 'sight') {
       this.callbacks.onSight?.()
+    } else if (event.k === 'effects') {
+      this.callbacks.onEffects?.(event.list)
+    } else if (event.k === 'fly') {
+      this.callbacks.onFly?.(event.percent)
     } else if (event.k === 'animal') {
       this.callbacks.onAnimal?.(event.a)
     } else if (event.k === 'gear') {
@@ -210,6 +244,10 @@ export class FactoryMirror {
       this.callbacks.onMonster?.(event.m)
     } else if (event.k === 'monster-') {
       this.callbacks.onMonsterGone?.(event.id, event.died)
+    } else if (event.k === 'pet') {
+      this.callbacks.onPet?.(event.p)
+    } else if (event.k === 'pet-') {
+      this.callbacks.onPetGone?.(event.id)
     } else if (event.k === 'trap') {
       this.callbacks.onTrap?.(event)
     } else if (event.k === 'spell') {
@@ -220,6 +258,8 @@ export class FactoryMirror {
       this.callbacks.onWarp?.(event)
     } else if (event.k === 'warp-') {
       this.callbacks.onWarpEnd?.(event.id, event.arrived)
+    } else if (event.k === 'net') {
+      this.callbacks.onPipeNet?.(event.id, event.net)
     } else if (event.k === 'animal-') {
       this.callbacks.onAnimalGone?.(event.id, event.died)
     }

@@ -123,12 +123,12 @@ test('a hungry animal goes for the nearest grass in reach, every time', () => {
 })
 
 test('a spear needs a knife: Craft puts the player’s knife into the workbench’s tool slot, and it is not used up', () => {
-  const { room, client } = arena('SPEARS', { workbench: 1, log: 2 })
+  const { room, client } = arena('SPEARS', { workbench: 1, 'oak-log': 2 })
   client.command({ k: 'place', x: 2, y: 2, slot: 0 })
   run(room, [client], 5)
   const bench = room.world.entityAt(2, 2)!
   const spear = STATION_RECIPES.workbench.find((recipe) => recipe.output === itemId('wood-spear'))!
-  client.command({ k: 'put', id: bench.id, item: itemId('log'), max: 2 })
+  client.command({ k: 'put', id: bench.id, item: itemId('oak-log'), max: 2 })
   client.command({ k: 'work', id: bench.id, recipe: spear.index })
   run(room, [client], 3)
   assert.equal(client.results.at(-1)?.why, 'needsTool', 'no knife anywhere')

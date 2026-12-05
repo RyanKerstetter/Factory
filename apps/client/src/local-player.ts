@@ -53,6 +53,9 @@ export class LocalPlayer {
   slow: IsSlow | undefined
   // How fast the player can go where it is, in percent (slower when freezing: see cold.ts).
   speedPercent: ((position: PlayerPosition) => number) | undefined
+  // Whether the player flies, and how fast (percent of walking speed; 0 or undefined: not flying): over and through
+  // everything, as on the server (see GameRoom.movePlayer).
+  flying: (() => number) | undefined
   // The animals the player leads on a rope, where the page reckons they are now: the rope pulls the player here as it
   // does on the server (see `ropeForce`), so being dragged does not wait for the server to say so.
   tethers: (() => ReadonlyArray<{ x: number; y: number }>) | undefined
@@ -162,6 +165,8 @@ export class LocalPlayer {
   // One tick of keys: aboard a raft, about its deck (or across onto another raft, or off it onto land); else stepping
   // aboard a raft walked onto, or walking, and then the pull of any rope.
   private play(state: PlayState, keys: number): PlayState {
+    const fly = this.flying?.() ?? 0
+    if (fly > 0) return { position: stepPlayer(state.position, keys, undefined, undefined, fly), aboard: undefined, rope: { x: 0, y: 0 } }
     const speed = this.speedPercent?.(state.position) ?? 100
     // Aboard a raft, no rope pulls them (they keep to its deck, as on the server).
     if (state.aboard) {

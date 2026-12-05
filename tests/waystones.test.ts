@@ -4,17 +4,23 @@ import buildingsData from '../data/buildings.json' with { type: 'json' }
 import { GameRoom } from '../apps/server/src/game-room.ts'
 import {
   ALTAR_GLOW_TICKS,
+  ALTAR_REACH,
   ALTAR_RECIPES,
   BUILDINGS,
   countOf,
   HP_FROM_DATA,
   itemId,
+  ITEMS,
   KEY_RIGHT,
+  STACK_SIZE,
+  stackLimit,
   STATION_LAYOUT,
   STATION_RECIPES,
   SUB,
   WARP_TICKS,
+  type AltarRecipe,
   type Entity,
+  type ItemId,
 } from '../packages/shared/src/index.ts'
 import { differingChunks, run, TestClient } from './helpers.ts'
 
@@ -46,7 +52,7 @@ test('every building that is hit has its hits in data/buildings.json, and they a
 })
 
 test('a tool Craft put in a station goes back to the player when they leave it; one put in by hand stays; with no room it stays', () => {
-  const planks = STATION_RECIPES.stump.find((recipe) => recipe.output === itemId('plank'))!
+  const planks = STATION_RECIPES.stump.find((recipe) => recipe.output === itemId('oak-plank'))!
   const toolSlot = STATION_LAYOUT.stump.tool
   const toolIn = (made: GameRoom, id: number): number => {
     const stump = made.world.entity(id)
@@ -55,11 +61,11 @@ test('a tool Craft put in a station goes back to the player when they leave it; 
 
   // Craft lends the axe; closing the stump brings it back.
   {
-    const { room: made, client } = room('LEND', { stump: 1, axe: 1, log: 2 })
+    const { room: made, client } = room('LEND', { stump: 1, axe: 1, 'oak-log': 2 })
     const spot = tileOf(client)
     const stump = place(made, client, 0, spot.x + 2, spot.y)
     client.command({ k: 'use', id: stump.id })
-    client.command({ k: 'put', id: stump.id, item: itemId('log'), max: 2 })
+    client.command({ k: 'put', id: stump.id, item: itemId('oak-log'), max: 2 })
     client.command({ k: 'work', id: stump.id, recipe: planks.index })
     run(made, [client], 5)
     assert.equal(toolIn(made, stump.id), 1, 'the axe went in')
@@ -75,12 +81,12 @@ test('a tool Craft put in a station goes back to the player when they leave it; 
 
   // Put in by hand: it stays.
   {
-    const { room: made, client } = room('HANDTOOL', { stump: 1, axe: 1, log: 2 })
+    const { room: made, client } = room('HANDTOOL', { stump: 1, axe: 1, 'oak-log': 2 })
     const spot = tileOf(client)
     const stump = place(made, client, 0, spot.x + 2, spot.y)
     client.command({ k: 'use', id: stump.id })
     client.command({ k: 'put', id: stump.id, item: itemId('axe'), max: 1 })
-    client.command({ k: 'put', id: stump.id, item: itemId('log'), max: 2 })
+    client.command({ k: 'put', id: stump.id, item: itemId('oak-log'), max: 2 })
     client.command({ k: 'work', id: stump.id, recipe: planks.index })
     run(made, [client], 5)
     client.command({ k: 'use', id: 0 })
@@ -91,11 +97,11 @@ test('a tool Craft put in a station goes back to the player when they leave it; 
 
   // No room for it: it stays.
   {
-    const { room: made, client } = room('FULLTOOL', { stump: 1, axe: 1, log: 2 })
+    const { room: made, client } = room('FULLTOOL', { stump: 1, axe: 1, 'oak-log': 2 })
     const spot = tileOf(client)
     const stump = place(made, client, 0, spot.x + 2, spot.y)
     client.command({ k: 'use', id: stump.id })
-    client.command({ k: 'put', id: stump.id, item: itemId('log'), max: 2 })
+    client.command({ k: 'put', id: stump.id, item: itemId('oak-log'), max: 2 })
     client.command({ k: 'work', id: stump.id, recipe: planks.index })
     run(made, [client], 5)
     client.player.inventory.slots.forEach((slot) => {
@@ -106,25 +112,90 @@ test('a tool Craft put in a station goes back to the player when they leave it; 
     run(made, [client], 3)
     assert.equal(toolIn(made, stump.id), 1, 'the axe stayed in the stump')
   }
+
+  // Leaving the game: the axe goes with them, and everyone else's page sees it go (on the next tick, not one already
+  // simulated).
+  {
+    const { room: made, client } = room('LEAVETOOL', { stump: 1, axe: 1, 'oak-log': 2 })
+    const watcher = new TestClient(made, 'Watcher')
+    const spot = tileOf(client)
+    const stump = place(made, client, 0, spot.x + 2, spot.y)
+    client.command({ k: 'use', id: stump.id })
+    client.command({ k: 'put', id: stump.id, item: itemId('oak-log'), max: 2 })
+    client.command({ k: 'work', id: stump.id, recipe: planks.index })
+    run(made, [client, watcher], 5)
+    assert.equal(toolIn(made, stump.id), 1, 'the axe went in')
+    // Done with the logs, it stops by itself; the axe stays lent while they are at it.
+    run(made, [client, watcher], planks.ticks * 2 + 5)
+    assert.equal(toolIn(made, stump.id), 1)
+    made.leave(client.player)
+    run(made, [watcher], 2)
+    assert.equal(toolIn(made, stump.id), 0, 'gone from the stump')
+    const seen = watcher.mirror.world.entity(stump.id)
+    assert.equal(seen && 'inv' in seen ? seen.inv.slots[toolSlot].count : -1, 0, 'and from the stump on the page that saw it go')
+    assert.deepEqual(differingChunks(made, watcher), [])
+  }
 })
 
-test('the altar turns bread into essence, and a worker skeleton can be put down', () => {
-  const essence = ALTAR_RECIPES.find((recipe) => recipe.output === itemId('essence'))!
-  assert.deepEqual(essence.inputs, [[itemId('bread'), 1]])
-  assert.deepEqual(essence.liquids, [])
+// The tiles round an altar (ALTAR_REACH each way) a pedestal can go on, nearest first.
+const PEDESTAL_SPOTS: ReadonlyArray<readonly [number, number]> = (() => {
+  const spots: Array<[number, number]> = []
+  for (let dy = -ALTAR_REACH; dy <= ALTAR_REACH; dy++) for (let dx = -ALTAR_REACH; dx <= ALTAR_REACH; dx++) if (dx !== 0 || dy !== 0) spots.push([dx, dy])
+  return spots.sort((a, b) => Math.max(Math.abs(a[0]), Math.abs(a[1])) - Math.max(Math.abs(b[0]), Math.abs(b[1])))
+})()
 
-  const { room: made, client } = room('BREAD', { altar: 1, pedestal: 1, bread: 1, 'worker-skeleton': 1 })
+// What to put on pedestals for a ritual `lots` times over: each thing it takes (for "any of a kind", the first item of
+// the kind), in stacks a pedestal holds.
+function ritualStacks(recipe: AltarRecipe, lots: number): Array<{ item: ItemId; count: number }> {
+  const stacks: Array<{ item: ItemId; count: number }> = []
+  for (const [match, need] of recipe.inputs) {
+    const item = typeof match === 'number' ? match : ITEMS.find((one) => one.tags.includes(match.slice(1)))!.id
+    const most = stackLimit(item, STACK_SIZE)
+    for (let left = need * lots; left > 0; left -= most) stacks.push({ item, count: Math.min(most, left) })
+  }
+  return stacks
+}
+
+// A ritual in the data to try the altar with, `lots` times over: one that takes nothing liquid (so no barrels are
+// needed) and makes what stacks to `lots` of it, needing the fewest pedestals; none if no ritual will do.
+function plainRitual(lots: number): { recipe: AltarRecipe; stacks: Array<{ item: ItemId; count: number }> } | undefined {
+  return ALTAR_RECIPES.filter((recipe) => recipe.liquids.length === 0 && stackLimit(recipe.output, STACK_SIZE) >= recipe.count * lots)
+    .map((recipe) => ({ recipe, stacks: ritualStacks(recipe, lots) }))
+    .filter((ritual) => ritual.stacks.length <= PEDESTAL_SPOTS.length)
+    .sort((a, b) => a.stacks.length - b.stacks.length)[0]
+}
+
+// An altar three tiles from the player, and round it a pedestal for each of `stacks` with that stack on it. `extra` is
+// in the player's slots after the altars' and the pedestals' (from slot 2 on).
+function altarWith(code: string, stacks: ReadonlyArray<{ item: ItemId; count: number }>, extra: Record<string, number> = {}): { room: GameRoom; client: TestClient; altar: Entity } {
+  const { room: made, client } = room(code, { altar: 1, pedestal: stacks.length, ...extra })
+  let free = 2 + Object.keys(extra).length
+  const totals = new Map<ItemId, number>()
+  for (const stack of stacks) totals.set(stack.item, (totals.get(stack.item) ?? 0) + stack.count)
+  for (const [item, count] of totals) client.player.inventory.slots[free++] = { item, count }
   const spot = tileOf(client)
   const altar = place(made, client, 0, spot.x + 3, spot.y)
-  const pedestal = place(made, client, 1, spot.x + 3, spot.y + 1)
-  client.command({ k: 'put', id: pedestal.id, item: itemId('bread'), max: 1 })
+  stacks.forEach((stack, i) => {
+    const [dx, dy] = PEDESTAL_SPOTS[i]
+    const pedestal = place(made, client, 1, altar.x + dx, altar.y + dy)
+    client.command({ k: 'put', id: pedestal.id, item: stack.item, max: stack.count })
+  })
   run(made, [client], 3)
-  client.command({ k: 'work', id: altar.id, recipe: essence.index })
-  run(made, [client], essence.ticks + 5)
+  return { room: made, client, altar }
+}
+
+test('an altar performs a ritual from what is on the pedestals round it, and a worker skeleton can be put down', (t) => {
+  const ritual = plainRitual(1)
+  if (!ritual) return t.skip('every ritual in data/stations.json takes a liquid')
+  const { recipe } = ritual
+  const { room: made, client, altar } = altarWith('RITE', ritual.stacks, { 'worker-skeleton': 1 })
+  client.command({ k: 'work', id: altar.id, recipe: recipe.index })
+  run(made, [client], recipe.ticks + 5)
   const done = made.world.entity(altar.id)
   assert.ok(done?.kind === 'altar')
-  assert.deepEqual([done.inv.slots[0].item, done.inv.slots[0].count], [itemId('essence'), 1])
-  assert.equal(place(made, client, 3, spot.x + 3, spot.y - 2).kind, 'worker')
+  assert.deepEqual([done.inv.slots[0].item, done.inv.slots[0].count], [recipe.output, recipe.count])
+  const spot = tileOf(client)
+  assert.equal(place(made, client, 2, spot.x, spot.y + 3).kind, 'worker')
   assert.deepEqual(differingChunks(made, client), [])
 })
 
@@ -167,29 +238,29 @@ test('the workbench makes a waystone; a named waystone sends a player to another
   assert.deepEqual(differingChunks(made, client), [])
 })
 
-test('an altar does its ritual again while the pedestals hold what it takes, stacking what it makes; with something else on it, it will not start', () => {
-  const essence = ALTAR_RECIPES.find((recipe) => recipe.output === itemId('essence'))!
-  const { room: made, client } = room('AGAIN', { altar: 1, pedestal: 1, bread: 3, bone: 1 })
-  const spot = tileOf(client)
-  const altar = place(made, client, 0, spot.x + 3, spot.y)
-  const pedestal = place(made, client, 1, spot.x + 3, spot.y + 1)
+test('an altar does its ritual again while the pedestals hold what it takes, stacking what it makes; with something else on it, it will not start', (t) => {
+  const lots = 3
+  const ritual = plainRitual(lots)
+  if (!ritual) return t.skip('no ritual in data/stations.json takes nothing liquid and makes what stacks')
+  const { recipe } = ritual
+  // Something that is not what it makes, to put on the altar.
+  const other = recipe.output === itemId('stick') ? 'stone' : 'stick'
+  const { room: made, client, altar } = altarWith('AGAIN', ritual.stacks, { [other]: 1 })
   // Something else on the altar: it will not start.
-  client.command({ k: 'put', id: altar.id, item: itemId('bone'), max: 1 })
-  client.command({ k: 'put', id: pedestal.id, item: itemId('bread'), max: 3 })
-  client.command({ k: 'work', id: altar.id, recipe: essence.index })
+  client.command({ k: 'put', id: altar.id, item: itemId(other), max: 1 })
+  client.command({ k: 'work', id: altar.id, recipe: recipe.index })
   run(made, [client], 3)
   assert.equal(client.results.at(-1)?.why, 'altarFull')
-  client.command({ k: 'take', id: altar.id, item: itemId('bone'), max: 1 })
+  client.command({ k: 'take', id: altar.id, item: itemId(other), max: 1 })
   run(made, [client], 3)
-  // Essence already on it is fine; three loaves make three, from one press of Craft.
-  client.command({ k: 'work', id: altar.id, recipe: essence.index })
-  run(made, [client], 4 * (essence.ticks + ALTAR_GLOW_TICKS + 5))
+  // What it makes already on it is fine; what it takes, three times over, makes three lots, from one press of Craft.
+  client.command({ k: 'work', id: altar.id, recipe: recipe.index })
+  run(made, [client], (lots + 1) * (recipe.ticks + ALTAR_GLOW_TICKS + 5))
   const done = made.world.entity(altar.id)
   assert.ok(done?.kind === 'altar')
-  assert.deepEqual([done.inv.slots[0].item, done.inv.slots[0].count], [itemId('essence'), 3])
-  assert.equal(done.recipe, 0, 'it stopped when the bread ran out')
-  const bare = made.world.entity(pedestal.id)
-  assert.ok(bare && 'inv' in bare && bare.inv.slots[0].count === 0)
+  assert.deepEqual([done.inv.slots[0].item, done.inv.slots[0].count], [recipe.output, recipe.count * lots])
+  assert.equal(done.recipe, 0, 'it stopped when what it takes ran out')
+  for (const pedestal of made.world.ofKind('pedestal')) assert.equal(pedestal.inv.slots[0].count, 0, 'the pedestals are bare')
   assert.deepEqual(differingChunks(made, client), [])
 })
 

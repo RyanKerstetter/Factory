@@ -388,27 +388,158 @@ kbd {
   gap: 4px;
 }
 
-/* The food slot, at the right end of the hotbar, apart from the rest. */
+/* The potion slot, at the right end of the hotbar, apart from the rest. */
 .hotbar-gap {
   width: 10px;
 }
 
-.food-slot {
+.potion-slot {
   overflow: hidden;
   cursor: default;
   border-color: #6a5a3a;
 }
 
-.food-slot.is-ready {
+.potion-slot.is-ready {
   border-color: #c9a24a;
 }
 
-.food-shade {
+/* A picture greying over clockwise from the top as something runs down (see cooldownPicture): its colour, and a grey
+   copy over it, shown only where its mask (a wedge from 12 o'clock round) lets it. */
+.cooldown-picture {
+  position: relative;
+  display: inline-block;
+  line-height: 0;
+}
+
+.cooldown-picture[hidden] {
+  display: none;
+}
+
+.cooldown-grey {
   position: absolute;
-  inset: 0;
-  background: rgba(10, 12, 16, 0.45);
-  transform-origin: top;
+  left: 0;
+  top: 0;
+  filter: grayscale(1) brightness(0.45);
+}
+
+.hotbar-slot .cooldown-picture {
+  margin-top: 4px;
+}
+
+.hotbar-slot .cooldown-picture .hotbar-icon {
+  margin-top: 0;
+}
+
+/* Over the hotbar: the buff bar at its left end, and the name of what is held in the middle. */
+.hotbar-over {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  width: 100%;
+}
+
+.buff-bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  display: flex;
+  gap: 4px;
+  pointer-events: auto;
+}
+
+.buff-bar[hidden],
+.buff[hidden] {
+  display: none;
+}
+
+/* The menu over the player's pet (held right click): a ring round where it was pressed, cut into four wedges. */
+.game-hud > .pet-menu {
+  position: absolute;
+  width: 0;
+  height: 0;
   pointer-events: none;
+  z-index: 5;
+}
+
+.pet-menu[hidden] {
+  display: none;
+}
+
+.pet-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -50%);
+  overflow: visible;
+}
+
+.pet-wedge {
+  fill: var(--panel);
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.pet-wedge.is-current {
+  stroke: var(--line-strong);
+}
+
+.pet-wedge.is-lit {
+  fill: var(--panel-raised);
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.pet-choice {
+  position: absolute;
+  display: grid;
+  justify-items: center;
+  transform: translate(-50%, -50%);
+  color: var(--muted);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.pet-choice.is-current {
+  color: var(--text);
+}
+
+.pet-choice.is-lit {
+  color: var(--text);
+}
+
+.pet-choice-icon svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pet-choice.is-lit .pet-choice-icon svg {
+  stroke: var(--accent);
+}
+
+.pet-choice-name {
+  font-size: 0.75rem;
+  font-weight: bold;
+}
+
+.pet-choice.is-current .pet-choice-name::after {
+  content: ' \2022';
+  color: var(--accent);
+}
+
+.buff {
+  padding: 3px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.buff-icon {
+  width: 32px;
+  height: 32px;
 }
 
 .hotbar-slot {
@@ -1178,6 +1309,14 @@ kbd {
   background: #e0961a;
 }
 
+.liquid-drop.is-steam {
+  background: #dfe6ec;
+}
+
+.liquid-drop.is-soup {
+  background: #8fb8a0;
+}
+
 /* Smoke, as what a fire makes from leaves: a grey puff. */
 .smoke-puff {
   display: inline-block;
@@ -1411,6 +1550,14 @@ kbd {
 
 .gauge-fill.is-honey {
   background: #e8a020;
+}
+
+.gauge-fill.is-steam {
+  background: #cfd8e0;
+}
+
+.gauge-fill.is-soup {
+  background: #8fb8a0;
 }
 
 .gauge-fill.is-plain {

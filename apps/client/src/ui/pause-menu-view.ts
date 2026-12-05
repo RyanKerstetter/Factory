@@ -2,7 +2,7 @@ import type { Settings } from '../settings.ts'
 import { button, element } from './dom.ts'
 import { createSettingsView, type GameSettings } from './settings-view.ts'
 
-// `onRespawn`: back to the world spawn, or to the sleeping bag last slept in (for a player stuck somewhere).
+// `onRespawn`: back to the world spawn, or to the bed last slept in (for a player stuck somewhere).
 export type PauseMenuHandlers = { onCopyInvite: () => void; onLeave: () => void; onRespawn: (at: 'spawn' | 'bed') => void }
 export type PauseMenu = {
   readonly isOpen: boolean
@@ -43,7 +43,7 @@ export function createPauseMenu(container: HTMLElement, settings: Settings, hand
     element('div', 'stripe'),
     element('p', 'settings-note', 'For when you are stuck somewhere (a raft lost at sea). You keep your health and your things.'),
     toSpawn,
-    button('btn', 'At my sleeping bag', respawnTo('bed')),
+    button('btn', 'At my bed', respawnTo('bed')),
     button('btn', 'Back', () => showMain()),
   )
   const settingsView = createSettingsView(settings, () => showMain(), game)

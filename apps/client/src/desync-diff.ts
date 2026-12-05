@@ -1,4 +1,4 @@
-import type { ChunkSnapshot, EntityState, LinkState } from '../../../packages/shared/src/index.ts'
+import { chunkCoords, type ChunkSnapshot, type EntityState, type LinkState } from '../../../packages/shared/src/index.ts'
 
 // What differs between the page's copy of a chunk and the server's at the same tick, one line for each difference,
 // for the console in a development build when a chunk's hash does not match.
@@ -28,6 +28,39 @@ export function diffChunkSnapshots(local: ChunkSnapshot, server: ChunkSnapshot):
     if (a !== b) lines.push(`item on the ground ${id}: here ${a}, server ${b}`)
   }
   return lines
+}
+
+// The chunks this page has found out of step with the server, said in the console; and, in a development build
+// (`keep`), this page's copies of the last few, to compare with the server's copy when it sends it (see `onDump` in
+// factory-mirror.ts), the differences going to the console too.
+export class DesyncDumps {
+  private readonly kept = new Map<string, ChunkSnapshot>()
+
+  constructor(private readonly keep: boolean) {}
+
+  found(report: { chunk: number; tick: number }, snapshot: ChunkSnapshot): void {
+    const { cx, cy } = chunkCoords(report.chunk)
+    console.warn(`Chunk ${cx},${cy} differs from the server's at tick ${report.tick}; it is being sent again.`)
+    if (!this.keep) return
+    this.kept.set(`${report.chunk}@${report.tick}`, snapshot)
+    if (this.kept.size > 8) this.kept.delete(this.kept.keys().next().value!)
+  }
+
+  // The server's copy of a chunk this page found out of step (null if it had none to send).
+  compare(chunk: number, tick: number, server: ChunkSnapshot | null): void {
+    const mine = this.kept.get(`${chunk}@${tick}`)
+    const { cx, cy } = chunkCoords(chunk)
+    if (!mine || !server) {
+      console.info(`Chunk ${cx},${cy} at tick ${tick}: there is no copy from ${mine ? 'the server' : 'this page'} to compare.`)
+      return
+    }
+    const lines = diffChunkSnapshots(mine, server)
+    console.groupCollapsed(`Desync in chunk ${cx},${cy} at tick ${tick}: ${lines.length} difference(s)`)
+    for (const line of lines) console.log(line)
+    console.log('this page:', mine)
+    console.log('server:', server)
+    console.groupEnd()
+  }
 }
 
 // Every ID on either side, in order, with what each side has under it (undefined where it has nothing).

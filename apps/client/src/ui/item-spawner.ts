@@ -20,6 +20,7 @@ const KINDS: ReadonlyArray<[ItemCategory, string]> = [
   ['animal', 'Animal'],
   ['mineral', 'Minerals'],
   ['material', 'Materials'],
+  ['pet', 'Pets'],
 ]
 
 export function createItemSpawner(give: (item: ItemId, count: number) => void): ItemSpawner {
@@ -37,7 +38,8 @@ export function createItemSpawner(give: (item: ItemId, count: number) => void): 
   const tiles: Array<{ tile: HTMLButtonElement; name: string }> = []
   const groups: Array<{ heading: HTMLElement; grid: HTMLElement; items: number[] }> = []
   for (const [category, title] of KINDS) {
-    const items = ITEMS.filter((item) => item.category === category)
+    // (Not the crucibles that hold something: each is the crucible, with what is in it.)
+    const items = ITEMS.filter((item) => item.category === category && item.variantOf === undefined)
     if (items.length === 0) continue
     const grid = element('div', 'recipe-grid')
     const heading = element('h3', 'recipe-category', title)

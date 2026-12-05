@@ -1,8 +1,9 @@
-import { getItem, type ItemId } from '../../../../packages/shared/src/index.ts'
+import { getItem, ITEMS, recolorPixels, type ItemId } from '../../../../packages/shared/src/index.ts'
 
 // Every item's picture: its `icon` in data/items.json (or icons/items/<key>.png), a PNG
 // under res/. Vite gives each file its address, in development and in a build, and a new file is found on reload. An
-// item with no file yet is drawn as a stand-in: a gem in its colour.
+// item with no file yet is drawn as a stand-in: a gem in its colour. A metal's item (`metal` in items.json) is its
+// `icon`, a base picture, painted in the metal's colours (see metals.ts) by `prepareIcons` before the game starts.
 const files = import.meta.glob('../../../../res/**/*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>
 const RES_PREFIX = '../../../../res/'
 const fileUrls = new Map(Object.entries(files).map(([path, url]) => [path.slice(RES_PREFIX.length), url]))
@@ -24,9 +25,69 @@ export function showIcon(image: HTMLImageElement, item: ItemId): void {
   if (image.getAttribute('src') !== url) image.src = url
 }
 
+// Each metal item's picture, painted (see `prepareIcons`), as an address.
+const painted = new Map<ItemId, string>()
+let preparing: Promise<void> | undefined
+
+// Paints every metal item's picture: each base picture's pixels read once, and painted once for each metal it is used
+// for. Waited for before the game draws anything, so `iconUrl` has them all. (A base picture that cannot be read leaves
+// its items drawn as stand-ins.)
+export function prepareIcons(): Promise<void> {
+  preparing ??= (async () => {
+    const bases = new Map<string, Promise<ImageData | undefined>>()
+    const byLook = new Map<string, Promise<string | undefined>>()
+    const paint = async (file: string, metal: string): Promise<string | undefined> => {
+      let base = bases.get(file)
+      if (!base) bases.set(file, (base = pixelsOf(fileUrls.get(file))))
+      const pixels = await base
+      if (!pixels) return undefined
+      const copy = new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height)
+      recolorPixels(copy.data, metal)
+      const canvas = document.createElement('canvas')
+      canvas.width = copy.width
+      canvas.height = copy.height
+      canvas.getContext('2d')?.putImageData(copy, 0, 0)
+      return canvas.toDataURL()
+    }
+    await Promise.all(
+      ITEMS.filter((item) => item.metal !== undefined).map(async (item) => {
+        const file = iconFile(item.id)
+        const look = `${file}|${item.metal}`
+        let url = byLook.get(look)
+        if (!url) byLook.set(look, (url = paint(file, item.metal!)))
+        const done = await url
+        if (done) painted.set(item.id, done)
+      }),
+    )
+  })()
+  return preparing
+}
+
+// A picture's pixels, from its address.
+async function pixelsOf(url: string | undefined): Promise<ImageData | undefined> {
+  if (!url) return undefined
+  try {
+    const image = new Image()
+    image.src = url
+    await image.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = image.naturalWidth
+    canvas.height = image.naturalHeight
+    const g = canvas.getContext('2d', { willReadFrequently: true })
+    if (!g) return undefined
+    g.drawImage(image, 0, 0)
+    return g.getImageData(0, 0, canvas.width, canvas.height)
+  } catch {
+    return undefined
+  }
+}
+
 // An address for an item's picture.
 export function iconUrl(item: ItemId): string {
-  const file = fileUrls.get(iconFile(item))
+  const metal = painted.get(item)
+  if (metal) return metal
+  // (A metal's base picture is never shown as it is: until it is painted, its stand-in is.)
+  const file = getItem(item).metal === undefined ? fileUrls.get(iconFile(item)) : undefined
   if (file) return file
   let url = made.get(item)
   if (!url) {

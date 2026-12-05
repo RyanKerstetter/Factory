@@ -8,9 +8,10 @@ import { ARMOR_SLOTS, ITEMS, itemFromKey, type ItemId } from './items.ts'
 // worn in its own slot) gives its bonus, on top of what each piece gives by itself (armor.json):
 // - `attack`: this much more damage with every attack, whatever it is made with (fists too), to creatures and players;
 // - `health`: this much more health at most (see `playerMaxHealth`);
-// - `healOnHit`: this much health back every time an attack hurts a creature or a player (each one it hurts).
-export type ArmorSet = { key: string; name: string; pieces: readonly ItemId[]; attack: number; health: number; healOnHit: number }
-export type SetBonus = { attack: number; health: number; healOnHit: number }
+// - `healOnHit`: this much health back every time an attack hurts a creature or a player (each one it hurts);
+// - `armor`: this much more armour, on top of the pieces' own.
+export type ArmorSet = { key: string; name: string; pieces: readonly ItemId[]; attack: number; health: number; healOnHit: number; armor: number }
+export type SetBonus = { attack: number; health: number; healOnHit: number; armor: number }
 
 export const ARMOR_SETS: readonly ArmorSet[] = parseSets(setsData)
 
@@ -19,7 +20,7 @@ function parseSets(data: unknown): ArmorSet[] {
   return Object.entries(all).map(([key, entry]) => {
     const fail = failIn(`data/armor-sets.json, ${key}`)
     const raw = fieldsOf(entry, 'it', fail)
-    onlyFields(raw, ['name', 'pieces', 'attack', 'health', 'healOnHit'], fail)
+    onlyFields(raw, ['name', 'pieces', 'attack', 'health', 'healOnHit', 'armor'], fail)
     if (!Array.isArray(raw.pieces) || raw.pieces.length === 0) fail('"pieces" must be a list of armour item keys')
     const pieces = (raw.pieces as unknown[]).map((piece) => itemFromKey(piece, fail))
     const slots = pieces.map((id) => ITEMS.find((item) => item.id === id)?.armor?.slot ?? fail('each of "pieces" must be armour (armor.json)'))
@@ -31,6 +32,7 @@ function parseSets(data: unknown): ArmorSet[] {
       attack: wholeField(raw, 'attack', fail, 0, 0),
       health: wholeField(raw, 'health', fail, 0, 0),
       healOnHit: wholeField(raw, 'healOnHit', fail, 0, 0),
+      armor: wholeField(raw, 'armor', fail, 0, 0),
     }
   })
 }
@@ -47,11 +49,12 @@ export function wornSets(inventory: Inventory): ArmorSet[] {
 
 // What the sets a player has on whole give them, all together.
 export function setBonus(inventory: Inventory): SetBonus {
-  const bonus = { attack: 0, health: 0, healOnHit: 0 }
+  const bonus = { attack: 0, health: 0, healOnHit: 0, armor: 0 }
   for (const set of wornSets(inventory)) {
     bonus.attack += set.attack
     bonus.health += set.health
     bonus.healOnHit += set.healOnHit
+    bonus.armor += set.armor
   }
   return bonus
 }

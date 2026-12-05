@@ -1,7 +1,7 @@
 import { chunkOfTile } from '../geometry.ts'
 import type { ItemId } from '../items.ts'
 import { chunkOfDrop, dropFromState, type DropState } from './drops.ts'
-import { addToBuilding, entityFromState, hasInventory, takeFromBuilding, type EntityState } from './entity.ts'
+import { addToBuilding, entityFromState, hasInventory, isHeated, takeFromBuilding, type EntityState } from './entity.ts'
 import type { FactoryWorld } from './factory-world.ts'
 import { linkFromState, type LinkState } from './links.ts'
 
@@ -17,7 +17,8 @@ export type WorldEvent =
   | { t: 'inv'; id: number; item: ItemId; delta: number }
   // A plant or rock was hit: the hits it has left.
   | { t: 'hp'; id: number; hp: number }
-  // The heat a barrel or drying rack gets from a fire in another chunk (see BORDER_HEAT_STEP).
+  // The heat a barrel, a drying rack or a boiler gets from a fire in another chunk (see BORDER_HEAT_STEP), or how fast
+  // a stack of bricks fires from one (see `firingSpeed`).
   | { t: 'border'; id: number; heat: number }
   // A tree was punched: the punches towards knocking the next stick (or bark) loose.
   | { t: 'punches'; id: number; punches: number }
@@ -53,7 +54,7 @@ export function applyWorldEvent(world: FactoryWorld, event: WorldEvent): void {
     }
     case 'border': {
       const entity = world.entity(event.id)
-      if (entity?.kind === 'barrel' || entity?.kind === 'rack') entity.border = event.heat
+      if (isHeated(entity)) entity.border = event.heat
       return
     }
     case 'punches': {

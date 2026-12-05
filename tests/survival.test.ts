@@ -8,7 +8,6 @@ import {
   ARMOR_SLOTS,
   createEntity,
   damageAfterArmor,
-  EAT_COOLDOWN_TICKS,
   cookingOf,
   getItem,
   isSeaAt,
@@ -17,6 +16,7 @@ import {
   NO_ITEM,
   PLAYER_MAX_HEALTH,
   PLAYER_SPAWN,
+  POTION_COOLDOWN_TICKS,
   countOf,
   SUB,
   TPS,
@@ -61,28 +61,30 @@ test('armour takes a flat amount off each hit, but a hit always does at least 1'
   assert.ok(bites > 0 && bites < bare, `armour helps (${bites} against ${bare})`)
 })
 
-test('eating food gives back health, more for better food; not when unhurt, and not what is not food', () => {
-  const { room, client } = arena('EAT', { berries: 3, 'cooked-meat': 2, stick: 4 })
-  assert.ok(getItem(itemId('cooked-meat')).heals! > getItem(itemId('meat')).heals!, 'cooked beats raw')
-  assert.ok(getItem(itemId('meat')).heals! > getItem(itemId('berries')).heals! || getItem(itemId('berries')).heals! >= 1)
+test('a potion (a mushroom) gives back health at once; not when unhurt, not again until its cooldown is over, and nothing is eaten that is not food', () => {
+  const { room, client } = arena('EAT', { mushroom: 3, stick: 4, meat: 2 })
+  const heals = getItem(itemId('mushroom')).heals!
   client.command({ k: 'eat', slot: 0 })
   run(room, [client], 3)
   assert.equal(client.results.at(-1)?.why, 'fullHealth')
   client.player.health = 5
-  client.command({ k: 'eat', slot: 1 })
+  client.command({ k: 'eat', slot: 0 })
   run(room, [client], 3)
-  assert.equal(client.player.health, 5 + getItem(itemId('cooked-meat')).heals!)
-  assert.equal(client.player.inventory.slots[1].count, 1)
-  client.command({ k: 'eat', slot: 2 })
+  assert.equal(client.player.health, 5 + heals)
+  assert.equal(client.player.inventory.slots[0].count, 2)
+  client.command({ k: 'eat', slot: 1 })
   run(room, [client], 3)
   assert.equal(client.results.at(-1)?.why, 'notFood')
+  client.command({ k: 'eat', slot: 2 })
+  run(room, [client], 3)
+  assert.equal(client.results.at(-1)?.why, 'notFood', 'raw meat is not eaten')
   // Not again until the cooldown is over; then never past full health.
   client.player.health = PLAYER_MAX_HEALTH - 1
-  client.command({ k: 'eat', slot: 1 })
+  client.command({ k: 'eat', slot: 0 })
   run(room, [client], 3)
   assert.equal(client.results.at(-1)?.why, 'eatTooSoon')
-  run(room, [client], EAT_COOLDOWN_TICKS)
-  client.command({ k: 'eat', slot: 1 })
+  run(room, [client], POTION_COOLDOWN_TICKS)
+  client.command({ k: 'eat', slot: 0 })
   run(room, [client], 3)
   assert.equal(client.player.health, PLAYER_MAX_HEALTH)
 })
@@ -253,4 +255,27 @@ test('a wolf that is hit backs off and does not bite straight back; once its rec
     run(room, [client], 1)
   }
   assert.ok(client.player.health < 1_000, 'and then it bites again')
+})
+
+test('an animal hurt heals by itself once it has gone a while without being hurt, back to whole, and the pages see it', () => {
+  const { room, client } = arena('HEALING')
+  const cow = animalDef('cow')
+  const at = center(4, 4)
+  client.player.position = center(2, 2)
+  const animal = room.animals!.spawn(cow, at.x, at.y)
+  room.animals!.damage(animal.id, Math.floor(cow.hp / 2), client.player.position, room.tick, {}, client.player.id)
+  const hurt = animal.hp
+  assert.ok(hurt < cow.hp && hurt > 0)
+  // Not straight away.
+  run(room, [client], 3 * TPS)
+  assert.equal(animal.hp, hurt, 'not yet')
+  // Hit again: it starts waiting again.
+  room.animals!.damage(animal.id, 1, client.player.position, room.tick, {}, client.player.id)
+  const again = animal.hp
+  run(room, [client], 8 * TPS)
+  assert.equal(animal.hp, again, 'still waiting, after the second hit')
+  // In time, whole.
+  run(room, [client], 40 * TPS)
+  assert.equal(animal.hp, cow.hp, 'whole again')
+  assert.equal(client.animals.get(animal.id)?.hp, cow.hp, 'and the page sees it')
 })

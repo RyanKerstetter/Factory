@@ -82,7 +82,7 @@ test('the world grows no ore, keeps the spawn clear, and grows the same plants f
   assert.deepEqual(plantsInChunk(terrainOf(7), 1, 1), plants)
 })
 
-test('the forest grows trees, bushes, grass and flint and no rocks; the mountains grow rocks and nothing else', () => {
+test('the forest grows trees, bushes, grass, mushrooms and flint and no rocks; the mountains grow rocks and nothing else (but at the camps)', () => {
   const terrain = terrainOf(21)
   const forest = new Set<string>()
   for (let cy = -2; cy <= 2; cy++) {
@@ -90,13 +90,13 @@ test('the forest grows trees, bushes, grass and flint and no rocks; the mountain
       for (const plant of plantsInChunk(terrain, cx, cy)) if (biomeAt(terrain, plant.x, plant.y)?.key === 'forest') forest.add(plant.kind)
     }
   }
-  assert.deepEqual([...forest].sort(), ['bush', 'grass', 'tree'])
+  assert.deepEqual([...forest].sort(), ['bush', 'grass', 'mushroom', 'tree'])
   const mountain = new Set<string>()
   for (const [cx, cy] of mountainChunks(terrain)) {
     for (const plant of plantsInChunk(terrain, cx, cy)) if (biomeAt(terrain, plant.x, plant.y)?.key === 'mountain') mountain.add(plant.kind)
   }
-  // (And the skeletons' camps' tents, by their rocks.)
-  assert.ok(mountain.has('rock') && [...mountain].every((kind) => kind === 'rock' || kind === 'skeleton-camp'), [...mountain].join())
+  // (And the skeletons' camps' tents, by their rocks and their frostgrass.)
+  assert.ok(mountain.has('rock') && [...mountain].every((kind) => kind === 'rock' || kind === 'skeleton-camp' || kind === 'frostgrass'), [...mountain].join())
   let flint = 0
   for (const [cx, cy] of mountainChunks(terrain)) {
     for (const piece of flintInChunk(terrain, cx, cy)) if (biomeAt(terrain, Math.floor(piece.x / SUB), Math.floor(piece.y / SUB))?.key !== 'forest') flint++
@@ -161,7 +161,7 @@ test('an axe chops a tree down, dropping its logs, acorns and a stick', () => {
   assert.equal(punchDown(room, client, tree.id, 1), Math.ceil(BUILDINGS.tree.maxHp / WEAPONS.get('axe')!.harvest))
   const inventory = client.player.inventory
   assert.equal(countOf(inventory, itemId('stick')), 1)
-  assert.ok(countOf(inventory, itemId('log')) >= 2 && countOf(inventory, itemId('log')) <= 4)
+  assert.ok(countOf(inventory, itemId('oak-log')) >= 2 && countOf(inventory, itemId('oak-log')) <= 4)
   assert.ok(countOf(inventory, itemId('acorn')) >= 1 && countOf(inventory, itemId('acorn')) <= 2)
   assert.equal(client.mirror.world.entity(tree.id), undefined, 'the page saw it fall')
   assert.deepEqual(differingChunks(room, client), [])
@@ -307,7 +307,7 @@ test('an acorn is planted as a sapling, and grows into a tree on its random tick
   assert.equal(client.player.inventory.slots[2].count, 2)
   assert.equal(client.mirror.world.entityAt(2, 2)?.kind, 'sapling')
   // A non-plantable item, or a taken tile, is turned down.
-  client.player.inventory.slots[3] = { item: itemId('log'), count: 1 }
+  client.player.inventory.slots[3] = { item: itemId('oak-log'), count: 1 }
   client.command({ k: 'place', x: 3, y: 2, slot: 3 })
   client.command({ k: 'place', x: 2, y: 2, slot: 2 })
   run(room, [client], 5)
@@ -424,7 +424,7 @@ test('items on the ground are not picked up the moment they land, and a full inv
   const client = new TestClient(room, 'Full')
   run(room, [client], 5)
   const bush = besidePlant(room, client, 'bush')
-  for (let slot = 0; slot < client.player.inventory.slots.length; slot++) client.player.inventory.slots[slot] = { item: itemId('log'), count: 50 }
+  for (let slot = 0; slot < client.player.inventory.slots.length; slot++) client.player.inventory.slots[slot] = { item: itemId('oak-log'), count: 50 }
   punchDown(room, client, bush.id)
   run(room, [client], 30)
   assert.ok(room.world.allDrops().some((drop) => drop.item === itemId('berries')), 'everything is still on the ground')
@@ -452,7 +452,8 @@ test('much less grows than before, and a game can be given its own rates', () =>
   let trees = 0
   let bushes = 0
   let lush = 0
-  const rich = { ...DEFAULT_PLANT_GENERATION, treeScatter: 40, bushPatchChance: 60 }
+  // Richer than the defaults, whatever they are.
+  const rich = { ...DEFAULT_PLANT_GENERATION, treeScatter: DEFAULT_PLANT_GENERATION.treeScatter * 4 + 40, forestDensity: DEFAULT_PLANT_GENERATION.forestDensity * 4, bushPatchChance: 60 }
   for (let cy = -3; cy <= 3; cy++) {
     for (let cx = -3; cx <= 3; cx++) {
       // Grass is ground cover, not counted here.
@@ -462,7 +463,8 @@ test('much less grows than before, and a game can be given its own rates', () =>
   }
   const tiles = 49 * 32 * 32
   assert.ok((trees + bushes) / tiles < 0.02, `${trees} trees and ${bushes} bushes in ${tiles} tiles`)
-  assert.ok(lush > (trees + bushes) * 3, 'richer rates grow more')
+  // (Not without end: trees keep clear of each other.)
+  assert.ok(lush > (trees + bushes) * 1.5, 'richer rates grow more')
 })
 
 test('the sound settings keep a volume for each kind of sound, and mute', () => {

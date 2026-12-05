@@ -39,30 +39,28 @@ export const FEEDER_SLOTS = 6
 // The player's inventory: the hotbar (its first HOTBAR_SLOTS slots, picked with 1 to 9), the rest of the inventory,
 // the ammunition slot (AMMO_SLOT), which only takes ammunition (items tagged "ammo": arrows, sling stones), and last
 // the three armour slots (head, body, feet, from ARMOR_SLOT on), which each take only armour worn there, and last the
-// food slot (FOOD_SLOT), which takes only food, and is what F eats from (once every EAT_COOLDOWN_TICKS); and the
-// trash slot (TRASH_SLOT), which takes anything, nothing goes into by itself, and which throws away what is in it when
-// something else is put there.
+// potion slot (POTION_SLOT), which takes only potions (what heals at once: a mushroom), and is what F drinks from; and
+// the trash slot (TRASH_SLOT), which takes anything, nothing goes into by itself, and which throws away what is in it
+// when something else is put there. A potion is taken at most once every POTION_COOLDOWN_TICKS, from the potion slot or
+// from the hand.
 export const HOTBAR_SLOTS = 9
 export const AMMO_SLOT = 36
 export const ARMOR_SLOT = AMMO_SLOT + 1
-export const FOOD_SLOT = ARMOR_SLOT + 3
-export const TRASH_SLOT = FOOD_SLOT + 1
-export const PLAYER_SLOTS = TRASH_SLOT + 1
-export const EAT_COOLDOWN_TICKS = 5 * TPS
+export const POTION_SLOT = ARMOR_SLOT + 3
+export const TRASH_SLOT = POTION_SLOT + 1
+// The pet slot (PET_SLOT): only a pet goes in it, and the pet in it is out, at the player's side (see pets.ts).
+export const PET_SLOT = TRASH_SLOT + 1
+export const PLAYER_SLOTS = PET_SLOT + 1
+export const POTION_COOLDOWN_TICKS = 10 * TPS
 
 // Plants. Each tick, RANDOM_TICKS_PER_CHUNK tiles of every chunk are picked at random (from the seed, the tick and the
 // chunk, so every copy picks the same ones), and whatever stands on a picked tile gets a random tick: a sapling grows
-// a stage. A tile is picked about every 11 seconds, so a sapling takes SAPLING_STAGES of those (about 45 seconds on
-// average, sooner or later by chance) to become a tree.
+// a stage. A tile is picked about every 11 seconds. How many of those a sapling takes to become a tree, a berry sprout a
+// bush, a young cactus a cactus, and a mushroom a bulb, is in data/plants.json (see plants.ts).
 export const RANDOM_TICKS_PER_CHUNK = 3
-export const SAPLING_STAGES = 4
-// A berry sprout (planted from berries) takes this many random ticks to become a bush, about 100 seconds on average.
-export const SPROUT_STAGES = 9
-// A sunflower seedling grows into a sunflower over this many random ticks (about a minute).
+// A sunflower seedling grows into a sunflower over this many random ticks (about a minute). (Sunflower seeds are sown in
+// farmland now: a seedling is only one an older world still has.)
 export const SEEDLING_STAGES = 6
-// A young cactus (planted from a cactus, on sand) grows into a cactus over this many random ticks (about a minute and a
-// half).
-export const CACTUS_STAGES = 8
 
 // A rope (leading an animal or a raft, or tying one to a fence) is a spring: slack up to LEAD_LENGTH, and past it it pulls
 // both its ends towards each other, ROPE_PULL for each unit it is stretched (see `ropeForce` in animals.ts). Each end
@@ -104,9 +102,13 @@ export const PICKUP_DELAY_TICKS = 5
 export const DROP_LIFETIME_TICKS = TPS * 60 * 2
 export const DROP_THROW = 1.5
 
-// Players. Speeds are units a tick; the diagonal one is the straight one over the square root of two, rounded.
-export const PLAYER_SPEED = 51 // about 6 tiles a second
-export const PLAYER_SPEED_DIAGONAL = 36
+// Players. A speed is units a tick, along the way the keys point: going diagonally, it is shared between the two axes
+// (each gets it over the square root of two, rounded to whole units, as everything in the simulation moves by: see
+// `walkSpeed` in movement.ts).
+export const PLAYER_SPEED = 44 // about 6 tiles a second
+// Flying (a setting, for the host): how fast, in percent of PLAYER_SPEED, from the least to the most a page may ask.
+export const FLY_PERCENT_MIN = 50
+export const FLY_PERCENT_MAX = 1000
 // After a hit that hurt them, a player is not hurt again for this many ticks (a moment to get away), so they cannot be
 // hit over and over at once; their page shows it with them flickering. The cold, which bites through anything, still
 // does.
@@ -148,9 +150,10 @@ export const MAX_PACKET_CHARS = 12_000
 // ---- the camera's zoom (the page's camera.ts uses these)
 //
 // Zoom is how big things are drawn: 1 is normal, 2 twice as big (zoomed in), 0.5 half (zoomed out).
-export const ZOOM_MIN = 1.5
+export const ZOOM_MIN = 2
 export const ZOOM_MAX = 3
-export const DEFAULT_ZOOM = 2
+// A game starts zoomed all the way out.
+export const DEFAULT_ZOOM = ZOOM_MIN
 // How much one notch of the mouse wheel zooms: 1.15 is 15% in or out a notch. A touchpad's small scrolls zoom a
 // matching bit less.
 export const ZOOM_PER_NOTCH = 1.15

@@ -1,7 +1,7 @@
 import campsData from '../../../data/camps.json' with { type: 'json' }
 import { CAMP_KINDS, type CampKind } from './buildings.ts'
 import { TPS } from './constants.ts'
-import { failIn, fieldsOf, numberField, onlyFields, wholeField, type Fail } from './data-check.ts'
+import { failIn, fieldsOf, numberField, onlyFields, rangeFields, wholeField, type Fail } from './data-check.ts'
 import { MONSTERS } from './monsters.ts'
 import { CAMP_ROCK_SPOTS } from './world-gen-data.ts'
 
@@ -16,6 +16,8 @@ import { CAMP_ROCK_SPOTS } from './world-gen-data.ts'
 // - `patrolRadius`: how far from the camp's fire its monsters patrol, in tiles.
 // - `rocks`: `count` rocks of `kind` ("rock", "tin-rock" or "copper-rock") by what keeps it (at most
 //   CAMP_ROCK_SPOTS), broken ones put back as its monsters come back.
+// - `frostgrass`: how many patches of frostgrass grow wild by it (on the spots round it its rocks leave: the two
+//   together at most CAMP_ROCK_SPOTS; 0 if left out). Picked, they do not come back.
 export type CampRock = 'rock' | 'tin-rock' | 'copper-rock'
 export type CampDef = {
   monsters: ReadonlyArray<{ kind: string; min: number; max: number }>
@@ -24,6 +26,7 @@ export type CampDef = {
   // Tiles.
   patrolRadius: number
   rocks: { kind: CampRock; count: number }
+  frostgrass: number
 }
 const CAMP_ROCK_KINDS: readonly CampRock[] = ['rock', 'tin-rock', 'copper-rock']
 
@@ -36,17 +39,14 @@ function parseCamps(data: unknown): Record<CampKind, CampDef> {
   for (const kind of CAMP_KINDS) {
     const fail: Fail = failIn(`data/camps.json, ${kind}`)
     const camp = fieldsOf(raw[kind], 'it', fail)
-    onlyFields(camp, ['respawnSeconds', 'patrolRadius', 'rocks', 'monsters'], fail)
+    onlyFields(camp, ['respawnSeconds', 'patrolRadius', 'rocks', 'frostgrass', 'monsters'], fail)
     if (!Array.isArray(camp.monsters) || camp.monsters.length === 0) fail('"monsters" must be a list of what keeps it')
     const monsters = (camp.monsters as unknown[]).map((value) => {
       const monster = fieldsOf(value, 'each of "monsters"', fail)
       onlyFields(monster, ['kind', 'min', 'max'], fail, '"monsters": ')
       const which = monster.kind
       if (typeof which !== 'string' || !MONSTERS.some((def) => def.kind === which)) fail(`"monsters": there is no monster ${JSON.stringify(which)}`)
-      const min = wholeField(monster, 'min', fail)
-      const max = wholeField(monster, 'max', fail)
-      if (min > max) fail(`"monsters": ${which}: "min" must not be more than "max"`)
-      return { kind: which as string, min, max }
+      return { kind: which as string, ...rangeFields(monster, fail, undefined, `"monsters": ${which}: `) }
     })
     const rocks = fieldsOf(camp.rocks, '"rocks"', fail)
     onlyFields(rocks, ['kind', 'count'], fail, '"rocks": ')
@@ -54,11 +54,14 @@ function parseCamps(data: unknown): Record<CampKind, CampDef> {
     if (!CAMP_ROCK_KINDS.includes(rock)) fail(`"rocks": "kind" must be one of ${CAMP_ROCK_KINDS.join(', ')}`)
     const count = wholeField(rocks, 'count', fail)
     if (count > CAMP_ROCK_SPOTS) fail(`"rocks": at most ${CAMP_ROCK_SPOTS}`)
+    const frostgrass = wholeField(camp, 'frostgrass', fail, 0, 0)
+    if (count + frostgrass > CAMP_ROCK_SPOTS) fail(`"rocks" and "frostgrass" together: at most ${CAMP_ROCK_SPOTS}`)
     camps[kind] = {
       monsters,
       respawn: Math.round(numberField(camp, 'respawnSeconds', fail) * TPS),
       patrolRadius: numberField(camp, 'patrolRadius', fail, 1),
       rocks: { kind: rock, count },
+      frostgrass,
     }
   }
   return camps

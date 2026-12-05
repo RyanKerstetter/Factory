@@ -7,10 +7,10 @@ import {
   ARMOR_SLOT,
   CAMP_ROCKS,
   CAMPS,
+  campFrostgrassSpots,
   campRockSpots,
   campSites,
   countOf,
-  EAT_COOLDOWN_TICKS,
   goblinCampSites,
   itemId,
   monsterDef,
@@ -64,7 +64,7 @@ const kill = (room: GameRoom, client: TestClient, which: (monster: Monster) => b
   for (const monster of room.monsters!.list().filter(which)) room.monsters!.damage(monster.id, 1_000_000, client.player.position, room.tick)
 }
 
-test('each camp is kept by a building in the world, with its rocks by it: broken (for leather), the camp is gone and nothing comes back to it; its rocks come back as its monsters do', () => {
+test('each camp is kept by a building in the world, with its rocks by it: broken (for leather), the camp is gone and nothing comes back to it; its rocks (and frostgrass) come back as its monsters do', () => {
   const room = new GameRoom('CAMPS', 7, { terrain: { radius: 70 }, dropsOnGround: false })
   const client = new TestClient(room, 'Raider')
   const [camp, other] = campSites(room.terrain)
@@ -73,6 +73,9 @@ test('each camp is kept by a building in the world, with its rocks by it: broken
   const spots = campRockSpots(room.seed, camp.x, camp.y, CAMP_ROCKS['skeleton-camp'].count)
   assert.equal(spots.length, CAMPS['skeleton-camp'].rocks.count)
   for (const spot of spots) assert.equal(room.world.entityAt(spot.x, spot.y)?.kind, 'rock', 'a rock by the tent')
+  const grass = campFrostgrassSpots(room.seed, camp.x, camp.y, CAMP_ROCKS['skeleton-camp'].count, CAMPS['skeleton-camp'].frostgrass)
+  assert.equal(grass.length, CAMPS['skeleton-camp'].frostgrass)
+  for (const spot of grass) assert.equal(room.world.entityAt(spot.x, spot.y)?.kind, 'frostgrass', 'frostgrass by the tent')
   // It stands in the way.
   const solid = (room as unknown as { solid: (x: number, y: number) => unknown }).solid(camp.x, camp.y)
   assert.ok(solid !== false, 'solid')
@@ -84,12 +87,14 @@ test('each camp is kept by a building in the world, with its rocks by it: broken
   const guards = (): Monster[] => room.monsters!.list().filter((monster) => monster.post?.camp === tent.id)
   assert.ok(guards().length > 0, 'the camp is kept')
   room.world.removeEntity(room.world.entityAt(spots[0].x, spots[0].y)!.id)
+  for (const spot of grass) room.world.removeEntity(room.world.entityAt(spot.x, spot.y)!.id)
   kill(room, client, (monster) => monster.post?.camp === tent.id)
   run(room, [client], 2 * TPS)
   assert.equal(room.world.entityAt(spots[0].x, spots[0].y), undefined, 'not back at once')
   run(room, [client], CAMPS['skeleton-camp'].respawn + 2 * TPS)
   assert.ok(guards().length > 0, 'the skeletons are back')
   assert.equal(room.world.entityAt(spots[0].x, spots[0].y)?.kind, 'rock', 'and the rock with them')
+  for (const spot of grass) assert.equal(room.world.entityAt(spot.x, spot.y)?.kind, 'frostgrass', 'and the frostgrass')
 
   // Brought down with an axe: leather, and the camp is gone for good.
   kill(room, client, (monster) => monster.post?.camp === tent.id)
@@ -118,7 +123,7 @@ test("goblins' camps keep goblins, an archer and a shaman round a lean-to, with 
   const camp = goblinCampSites(room.terrain)[0]
   const keeper = room.world.entityAt(camp.x, camp.y)!
   assert.equal(keeper.kind, 'goblin-camp')
-  for (const spot of campRockSpots(room.seed, camp.x, camp.y, CAMPS['goblin-camp'].rocks.count)) assert.equal(room.world.entityAt(spot.x, spot.y)?.kind, 'tin-rock')
+  for (const spot of campRockSpots(room.seed, camp.x, camp.y, CAMPS['goblin-camp'].rocks.count)) assert.equal(room.world.entityAt(spot.x, spot.y)?.kind, CAMPS['goblin-camp'].rocks.kind)
   client.player.position = center(camp.x + 20, camp.y)
   client.player.health = 100_000
   run(room, [client], 2 * TPS)
@@ -202,16 +207,22 @@ test('dust elementals keep the tombs with the mummies, and loose twisters that b
   const elementals = kinds.filter((kind) => kind === 'dust-elemental').length
   assert.ok(elementals >= keepers('tomb', 'dust-elemental').min && elementals <= keepers('tomb', 'dust-elemental').max, `${elementals} dust elementals`)
   assert.ok(kinds.filter((kind) => kind === 'mummy').length >= keepers('tomb', 'mummy').min)
-  // A twister: on through the player (hurting them once), and on past for a second.
+  // A twister: on through the player (hurting them once), to `past` beyond them, where it sits spinning for `linger`.
   const twister = monsterDef('dust-elemental').attack
   assert.ok(twister.kind === 'twister')
   const { room: arena_, client: visitor } = arena('TWISTER')
-  const at = visitor.player.position
+  const at = { ...visitor.player.position }
   const before = visitor.player.health
-  arena_.combat.twister(twister.item, at.x - 4 * SUB, at.y, 0, twister.speed, twister.damage, Math.ceil((4 * SUB) / twister.speed) + twister.linger, twister.width)
-  run(arena_, [visitor], Math.ceil((4 * SUB) / twister.speed) + 2)
+  const stop = { x: at.x + twister.past, y: at.y }
+  arena_.combat.twister(twister.item, at.x - 4 * SUB, at.y, stop.x, stop.y, twister.speed, twister.damage, twister.linger, twister.width)
+  const flight = Math.ceil((4 * SUB + twister.past) / twister.speed)
+  run(arena_, [visitor], flight + 2)
   assert.equal(before - visitor.player.health, Math.max(1, twister.damage), 'hurt once, as it went through')
-  assert.ok(arena_.combat.inChunks(visitor.player.chunks, arena_.tick).some(([, item, , , stopped]) => item === twister.item && stopped === 0), 'still blowing, past them')
+  const sitting = arena_.combat.inChunks(visitor.player.chunks, arena_.tick).find(([, item, , , stopped]) => item === twister.item && stopped === 0)
+  assert.ok(sitting, 'still spinning, past them')
+  assert.deepEqual([sitting[2], sitting[3]], [Math.round(stop.x), Math.round(stop.y)], 'where it stopped, past where it was aimed')
+  run(arena_, [visitor], Math.round(twister.linger / 2))
+  assert.ok(arena_.combat.inChunks(visitor.player.chunks, arena_.tick).some(([, item, x, , stopped]) => item === twister.item && stopped === 0 && x === Math.round(stop.x)), 'sitting there')
   run(arena_, [visitor], twister.linger)
   assert.equal(before - visitor.player.health, Math.max(1, twister.damage), 'and only once')
   assert.ok(!arena_.combat.inChunks(visitor.player.chunks, arena_.tick).some(([, item, , , stopped]) => item === twister.item && stopped === 0), 'then gone')
@@ -352,7 +363,10 @@ test('armour sets: leather armour, boots and a wolf helmet hit 3 harder with eve
   assert.equal(setBonus(worn('wolf-helmet', 'leather-armor', 'leather-boots')).attack, 3)
   assert.equal(setBonus(worn('wolf-helmet', 'leather-armor')).attack, 0, 'only the whole set')
   const bone = worn('bone-helmet', 'bone-chestplate', 'bone-greaves')
-  assert.deepEqual(setBonus(bone), { attack: 0, health: 25, healOnHit: 2 })
+  assert.deepEqual(setBonus(bone), { attack: 0, health: 25, healOnHit: 2, armor: 0 })
+  const bronze = worn('bronze-helmet', 'bronze-plate-armor', 'bronze-boots')
+  assert.ok(setBonus(bronze).armor > 0, 'the bronze set gives armour')
+  assert.equal(setBonus(worn('bronze-helmet', 'bronze-plate-armor')).armor, 0, 'only the whole set')
   assert.equal(playerMaxHealth(bone, false), PLAYER_MAX_HEALTH + 25)
   for (const piece of ['bone-helmet', 'bone-chestplate', 'bone-greaves']) {
     const ritual = ALTAR_RECIPES.find((recipe) => recipe.output === itemId(piece))!
@@ -398,10 +412,10 @@ test('a truesight flesh gives 25 more health for good, but eaten it still leaves
   run(room, [client], 3)
   assert.equal(client.player.health, 1)
   assert.equal(playerMaxHealth(client.player.inventory, client.player.truesight), PLAYER_MAX_HEALTH + 25)
+  // Cooked meat heals over a while, up to the new most.
   client.player.health = PLAYER_MAX_HEALTH + 10
-  run(room, [client], EAT_COOLDOWN_TICKS)
   client.command({ k: 'eat', slot: 1 })
-  run(room, [client], 3)
+  run(room, [client], 20 * TPS)
   assert.equal(client.player.health, PLAYER_MAX_HEALTH + 25, 'healed up to the new most')
 })
 

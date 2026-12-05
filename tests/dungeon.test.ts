@@ -13,9 +13,11 @@ import {
   biomeAt,
   campSites,
   DUNGEON_LAYOUT,
+  DUNGEON_LAYOUTS,
   DUNGEON_TRAPS,
   dungeonBlocks,
   dungeonEntrance,
+  dungeonSlotsOf,
   dungeonSlotAt,
   dungeonTile,
   FactoryWorld,
@@ -77,7 +79,7 @@ test('monsters are not animals: none is in animals.json, and they have no breedi
     for (const field of ['life', 'stats', 'herd', 'foods', 'grazes', 'temper', 'population']) assert.equal(def[field], undefined, `${kind} has no ${field}`)
     assert.ok(!ANIMALS.some((animal) => animal.kind === kind), `${kind} is not an animal`)
   }
-  assert.deepEqual(MONSTERS.map((def) => def.kind).sort(), ['bee', 'dust-elemental', 'frost-lich', 'frost-wisp', 'goblin', 'goblin-archer', 'goblin-shaman', 'mummy', 'queen-bee', 'skeleton', 'skeleton-archer'])
+  assert.deepEqual(MONSTERS.map((def) => def.kind).sort(), ['bee', 'dust-elemental', 'frost-lich', 'frost-wisp', 'goblin', 'goblin-archer', 'goblin-shaman', 'golem', 'mummy', 'queen-bee', 'skeleton', 'skeleton-archer'])
 })
 
 test('close in, a skeleton winds up a swing (the pages are told which way), is not knocked back while it does, swings, and stands a moment before going again', () => {
@@ -308,13 +310,14 @@ test('skeleton camps keep four or five, one or two of them archers; they patrol 
   assert.equal(guards().length, first.length, 'back after a while')
 })
 
-test("the dungeon's rooms: no guard is near enough to notice a player in another room, and the way from the stairs to the door goes through every room", () => {
-  const posts = [
-    ...DUNGEON_LAYOUT.guards.map((at) => ({ at, aggro: monsterDef('skeleton').aggroRadius / SUB })),
-    ...DUNGEON_LAYOUT.archers.map((at) => ({ at, aggro: monsterDef('skeleton-archer').aggroRadius / SUB })),
-  ]
+test("each dungeon's rooms (the crypt's and the pyramid's): no guard is near enough to notice a player in another room, and the way from the stairs to the door goes through every room", () => {
+  for (const layout of Object.values(DUNGEON_LAYOUTS)) checkRooms(layout, dungeonSlotsOf(layout.kind)[0])
+})
+
+function checkRooms(layout: (typeof DUNGEON_LAYOUTS)[keyof typeof DUNGEON_LAYOUTS], slot: number): void {
+  const posts = layout.posts.map((at) => ({ at, aggro: monsterDef(at.monster).aggroRadius / SUB }))
   const floor = (x: number, y: number): boolean => {
-    const tile = dungeonTile(0, { x, y })
+    const tile = dungeonTile(slot, { x, y })
     return !dungeonBlocks(tile.x, tile.y)
   }
   // Guards near together (closer than ROOM_SPAN) are in one room.
@@ -327,7 +330,7 @@ test("the dungeon's rooms: no guard is near enough to notice a player in another
     }
   }
   const rooms = new Set(posts.map((_, i) => find(i)))
-  assert.equal(rooms.size, 3, 'three rooms of guards')
+  assert.equal(rooms.size, 3, `three rooms of guards in the ${layout.kind}`)
   for (let i = 0; i < posts.length; i++) {
     for (let j = i + 1; j < posts.length; j++) {
       if (find(i) === find(j)) continue
@@ -336,7 +339,7 @@ test("the dungeon's rooms: no guard is near enough to notice a player in another
     }
   }
   // The shortest way from the stairs to the door passes within notice of every room's guards.
-  const { start, door } = DUNGEON_LAYOUT
+  const { start, door } = layout
   const came = new Map<string, string>([[`${start.x},${start.y}`, '']])
   const queue = [start]
   while (queue.length > 0) {
@@ -358,9 +361,9 @@ test("the dungeon's rooms: no guard is near enough to notice a player in another
   assert.ok(way.length > 1 && came.has(`${door.x},${door.y}`), 'the door can be reached')
   for (const id of rooms) {
     const guards = posts.filter((_, i) => find(i) === id)
-    assert.ok(way.some((tile) => guards.some((guard) => Math.hypot(tile.x - guard.at.x, tile.y - guard.at.y) <= guard.aggro)), 'the way goes through the room')
+    assert.ok(way.some((tile) => guards.some((guard) => Math.hypot(tile.x - guard.at.x, tile.y - guard.at.y) <= guard.aggro)), `the way goes through the room, in the ${layout.kind}`)
   }
-})
+}
 
 test('the dungeon: deep in the snow, a copy each, its guards in their rooms, and the stairs back out; a copy nobody is in is cleared away', () => {
   const { room, client, slot } = inDungeon('CRYPT')
@@ -370,8 +373,9 @@ test('the dungeon: deep in the snow, a copy each, its guards in their rooms, and
   assert.deepEqual(client.player.position, center(start.x, start.y))
   run(room, [client], 2)
   const monsters = room.monsters!.list().filter((monster) => monster.dungeon === slot)
-  assert.equal(monsters.filter((monster) => monster.def.kind === 'skeleton').length, DUNGEON_LAYOUT.guards.length)
-  assert.equal(monsters.filter((monster) => monster.def.kind === 'skeleton-archer').length, DUNGEON_LAYOUT.archers.length)
+  for (const kind of ['skeleton', 'skeleton-archer']) {
+    assert.equal(monsters.filter((monster) => monster.def.kind === kind).length, DUNGEON_LAYOUT.posts.filter((post) => post.monster === kind).length)
+  }
   assert.ok(monsters.some((monster) => monster.def.kind === 'frost-lich'), 'the frost lich is in its hall')
   // A friend who comes in now joins the same copy.
   const friend = new TestClient(room, 'Friend')
@@ -651,4 +655,34 @@ test('a skeleton does not always open with a charge: sometimes it closes in to s
     room.monsters!.remove(skeleton.id)
   }
   assert.deepEqual([...openings].sort(), ['charge', 'swing'], 'both openings, from the same start')
+})
+
+test('the lich hall has no chest in it', () => {
+  const { room, client, slot } = inDungeon('NOCHEST')
+  run(room, [client], 2)
+  assert.ok(!room.world.ofKind('chest').some((chest) => dungeonSlotAt(chest.x, chest.y) === slot), 'no chest anywhere in the copy')
+})
+
+test('the lich falling while skeletons it called up are still standing opens both ways out: the door back to the stairs, and the stairs at the back of its hall', () => {
+  const { room, client, slot } = inDungeon('LICHFALLS')
+  client.player.health = 1_000_000
+  killAll(room, (monster) => monster.dungeon === slot && !monster.def.boss)
+  run(room, [client], 2)
+  const line = dungeonTile(slot, { x: DUNGEON_LAYOUT.door.x, y: DUNGEON_LAYOUT.line - 1 })
+  client.player.position = center(line.x, line.y)
+  run(room, [client], 2)
+  assert.ok(room.dungeons.fighting(slot))
+  // Long enough for it to call up its archers.
+  run(room, [client], 60 * TPS)
+  assert.ok(room.monsters!.list().some((monster) => monster.dungeon === slot && !monster.def.boss), 'skeletons still standing')
+  const lich = room.monsters!.list().find((monster) => monster.dungeon === slot && monster.def.boss)!
+  room.monsters!.damage(lich.id, 10_000_000, client.player.position, room.tick, {}, client.player.id)
+  run(room, [client], 10)
+  const door = dungeonTile(slot, DUNGEON_LAYOUT.door)
+  const exit = dungeonTile(slot, DUNGEON_LAYOUT.hallExit)
+  assert.equal(room.world.entityAt(door.x, door.y), undefined, 'the door open')
+  assert.equal(room.world.entityAt(exit.x, exit.y), undefined, 'the back stairs unsealed')
+  client.player.position = center(exit.x, exit.y)
+  run(room, [client], 5)
+  assert.ok(!isInDungeons(tileOf(client.player.position).x, tileOf(client.player.position).y), 'back outside')
 })

@@ -24,7 +24,7 @@ const PALETTE = {
   stoneDark: 0x6c6f75,
   soil: 0x4a3220,
   soilDark: 0x3a2616,
-  hay: 0xd8c27a,
+  straw: 0xd8c27a,
   // A feed trough's boards, its pale rim, its dark inside and legs, and the food in it.
   trough: 0xa7773f,
   troughRim: 0xe2b46e,
@@ -167,6 +167,8 @@ const cone = (sides = 5): THREE.BufferGeometry => geometry(`cone${sides}`, () =>
 const blob = (): THREE.BufferGeometry => geometry('blob', () => new THREE.IcosahedronGeometry(0.5, 0))
 const lump = (): THREE.BufferGeometry => geometry('lump', () => new THREE.DodecahedronGeometry(0.5, 0))
 const ball = (): THREE.BufferGeometry => geometry('ball', () => new THREE.SphereGeometry(0.5, 8, 6))
+const capsule = (): THREE.BufferGeometry => geometry('capsule', () => new THREE.CapsuleGeometry(0.5, 0.5, 4, 10).scale(1, 0.667, 1))
+const roundBall = (): THREE.BufferGeometry => geometry('roundBall', () => new THREE.SphereGeometry(0.5, 16, 12))
 
 // A number from 0 to 1 for a tile and a salt, so each tree and rock is a little different, and the same every time.
 const vary = (x: number, y: number, salt: number): number => (hashInts(x, y, salt) % 1000) / 1000
@@ -188,15 +190,21 @@ function pivot(at: [number, number, number], ...children: THREE.Object3D[]): THR
 
 // ---- what grows
 
+// A tree: a trunk, a little leaning, under three blobs of leaves, dark to light, each tree a little different. Drawn
+// TREE_SIZE times as big as it was made (its canopy well over its tile's edges; only its trunk stands in the way).
+const TREE_SIZE = 1.4
 export function tree(x: number, y: number): THREE.Group {
   const lean = (vary(x, y, 1) - 0.5) * 0.15
   const tall = 0.9 + vary(x, y, 2) * 0.35
-  return group(
+  const made = group(
     part(cylinder(6), PALETTE.bark, [0, 0.5 * tall, 0], [0.24, tall, 0.24], [lean, 0, lean / 2]),
     part(blob(), PALETTE.leafDark, [0, 1.15 * tall, 0], [1.35, 1, 1.35], [0, vary(x, y, 3) * 3, 0]),
     part(blob(), PALETTE.leaf, [0.12, 1.5 * tall, -0.08], [1.05, 0.85, 1.05], [0, vary(x, y, 4) * 3, 0]),
     part(blob(), PALETTE.leafLight, [-0.1, 1.8 * tall, 0.1], [0.65, 0.6, 0.65]),
   )
+  // (Scaled inside, not the whole: the view sets a building's own scale as it is taken away.)
+  made.scale.setScalar(TREE_SIZE)
+  return group(made)
 }
 
 // ---- foliage cards
@@ -463,12 +471,52 @@ export function sprout(look: number): THREE.Group {
 // made once and shared, turned a different way on each plot so a field does not repeat.
 export const CROP_GROWTH_STAGES = 6
 // A crop in its plot at a growth stage, standing in tidy rows along the plot's three furrows.
-export function crop(stage: number): THREE.Group {
-  const mesh = new THREE.Mesh(cropGeometry(Math.max(0, Math.min(CROP_GROWTH_STAGES - 1, stage))), cropMaterial)
+export function crop(stage: number, kind = 'wheat'): THREE.Group {
+  const at = Math.max(0, Math.min(CROP_GROWTH_STAGES - 1, stage))
+  if (kind === 'sunflower') return sunflowerCrop(at)
+  if (kind === 'frostgrass') return group(...frostgrassCrop(at))
+  const mesh = new THREE.Mesh(cropGeometry(at), cropMaterial)
   mesh.castShadow = true
   mesh.receiveShadow = true
   return group(mesh)
 }
+
+// A sunflower sown in farmland, at one of the CROP_GROWTH_STAGES: one plant in the middle of the plot, a seedling of two
+// leaves, then a short stem with a few leaves, then a tall stem with a green bud, and grown, a sunflower in full flower.
+function sunflowerCrop(stage: number): THREE.Group {
+  const made = stage >= CROP_GROWTH_STAGES - 1 ? sunflower(0, 0) : seedling(Math.min(2, Math.floor(stage / 2)))
+  if (stage < CROP_GROWTH_STAGES - 1) made.scale.setScalar(0.8 + 0.1 * (stage % 2))
+  made.position.y = 0.08
+  return group(made)
+}
+
+// Frostgrass sown in farmland, at one of the CROP_GROWTH_STAGES: three rows of tufts along the plot's furrows, pale
+// blue-white blades fanning out from each foot, taller and fuller each stage, frost white at their tips once grown.
+function frostgrassCrop(stage: number): THREE.Mesh[] {
+  return merged(`frostgrass-crop${stage}`, () => {
+    const pieces: Piece[] = []
+    const perRow = [3, 4, 4, 5, 5, 5][stage]
+    const blades = [2, 3, 4, 4, 5, 6][stage]
+    const tall = [0.08, 0.14, 0.2, 0.26, 0.31, 0.36][stage]
+    const grown = stage >= CROP_GROWTH_STAGES - 1
+    PLOT_RIDGES.forEach((z, row) => {
+      for (let i = 0; i < perRow; i++) {
+        const x = -0.34 + ((i + 0.5) / perRow) * 0.68 + (row % 2 ? 0.03 : -0.03)
+        for (let b = 0; b < blades; b++) {
+          const spread = blades > 1 ? b / (blades - 1) - 0.5 : 0
+          const high = tall * (0.75 + 0.25 * shade(row * 31 + i * 7 + b, 77))
+          const lean = spread * 0.9
+          const turn = (b * 2.3 + i) % Math.PI
+          const blade = FROSTGRASS.blades[(b + i + row) % FROSTGRASS.blades.length]
+          pieces.push({ shape: cone(3), color: blade, at: [x + Math.sin(lean) * high * 0.25 * Math.cos(turn), 0.11 + high / 2, z + Math.sin(lean) * high * 0.25 * Math.sin(turn)], scale: [0.03, high, 0.02], turn: [Math.sin(turn) * lean, turn, Math.cos(turn) * lean] })
+          if (grown && b % 2 === 0) pieces.push({ shape: cone(3), color: FROSTGRASS.frost, at: [x + Math.sin(lean) * high * 0.48 * Math.cos(turn), 0.11 + high * 0.92, z + Math.sin(lean) * high * 0.48 * Math.sin(turn)], scale: [0.018, high * 0.22, 0.014], turn: [Math.sin(turn) * lean, turn, Math.cos(turn) * lean] })
+        }
+      }
+    })
+    return pieces
+  })
+}
+const FROSTGRASS = { blades: [0xc9e4f0, 0xa9d0e4, 0xe2f2f8, 0x8fbcd4], frost: 0xffffff, snow: 0xeef4f8, stem: 0x5d7f92 }
 
 const cropMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9, metalness: 0 })
 const cropGeometries = new Map<number, THREE.BufferGeometry>()
@@ -666,24 +714,51 @@ export function woodWall(mask: number, x = 0, y = 0): THREE.Group {
   return made
 }
 
-// A wooden door, after its icon (icons/buildings/wood-door.png): a short stretch of board wall at each side of its tile
-// (meeting the walls beside it) and a door of upright planks between, braced across its back, with an iron ring for a
-// handle, hung across x (`across`) or z, and swung open like a gate's leaf.
-// The doorway is DOOR_WIDTH wide (its door too), between slim jambs, with a short stretch of wall either side.
+// A wooden door, after its icon (icons/buildings/building/wood-door.png): a door of upright planks, braced across its
+// back, with an iron ring for a handle, hung across x (`across`) or z and swung open like a gate's leaf, in a doorway
+// with a short stretch of wall at each side of its tile, meeting the walls beside it. Each stretch is of the wall on
+// that side (`frame`: the kind of wall on its west or north side, then on its east or south): beside a stone or a brick
+// wall, a stretch of that wall (its cap and parapet too) ending at the doorway in a jamb of through-stones or bricks;
+// else boards, with a wooden jamb post. Nothing runs across over the doorway: it is open to the sky.
+// The doorway is DOOR_WIDTH wide (its door too), with a short stretch of wall either side.
 const DOOR_WIDTH = 0.78
-export function woodDoor(across: boolean, open: boolean): THREE.Group {
+export function woodDoor(across: boolean, open: boolean, frame: readonly string[] = [], x = 0, y = 0): THREE.Group {
   const half = DOOR_WIDTH / 2
-  const made = group(...boardWall(-0.5, -half, !across, [-1, 1]), ...boardWall(half, 0.5, !across, [-1, 1]))
-  // A jamb post at the inside end of each, framing the doorway, and a lintel over it.
-  for (const end of [-half, half]) made.add(part(box(), PALETTE.troughDark, across ? [end, (WALL_HEIGHT + 0.03) / 2, 0] : [0, (WALL_HEIGHT + 0.03) / 2, end], across ? [0.06, WALL_HEIGHT + 0.03, WALL_THICK + 0.02] : [WALL_THICK + 0.02, WALL_HEIGHT + 0.03, 0.06]))
-  made.add(part(box(), PALETTE.troughDark, [0, WALL_HEIGHT - 0.02, 0], across ? [DOOR_WIDTH + 0.06, 0.08, 0.16] : [0.16, 0.08, DOOR_WIDTH + 0.06]))
+  const made = group()
+  const alongZ = !across
+  const wall = WALL_THICK / 2
+  const tile = { x, y }
+  const looks = [masonryLook(frame[0]), masonryLook(frame[1])]
+  for (const [i, side] of [[0, -1], [1, 1]] as const) {
+    const look = looks[i]
+    const [from, to] = side < 0 ? [-0.5, -half] : [half, 0.5]
+    if (!look) {
+      made.add(...boardWall(from, to, alongZ, [-1, 1]))
+      // A jamb post at its inside end, framing the doorway.
+      const post = side * half
+      made.add(part(box(), PALETTE.troughDark, across ? [post, (WALL_HEIGHT + 0.03) / 2, 0] : [0, (WALL_HEIGHT + 0.03) / 2, post], across ? [0.06, WALL_HEIGHT + 0.03, WALL_THICK + 0.02] : [WALL_THICK + 0.02, WALL_HEIGHT + 0.03, 0.06]))
+      continue
+    }
+    // Its faces stop short of the jamb; its mortar runs on behind the jamb, nearly to the doorway. Its cap's lip out
+    // over both faces, its coping and its parapet on each face, which end at the doorway (and run on at the tile's edge
+    // into the next wall's).
+    const mason = masonry(look, tile, made)
+    const jamb = half + DOOR_JAMB[0]
+    mason.stretch(side < 0 ? from : jamb, side < 0 ? -jamb : to, alongZ, [-1, 1], side < 0 ? [from, -half - 0.004] : [half + 0.004, to])
+    mason.jamb(side * half, side, alongZ)
+    if (alongZ) mason.lip(-wall, wall, from, to, 2 | 8)
+    else mason.lip(from, to, -wall, wall, 1 | 4)
+    const ends = [side > 0, side < 0] as const
+    mason.coping(from, to, alongZ, ends)
+    for (const face of [-1, 1]) mason.parapet(from, to, alongZ, face, ends)
+  }
   // The door, hung from its hinge side: planks side by side, light and dark, a brace from batten to batten and a handle.
   const door = new THREE.Group()
   const width = DOOR_WIDTH
   const planks = 5
   for (let i = 0; i < planks; i++) {
-    const x = (width / planks) * (i + 0.5)
-    door.add(part(box(), i % 2 === 0 ? PALETTE.wood : PALETTE.woodLight, [x, 0.44, 0], [width / planks - 0.008, 0.86, 0.07]))
+    const at = (width / planks) * (i + 0.5)
+    door.add(part(box(), i % 2 === 0 ? PALETTE.wood : PALETTE.woodLight, [at, 0.44, 0], [width / planks - 0.008, 0.86, 0.07]))
   }
   for (const height of [0.2, 0.68]) door.add(part(box(), PALETTE.barkDark, [width / 2, height, -0.045], [width - 0.04, 0.07, 0.025]))
   const across2 = width - 0.12
@@ -693,6 +768,334 @@ export function woodDoor(across: boolean, open: boolean): THREE.Group {
   door.rotation.y = (across ? 0 : -Math.PI / 2) + (open ? -Math.PI / 2 : 0)
   made.add(door)
   return made
+}
+// How far along a doorway's jamb in a stone or brick wall comes, short and long in turn, course by course.
+const DOOR_JAMB = [0.05, 0.1] as const
+
+// A stone or a brick wall: as thick and as tall as a wooden wall (what stands in the way is the same: `wallBoxes`),
+// joining the walls and doors beside it as one does (`mask`), and made up as one is, a block in the middle of its tile
+// and a stretch out to each side it joins; but solid: stones or bricks laid in courses in mortar on each face, every
+// other course set half a block along, quoins (corner stones, long and short in turn) up each outside corner, a cap
+// along the top, and (a stone wall) a parapet round the top at its faces. The blocks lie as if over the whole world (as
+// the floors' do), so walls side by side run on unbroken, and each is a little different (its colour, how far it sits
+// back into the mortar). The cap is in two: a darker lip, overhanging the faces, that runs on unbroken from tile to
+// tile; and on it the coping, blocks laid along the wall in rows across it, as on the world too (so they run on from
+// tile to tile with no seam), the joints between them showing the lip. Where walls meet, the coping of the one running
+// through (along x, unless it runs only along z) goes on over the meeting, and the other's stops against it. The
+// parapet follows the faces round the top, on over each corner and stopping at the tile's edge where the wall runs on
+// into the next.
+type Masonry = {
+  // How many courses there are under the cap, how long a block is on average and how far its joints wander (a share
+  // of that), and the mortar between blocks.
+  courses: number
+  length: number
+  jitter: number
+  gap: number
+  mortar: number
+  // How far a block may sit back into the mortar, and its colour, by its place.
+  sunk: number
+  shade: (block: number, course: number, line: number) => number
+  // The quoins up an outside corner: how far along each face they come, short and long in turn.
+  quoin: readonly [number, number]
+  // The cap: how thick (lip and coping together), how far its lip overhangs the faces and its colour; and its coping's
+  // blocks: how many rows of them across the wall, how long one is on average, how far their joints wander (a share of
+  // that), the joint between two, and their colours.
+  cap: { thick: number; over: number; lip: number; rows: number; length: number; jitter: number; gap: number; shades: readonly number[] }
+  // Battlements on the coping at each face, if it has them (a stone wall): how thick they are; a low wall all the way
+  // round (`base` high: a stone under each merlon, in mortar), and on it merlons (`every` apart, as if over the world
+  // from the middle of each tile, `long` long), going up to `height` over the coping, with crenels between; all of the
+  // stone `color`.
+  parapet?: { thick: number; base: number; height: number; every: number; long: number; color: number }
+}
+// A wall's tile: where its blocks lie in the world comes from it.
+type WallTile = { x: number; y: number }
+// What a stone or brick wall is built with, in a tile, added to `made` (see masonryWall, and woodDoor's sides):
+// - `stretch`: a stretch from `from` to `to` along x (or, `alongZ`, z), its blocks on the faces `faces` (-1 or 1: which
+//   side across it), and its mortar (from `core[0]` to `core[1]`, or none);
+// - `lip`: the cap's lip over x0 to x1 and z0 to z1, out over the sides `sides` (as a fence's mask: north 1, east 2,
+//   south 4, west 8);
+// - `coping`: the cap's coping along a run from `from` to `to` along x (or z), from -`edge` to `edge` across it (a
+//   little out over the faces); `ends` says which of the run's two ends is an end of the coping (not a tile's edge,
+//   where the next tile's coping runs on), so no joint comes so near one that it leaves a sliver of a block;
+// - `parapet`: the battlements (if it has them) along a run from `from` to `to` along x (or z), on its face on the side
+//   `side` (-1 or 1), `ends` as the coping's;
+// - `quoins`: the quoins up the outside corner on the sides `sx` and `sz` (-1 or 1);
+// - `jamb`: a doorway's jamb at `at` along x (or z), through the wall, going back from the doorway `toward` -1 or 1.
+type Mason = {
+  top: number
+  edge: number
+  stretch: (from: number, to: number, alongZ: boolean, faces: readonly number[], core?: readonly [number, number] | false) => void
+  lip: (x0: number, x1: number, z0: number, z1: number, sides: number) => void
+  coping: (from: number, to: number, alongZ: boolean, ends: readonly [boolean, boolean]) => void
+  parapet: (from: number, to: number, alongZ: boolean, side: number, ends: readonly [boolean, boolean]) => void
+  quoins: (sx: number, sz: number) => void
+  jamb: (at: number, toward: number, alongZ: boolean) => void
+}
+function masonry(look: Masonry, tile: WallTile, made: THREE.Group): Mason {
+  const half = WALL_THICK / 2
+  const top = WALL_HEIGHT - look.cap.thick
+  // The top of the cap's lip, and how far out across the wall its coping comes.
+  const lipTop = top + look.cap.thick * 0.45
+  const edge = half + look.cap.over * 0.3
+  const course = top / look.courses
+  const near = (a: number, b: number): boolean => Math.abs(a - b) < 1e-6
+  const place = (alongZ: boolean) => (along: number, up: number, across: number): [number, number, number] => (alongZ ? [across, up, along] : [along, up, across])
+  // Where a run along x (or z) starts in the world (its tile's middle), and the line it is on (its tile's z, or x).
+  const startOf = (alongZ: boolean): number => (alongZ ? tile.y : tile.x) + 0.5
+  const lineOf = (alongZ: boolean): number => (alongZ ? tile.x : tile.y)
+  // How high a course's blocks go, bottom to top, the mortar between them.
+  const span = (c: number): readonly [number, number] => [c === 0 ? 0 : c * course + look.gap / 2, (c + 1) * course - look.gap / 2]
+  // Where the joints between blocks are along a run, in the world: every `length`, every other course half a block
+  // along, each wandering by `jitter` of a block; `seed` tells one row of them from another.
+  const joints = (offset: number, seed: number) => (k: number): number => k * look.length + offset + (vary(k, seed, 17) - 0.5) * look.jitter * look.length
+  // The blocks between joints from `from` to `to` (world), each [start, end, which], with half a gap off each end that
+  // is a joint (not where the stretch merely stops).
+  const blocks = (joint: (k: number) => number, from: number, to: number): Array<[number, number, number]> => {
+    const found: Array<[number, number, number]> = []
+    let k = Math.floor(from / look.length) - 2
+    while (joint(k + 1) <= from + 1e-6) k++
+    let at = from
+    for (;;) {
+      const next = Math.min(joint(k + 1), to)
+      const a = near(at, joint(k)) ? at + look.gap / 2 : at
+      const b = near(next, joint(k + 1)) ? next - look.gap / 2 : next
+      if (b > a) found.push([a, b, k])
+      if (next >= to - 1e-6) break
+      at = next
+      k++
+    }
+    return found
+  }
+  // The same, from `low` to `high` (world), blocks about `length` long with `gap` between, but leaving out any joint so
+  // near an end of what is laid (`ends`: an end of it, not a tile's edge) that it would leave a sliver of a block
+  // (nearer than `least`): the block before it runs on to the end.
+  const laid = (joint: (k: number) => number, low: number, high: number, ends: readonly [boolean, boolean], length: number, gap: number, least = length * 0.4): Array<[number, number, number]> => {
+    const found: Array<[number, number, number]> = []
+    let k = Math.floor((low - joint(0)) / length) - 2
+    while (joint(k + 1) <= low + 1e-6) k++
+    // The block being laid: where it starts, which it is, and whether it starts at a joint.
+    let begin = low
+    let which = k
+    let jointed = near(low, joint(k))
+    const lay = (end: number, joined: boolean): void => {
+      const a = begin + (jointed ? gap / 2 : 0)
+      const b = end - (joined ? gap / 2 : 0)
+      if (b > a) found.push([a, b, which])
+    }
+    for (k++; ; k++) {
+      const next = joint(k)
+      if (next >= high - 1e-6) {
+        lay(high, near(next, high))
+        break
+      }
+      if ((ends[0] && next - low < least) || (ends[1] && high - next < least)) continue
+      lay(next, true)
+      begin = next
+      which = k
+      jointed = true
+    }
+    return found
+  }
+  // Where a row of the coping is across the wall.
+  const wide = (2 * edge) / look.cap.rows
+  const rowSpan = (row: number): readonly [number, number] => [
+    -edge + row * wide + (row > 0 ? look.cap.gap / 2 : 0),
+    -edge + (row + 1) * wide - (row < look.cap.rows - 1 ? look.cap.gap / 2 : 0),
+  ]
+  const corner = 4001 + tile.x * 17 + tile.y * 29
+  const stretch = (from: number, to: number, alongZ: boolean, faces: readonly number[], core: readonly [number, number] | false = [from, to]): void => {
+    const at = place(alongZ)
+    if (core) made.add(part(box(), look.mortar, at((core[0] + core[1]) / 2, top / 2, 0), at(core[1] - core[0], top, WALL_THICK - 0.06)))
+    const start = startOf(alongZ)
+    const line = lineOf(alongZ)
+    for (const face of faces) {
+      for (let c = 0; c < look.courses; c++) {
+        const seed = c * 7 + (face > 0 ? 3 : 0) + line * 131
+        const [low, high] = span(c)
+        for (const [a, b, k] of blocks(joints((c % 2) * 0.5 * look.length, seed), start + from, start + to)) {
+          const outer = half - vary(k, seed, 23) * look.sunk
+          const inner = half - 0.07
+          made.add(part(box(), look.shade(k, c, seed), at((a + b) / 2 - start, (low + high) / 2, face * ((outer + inner) / 2)), at(b - a, high - low, outer - inner)))
+        }
+      }
+    }
+  }
+  const lip = (x0: number, x1: number, z0: number, z1: number, sides: number): void => {
+    const by = look.cap.over
+    const a = x0 - (sides & 8 ? by : 0)
+    const b = x1 + (sides & 2 ? by : 0)
+    const c = z0 - (sides & 1 ? by : 0)
+    const d = z1 + (sides & 4 ? by : 0)
+    made.add(part(box(), look.cap.lip, [(a + b) / 2, (top + lipTop) / 2, (c + d) / 2], [b - a, lipTop - top, d - c]))
+  }
+  const coping = (from: number, to: number, alongZ: boolean, ends: readonly [boolean, boolean]): void => {
+    const { cap } = look
+    const at = place(alongZ)
+    const start = startOf(alongZ)
+    const line = lineOf(alongZ)
+    for (let r = 0; r < cap.rows; r++) {
+      const seed = r * 7 + line * 131 + 977
+      const [c0, c1] = rowSpan(r)
+      // Every other row half a block along, as the courses on the faces are.
+      const joint = (k: number): number => k * cap.length + (r % 2) * 0.5 * cap.length + (vary(k, seed, 19) - 0.5) * cap.jitter * cap.length
+      for (const [a, b, which] of laid(joint, start + from, start + to, ends, cap.length, cap.gap)) {
+        made.add(part(box(), cap.shades[hashInts(which, r, seed, 53) % cap.shades.length], at((a + b) / 2 - start, (lipTop + WALL_HEIGHT) / 2, (c0 + c1) / 2), at(b - a, WALL_HEIGHT - lipTop, c1 - c0)))
+      }
+    }
+  }
+  const parapet = (from: number, to: number, alongZ: boolean, side: number, ends: readonly [boolean, boolean]): void => {
+    if (!look.parapet) return
+    const { thick, base, height, every, long, color } = look.parapet
+    const at = place(alongZ)
+    const start = startOf(alongZ)
+    // Out at the face's edge of the coping, and in by its thickness.
+    const across = side * (edge - thick / 2)
+    const [low, high] = [start + from, start + to]
+    // A low course of stones all the way round, and on it the merlons, one centred every `every` from the middle of each
+    // tile (so on the same places in the world in every tile), with the crenels between; staggered as stones are laid,
+    // a joint of the course under the middle of each merlon, so each merlon sits across two of its stones. Mortar behind
+    // the joints, its top a little below the stones' (level with them, the two would fight to be seen), stopping just
+    // short of an end. Each stone cut off where the parapet ends (with no joint there: the next tile's goes on); at a
+    // corner, the piece of a merlon along the other face makes it whole, so it is kept however short (only a mere sliver
+    // is left out). All of the one stone, so a merlon's pieces at a corner read as one.
+    const sunk = base - 0.012
+    const inset = (end: boolean): number => (end ? 0.004 : 0)
+    made.add(part(box(), look.mortar, at((from + inset(ends[0]) + to - inset(ends[1])) / 2, WALL_HEIGHT + sunk / 2, across), at(to - from - inset(ends[0]) - inset(ends[1]), sunk, thick - 0.02)))
+    for (const [a, b] of laid((k) => 0.5 + k * every, low, high, ends, every, look.gap, 0.03)) {
+      made.add(part(box(), color, at((a + b) / 2 - start, WALL_HEIGHT + base / 2, across), at(b - a, base, thick)))
+    }
+    for (let m = Math.floor((low - 0.5) / every) - 1; 0.5 + m * every - long / 2 < high; m++) {
+      const middle = 0.5 + m * every
+      const begin = Math.max(low, middle - long / 2)
+      const end = Math.min(high, middle + long / 2)
+      if (end - begin < 0.02) continue
+      made.add(part(box(), color, at((begin + end) / 2 - start, WALL_HEIGHT + (base + height) / 2, across), at(end - begin, height - base, thick)))
+    }
+  }
+  const quoins = (sx: number, sz: number): void => {
+    // A little proud of the faces: long along the face across x and short along the other in one course, the other
+    // way round in the next.
+    const out = half + 0.006
+    for (let c = 0; c < look.courses; c++) {
+      const [alongX, alongZ] = c % 2 === 0 ? [look.quoin[1], look.quoin[0]] : [look.quoin[0], look.quoin[1]]
+      const [low, high] = span(c)
+      made.add(part(box(), look.shade(c, sx * 3 + sz, corner), [sx * (out - alongX / 2), (low + high) / 2, sz * (out - alongZ / 2)], [alongX, high - low, alongZ]))
+    }
+  }
+  const jamb = (at: number, toward: number, alongZ: boolean): void => {
+    // Each course a block right through the wall, a little proud of both faces, short and long in turn.
+    for (let c = 0; c < look.courses; c++) {
+      const length = DOOR_JAMB[c % 2 === 0 ? 1 : 0]
+      const [low, high] = span(c)
+      const middle = at + (toward * length) / 2
+      const size: [number, number, number] = alongZ ? [WALL_THICK + 0.012, high - low, length] : [length, high - low, WALL_THICK + 0.012]
+      made.add(part(box(), look.shade(c, toward, corner + 7), alongZ ? [0, (low + high) / 2, middle] : [middle, (low + high) / 2, 0], size))
+    }
+  }
+  return { top, edge, stretch, lip, coping, parapet, quoins, jamb }
+}
+function masonryWall(mask: number, tile: WallTile, look: Masonry): THREE.Group {
+  const made = group()
+  const mason = masonry(look, tile, made)
+  const half = WALL_THICK / 2
+  const [north, east, south, west] = [mask & 1, mask & 2, mask & 4, mask & 8].map((side) => side !== 0)
+  // The outside corners of the middle (where a face of it across x meets one across z): [x side, z side].
+  const corners = ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).filter(([sx, sz]) => !(sz < 0 ? north : south) && !(sx < 0 ? west : east))
+  const corner = (sx: number, sz: number): boolean => corners.some(([cx, cz]) => cx === sx && cz === sz)
+  const short = look.quoin[0]
+  // The middle: its faces where it does not run on (stopping short of a corner, where the quoins are), and its mortar.
+  for (const sz of [-1, 1]) {
+    if (!(sz < 0 ? north : south)) mason.stretch(corner(-1, sz) ? -half + short : -half, corner(1, sz) ? half - short : half, false, [sz], false)
+  }
+  for (const sx of [-1, 1]) {
+    if (!(sx < 0 ? west : east)) mason.stretch(corner(sx, -1) ? -half + short : -half, corner(sx, 1) ? half - short : half, true, [sx], false)
+  }
+  made.add(part(box(), look.mortar, [0, mason.top / 2, 0], [WALL_THICK - 0.06, mason.top, WALL_THICK - 0.06]))
+  // Out to each side it joins, to the tile's edge.
+  if (north) mason.stretch(-0.5, -half, true, [-1, 1])
+  if (east) mason.stretch(half, 0.5, false, [-1, 1])
+  if (south) mason.stretch(half, 0.5, true, [-1, 1])
+  if (west) mason.stretch(-0.5, -half, false, [-1, 1])
+  for (const [sx, sz] of corners) mason.quoins(sx, sz)
+  // The cap's lip: over the middle (out over each side it does not run on to), and over each stretch, out over both
+  // its faces.
+  mason.lip(-half, half, -half, half, 15 & ~mask)
+  if (north) mason.lip(-half, half, -0.5, -half, 2 | 8)
+  if (east) mason.lip(half, 0.5, -half, half, 1 | 4)
+  if (south) mason.lip(-half, half, half, 0.5, 2 | 8)
+  if (west) mason.lip(-0.5, -half, -half, half, 1 | 4)
+  // Its coping: through the middle along x (unless the wall runs only along z), out to the tile's edge where it runs on
+  // and a little past the face where it does not; and along each stretch the other way, stopping a joint short of that.
+  const throughX = east || west || !(north || south)
+  const [low, high] = throughX ? [west, east] : [north, south]
+  mason.coping(low ? -0.5 : -mason.edge, high ? 0.5 : mason.edge, !throughX, [!low, !high])
+  const butt = mason.edge + look.cap.gap
+  if (throughX && north) mason.coping(-0.5, -butt, true, [false, true])
+  if (throughX && south) mason.coping(butt, 0.5, true, [true, false])
+  // Its parapet (if it has one), round the top at its faces: along x on the north (-1) and south (1) faces, on over the
+  // corners (and, where the wall turns, on across the end of the parapet along z there, to its inside); and along z on
+  // the west (-1) and east (1) faces, stopping against those. Each runs on to the tile's edge where the wall does.
+  if (!look.parapet) return made
+  const inner = mason.edge - look.parapet.thick
+  for (const side of [-1, 1]) {
+    if (!(side < 0 ? north : south)) mason.parapet(west ? -0.5 : -mason.edge, east ? 0.5 : mason.edge, false, side, [!west, !east])
+    else {
+      if (west) mason.parapet(-0.5, -inner, false, side, [false, true])
+      if (east) mason.parapet(inner, 0.5, false, side, [true, false])
+    }
+    if (!(side < 0 ? west : east)) mason.parapet(north ? -0.5 : -inner, south ? 0.5 : inner, true, side, [!north, !south])
+    else {
+      if (north) mason.parapet(-0.5, -mason.edge, true, side, [false, true])
+      if (south) mason.parapet(mason.edge, 0.5, true, side, [true, false])
+    }
+  }
+  return made
+}
+
+// A stone wall: grey stones of a size a little less than a third of a tile, in four rough courses (their joints
+// wandering, each stone a different grey and set a little differently), in dark mortar, under a cap of paler grey
+// stones laid two abreast along it, over a darker lip; and battlements of those paler stones along both faces, a low
+// wall of them all the way round with merlons standing up from it (one at the middle of each tile and a third of a tile
+// either side of it, so one stands over every corner).
+const STONE_WALL_SHADES = [0x8d8f94, 0x7f8287, 0x9a9ca0, 0x868a8f, 0x74777c, 0x939599]
+const STONE_WALL: Masonry = {
+  courses: 4,
+  length: 0.3,
+  jitter: 0.4,
+  gap: 0.02,
+  mortar: 0x55534d,
+  sunk: 0.022,
+  shade: (block, course, line) => STONE_WALL_SHADES[hashInts(block, course, line, 41) % STONE_WALL_SHADES.length],
+  quoin: [0.15, 0.27],
+  cap: { thick: 0.08, over: 0.025, lip: 0x6f7277, rows: 2, length: 0.34, jitter: 0.45, gap: 0.016, shades: [0x9a9da2, 0x8f9297, 0xa5a7ab, 0x94979b, 0x9fa1a5, 0x898c91] },
+  parapet: { thick: 0.1, base: 0.07, height: 0.2, every: 1 / 3, long: 0.19, color: 0x9c9fa4 },
+}
+export function stoneWall(mask: number, x = 0, y = 0): THREE.Group {
+  return masonryWall(mask, { x, y }, STONE_WALL)
+}
+
+// A brick wall: fired bricks (the reds of a stack of them, a few scorched darker), a quarter of a tile long, in nine
+// even courses, every other one set half a brick along, in pale mortar, under a cap of bricks laid flat along it, six
+// abreast, over a lip of darker brick; no parapet.
+const BRICK_WALL_SHADES = [0xc14e2f, 0xc6592d, 0xb5462a, 0xac4020, 0xbb5230, 0x9a3a22]
+const BRICK_WALL: Masonry = {
+  courses: 9,
+  length: 0.25,
+  jitter: 0,
+  gap: 0.016,
+  mortar: 0xb9ab98,
+  sunk: 0.01,
+  shade: (block, course, line) => BRICK_WALL_SHADES[hashInts(block, course, line, 47) % BRICK_WALL_SHADES.length],
+  quoin: [0.125, 0.25],
+  cap: { thick: 0.07, over: 0.015, lip: 0x7e2e1c, rows: 6, length: 0.25, jitter: 0, gap: 0.012, shades: BRICK_WALL_SHADES },
+}
+export function brickWall(mask: number, x = 0, y = 0): THREE.Group {
+  return masonryWall(mask, { x, y }, BRICK_WALL)
+}
+
+// The stone or brick wall a kind of wall is built as (none for a wooden one, or anything else).
+function masonryLook(kind: string | undefined): Masonry | undefined {
+  return kind === 'stone-wall' ? STONE_WALL : kind === 'brick-wall' ? BRICK_WALL : undefined
 }
 
 // The floors: boards or stones lying just over the ground (so whatever stands on a floor stands on it), in rows across
@@ -771,7 +1174,7 @@ function deck(x: number, y: number, mask: number, look: Deck): THREE.Group {
   return made
 }
 
-// A wooden floor, after its icon (icons/buildings/floors/wood-floor.png): dark planks a quarter of a tile wide and a
+// A wooden floor, after its icon (icons/buildings/building/wood-floor.png): dark planks a quarter of a tile wide and a
 // tile long, all alike, each row's joints staggered from the next's, each plank a little different in colour, nailed
 // at its ends.
 export function woodFloor(x: number, y: number, mask = 0): THREE.Group {
@@ -788,7 +1191,7 @@ export function woodFloor(x: number, y: number, mask = 0): THREE.Group {
   })
 }
 
-// A stone floor, after its icon (icons/buildings/floors/stone-floor.png): square stones a third of a tile across, all
+// A stone floor, after its icon (icons/buildings/building/stone-floor.png): square stones a third of a tile across, all
 // alike, every other row set half a stone along, in dark mortar.
 export function stoneFloor(x: number, y: number, mask = 0): THREE.Group {
   return deck(x, y, mask, {
@@ -842,14 +1245,15 @@ export function stump(tool?: string): THREE.Group {
   return made
 }
 
-// A tool lying on a flat top (its foot at y = 0): an axe, a pickaxe or a knife on its side, its handle along x from
-// about x = 0 to x = 0.45; a mortar and pestle standing, the pestle leaning in the bowl. Undefined for anything else.
+// A tool lying on a flat top (its foot at y = 0): an axe, a pickaxe, a knife, a hammer or a wrench on its side, its
+// handle along x from about x = 0 to x = 0.45; a mortar and pestle standing, the pestle leaning in the bowl. Undefined
+// for anything else.
 export function restingTool(key: string): THREE.Group | undefined {
   if (key === 'mortar') return mortar()
   const held = heldModel(key)
-  if (!held || !['axe', 'pickaxe', 'knife'].includes(key)) return undefined
+  if (!held || !['axe', 'pickaxe', 'knife', 'hammer', 'wrench', 'bronze-axe', 'bronze-pickaxe'].includes(key)) return undefined
   // Turned about its handle so its head lies flat (an axe's blade already does), then laid down along x.
-  if (key !== 'axe') held.rotation.y = Math.PI / 2
+  if (key !== 'axe' && key !== 'bronze-axe') held.rotation.y = Math.PI / 2
   const laid = group(held)
   laid.rotation.z = Math.PI / 2
   // Up off the top by half its thickness (the head is the thickest part).
@@ -982,6 +1386,463 @@ export function carpentersBench(): THREE.Group {
   return made
 }
 
+// ---- models of many small parts, merged
+// A model of many small parts (the bricks of a kiln, the staves of a tub) is built once and kept as one merged
+// geometry for each colour, so it costs a few draw calls however many parts it has. `make` lists the parts: a shape, a
+// colour, where it goes, and its size and turn (or, with `facing`, which way its +z looks, its +y kept up).
+type Piece = {
+  shape: THREE.BufferGeometry
+  color: number
+  at: [number, number, number]
+  scale?: [number, number, number]
+  turn?: [number, number, number]
+  facing?: THREE.Vector3
+}
+const mergedModels = new Map<string, ReadonlyArray<readonly [number, THREE.BufferGeometry]>>()
+function merged(key: string, make: () => Piece[]): THREE.Mesh[] {
+  let made = mergedModels.get(key)
+  if (!made) {
+    const byColor = new Map<number, THREE.BufferGeometry[]>()
+    const placer = new THREE.Object3D()
+    for (const piece of make()) {
+      placer.position.set(...piece.at)
+      placer.rotation.set(...(piece.turn ?? [0, 0, 0]))
+      if (piece.facing) placer.lookAt(placer.position.clone().add(piece.facing))
+      placer.scale.set(...(piece.scale ?? [1, 1, 1]))
+      placer.updateMatrix()
+      const shape = piece.shape.index ? piece.shape.toNonIndexed() : piece.shape.clone()
+      shape.applyMatrix4(placer.matrix)
+      const list = byColor.get(piece.color) ?? []
+      list.push(shape)
+      byColor.set(piece.color, list)
+    }
+    made = [...byColor].map(([color, list]) => [color, mergeGeometries(list) ?? new THREE.BufferGeometry()] as const)
+    mergedModels.set(key, made)
+  }
+  return made.map(([color, shape]) => {
+    const mesh = new THREE.Mesh(shape, material(color))
+    mesh.castShadow = true
+    mesh.receiveShadow = true
+    return mesh
+  })
+}
+
+// A radius along a profile (pairs of radius and height, bottom to top) at a height, and how fast it changes there.
+function profileAt(profile: ReadonlyArray<readonly [number, number]>, y: number): { r: number; slope: number } {
+  for (let i = 0; i + 1 < profile.length; i++) {
+    const [r0, y0] = profile[i]
+    const [r1, y1] = profile[i + 1]
+    if (y >= y0 && y <= y1 && y1 > y0) return { r: r0 + ((r1 - r0) * (y - y0)) / (y1 - y0), slope: (r1 - r0) / (y1 - y0) }
+  }
+  const last = y < profile[0][1] ? profile[0] : profile[profile.length - 1]
+  return { r: last[0], slope: 0 }
+}
+// Which way the surface of a turned shape faces at an angle round it, from its slope there.
+function outward(angle: number, slope: number): THREE.Vector3 {
+  return new THREE.Vector3(Math.cos(angle), -slope, Math.sin(angle)).normalize()
+}
+// A number from 0 to 1 for a part of a model, the same every time.
+const shade = (i: number, salt: number): number => (hashInts(i, salt, 91) % 1000) / 1000
+
+// A pottery station, after its icon (icons/buildings/station/pottery-station.png): a shallow, straight-sided wooden tub
+// of staves bound by two dark hoops, on three splayed legs braced by rails, with a spindle down its middle to a foot. On
+// top, inside a thick wooden rim, the wheel: a bevelled grey stone disc, paler at its edge, with throwing rings worn
+// into it and a dark hub.
+const POTTERY = {
+  staves: [0xab5f32, 0xb86434, 0x9e5530, 0xa4582f],
+  core: 0x391213,
+  hoop: 0x2a1018,
+  rim: 0x51221a,
+  rimTop: 0x6c3b22,
+  leg: 0x5f3124,
+  legDark: 0x4a2418,
+  spindle: 0x2a1018,
+  wheel: 0xabb3d2,
+  wheelEdge: 0xb6c7e9,
+  wheelSide: 0x8088a7,
+  groove: 0x8a93b0,
+  hub: 0x171b34,
+}
+// The tub's outside (radius and height, bottom to top): straight up and down.
+const POTTERY_TUB: ReadonlyArray<readonly [number, number]> = [[0.35, 0.38], [0.35, 0.55]]
+export function potteryStation(): THREE.Group {
+  const made = group(
+    ...merged('pottery', () => {
+      const pieces: Piece[] = []
+      // The legs: square posts splayed out from under the tub, each on a foot, and rails between them low down.
+      const legFoot = (angle: number): [number, number, number] => [Math.cos(angle) * 0.4, 0.02, Math.sin(angle) * 0.4]
+      // Turned so one leg stands at the back and two at the front corners (none straight at the camera).
+      const turn = Math.PI / 2 + Math.PI / 3
+      for (let i = 0; i < 3; i++) {
+        const angle = (i / 3) * Math.PI * 2 + turn
+        const foot = legFoot(angle)
+        const top = new THREE.Vector3(Math.cos(angle) * 0.26, 0.4, Math.sin(angle) * 0.26)
+        const along = top.clone().sub(new THREE.Vector3(...foot))
+        const middle = top.clone().add(new THREE.Vector3(...foot)).multiplyScalar(0.5)
+        const leg = new THREE.Object3D()
+        leg.position.copy(middle)
+        leg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.clone().normalize())
+        pieces.push({ shape: box(), color: POTTERY.leg, at: [middle.x, middle.y, middle.z], scale: [0.06, along.length(), 0.06], turn: [leg.rotation.x, leg.rotation.y, leg.rotation.z] })
+        pieces.push({ shape: box(), color: POTTERY.legDark, at: [foot[0], 0.015, foot[2]], scale: [0.09, 0.03, 0.09], turn: [0, -angle, 0] })
+        // A rail from this leg to the next, a little way up.
+        const next = ((i + 1) / 3) * Math.PI * 2 + turn
+        const a = new THREE.Vector3(Math.cos(angle) * 0.36, 0.12, Math.sin(angle) * 0.36)
+        const b = new THREE.Vector3(Math.cos(next) * 0.36, 0.12, Math.sin(next) * 0.36)
+        const rail = a.clone().add(b).multiplyScalar(0.5)
+        pieces.push({ shape: box(), color: POTTERY.legDark, at: [rail.x, rail.y, rail.z], scale: [a.distanceTo(b), 0.035, 0.035], turn: [0, -Math.atan2(b.z - a.z, b.x - a.x), 0] })
+      }
+      // The spindle down the middle, on a round foot.
+      pieces.push({ shape: cylinder(8), color: POTTERY.spindle, at: [0, 0.2, 0], scale: [0.08, 0.38, 0.08] })
+      pieces.push({ shape: cylinder(10), color: POTTERY.legDark, at: [0, 0.02, 0], scale: [0.2, 0.04, 0.2] })
+      // The tub: a dark core, closed under, with staves round it, each lying along its slope.
+      pieces.push({ shape: turned('potteryCore', [[0, 0.37], ...POTTERY_TUB.map(([r, y]) => [r - 0.012, y] as const), [0, 0.55]]), color: POTTERY.core, at: [0, 0, 0] })
+      const staves = 16
+      for (let i = 0; i < staves; i++) {
+        const angle = (i / staves) * Math.PI * 2
+        const low = POTTERY_TUB[0]
+        const high = POTTERY_TUB[POTTERY_TUB.length - 1]
+        const y = (low[1] + high[1]) / 2
+        const { r, slope } = profileAt(POTTERY_TUB, y)
+        const width = ((Math.PI * 2 * r) / staves) * 0.94
+        pieces.push({
+          shape: box(),
+          color: POTTERY.staves[Math.floor(shade(i, 1) * POTTERY.staves.length)],
+          at: [Math.cos(angle) * r, y, Math.sin(angle) * r],
+          scale: [width, (high[1] - low[1]) * Math.hypot(1, slope) * 1.02, 0.03],
+          facing: outward(angle, (high[0] - low[0]) / (high[1] - low[1])),
+        })
+      }
+      // Two hoops round it, standing just proud of the staves.
+      for (const y of [0.41, 0.51]) {
+        const { r } = profileAt(POTTERY_TUB, y)
+        pieces.push({ shape: geometry(`hoop${r.toFixed(3)}`, () => new THREE.TorusGeometry(r + 0.02, 0.014, 4, 28)), color: POTTERY.hoop, at: [0, y, 0], turn: [Math.PI / 2, 0, 0] })
+      }
+      // The rim: a ring round the top, its top paler.
+      pieces.push({ shape: turned('potteryRim', [[0.33, 0.53], [0.385, 0.53], [0.39, 0.58], [0.375, 0.6], [0.33, 0.6], [0.325, 0.565], [0.33, 0.53]]), color: POTTERY.rim, at: [0, 0, 0] })
+      pieces.push({ shape: turned('potteryRimTop', [[0.335, 0.601], [0.37, 0.601], [0.37, 0.603], [0.335, 0.603], [0.335, 0.601]]), color: POTTERY.rimTop, at: [0, 0, 0] })
+      // The wheel: a bevelled stone disc, its pale edge, rings worn into its face, and the hub.
+      pieces.push({ shape: turned('potteryWheel', [[0, 0.55], [0.29, 0.55], [0.31, 0.575], [0.3, 0.59], [0, 0.59]]), color: POTTERY.wheelSide, at: [0, 0, 0] })
+      pieces.push({ shape: turned('potteryWheelEdge', [[0.26, 0.59], [0.3, 0.59], [0.29, 0.596], [0.26, 0.596], [0.26, 0.59]]), color: POTTERY.wheelEdge, at: [0, 0, 0] })
+      pieces.push({ shape: turned('potteryWheelFace', [[0, 0.591], [0.26, 0.591], [0.26, 0.594], [0, 0.594]]), color: POTTERY.wheel, at: [0, 0, 0] })
+      for (const r of [0.1, 0.15, 0.2]) {
+        pieces.push({ shape: turned(`potteryGroove${r}`, [[r, 0.594], [r + 0.012, 0.594], [r + 0.012, 0.5955], [r, 0.5955], [r, 0.594]]), color: POTTERY.groove, at: [0, 0, 0] })
+      }
+      pieces.push({ shape: cylinder(10), color: POTTERY.hub, at: [0, 0.598, 0], scale: [0.09, 0.012, 0.09] })
+      pieces.push({ shape: cylinder(8), color: POTTERY.spindle, at: [0, 0.607, 0], scale: [0.035, 0.01, 0.035] })
+      return pieces
+    }),
+  )
+  return made
+}
+
+// ---- metal: bronze and copper, in their icons' palettes (res/icons/materials/metals/metals.json), smooth and catching
+// the light a little.
+const BRONZE = { light: 0xf6c99e, bright: 0xf7b279, main: 0xc36648, dark: 0x9a402d, deep: 0x5d2422, shadow: 0x3c171b }
+const COPPER = { light: 0xf19f6d, main: 0xc96f3e, dark: 0x943a2a, deep: 0x6e2121 }
+
+// A part in metal: as `part`, smooth and a little glossy.
+function metalPart(
+  shape: THREE.BufferGeometry,
+  color: number,
+  at: [number, number, number],
+  scale: [number, number, number] = [1, 1, 1],
+  turn: [number, number, number] = [0, 0, 0],
+): THREE.Mesh {
+  const mesh = part(shape, color, at, scale, turn)
+  mesh.material = shiny(color)
+  return mesh
+}
+
+// A shape (made pointing up, +y) turned to point along `along`, at a point.
+function pointing(shape: THREE.BufferGeometry, color: number, at: [number, number, number], along: [number, number, number], scale: [number, number, number], metal = true): THREE.Mesh {
+  const mesh = metal ? metalPart(shape, color, at, scale) : part(shape, color, at, scale)
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...along).normalize())
+  return mesh
+}
+
+// An anvil, after its icon (icons/buildings/station/bronze-anvil.png): a bronze anvil, its broad flat face (polished pale)
+// over a narrow waist on a spreading foot, a horn tapering out to the left and a square heel at the right with its
+// hardy hole, set on a squat dark block of wood; and the tool in its tool slot (`tool`, an item key: the hammer) lying
+// on its face.
+const ANVIL_TOP = 0.33
+export function anvil(tool?: string): THREE.Group {
+  const made = group()
+  // The block it stands on: a squat dark log, its top cut flat, ridged with bark.
+  made.add(part(cylinder(10), PALETTE.barkDark, [0, ANVIL_TOP / 2, 0], [0.52, ANVIL_TOP, 0.52]))
+  made.add(part(cylinder(10), 0x5a3a26, [0, ANVIL_TOP + 0.003, 0], [0.48, 0.01, 0.48]))
+  for (let i = 0; i < 6; i++) {
+    const turn = (i / 6) * Math.PI * 2 + 0.25
+    made.add(part(box(), 0x2e1f16, [Math.cos(turn) * 0.255, ANVIL_TOP / 2, Math.sin(turn) * 0.255], [0.04, ANVIL_TOP - 0.02, 0.06], [0, -turn, 0]))
+  }
+  const y = ANVIL_TOP + 0.005
+  // The anvil: its foot, its waist, its body and the polished face on it.
+  made.add(metalPart(box(), BRONZE.dark, [0, y + 0.03, 0], [0.42, 0.06, 0.3]))
+  made.add(metalPart(box(), BRONZE.main, [0, y + 0.075, 0], [0.32, 0.03, 0.22]))
+  made.add(metalPart(box(), BRONZE.main, [0, y + 0.13, 0], [0.22, 0.09, 0.15]))
+  made.add(metalPart(box(), BRONZE.main, [0.02, y + 0.21, 0], [0.5, 0.08, 0.21]))
+  made.add(metalPart(box(), BRONZE.light, [0.02, y + 0.252, 0], [0.48, 0.006, 0.19]))
+  // The horn: tapering out from the left end of the face to a point.
+  made.add(metalPart(cone(8), BRONZE.main, [-0.33, y + 0.215, 0], [0.15, 0.2, 0.13], [0, 0, Math.PI / 2]))
+  made.add(metalPart(cone(8), BRONZE.bright, [-0.33, y + 0.235, 0], [0.08, 0.19, 0.08], [0, 0, Math.PI / 2]))
+  // The heel at the right, square, and the hardy hole and the pritchel hole in the face.
+  made.add(metalPart(box(), BRONZE.dark, [0.3, y + 0.21, 0], [0.1, 0.07, 0.17]))
+  made.add(part(box(), BRONZE.shadow, [0.19, y + 0.256, 0.03], [0.035, 0.004, 0.035]))
+  made.add(part(box(), BRONZE.shadow, [0.12, y + 0.256, -0.04], [0.018, 0.004, 0.018]))
+  const resting = tool ? restingTool(tool) : undefined
+  if (resting) {
+    resting.position.set(-0.08, y + 0.255, 0.035)
+    resting.rotation.y = 0.35
+    made.add(resting)
+  }
+  return made
+}
+
+// A bronze heater, after its icon (icons/buildings/station/bronze-heater.png): a squat stove of bronze, near enough a
+// cube, its edges and corners rounded, on a dark foot and under a dark lid; in its front (+z) a dark firebox behind a
+// grille of three bars, which glow hot (and the firebox behind them) while it burns.
+export function bronzeHeater(lit: boolean): THREE.Group {
+  const made = group()
+  const width = 0.5
+  const depth = 0.44
+  const high = 0.4
+  const foot = 0.05
+  const top = foot + high
+  made.add(metalPart(roundedSlab(width + 0.04, foot, depth + 0.04, 0.02), BRONZE.deep, [0, foot / 2, 0]))
+  made.add(metalPart(roundedSlab(width, high, depth, 0.06), BRONZE.main, [0, foot + high / 2, 0]))
+  made.add(metalPart(roundedSlab(width + 0.03, 0.045, depth + 0.03, 0.02), BRONZE.dark, [0, top, 0]))
+  made.add(metalPart(roundedSlab(width - 0.1, 0.02, depth - 0.1, 0.008), BRONZE.main, [0, top + 0.025, 0]))
+  // The firebox in its front: dark (glowing, lit), framed, behind its three bars.
+  const front = depth / 2
+  const middle = foot + high * 0.46
+  const opening = 0.24
+  if (lit) {
+    const glow = new THREE.Mesh(box(), glowing(0xff5a1a))
+    glow.position.set(0, middle, front + 0.003)
+    glow.scale.set(opening, opening, 0.006)
+    made.add(glow)
+    const core = new THREE.Mesh(box(), glowing(0xffb04a))
+    core.position.set(0, middle - opening * 0.25, front + 0.005)
+    core.scale.set(opening * 0.9, opening * 0.4, 0.004)
+    made.add(core)
+  } else made.add(part(box(), 0x1c0d0c, [0, middle, front + 0.003], [opening, opening, 0.006]))
+  const rim = 0.035
+  for (const y of [middle + opening / 2 + rim / 2, middle - opening / 2 - rim / 2]) made.add(metalPart(box(), BRONZE.dark, [0, y, front + 0.01], [opening + rim * 2, rim, 0.02]))
+  for (const x of [-(opening + rim) / 2, (opening + rim) / 2]) made.add(metalPart(box(), BRONZE.dark, [x, middle, front + 0.01], [rim, opening, 0.02]))
+  for (const x of [-0.075, 0, 0.075]) {
+    if (lit) {
+      const bar = new THREE.Mesh(box(), glowing(0xff8a2a))
+      bar.position.set(x, middle, front + 0.014)
+      bar.scale.set(0.035, opening - 0.02, 0.016)
+      made.add(bar)
+      const hot = new THREE.Mesh(box(), glowing(0xffd080))
+      hot.position.set(x, middle - 0.03, front + 0.023)
+      hot.scale.set(0.016, opening * 0.55, 0.004)
+      made.add(hot)
+    } else made.add(metalPart(box(), BRONZE.deep, [x, middle, front + 0.014], [0.035, opening - 0.02, 0.016]))
+  }
+  return made
+}
+
+// A bronze boiler, after its icon (icons/buildings/station/bronze-boiler.png): a tall round bronze tank on a dark foot,
+// banded low and high, its top domed, and out of the top of the dome a copper pipe rising and bending over to the side,
+// flanged at its end; on its front (+z) two gauge glasses side by side at the same height, the water blue in them.
+const BOILER_RADIUS = 0.3
+export function bronzeBoiler(): THREE.Group {
+  const made = group()
+  const r = BOILER_RADIUS
+  const foot = 0.07
+  const tall = 0.7
+  const shoulder = foot + tall
+  const domed = 0.15
+  made.add(metalPart(cylinder(16), BRONZE.deep, [0, foot / 2, 0], [r * 2 + 0.05, foot, r * 2 + 0.05]))
+  made.add(metalPart(cylinder(16), BRONZE.main, [0, foot + tall / 2, 0], [r * 2, tall, r * 2]))
+  made.add(metalPart(geometry('boilerDome', () => new THREE.SphereGeometry(0.5, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2)), BRONZE.main, [0, shoulder, 0], [r * 2, domed * 2, r * 2]))
+  for (const y of [foot + 0.07, shoulder - 0.05]) made.add(metalPart(geometry(`boilerBand${r}`, () => new THREE.TorusGeometry(r + 0.008, 0.018, 4, 24)), BRONZE.dark, [0, y, 0], [1, 1, 1], [Math.PI / 2, 0, 0]))
+  // The gauge glasses, either side of the front: each in a dark frame, a valve at its top and its foot, the water low
+  // in it and the light over it.
+  const gauge = foot + tall * 0.48
+  for (const side of [-1, 1]) {
+    const turn = side * 0.42
+    const on = (out: number, y: number): [number, number, number] => [Math.sin(turn) * (r + out), y, Math.cos(turn) * (r + out)]
+    made.add(part(box(), BRONZE.shadow, on(0.004, gauge), [0.075, 0.27, 0.012], [0, turn, 0]))
+    made.add(part(box(), 0x8fd6ff, on(0.011, gauge + 0.05), [0.04, 0.1, 0.006], [0, turn, 0]))
+    made.add(part(box(), 0x3a7ccc, on(0.011, gauge - 0.05), [0.04, 0.1, 0.006], [0, turn, 0]))
+    for (const y of [gauge - 0.13, gauge + 0.13]) made.add(metalPart(box(), BRONZE.dark, on(0.018, y), [0.065, 0.03, 0.035], [0, turn, 0]))
+  }
+  // The pipe out of the dome: a collar on top of it, the pipe up from it, round a bend and out to the right, flanged.
+  const crown = shoulder + domed - 0.01
+  const rise = crown + 0.1
+  const bend = 0.07
+  made.add(metalPart(cylinder(12), COPPER.dark, [0, crown, 0], [0.15, 0.04, 0.15]))
+  made.add(metalPart(cylinder(12), COPPER.main, [0, (crown + rise) / 2, 0], [0.09, rise - crown, 0.09]))
+  made.add(metalPart(geometry('boilerBend', () => new THREE.TorusGeometry(bend, 0.045, 8, 6, Math.PI / 2)), COPPER.main, [bend, rise, 0], [1, 1, 1], [0, 0, Math.PI / 2]))
+  made.add(pointing(cylinder(12), COPPER.main, [bend + 0.03, rise + bend, 0], [1, 0, 0], [0.09, 0.06, 0.09]))
+  made.add(pointing(cylinder(12), COPPER.dark, [bend + 0.065, rise + bend, 0], [1, 0, 0], [0.13, 0.02, 0.13]))
+  return made
+}
+
+// A mechanical loom, after its icon (icons/buildings/station/mechanical-loom.png): a wooden frame, tall at the back,
+// with the warp threads (pale) running from a beam low at the back up through two heddles hanging from the top beam,
+// and the reed, woven into blue cloth that winds onto a roller at the front; a bronze gear wheel on its right side drives
+// it, and a copper pipe stub at the back takes the steam in. What moves as it weaves (see `weave`) is named: the
+// heddles (`heddle-a`, `heddle-b`), the beater (`beater`: the reed, and the race in front of it with the shuttle on it,
+// `shuttle`) and the wheel (`drive`).
+const LOOM_LOOK = { cloth: 0x3f5aa6, clothLight: 0x5b78c4, warp: 0xf1e4c4, warpDark: 0xd8c8a2, shuttle: 0xb98a56 }
+// How far the shuttle runs each way from the middle, the heddles rise and fall, and the beater swings forward.
+const LOOM_SHUTTLE_RUN = 0.22
+const LOOM_LIFT = 0.03
+const LOOM_BEAT = 0.045
+// A pass of the shuttle, with the beat after it and the heddles changing over, in ms; and how fast the wheel turns
+// (radians a second).
+const LOOM_PICK_MS = 900
+const LOOM_TURN = 2.5
+export function mechanicalLoom(): THREE.Group {
+  const made = group()
+  const back = -0.3
+  const front = 0.3
+  // The frame: tall posts at the back, short ones at the front, rails between them, and the top beam.
+  for (const side of [-1, 1]) {
+    made.add(part(box(), PALETTE.bark, [side * 0.38, 0.45, back], [0.07, 0.9, 0.07]))
+    made.add(part(box(), PALETTE.bark, [side * 0.38, 0.27, front], [0.07, 0.54, 0.07]))
+    made.add(part(box(), PALETTE.wood, [side * 0.38, 0.12, 0], [0.055, 0.055, 0.66]))
+    made.add(part(box(), PALETTE.wood, [side * 0.38, 0.5, 0], [0.055, 0.055, 0.66]))
+  }
+  made.add(part(box(), PALETTE.bark, [0, 0.88, back], [0.84, 0.07, 0.07]))
+  made.add(part(box(), PALETTE.barkDark, [0, 0.12, back], [0.7, 0.05, 0.05]))
+  // The warp beam at the back, the pale threads wound on it; the cloth roller at the front, blue cloth wound on it.
+  made.add(part(cylinder(10), LOOM_LOOK.warp, [0, 0.3, back + 0.04], [0.13, 0.62, 0.13], [0, 0, Math.PI / 2]))
+  made.add(part(cylinder(10), PALETTE.wood, [0, 0.3, back + 0.04], [0.06, 0.74, 0.06], [0, 0, Math.PI / 2]))
+  made.add(part(cylinder(10), LOOM_LOOK.cloth, [0, 0.5, front], [0.15, 0.62, 0.15], [0, 0, Math.PI / 2]))
+  made.add(part(cylinder(10), PALETTE.wood, [0, 0.5, front], [0.07, 0.76, 0.07], [0, 0, Math.PI / 2]))
+  // The cloth woven so far, from the roller back to the reed, and the warp from there down to its beam.
+  made.add(part(box(), LOOM_LOOK.clothLight, [0, 0.575, 0.13], [0.6, 0.012, 0.3], [-0.12, 0, 0]))
+  for (let i = 0; i < 9; i++) {
+    const x = -0.26 + i * 0.065
+    made.add(stick(i % 2 === 0 ? LOOM_LOOK.warp : LOOM_LOOK.warpDark, [x, 0.6, -0.02], [x, 0.36, back + 0.06], 0.012, 4))
+  }
+  // The heddles: two frames, one behind the other, hanging from the top beam on cords, each with every other heddle
+  // of the warp in it.
+  for (const [i, name] of (['heddle-a', 'heddle-b'] as const).entries()) {
+    const z = -0.085 + i * 0.035
+    const heddle = group(
+      part(box(), PALETTE.wood, [0, 0.76, z], [0.64, 0.025, 0.02]),
+      part(box(), PALETTE.wood, [0, 0.62, z], [0.64, 0.025, 0.02]),
+      ...[-0.3, 0.3].map((x) => stick(PALETTE.rope, [x, 0.86, back], [x, 0.77, z], 0.01, 4)),
+      ...[0, 1, 2, 3].map((k) => part(box(), LOOM_LOOK.warpDark, [-0.24 + (k * 2 + i) * 0.068, 0.69, z], [0.006, 0.13, 0.006])),
+    )
+    heddle.name = name
+    made.add(heddle)
+  }
+  // The beater: the reed (a slatted bar the weft is beaten up with) and the race in front of it, the shuttle on that (a
+  // pointed block of wood, the weft wound in it), at the left end of its run.
+  const shuttle = group(
+    part(box(), LOOM_LOOK.shuttle, [0, 0, 0], [0.13, 0.036, 0.045]),
+    part(cone(6), LOOM_LOOK.shuttle, [0.09, 0, 0], [0.045, 0.05, 0.04], [0, 0, -Math.PI / 2]),
+    part(cone(6), LOOM_LOOK.shuttle, [-0.09, 0, 0], [0.045, 0.05, 0.04], [0, 0, Math.PI / 2]),
+    part(cylinder(6), LOOM_LOOK.warp, [0, 0.016, 0], [0.024, 0.08, 0.024], [0, 0, Math.PI / 2]),
+  )
+  shuttle.name = 'shuttle'
+  shuttle.position.set(-LOOM_SHUTTLE_RUN, 0.618, 0.07)
+  const beater = group(part(box(), PALETTE.barkDark, [0, 0.64, 0.03], [0.66, 0.1, 0.025]), part(box(), PALETTE.wood, [0, 0.592, 0.07], [0.66, 0.015, 0.06]), shuttle)
+  beater.name = 'beater'
+  made.add(beater)
+  // The gear wheel on its right side, on an axle through the frame, and the steam pipe at the back.
+  const gear = group()
+  gear.add(metalPart(cylinder(12), BRONZE.main, [0, 0, 0], [0.24, 0.035, 0.24], [Math.PI / 2, 0, 0]))
+  gear.add(metalPart(cylinder(8), BRONZE.dark, [0, 0, 0.01], [0.07, 0.04, 0.07], [Math.PI / 2, 0, 0]))
+  for (let i = 0; i < 10; i++) {
+    const turn = (i / 10) * Math.PI * 2
+    gear.add(metalPart(box(), BRONZE.dark, [Math.cos(turn) * 0.13, Math.sin(turn) * 0.13, 0], [0.04, 0.035, 0.035], [0, 0, turn]))
+  }
+  gear.name = 'drive'
+  gear.rotation.y = Math.PI / 2
+  gear.position.set(0.42, 0.5, -0.06)
+  made.add(gear)
+  made.add(metalPart(cylinder(10), COPPER.main, [0.22, 0.2, back - 0.06], [0.08, 0.16, 0.08], [Math.PI / 2, 0, 0]))
+  made.add(metalPart(cylinder(10), COPPER.dark, [0.22, 0.2, back - 0.135], [0.12, 0.025, 0.12], [Math.PI / 2, 0, 0]))
+  return made
+}
+
+// A mechanical loom (as `mechanicalLoom` made it) at work, at a time (ms): pass after pass, the shuttle flies across
+// the warp (from the left, then back from the right), the beater swings forward to beat the weft up and back, and the
+// heddles change over, the one up going down and the other up; and the wheel on its side turns all the while. With no
+// time it stops: the heddles even, the beater back and the shuttle at the left.
+export function weave(loom: THREE.Object3D, now?: number): void {
+  type Parts = { heddles: THREE.Object3D[]; beater?: THREE.Object3D; shuttle?: THREE.Object3D; drive?: THREE.Object3D }
+  const parts = (loom.userData.loomParts ??= {
+    heddles: ['heddle-a', 'heddle-b'].flatMap((name) => loom.getObjectByName(name) ?? []),
+    beater: loom.getObjectByName('beater'),
+    shuttle: loom.getObjectByName('shuttle'),
+    drive: loom.getObjectByName('drive'),
+  }) as Parts
+  const { heddles, beater, shuttle, drive } = parts
+  if (!beater || !shuttle || !drive || heddles.length !== 2) return
+  if (now === undefined) {
+    for (const heddle of heddles) heddle.position.y = 0
+    beater.position.z = 0
+    shuttle.position.x = -LOOM_SHUTTLE_RUN
+    return
+  }
+  const ease = (t: number): number => t * t * (3 - 2 * t)
+  const picks = now / LOOM_PICK_MS
+  const pick = Math.floor(picks)
+  const into = picks - pick
+  // The first half of a pass the shuttle crosses; then the beat; then the heddles change over for the next.
+  const from = pick % 2 === 0 ? -1 : 1
+  shuttle.position.x = from * LOOM_SHUTTLE_RUN * (1 - 2 * ease(Math.min(1, into / 0.5)))
+  beater.position.z = into > 0.5 && into < 0.75 ? Math.sin(((into - 0.5) / 0.25) * Math.PI) * LOOM_BEAT : 0
+  const lift = (pick % 2 === 0 ? 1 : -1) * (1 - 2 * (into > 0.75 ? ease((into - 0.75) / 0.25) : 0)) * LOOM_LIFT
+  heddles[0].position.y = lift
+  heddles[1].position.y = -lift
+  drive.rotation.z = -((now / 1000) * LOOM_TURN) % (Math.PI * 2)
+}
+
+// A copper pipe, after its icon (icons/buildings/automation/copper-pipe.png), lying on the ground: from the middle of
+// its tile out to each end that joins something (see pipes.ts: `ends`, two bits each by Direction), rounded where they
+// meet unless it runs straight through. Where an end meets a building (`beside`: the kind of building each end pipes
+// into or out of, by Direction), it reaches over to it (PIPED_REACH) and flares out wide if it is an input (into the
+// network, from what is there), or narrows if it is an export (out of the network, into what is there), a lip round its
+// mouth. With no end joined at all, a straight length across the tile, flanged at both ends, as in its icon.
+const PIPE = { radius: 0.1, y: 0.11, input: 0.16, export: 0.055 }
+// How far past the edge of its tile a pipe's end reaches to meet a building of a kind, from the edge of that one's
+// tile to its side.
+const PIPED_REACH: Readonly<Record<string, number>> = { well: 0.05, boiler: 0.18, loom: 0.08 }
+export function pipe(ends: number, beside: readonly string[] = []): THREE.Group {
+  const made = group()
+  const modes = [0, 1, 2, 3].map((dir) => (ends >> (dir * 2)) & 3)
+  // The ways out of the middle, by Direction (east, south, west, north), in three's x and z.
+  const ways: ReadonlyArray<readonly [number, number]> = [[1, 0], [0, 1], [-1, 0], [0, -1]]
+  const thick = PIPE.radius * 2
+  // A length of pipe along a way, from `from` to `to` out from the middle.
+  const length = (dx: number, dz: number, from: number, to: number): void => {
+    made.add(pointing(cylinder(12), COPPER.main, [(dx * (from + to)) / 2, PIPE.y, (dz * (from + to)) / 2], [dx, 0, dz], [thick, to - from, thick]))
+  }
+  if (modes.every((mode) => mode === 0)) {
+    length(1, 0, -0.42, 0.42)
+    for (const side of [-1, 1]) made.add(pointing(cylinder(12), COPPER.dark, [side * 0.42, PIPE.y, 0], [1, 0, 0], [thick + 0.06, 0.04, thick + 0.06]))
+    return made
+  }
+  for (const [dir, mode] of modes.entries()) {
+    if (mode === 0) continue
+    const [dx, dz] = ways[dir]
+    if (mode === 1) {
+      length(dx, dz, 0, 0.5)
+      continue
+    }
+    // Against a building: the pipe, and its end over to the building, widening (an input) or narrowing (an export) to
+    // its mouth, with the lip round that and the dark of the opening in it.
+    const mouth = mode === 2 ? PIPE.input : PIPE.export
+    const reach = 0.5 + (PIPED_REACH[beside[dir] ?? ''] ?? 0)
+    length(dx, dz, 0, reach - 0.18)
+    made.add(pointing(geometry(`pipeEnd${mouth}`, () => new THREE.CylinderGeometry(mouth, PIPE.radius, 0.18, 12)), COPPER.main, [dx * (reach - 0.09), PIPE.y, dz * (reach - 0.09)], [dx, 0, dz], [1, 1, 1]))
+    made.add(pointing(cylinder(12), COPPER.dark, [dx * (reach - 0.015), PIPE.y, dz * (reach - 0.015)], [dx, 0, dz], [mouth * 2 + 0.03, 0.03, mouth * 2 + 0.03]))
+    made.add(pointing(cylinder(12), COPPER.deep, [dx * (reach + 0.002), PIPE.y, dz * (reach + 0.002)], [dx, 0, dz], [mouth * 2 - 0.02, 0.006, mouth * 2 - 0.02]))
+  }
+  const straight = (modes[0] !== 0 && modes[2] !== 0 && modes[1] === 0 && modes[3] === 0) || (modes[1] !== 0 && modes[3] !== 0 && modes[0] === 0 && modes[2] === 0)
+  if (!straight) made.add(metalPart(geometry('pipeJoint', () => new THREE.SphereGeometry(0.5, 12, 8)), COPPER.main, [0, PIPE.y, 0], [thick, thick, thick]))
+  return made
+}
+
 // ---- furniture: smooth, polished wood (not the flat facets of everything else), tops in one piece with softly rounded
 // edges and a moulding under them, turned legs with bulbs and rings, and the ornament of their icons.
 // The same browns as the walls' boards and the wooden floor (PALETTE.wood and its shades), not brighter or redder.
@@ -1082,6 +1943,34 @@ export function roundTable(): THREE.Group {
     foot.rotation.y = -turn
     made.add(foot)
   }
+  return made
+}
+
+// An alchemy table, after its icon (icons/buildings/station/alchemy-table.png): a table of palm planks (a lighter
+// wood), and on it a bundle of green herbs tied with twine, a small round bottle of green potion, and a tall round
+// flask of purple potion with a glass neck and a cork.
+const ALCHEMY = { top: 0xc99a64, edge: 0xa77a48, leg: 0x8a5f36, herb: 0x4d9a45, herbDark: 0x356b36, twine: 0x6e4b25, green: 0x5bbe50, purple: 0x764c99, glass: 0xd3e9e9, cork: 0xad8e61 }
+export function alchemyTable(): THREE.Group {
+  const made = group(
+    wood(roundedSlab(0.94, 0.06, 0.86, 0.02), ALCHEMY.top, [0, 0.565, 0]),
+    wood(roundedSlab(0.8, 0.08, 0.72, 0.02), ALCHEMY.edge, [0, 0.49, 0]),
+  )
+  for (const [x, z] of [[-0.4, -0.36], [0.4, -0.36], [-0.4, 0.36], [0.4, 0.36]] as const) made.add(wood(roundedSlab(0.08, 0.535, 0.08, 0.02), ALCHEMY.leg, [x, 0.2675, z]))
+  const top = 0.595
+  // The herbs: a few long leaves lying together, tied in the middle.
+  for (let i = 0; i < 4; i++) {
+    made.add(wood(roundedSlab(0.3, 0.035, 0.07, 0.015), i % 2 ? ALCHEMY.herbDark : ALCHEMY.herb, [-0.25, top + 0.02 + (i === 3 ? 0.02 : 0), -0.18 + (i - 1.5) * 0.04], [1, 1, 1], [0, (i - 1.5) * 0.18, 0]))
+  }
+  made.add(wood(cylinder(10), ALCHEMY.twine, [-0.25, top + 0.03, -0.18], [0.04, 0.07, 0.18], [Math.PI / 2, 0, 0]))
+  // The small green bottle.
+  made.add(soft(roundBall(), ALCHEMY.green, [-0.12, top + 0.07, 0.18], [0.15, 0.14, 0.15]))
+  made.add(soft(cylinder(10), ALCHEMY.glass, [-0.12, top + 0.16, 0.18], [0.05, 0.06, 0.05]))
+  made.add(soft(cylinder(10), ALCHEMY.cork, [-0.12, top + 0.205, 0.18], [0.055, 0.03, 0.055]))
+  // The tall flask: a round belly of purple, a long glass neck, a cork.
+  made.add(soft(roundBall(), ALCHEMY.purple, [0.18, top + 0.12, -0.04], [0.26, 0.24, 0.26]))
+  made.add(soft(cylinder(12), ALCHEMY.glass, [0.18, top + 0.3, -0.04], [0.07, 0.18, 0.07]))
+  made.add(soft(cylinder(12), ALCHEMY.glass, [0.18, top + 0.39, -0.04], [0.09, 0.02, 0.09]))
+  made.add(soft(cylinder(10), ALCHEMY.cork, [0.18, top + 0.42, -0.04], [0.065, 0.05, 0.065]))
   return made
 }
 
@@ -1257,6 +2146,191 @@ export function oven(lit: boolean): THREE.Group {
     }
   }
   return made
+}
+
+// A kiln, after its icon (icons/buildings/station/kiln.png): a square brick kiln of plain flat faces (no brick by brick
+// seams), stepping in at the shoulder under a dark band and a pale cap, with a square chimney; its corners set with
+// proud quoin blocks, long and short in turn. It stands on a plinth of blue-grey stone with a stoke hole at the front
+// (+z), and its firing door at the front is a dark arch in a frame of darker brick. Lit, the door and the stoke hole
+// glow, and fire burns in the chimney with flames (named, so they flicker) licking up out of it.
+const KILN = {
+  body: 0x9a4a38,
+  quoin: [0xa65644, 0x8c4232],
+  shoulder: 0x8a4030,
+  band: 0x4a1e18,
+  cap: 0xa0624c,
+  capTop: 0xb8836c,
+  chimney: 0x84402f,
+  arch: 0x5a241a,
+  stone: 0x353950,
+  stoneDark: 0x222031,
+  inside: 0x0c0707,
+}
+// The plinth's top, the body's half-width and height, and the door.
+const KILN_FLOOR = 0.16
+const KILN_HALF = 0.33
+const KILN_TOP = 0.6
+const KILN_DOOR = { half: 0.1, spring: 0.33 }
+const KILN_DOOR_Z = KILN_HALF
+export function kiln(lit: boolean): THREE.Group {
+  const made = group(
+    ...merged('kiln', () => {
+      const pieces: Piece[] = []
+      const block = (color: number, at: [number, number, number], scale: [number, number, number]): void => void pieces.push({ shape: box(), color, at, scale })
+      // The plinth: a slab of stone on a darker footing.
+      block(KILN.stoneDark, [0, 0.03, 0], [0.76, 0.06, 0.76])
+      block(KILN.stone, [0, 0.11, 0], [0.8, 0.1, 0.8])
+      // The body, and its quoins: at each corner, blocks long one way then the other, course by course.
+      block(KILN.body, [0, (KILN_FLOOR + KILN_TOP) / 2, 0], [KILN_HALF * 2, KILN_TOP - KILN_FLOOR, KILN_HALF * 2])
+      const quoins = 5
+      const course = (KILN_TOP - KILN_FLOOR) / quoins
+      for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+        for (let c = 0; c < quoins; c++) {
+          const alongX = c % 2 === 0
+          const y = KILN_FLOOR + (c + 0.5) * course
+          const [w, d] = alongX ? [0.16, 0.09] : [0.09, 0.16]
+          block(KILN.quoin[c % 2], [sx * (KILN_HALF - w / 2 + 0.008), y, sz * (KILN_HALF - d / 2 + 0.008)], [w, course * 0.92, d])
+        }
+      }
+      // The shoulder, the band and the cap.
+      block(KILN.shoulder, [0, KILN_TOP + 0.04, 0], [0.56, 0.08, 0.56])
+      block(KILN.band, [0, KILN_TOP + 0.095, 0], [0.5, 0.03, 0.5])
+      block(KILN.cap, [0, KILN_TOP + 0.125, 0], [0.58, 0.03, 0.58])
+      block(KILN.capTop, [0, KILN_TOP + 0.141, 0], [0.54, 0.004, 0.54])
+      // The chimney, and the lip round its mouth.
+      block(KILN.chimney, [0, KILN_TOP + 0.21, 0], [0.22, 0.14, 0.22])
+      block(KILN.cap, [0, KILN_TOP + 0.29, 0], [0.27, 0.025, 0.27])
+      // The door's frame: two jambs and a lintel of darker brick, a little proud of the face.
+      for (const side of [-1, 1]) block(KILN.arch, [side * (KILN_DOOR.half + 0.025), (KILN_FLOOR + KILN_DOOR.spring) / 2, KILN_DOOR_Z + 0.01], [0.05, KILN_DOOR.spring - KILN_FLOOR, 0.03])
+      block(KILN.arch, [0, KILN_DOOR.spring + KILN_DOOR.half + 0.025, KILN_DOOR_Z + 0.01], [KILN_DOOR.half * 2 + 0.1, 0.05, 0.03])
+      // The sill.
+      block(KILN.stone, [0, KILN_FLOOR + 0.01, KILN_DOOR_Z + 0.03], [0.3, 0.02, 0.08])
+      return pieces
+    }),
+  )
+  // The door's dark inside: a box with a half-disc on top, set into the face.
+  const inside = lit ? 0x2a1208 : KILN.inside
+  const back = KILN_DOOR_Z - 0.045
+  made.add(part(box(), inside, [0, (KILN_FLOOR + KILN_DOOR.spring) / 2, back], [KILN_DOOR.half * 2, KILN_DOOR.spring - KILN_FLOOR, 0.1]))
+  made.add(part(geometry('kilnArch', () => new THREE.CylinderGeometry(0.5, 0.5, 1, 12, 1, false, Math.PI / 2, Math.PI)), inside, [0, KILN_DOOR.spring, back], [KILN_DOOR.half * 2, 0.1, KILN_DOOR.half * 2], [Math.PI / 2, 0, 0]))
+  // The stoke hole's dark inside, and the chimney's.
+  made.add(part(box(), KILN.inside, [0, 0.11, 0.37], [0.3, 0.06, 0.08]))
+  const throat = new THREE.Mesh(box(), lit ? glowing(0xffc070) : material(KILN.inside))
+  throat.position.set(0, KILN_TOP + 0.303, 0)
+  throat.scale.set(0.16, 0.004, 0.16)
+  made.add(throat)
+  if (lit) {
+    // The door and the stoke hole glow, embers in them; flames in the chimney.
+    const glow = (color: number, at: [number, number, number], scale: [number, number, number]): void => {
+      const mesh = new THREE.Mesh(box(), glowing(color))
+      mesh.position.set(...at)
+      mesh.scale.set(...scale)
+      made.add(mesh)
+    }
+    glow(0xff6a1a, [0, KILN_FLOOR + 0.05, back + 0.052], [KILN_DOOR.half * 1.7, 0.1, 0.004])
+    glow(0xffb04a, [0, KILN_FLOOR + 0.03, back + 0.054], [KILN_DOOR.half * 1.1, 0.045, 0.004])
+    glow(0xff5a1a, [0, 0.11, 0.411], [0.26, 0.04, 0.004])
+    for (const [fx, fz, height] of [[0, 0, 0.26], [-0.04, 0.03, 0.17], [0.04, -0.03, 0.19], [0.02, 0.05, 0.12]] as const) {
+      const flame = new THREE.Mesh(cone(6), glowing(fx === 0 ? PALETTE.flameCore : PALETTE.flame))
+      flame.position.set(fx, KILN_TOP + 0.3 + height / 2, fz)
+      flame.scale.set(0.09, height, 0.09)
+      flame.name = 'flame'
+      made.add(flame)
+    }
+  }
+  return made
+}
+
+// A stack of bricks, `count` of them, cribbed as bricks are for firing: three to a course with gaps between them for
+// the heat, each course across the one under it, the outer two of a course laid before its middle one. Each brick has
+// softly bevelled edges and is a shade of its own, sitting a little askew; those on top show the frog pressed into
+// them. Grey while unfired, brick red once fired, a few scorched darker.
+const BRICK_SHADES = { unfired: [0xbdb5b5, 0xc5bfbf, 0xb3aeae, 0xaaa4a4], fired: [0xc14e2f, 0xc6592d, 0xb5462a, 0xac4020, 0x9a3a22] }
+const BRICK_FROG = { unfired: 0x9c9696, fired: 0x8a3220 }
+const BRICK = { long: 0.32, wide: 0.1, high: 0.075 }
+const BRICK_SPOTS = [-0.11, 0.11, 0]
+export function brickStack(count: number, fired: boolean): THREE.Group {
+  return group(
+    ...merged(`bricks${count}${fired}`, () => {
+      const pieces: Piece[] = []
+      const shades = fired ? BRICK_SHADES.fired : BRICK_SHADES.unfired
+      const shape = geometry('brick', () => new RoundedBoxGeometry(BRICK.long, BRICK.high, BRICK.wide, 2, 0.012))
+      const courses = Math.ceil(count / BRICK_SPOTS.length)
+      for (let i = 0; i < count; i++) {
+        const course = Math.floor(i / BRICK_SPOTS.length)
+        const spot = BRICK_SPOTS[i % BRICK_SPOTS.length]
+        const across = course % 2 === 1
+        const y = BRICK.high / 2 + course * (BRICK.high + 0.002)
+        const skew = (shade(i, 21) - 0.5) * 0.06
+        const slide = (shade(i, 22) - 0.5) * 0.02
+        const at: [number, number, number] = across ? [spot, y, slide] : [slide, y, spot]
+        const turn = (across ? Math.PI / 2 : 0) + skew
+        pieces.push({ shape, color: shades[Math.floor(shade(i, 23) * shades.length)], at, turn: [0, turn, 0] })
+        // The frog: a shallow hollow pressed into the top of each brick on top.
+        if (course === courses - 1) {
+          pieces.push({ shape: box(), color: fired ? BRICK_FROG.fired : BRICK_FROG.unfired, at: [at[0], y + BRICK.high / 2 + 0.0025, at[2]], scale: [BRICK.long * 0.55, 0.003, BRICK.wide * 0.5], turn: [0, turn, 0] })
+        }
+      }
+      return pieces
+    }),
+  )
+}
+
+// An ingot mold put down, after its icon (icons/materials/fired-ingot-mold.png): a block of fired clay on the ground,
+// with an ingot-shaped hollow in its top, darker inside.
+const MOLD_LOOK = { top: 0x9c6250, side: 0x82503f, inside: 0x5e3d31 }
+const MOLD = { long: 0.44, wide: 0.26, base: 0.03, wall: 0.05, high: 0.13 }
+// The hollow: how long, wide and deep it is, and how high its floor is.
+const MOLD_HOLLOW = { long: MOLD.long - 2 * MOLD.wall, wide: MOLD.wide - 2 * MOLD.wall, deep: MOLD.high - MOLD.base, floor: MOLD.base }
+export function ingotMold(): THREE.Group {
+  return group(
+    ...merged('ingotMold', () => {
+      const pieces: Piece[] = [
+        { shape: box(), color: MOLD_LOOK.side, at: [0, MOLD.base / 2, 0], scale: [MOLD.long, MOLD.base, MOLD.wide] },
+        { shape: box(), color: MOLD_LOOK.inside, at: [0, MOLD.base + 0.002, 0], scale: [MOLD_HOLLOW.long, 0.004, MOLD_HOLLOW.wide] },
+      ]
+      const wallY = MOLD.base + MOLD_HOLLOW.deep / 2
+      for (const side of [-1, 1]) {
+        pieces.push({ shape: box(), color: MOLD_LOOK.side, at: [0, wallY, (side * (MOLD.wide - MOLD.wall)) / 2], scale: [MOLD.long, MOLD_HOLLOW.deep, MOLD.wall] })
+        pieces.push({ shape: box(), color: MOLD_LOOK.side, at: [(side * (MOLD.long - MOLD.wall)) / 2, wallY, 0], scale: [MOLD.wall, MOLD_HOLLOW.deep, MOLD_HOLLOW.wide] })
+        // The rim's top, lighter, as the icon's is.
+        pieces.push({ shape: box(), color: MOLD_LOOK.top, at: [0, MOLD.high + 0.002, (side * (MOLD.wide - MOLD.wall)) / 2], scale: [MOLD.long, 0.004, MOLD.wall] })
+        pieces.push({ shape: box(), color: MOLD_LOOK.top, at: [(side * (MOLD.long - MOLD.wall)) / 2, MOLD.high + 0.002, 0], scale: [MOLD.wall, 0.004, MOLD_HOLLOW.wide] })
+      }
+      return pieces
+    }),
+  )
+}
+
+// The metal poured into a mold: as high in its hollow as it has filled (`fill`, 0 to 1, up to just under the rim). As it
+// hardens (`harden`, 0 to 1) its colour goes in a straight line from MOLTEN_HOT to the metal's own (`color`), and it
+// glows in that colour, the glow fading evenly to nothing as it goes.
+export const CAST_STEPS = 60
+const MOLTEN_HOT = 0xffc864
+// How strongly it glows when just poured (more washes the first steps out to the same white).
+const MOLTEN_GLOW = 0.45
+const lerpColor = (a: number, b: number, t: number): number => {
+  const mix = (shift: number): number => Math.round(((a >> shift) & 255) + (((b >> shift) & 255) - ((a >> shift) & 255)) * t)
+  return (mix(16) << 16) | (mix(8) << 8) | mix(0)
+}
+// One material for each step of each metal's cooling.
+const castMaterials = new Map<string, THREE.MeshStandardMaterial>()
+export function castMetal(color: number, fill: number, harden: number): THREE.Mesh {
+  const step = Math.round(Math.max(0, Math.min(1, harden)) * CAST_STEPS)
+  const key = `${color}|${step}`
+  let look = castMaterials.get(key)
+  if (!look) {
+    const cooled = step / CAST_STEPS
+    const tone = lerpColor(MOLTEN_HOT, color, cooled)
+    look = new THREE.MeshStandardMaterial({ color: tone, emissive: tone, emissiveIntensity: MOLTEN_GLOW * (1 - cooled), flatShading: true, roughness: 0.3, metalness: 0.15 })
+    castMaterials.set(key, look)
+  }
+  const high = Math.max(0.004, fill * (MOLD_HOLLOW.deep - 0.02))
+  const metal = new THREE.Mesh(box(), look)
+  metal.position.set(0, MOLD_HOLLOW.floor + high / 2 + 0.003, 0)
+  metal.scale.set(MOLD_HOLLOW.long - 0.004, high, MOLD_HOLLOW.wide - 0.004)
+  metal.receiveShadow = true
+  return metal
 }
 
 // A barrel, open at the top: a round-bellied cask of thick staves (its wall has an inside and an outside, and a rim
@@ -1550,14 +2624,14 @@ export function targetDummy(): THREE.Group {
     part(box(), PALETTE.woodLight, [0, 0.03, 0], [0.26, 0.06, 0.1]),
     // The crossbar for arms, the straw poking out of each end.
     part(box(), PALETTE.wood, [0, 0.78, 0], [0.62, 0.06, 0.06]),
-    part(box(), PALETTE.hay, [-0.34, 0.78, 0], [0.08, 0.1, 0.1]),
-    part(box(), PALETTE.hay, [0.34, 0.78, 0], [0.08, 0.1, 0.1]),
+    part(box(), PALETTE.straw, [-0.34, 0.78, 0], [0.08, 0.1, 0.1]),
+    part(box(), PALETTE.straw, [0.34, 0.78, 0], [0.08, 0.1, 0.1]),
     // The body, a stuffed sack, tied round at the waist and the neck.
     part(box(), sack, [0, 0.62, 0], [0.34, 0.42, 0.26]),
     part(box(), rope, [0, 0.45, 0], [0.36, 0.035, 0.28]),
     part(box(), rope, [0, 0.83, 0], [0.2, 0.035, 0.18]),
     // Straw sticking out under the body.
-    part(box(), PALETTE.hay, [0, 0.38, 0], [0.24, 0.08, 0.18]),
+    part(box(), PALETTE.straw, [0, 0.38, 0], [0.24, 0.08, 0.18]),
     // The head, a smaller sack, with stitched eyes.
     part(box(), sack, [0, 0.98, 0], [0.24, 0.24, 0.22]),
     part(box(), sackDark, [-0.05, 1.0, 0.112], [0.04, 0.04, 0.01]),
@@ -1567,6 +2641,52 @@ export function targetDummy(): THREE.Group {
     part(box(), sack, [0, 0.64, 0.136], [0.14, 0.14, 0.01]),
     part(box(), red, [0, 0.64, 0.141], [0.06, 0.06, 0.01]),
   )
+}
+
+// An armour stand, after its icon (icons/buildings/furniture/armor-stand.png): a wooden post on three splayed feet, a crossbar at
+// the shoulders with its ends turned up, and a round knob for a head; dressed in what is on it (`worn`: head, body and
+// feet, each an item's key and colour, or nothing) as a player is (see `wear`): a helmet on the knob, body armour on the
+// post and crossbar, boots standing at its foot. Made facing +x, as a player is, and turned to face the camera.
+export function armorStand(worn: ReadonlyArray<{ key: string; color: number } | undefined> = []): THREE.Group {
+  const stand = group(
+    // The post, from its feet up to the knob, with a collar where the feet meet it.
+    part(cylinder(8), PALETTE.wood, [0, 0.46, 0], [0.055, 0.84, 0.055]),
+    part(cylinder(8), PALETTE.barkDark, [0, 0.15, 0], [0.085, 0.05, 0.085]),
+    // The crossbar at the shoulders, its ends turned up.
+    part(box(), PALETTE.wood, [0, 0.735, 0], [0.055, 0.05, 0.34]),
+    part(box(), PALETTE.woodLight, [0, 0.765, -0.16], [0.045, 0.06, 0.035]),
+    part(box(), PALETTE.woodLight, [0, 0.765, 0.16], [0.045, 0.06, 0.035]),
+    // The head: a round knob of paler wood.
+    part(ball(), PALETTE.woodLight, [0, 0.91, 0], [0.15, 0.17, 0.15]),
+  )
+  // The feet: back, left and right, splayed out from the collar to the ground (not far: well inside its tile), each on
+  // a little pad.
+  for (const [dx, dz] of [[-1, 0], [0, -1], [0, 1]] as const) {
+    stand.add(stick(PALETTE.wood, [dx * 0.03, 0.15, dz * 0.03], [dx * 0.2, 0.02, dz * 0.2], 0.045, 6))
+    stand.add(part(box(), PALETTE.barkDark, [dx * 0.205, 0.012, dz * 0.205], [0.07, 0.024, 0.07]))
+  }
+  // Where armour goes (see `wear`): the head and the body, and a boot each side standing in front of its foot.
+  for (const slot of ['head', 'body']) {
+    const at = group()
+    at.name = `armor-${slot}`
+    stand.add(at)
+  }
+  for (const side of [-1, 1]) {
+    const foot = group()
+    foot.name = `armor-foot-${side < 0 ? 'left' : 'right'}`
+    foot.position.set(0.13, 0, side * 0.07)
+    stand.add(foot)
+  }
+  ;(['head', 'body', 'feet'] as const).forEach((slot, i) => {
+    const piece = worn[i]
+    if (piece) wear(stand, slot, piece.key, piece.color)
+  })
+  // Dressed, nothing of it moves, so its parts lose their names (and it is baked whole: see bake.ts).
+  stand.traverse((object) => {
+    if (object.name.startsWith('armor-')) object.name = ''
+  })
+  stand.rotation.y = -Math.PI / 2
+  return group(stand)
 }
 
 // A worker skeleton (waiting for orders: it does nothing yet), facing out of its tile towards the camera: a skeleton
@@ -1632,10 +2752,11 @@ export function rack(state: 'empty' | 'drying' | 'done' = 'empty'): THREE.Group 
   made.add(stick(PALETTE.bark, [-0.48, 0.87, 0], [0.48, 0.87, 0], 0.055))
   made.add(stick(PALETTE.barkDark, [-0.38, 0.28, -0.15], [0.38, 0.28, -0.15], 0.04))
   if (state === 'drying') {
-    // A fresh hide over the pole: hanging down both sides, wet and dark, its edges ragged, tied down at the corners.
-    made.add(part(box(), 0x8a4a35, [0, 0.62, 0.06], [0.66, 0.5, 0.03], [0.22, 0, 0]))
-    made.add(part(box(), 0x7a4030, [0, 0.66, -0.06], [0.62, 0.42, 0.03], [-0.22, 0, 0]))
-    for (const [rx, ry] of [[-0.24, 0.36], [0, 0.34], [0.22, 0.37]]) made.add(part(box(), 0x6e3a2a, [rx, ry, 0.12], [0.16, 0.08, 0.025], [0.3, 0, 0]))
+    // A fresh hide over the pole: hanging down both sides from it, spreading apart as they go down, wet and dark, its
+    // edges ragged, tied down at the corners.
+    made.add(part(box(), 0x8a4a35, [0, 0.62, 0.06], [0.66, 0.5, 0.03], [-0.22, 0, 0]))
+    made.add(part(box(), 0x7a4030, [0, 0.66, -0.06], [0.62, 0.42, 0.03], [0.22, 0, 0]))
+    for (const [rx, ry] of [[-0.24, 0.36], [0, 0.34], [0.22, 0.37]]) made.add(part(box(), 0x6e3a2a, [rx, ry, 0.12], [0.16, 0.08, 0.025], [-0.3, 0, 0]))
     for (const x of [-0.3, 0.3]) made.add(stick(PALETTE.rope, [x, 0.86, 0.02], [x, 0.42, 0.11], 0.012, 4))
   } else if (state === 'done') {
     // The dried hide, stretched flat and stiff in the frame by cords to the poles.
@@ -1648,16 +2769,23 @@ export function rack(state: 'empty' | 'drying' | 'done' = 'empty'): THREE.Group 
   return made
 }
 
-// Farmland: its soil dark where it is well watered, drying out to pale (`water` 0 to 100).
+// Farmland: a low bed of tilled soil with soft edges, three rounded ridges along it with furrows between, and a few
+// clods; dark where it is well watered, drying out to pale (`water` 0 to 100).
+const PLOT_RIDGES = [-0.28, 0, 0.28]
 export function plot(water = 0): THREE.Group {
   const wet = Math.max(0, Math.min(1, water / 100))
   const soil = new THREE.Color(0x9a7a52).lerp(new THREE.Color(0x3a2616), wet).getHex()
   const furrow = new THREE.Color(0x7a5e3c).lerp(new THREE.Color(0x24170c), wet).getHex()
-  return group(
-    part(box(), PALETTE.bark, [0, 0.04, 0], [0.96, 0.08, 0.96]),
-    part(box(), soil, [0, 0.06, 0], [0.84, 0.06, 0.84]),
-    ...[-0.25, 0, 0.25].map((z) => part(box(), furrow, [0, 0.095, z], [0.8, 0.02, 0.06])),
-  )
+  const bed = geometry('plotBed', () => new RoundedBoxGeometry(0.94, 0.08, 0.94, 2, 0.035))
+  const ridge = geometry('plotRidge', () => new RoundedBoxGeometry(0.86, 0.07, 0.18, 2, 0.034))
+  const made = group(part(bed, furrow, [0, 0.03, 0]))
+  PLOT_RIDGES.forEach((z, i) => made.add(part(ridge, soil, [0.01 * (i - 1), 0.075, z], [1, 0.9 + 0.2 * shade(i, 41), 1], [0, (shade(i, 42) - 0.5) * 0.05, 0])))
+  // Clods: lumps of soil on the ridges and in the furrows.
+  for (let i = 0; i < 7; i++) {
+    const size = 0.035 + 0.03 * shade(i, 44)
+    made.add(part(lump(), i % 3 === 0 ? furrow : soil, [(shade(i, 45) - 0.5) * 0.8, 0.085 + size * 0.2, (shade(i, 46) - 0.5) * 0.8], [size, size * 0.7, size], [0, shade(i, 47) * 3, 0]))
+  }
+  return made
 }
 
 // A feed trough, after its icon (icons/buildings/feed-trough.png): a long wooden trough on four short legs, its sides
@@ -1718,6 +2846,84 @@ export function sleepingBag(): THREE.Group {
     part(box(), PALETTE.pillow, [0, 0.1, -0.32], [0.34, 0.08, 0.16]),
   )
 }
+
+// A part of something soft (a mattress, a pillow, a mat of straw): smooth, as the furniture's wood is.
+function soft(shape: THREE.BufferGeometry, color: number, at: [number, number, number], scale: [number, number, number] = [1, 1, 1]): THREE.Mesh {
+  const mesh = part(shape, color, at, scale)
+  mesh.material = smooth(color)
+  return mesh
+}
+
+// A straw mat, after its icon (icons/buildings/furniture/straw-mat.png): a thick, soft pad of golden straw lying on the
+// ground along z (as a sleeping bag does), the straw along it in lighter and darker strands, bound across with two
+// dark cords.
+const MAT = { straw: 0xbf8a3c, light: 0xcc9a4a, dark: 0xa7742e, cord: 0x6e4818 }
+export function strawMat(): THREE.Group {
+  const made = group(soft(roundedSlab(0.62, 0.08, 0.88, 0.035), MAT.straw, [0, 0.04, 0]))
+  // The strands along its top, a little proud of it, light and dark in turn.
+  for (const [i, x] of [-0.21, -0.105, 0, 0.105, 0.21].entries()) made.add(part(box(), i % 2 === 0 ? MAT.light : MAT.dark, [x, 0.081, 0], [0.06, 0.006, 0.78]))
+  // The cords bound round it, across.
+  for (const z of [-0.22, 0.22]) made.add(part(box(), MAT.cord, [0, 0.042, z], [0.636, 0.09, 0.035]))
+  return made
+}
+
+// A bed, after its icon (icons/buildings/furniture/bed.png): a frame of dark wood along z, a tall headboard at its head
+// (north, -z, as a sleeping bag's pillow is) and a low footboard at its foot, a post at each corner (the head's with a
+// knob), and rails along its sides; on them a mattress in a pale sheet, a white blanket over its foot hanging down its
+// sides, the top of it turned back, and a white pillow at its head.
+const BED = { sheet: 0xdcd8ce, blanket: 0xf2efe6, fold: 0xe2e6ee, pillow: 0xf7f5ef }
+export function bed(): THREE.Group {
+  const made = group()
+  for (const [sx, sz, tall] of [[-1, -1, 0.64], [1, -1, 0.64], [-1, 1, 0.38], [1, 1, 0.38]] as const) {
+    made.add(wood(box(), FURNITURE.leg, [sx * 0.315, tall / 2, sz * 0.44], [0.05, tall, 0.05]))
+    if (sz < 0) made.add(wood(ball(), FURNITURE.ring, [sx * 0.315, 0.665, -0.44], [0.065, 0.06, 0.065]))
+  }
+  for (const sx of [-1, 1]) made.add(wood(box(), FURNITURE.top, [sx * 0.315, 0.2, 0], [0.04, 0.09, 0.83]))
+  // The headboard and the footboard: a panel between the posts, under a rail.
+  made.add(wood(roundedSlab(0.58, 0.32, 0.04, 0.012), FURNITURE.top, [0, 0.4, -0.44]))
+  made.add(wood(box(), FURNITURE.edge, [0, 0.585, -0.44], [0.64, 0.05, 0.06]))
+  made.add(wood(roundedSlab(0.58, 0.14, 0.04, 0.012), FURNITURE.top, [0, 0.27, 0.44]))
+  made.add(wood(box(), FURNITURE.edge, [0, 0.355, 0.44], [0.64, 0.04, 0.06]))
+  // The mattress, on the rails between the boards; the blanket over its foot, a little wider, down its sides; its top
+  // turned back; the pillow.
+  made.add(soft(roundedSlab(0.58, 0.1, 0.82, 0.03), BED.sheet, [0, 0.29, 0]))
+  made.add(soft(roundedSlab(0.6, 0.03, 0.56, 0.012), BED.blanket, [0, 0.35, 0.12]))
+  for (const sx of [-1, 1]) made.add(soft(box(), BED.blanket, [sx * 0.3, 0.3, 0.12], [0.012, 0.1, 0.56]))
+  made.add(soft(roundedSlab(0.61, 0.03, 0.09, 0.012), BED.fold, [0, 0.37, -0.15]))
+  made.add(soft(roundedSlab(0.4, 0.09, 0.18, 0.04), BED.pillow, [0, 0.375, -0.32]))
+  return made
+}
+
+// A torch, after its icon (icons/buildings/torch.png): a stick stuck upright in the ground, darker where it was charred
+// at its foot, a lump of charcoal bound on top, and a flame over it, yellow at its heart, orange and red out to its tip
+// (named, so it flickers as a campfire's does). It always burns, and lights the night round it (see lighting.ts).
+export function torch(): THREE.Group {
+  const made = group(
+    part(cylinder(6), PALETTE.wood, [0, 0.33, 0], [0.05, 0.46, 0.05]),
+    part(cylinder(6), PALETTE.barkDark, [0, 0.05, 0], [0.056, 0.1, 0.056]),
+    part(cylinder(6), PALETTE.rope, [0, 0.55, 0], [0.065, 0.04, 0.065]),
+    part(lump(), 0x2b2b2e, [0, 0.61, 0], [0.11, 0.1, 0.11]),
+  )
+  const flame = (color: number, at: [number, number, number], scale: [number, number, number]): void => {
+    const mesh = new THREE.Mesh(cone(6), glowing(color))
+    mesh.position.set(...at)
+    mesh.scale.set(...scale)
+    mesh.name = 'flame'
+    made.add(mesh)
+  }
+  // A broad orange flame, a narrower red tongue rising out of its top, and a yellow heart bulging out of its sides.
+  flame(PALETTE.flame, [0, 0.74, 0], [0.16, 0.22, 0.16])
+  flame(0xe8402a, [0, 0.8, 0], [0.09, 0.3, 0.09])
+  const heart = new THREE.Mesh(blob(), glowing(PALETTE.flameCore))
+  heart.position.set(0, 0.7, 0)
+  heart.scale.set(0.11, 0.1, 0.11)
+  heart.name = 'flame'
+  made.add(heart)
+  // A little smaller than it was made (scaled inside, not the whole: the view sets a building's own scale).
+  made.scale.setScalar(TORCH_SIZE)
+  return group(made)
+}
+const TORCH_SIZE = 0.8
 
 // A chest: a wide box of dark planks with a lid of lighter ones (its planks running its length), two iron straps over
 // it, iron caps on its corners, and a brass lock on its front, which faces south (+z), towards the camera.
@@ -1857,6 +3063,10 @@ export function wear(person: THREE.Object3D, slot: 'head' | 'body' | 'feet', key
         boneGreave(foot)
         continue
       }
+      if (key === 'bronze-boots') {
+        bronzeBoot(foot)
+        continue
+      }
       const dark = new THREE.Color(color).multiplyScalar(0.7).getHex()
       foot.add(part(box(), color, [0.01, 0.07, 0], [0.105, 0.14, 0.095]))
       foot.add(part(box(), color, [0.04, 0.03, 0], [0.15, 0.06, 0.095]))
@@ -1880,11 +3090,16 @@ export function wear(person: THREE.Object3D, slot: 'head' | 'body' | 'feet', key
       worn.add(part(cone(4), PALETTE.wolfBlack, [-0.02, 1.09, 0.07], [0.05, 0.09, 0.035]))
       worn.add(part(box(), PALETTE.wolf, [-0.11, 0.84, 0], [0.05, 0.18, 0.2]))
     } else if (key === 'bone-helmet') boneHelmet(worn)
+    else if (key === 'bronze-helmet') bronzeHelmet(worn)
     else worn.add(part(blob(), color, [-0.02, 0.98, 0], [0.23, 0.14, 0.23]))
     return
   }
   if (slot === 'body' && key === 'bone-chestplate') {
     boneChestplate(worn, sleeves)
+    return
+  }
+  if (slot === 'body' && key === 'bronze-plate-armor') {
+    bronzePlateArmor(worn, sleeves)
     return
   }
   if (slot === 'body') {
@@ -2018,6 +3233,64 @@ function boneGreave(foot: THREE.Object3D): void {
   for (const y of [0.1, 0.18]) foot.add(part(box(), LEATHER_DARK, [0.008, y, 0], [0.124, 0.014, 0.124]))
 }
 
+// The bronze helmet, after its icon (icons/armor/bronze-helmet.png): a bronze bowl over the head, a darker band at the
+// brow, cheek guards down either side of the face and a guard over the back of the neck; over the top, front to back,
+// a crest of blue horsehair on a bronze holder.
+const CREST = { main: 0x2a5fb4, light: 0x3879cd, dark: 0x204a8d }
+function bronzeHelmet(worn: THREE.Object3D): void {
+  worn.add(metalPart(blob(), BRONZE.main, [-0.02, 0.975, 0], [0.235, 0.15, 0.232]))
+  worn.add(metalPart(box(), BRONZE.dark, [0.075, 0.955, 0], [0.04, 0.03, 0.19]))
+  for (const side of [-1, 1]) worn.add(metalPart(box(), BRONZE.main, [0.035, 0.885, side * 0.093], [0.1, 0.11, 0.028]))
+  worn.add(metalPart(box(), BRONZE.main, [-0.098, 0.89, 0], [0.04, 0.1, 0.17]))
+  worn.add(metalPart(box(), BRONZE.dark, [-0.02, 1.05, 0], [0.17, 0.025, 0.03]))
+  // The crest: in a curve over the top, from the brow to the back of the neck.
+  for (let i = 0; i < 7; i++) {
+    const turn = Math.PI * (0.12 + (0.76 * i) / 6)
+    const x = Math.cos(turn) * 0.13 - 0.02
+    const y = 0.98 + Math.sin(turn) * 0.13
+    worn.add(part(box(), i % 2 === 0 ? CREST.main : CREST.light, [x, y, 0], [0.065, 0.06, 0.045], [0, 0, turn - Math.PI / 2]))
+  }
+  worn.add(part(box(), CREST.dark, [-0.02, 1.1, 0], [0.04, 0.03, 0.05]))
+}
+
+// The bronze plate armour, after its icon (icons/armor/bronze-plate-armor.png): a bronze cuirass right round the body,
+// its chest paler, a darker collar, a great round pauldron over each shoulder; a leather belt with a bronze buckle and a
+// skirt of bronze plates hung from it all round; and a bronze band round each upper arm.
+function bronzePlateArmor(worn: THREE.Object3D, sleeves: Array<THREE.Object3D | undefined>): void {
+  worn.add(metalPart(box(), BRONZE.main, [0, 0.61, 0], [0.166, 0.26, 0.276]))
+  worn.add(metalPart(box(), BRONZE.main, [0, 0.725, 0], [0.17, 0.075, 0.338]))
+  worn.add(metalPart(box(), BRONZE.bright, [0.084, 0.66, 0], [0.006, 0.1, 0.12]))
+  worn.add(metalPart(box(), BRONZE.dark, [0.085, 0.6, 0], [0.006, 0.012, 0.15]))
+  worn.add(metalPart(box(), BRONZE.dark, [0, 0.77, 0], [0.12, 0.026, 0.14]))
+  for (const side of [-1, 1]) {
+    worn.add(metalPart(ball(), BRONZE.main, [0, 0.77, side * 0.2], [0.14, 0.1, 0.13]))
+    worn.add(metalPart(ball(), BRONZE.bright, [0.01, 0.79, side * 0.2], [0.07, 0.05, 0.07]))
+  }
+  worn.add(part(box(), LEATHER_DARK, [0, 0.49, 0], [0.168, 0.034, 0.278]))
+  worn.add(metalPart(box(), BRONZE.light, [0.087, 0.49, 0], [0.012, 0.038, 0.05]))
+  for (let i = 0; i < 8; i++) {
+    const turn = (i / 8) * Math.PI * 2
+    const plate = metalPart(box(), i % 2 === 0 ? BRONZE.main : BRONZE.dark, [Math.cos(turn) * 0.085, 0.425, Math.sin(turn) * 0.13], [0.016, 0.1, 0.07])
+    plate.rotation.set(0, -turn, -0.08)
+    worn.add(plate)
+  }
+  sleeves.forEach((sleeve) => {
+    sleeve?.add(metalPart(box(), BRONZE.main, [0, -0.09, 0], [0.08, 0.13, 0.08]))
+    sleeve?.add(metalPart(box(), BRONZE.dark, [0, -0.16, 0], [0.084, 0.018, 0.084]))
+  })
+}
+
+// A bronze boot, after its icon (icons/armor/bronze-boots.png), on one foot (see `wear`): a bronze boot with a darker
+// rim, and a greave of bronze up the front of the shin, paler down its middle.
+function bronzeBoot(foot: THREE.Object3D): void {
+  foot.add(metalPart(box(), BRONZE.main, [0.01, 0.07, 0], [0.105, 0.14, 0.095]))
+  foot.add(metalPart(box(), BRONZE.main, [0.04, 0.03, 0], [0.15, 0.06, 0.095]))
+  foot.add(metalPart(box(), BRONZE.dark, [0.01, 0.145, 0], [0.11, 0.02, 0.1]))
+  foot.add(metalPart(box(), BRONZE.main, [0.003, 0.18, 0], [0.09, 0.06, 0.09]))
+  foot.add(metalPart(box(), BRONZE.light, [0.05, 0.16, 0], [0.012, 0.1, 0.05]))
+  foot.add(metalPart(box(), BRONZE.dark, [0.004, 0.212, 0], [0.094, 0.012, 0.094]))
+}
+
 // What a player holds in a hand (see `caveman`): a model of the weapon or tool, by its item key, pointing on from the
 // arm (along the hand's -y) with its working end out there; undefined for anything else (see three-view, which holds
 // an item's picture instead). A bow is held in the left hand, its string (named `bow-string`) pulled back along +y.
@@ -2035,6 +3308,22 @@ export function heldModel(key: string): THREE.Group | undefined {
         part(cone(4), PALETTE.stoneDark, [0.12, -0.44, 0], [0.06, 0.22, 0.06], [0, 0, -Math.PI / 2]),
         part(cone(4), PALETTE.stoneDark, [-0.12, -0.44, 0], [0.06, 0.22, 0.06], [0, 0, Math.PI / 2]),
         part(box(), PALETTE.rope, [0, -0.43, 0], [0.07, 0.07, 0.07]),
+      )
+    // The bronze axe and pickaxe: the same shapes, their heads of bright bronze, bound on with string.
+    case 'bronze-axe':
+      return group(
+        part(cylinder(6), PALETTE.wood, [0, -0.2, 0], [0.05, 0.5, 0.05]),
+        metalPart(box(), BRONZE.main, [0, -0.42, -0.08], [0.05, 0.16, 0.16]),
+        metalPart(box(), BRONZE.light, [0, -0.42, -0.165], [0.054, 0.18, 0.02]),
+        part(box(), PALETTE.straw, [0, -0.38, 0], [0.065, 0.05, 0.065]),
+      )
+    case 'bronze-pickaxe':
+      return group(
+        part(cylinder(6), PALETTE.wood, [0, -0.2, 0], [0.05, 0.5, 0.05]),
+        metalPart(cone(4), BRONZE.main, [0.13, -0.44, 0], [0.055, 0.24, 0.055], [0, 0, -Math.PI / 2]),
+        metalPart(cone(4), BRONZE.main, [-0.13, -0.44, 0], [0.055, 0.24, 0.055], [0, 0, Math.PI / 2]),
+        metalPart(box(), BRONZE.dark, [0, -0.44, 0], [0.08, 0.07, 0.07]),
+        part(box(), PALETTE.straw, [0, -0.4, 0], [0.065, 0.03, 0.065]),
       )
     case 'knife':
       return group(
@@ -2096,20 +3385,114 @@ export function heldModel(key: string): THREE.Group | undefined {
       cords.add(stone)
       return group(part(geometry('slingLoop', () => new THREE.TorusGeometry(0.5, 0.18, 4, 8)), PALETTE.rope, [0, 0, 0], [0.06, 0.06, 0.06], [0, Math.PI / 2, 0]), cords)
     }
+    case 'bronze-sword':
+      return bronzeSword()
+    case 'bronze-hammer':
+      return bronzeHammer()
+    case 'bronze-crossbow':
+      return bronzeCrossbow()
+    case 'hammer':
+      // A smith's hammer: a short wooden handle, a bronze head across its end, one face broad and one narrower.
+      return group(
+        part(cylinder(6), PALETTE.wood, [0, -0.2, 0], [0.045, 0.5, 0.045]),
+        metalPart(box(), BRONZE.main, [0.02, -0.44, 0], [0.19, 0.08, 0.08]),
+        metalPart(box(), BRONZE.light, [0.12, -0.44, 0], [0.012, 0.07, 0.07]),
+        metalPart(box(), BRONZE.dark, [-0.08, -0.44, 0], [0.012, 0.05, 0.08]),
+      )
+    case 'wrench':
+      // A bronze wrench: a flat shaft with a ring at its end, and the open jaw at its working end.
+      return group(
+        metalPart(box(), BRONZE.main, [0, -0.2, 0], [0.05, 0.42, 0.022]),
+        metalPart(geometry('wrenchRing', () => new THREE.TorusGeometry(0.035, 0.012, 4, 10)), BRONZE.dark, [0, 0.03, 0]),
+        metalPart(box(), BRONZE.dark, [0, -0.42, 0], [0.13, 0.05, 0.028]),
+        metalPart(box(), BRONZE.main, [-0.045, -0.475, 0], [0.035, 0.09, 0.028]),
+        metalPart(box(), BRONZE.main, [0.045, -0.475, 0], [0.035, 0.09, 0.028]),
+      )
     default:
       return undefined
   }
 }
 
-// A bow's string: straight from tip to tip (at `x` each side, `y` along the hand), its middle the point drawn back.
-function bowString(x: number, y: number): THREE.Line {
-  const string = new THREE.Line(
-    new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x, y, 0), new THREE.Vector3(0, y, 0), new THREE.Vector3(-x, y, 0)]),
-    new THREE.LineBasicMaterial({ color: 0xf2efe6 }),
-  )
+// A string from tip to tip through a middle point: two thin strands, lit as everything else is (so it is as dark as
+// what is round it at night, rather than glowing as a line would).
+const STRING = 0xf2efe6
+const STRING_THICK = 0.016
+function bowStrands(a: [number, number, number], middle: [number, number, number], b: [number, number, number]): THREE.Group {
+  return group(stick(STRING, a, middle, STRING_THICK, 4), stick(STRING, middle, b, STRING_THICK, 4))
+}
+
+// A held bow's string: straight from tip to tip (at `x` each side, `y` along the hand), its middle the point drawn back
+// (see `pullString`).
+function bowString(x: number, y: number): THREE.Group {
+  const string = bowStrands([x, y, 0], [0, y, 0], [-x, y, 0])
   string.name = 'bow-string'
   string.userData.rest = y
+  string.userData.tips = [[x, y, 0], [-x, y, 0]]
   return string
+}
+
+// A held bow's string (see `bowString`) with its middle pulled to a point (in the bow's own terms).
+export function pullString(string: THREE.Object3D, middle: [number, number, number]): void {
+  const tips = string.userData.tips as Array<[number, number, number]> | undefined
+  if (!tips || string.children.length < 2) return
+  tips.forEach((tip, i) => {
+    const strand = string.children[i]
+    const start = new THREE.Vector3(...tip)
+    const end = new THREE.Vector3(...middle)
+    const along = end.clone().sub(start)
+    strand.position.copy(start.add(end).multiplyScalar(0.5))
+    strand.scale.set(STRING_THICK, Math.max(1e-4, along.length()), STRING_THICK)
+    strand.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.normalize())
+  })
+}
+
+// The bronze sword, after its icon (icons/tools/weapons/bronze-sword.png): a straight bronze blade, paler down its middle,
+// coming to a point, a bronze crossguard and pommel, and a grip bound in leather.
+function bronzeSword(): THREE.Group {
+  return group(
+    metalPart(ball(), BRONZE.dark, [0, 0.075, 0], [0.05, 0.05, 0.05]),
+    part(cylinder(6), GRIP, [0, 0, 0], [0.042, 0.13, 0.042]),
+    metalPart(box(), BRONZE.dark, [0, -0.075, 0], [0.19, 0.03, 0.05]),
+    metalPart(box(), BRONZE.main, [0, -0.39, 0], [0.065, 0.6, 0.016]),
+    metalPart(box(), BRONZE.light, [0, -0.38, 0], [0.018, 0.56, 0.02]),
+    metalPart(cone(4), BRONZE.main, [0, -0.74, 0], [0.092, 0.11, 0.022], [Math.PI, Math.PI / 4, 0]),
+  )
+}
+
+// The bronze hammer, after its icon (icons/tools/weapons/bronze-hammer.png): a war hammer, a long haft bound at the grip
+// and capped, and a great bronze head across its end, its two faces pale, a darker collar where it meets the haft.
+function bronzeHammer(): THREE.Group {
+  return group(
+    part(cylinder(6), PALETTE.wood, [0, -0.3, 0], [0.05, 0.82, 0.05]),
+    part(cylinder(6), GRIP, [0, 0.02, 0], [0.058, 0.16, 0.058]),
+    metalPart(ball(), BRONZE.dark, [0, 0.12, 0], [0.06, 0.06, 0.06]),
+    metalPart(box(), BRONZE.main, [0, -0.74, 0], [0.36, 0.17, 0.17]),
+    metalPart(box(), BRONZE.light, [0.183, -0.74, 0], [0.012, 0.15, 0.15]),
+    metalPart(box(), BRONZE.light, [-0.183, -0.74, 0], [0.012, 0.15, 0.15]),
+    metalPart(box(), BRONZE.dark, [0, -0.74, 0], [0.1, 0.19, 0.19]),
+  )
+}
+
+// The bronze crossbow, after its icon (icons/tools/weapons/bronze-crossbow.png): a wooden stock along the hand's -y (so
+// it points the way the arm does, held up to aim), a bronze bow across its far end, its limbs swept back, the string
+// drawn back to the catch, and a bolt laid in it; a bronze trigger under the stock.
+function bronzeCrossbow(): THREE.Group {
+  const made = group(
+    part(box(), PALETTE.wood, [0, -0.2, 0], [0.065, 0.62, 0.06]),
+    part(box(), PALETTE.bark, [-0.015, 0.07, 0], [0.1, 0.14, 0.07]),
+    metalPart(box(), BRONZE.dark, [0, -0.5, 0], [0.085, 0.06, 0.085]),
+    metalPart(box(), BRONZE.dark, [-0.05, -0.08, 0], [0.05, 0.025, 0.02]),
+    // The bolt: its shaft along the top of the stock (the hand's +x is up, held level), its point at the front.
+    part(cylinder(5), PALETTE.woodLight, [0.045, -0.3, 0], [0.018, 0.42, 0.018]),
+    metalPart(cone(4), BRONZE.light, [0.045, -0.53, 0], [0.03, 0.06, 0.03], [Math.PI, 0, 0]),
+  )
+  // The limbs, out to each side and swept back a little, and the string from tip to tip, drawn back to the catch.
+  for (const side of [-1, 1]) {
+    made.add(metalPart(box(), BRONZE.main, [0, -0.47, side * 0.16], [0.035, 0.035, 0.3], [-side * 0.25, 0, 0]))
+    made.add(metalPart(box(), BRONZE.light, [0.016, -0.47, side * 0.16], [0.006, 0.02, 0.28], [-side * 0.25, 0, 0]))
+  }
+  made.add(bowStrands([0, -0.43, 0.3], [0.02, -0.22, 0], [0, -0.43, -0.3]))
+  return made
 }
 
 // The bone longbow, after its icon (icons/tools/weapons/bone-longbow.png): a long bow of bone in one smooth curve, thick
@@ -2360,6 +3743,169 @@ export function wolf(male: boolean): THREE.Group {
   return made
 }
 
+// ---- pets
+
+// The pets (see pets.ts), each made to look like its picture and about a tile tall (drawn at its `size`), facing +x.
+// Each has named parts the view moves (see posePet in three-view.ts): `body` (all that bobs, leans and squashes), and
+// its limbs; and each is soft and round, to be cute.
+
+// A straw golem, after its icon (icons/pets/straw-golem.png): one smooth, plump bundle of golden straw, round below
+// and drawn up to a tied topknot, bound with twine at its neck and its waist, its hem flaring a little over its feet;
+// two dark oval eyes, and soft round stubs for arms (`arm-l`, `arm-r`, from the shoulder) and legs (`leg-l`,
+// `leg-r`, from the hip). Smooth all over, with no single straws.
+const GOLEM_PROFILE: Array<[number, number]> = [
+  [0, 0.2], [0.2, 0.21], [0.3, 0.25], [0.33, 0.33], [0.335, 0.45], [0.32, 0.56], [0.28, 0.66], [0.21, 0.76], [0.14, 0.84],
+  [0.09, 0.9], [0, 0.93],
+]
+export function petStrawGolem(): THREE.Group {
+  const straw = 0xd9a94a
+  const strawDark = 0xb88534
+  const strawLight = 0xeccb72
+  const twine = 0x6e4b25
+  const hole = 0x1d140c
+  const shape = geometry('strawGolem', () => new THREE.LatheGeometry(GOLEM_PROFILE.map(([r, y]) => new THREE.Vector2(r, y)), 20))
+  const hem = geometry('strawGolemHem', () => new THREE.CylinderGeometry(0.33, 0.355, 1, 20))
+  const bodyMesh = soft(shape, straw, [0, 0, 0])
+  const body = group(
+    bodyMesh,
+    // The hem, flaring a little.
+    soft(hem, strawDark, [0, 0.215, 0], [1, 0.05, 1]),
+    // Twine at its waist and its neck.
+    soft(cylinder(20), twine, [0, 0.3, 0], [0.665, 0.04, 0.665]),
+    soft(cylinder(16), twine, [0, 0.82, 0], [0.31, 0.035, 0.31]),
+    // The topknot above the neck: a lighter tuft, flaring out.
+    soft(geometry('strawGolemTuft', () => new THREE.LatheGeometry([[0, 0], [0.05, 0], [0.1, 0.05], [0.14, 0.11], [0.12, 0.15], [0, 0.17]].map(([r, y]) => new THREE.Vector2(r, y)), 14)), strawLight, [0, 0.83, 0]),
+    // Its eyes: two dark ovals, a little apart.
+    soft(roundBall(), hole, [0.305, 0.53, -0.09], [0.04, 0.11, 0.07]),
+    soft(roundBall(), hole, [0.305, 0.53, 0.09], [0.04, 0.11, 0.07]),
+  )
+  body.name = 'body'
+  for (const [name, side] of [['arm-l', -1], ['arm-r', 1]] as const) {
+    // A short, soft bundle hanging at its side, tied near its end.
+    const arm = pivot(
+      [0.02, 0.56, 0.3 * side],
+      soft(capsule(), straw, [0.02, 0.42, 0.36 * side], [0.14, 0.24, 0.14]),
+      soft(cylinder(12), twine, [0.02, 0.36, 0.375 * side], [0.145, 0.03, 0.145]),
+    )
+    arm.children[0].rotation.x = 0.25 * side
+    arm.children[1].rotation.x = 0.25 * side
+    arm.name = name
+    body.add(arm)
+  }
+  const made = group(body)
+  for (const [name, side] of [['leg-l', -1], ['leg-r', 1]] as const) {
+    const leg = pivot([0, 0.2, 0.13 * side], soft(capsule(), strawDark, [0, 0.09, 0.13 * side], [0.13, 0.17, 0.13]))
+    leg.name = name
+    made.add(leg)
+  }
+  return made
+}
+
+// A mushroom guy: a round red cap with cream spots (`cap`, which wobbles), over a stubby cream face with dark eyes and
+// pink cheeks, on two little feet (`foot-l`, `foot-r`); and a puff of green spores (`spores`, hidden but while it hits).
+export function petMushroomGuy(): THREE.Group {
+  const red = 0xcf3b3f
+  const redDark = 0x8e2433
+  const spot = 0xf6ecd9
+  const face = 0xf4dcb8
+  const cheek = 0xf2949a
+  const eye = 0x2a1a1a
+  const foot = 0xe4c49a
+  // Its face: a round, stubby stem, a little wider at the bottom, its eyes and cheeks under the cap's rim.
+  const body = group(
+    part(cylinder(14), face, [0, 0.32, 0], [0.52, 0.5, 0.52]),
+    part(ball(), face, [0, 0.11, 0], [0.54, 0.18, 0.54]),
+    part(box(), eye, [0.255, 0.33, -0.085], [0.03, 0.11, 0.06]),
+    part(box(), eye, [0.255, 0.33, 0.085], [0.03, 0.11, 0.06]),
+    part(box(), 0xffffff, [0.268, 0.358, -0.073], [0.01, 0.03, 0.024]),
+    part(box(), 0xffffff, [0.268, 0.358, 0.097], [0.01, 0.03, 0.024]),
+    part(box(), cheek, [0.245, 0.255, -0.165], [0.025, 0.05, 0.075]),
+    part(box(), cheek, [0.245, 0.255, 0.165], [0.025, 0.05, 0.075]),
+  )
+  const DOME_Y = 0.74
+  const cap = pivot([0, 0.56, 0], part(cylinder(16), redDark, [0, 0.57, 0], [0.78, 0.04, 0.78]), part(ball(), red, [0, DOME_Y, 0], [0.82, 0.44, 0.82]))
+  // Its spots, round the dome (at the cap's own height: its pivot is at the rim).
+  const spots: Array<[number, number, number]> = [[0, 1.3, 0.11], [0.9, 0.55, 0.1], [-0.9, 0.55, 0.1], [2.2, 0.6, 0.09], [-2.2, 0.6, 0.09], [Math.PI, 0.5, 0.1], [0.4, 0.2, 0.08], [-0.4, 0.2, 0.08], [1.6, 0.15, 0.08], [-1.6, 0.15, 0.08]]
+  for (const [around, up, size] of spots) {
+    const lat = Math.min(1.45, up)
+    const x = Math.cos(lat) * Math.cos(around) * 0.415
+    const z = Math.cos(lat) * Math.sin(around) * 0.415
+    const y = DOME_Y - 0.56 + Math.sin(lat) * 0.225
+    cap.add(part(ball(), spot, [x, y, z], [size * 1.25, size * 0.55, size * 1.25], [Math.sin(around) * Math.cos(lat) * 0.9, 0, -Math.cos(around) * Math.cos(lat) * 0.9]))
+  }
+  cap.name = 'cap'
+  body.add(cap)
+  const spores = group()
+  for (let i = 0; i < 7; i++) {
+    const mote = new THREE.Mesh(ball(), glowing(i % 2 ? 0x9be05a : 0xc8f08a))
+    mote.position.set(0.3 + (i % 3) * 0.08, 0.45 + ((i * 37) % 5) * 0.06, -0.2 + ((i * 53) % 7) * 0.065)
+    mote.scale.setScalar(0.05 + (i % 3) * 0.015)
+    spores.add(mote)
+  }
+  spores.name = 'spores'
+  spores.visible = false
+  body.add(spores)
+  body.name = 'body'
+  const made = group(body)
+  for (const [name, side] of [['foot-l', -1], ['foot-r', 1]] as const) {
+    const made2 = pivot([0.03, 0.05, 0.11 * side], part(ball(), foot, [0.05, 0.045, 0.11 * side], [0.17, 0.1, 0.13]))
+    made2.name = name
+    made.add(made2)
+  }
+  return made
+}
+
+// A wolf pup: a dark, soft coat with a pale chest and muzzle, a big head (`head`, from the neck) with pointed ears and
+// bright eyes, a fluffy tail with a pale tip (`tail`, from its root, which wags), and four short legs (`leg-fl`,
+// `leg-fr`, `leg-bl`, `leg-br`, from the shoulder and hip).
+export function petWolf(): THREE.Group {
+  const coat = 0x4d4d6e
+  const coatDark = 0x34344c
+  const pale = 0xe8eaf2
+  const ear = 0xc8a0b8
+  const dark = 0x14141c
+  const body = group(
+    part(box(), coat, [0, 0.31, 0], [0.42, 0.25, 0.26]),
+    part(box(), pale, [0.15, 0.27, 0], [0.14, 0.21, 0.22]),
+    part(box(), coatDark, [-0.04, 0.44, 0], [0.32, 0.03, 0.18]),
+  )
+  const head = pivot(
+    [0.16, 0.42, 0],
+    part(box(), coat, [0.3, 0.53, 0], [0.3, 0.28, 0.33]),
+    part(box(), pale, [0.37, 0.44, 0], [0.2, 0.1, 0.31]),
+    part(box(), pale, [0.48, 0.47, 0], [0.12, 0.1, 0.15]),
+    part(box(), dark, [0.545, 0.505, 0], [0.03, 0.045, 0.065]),
+    part(box(), dark, [0.455, 0.57, -0.08], [0.02, 0.08, 0.065]),
+    part(box(), dark, [0.455, 0.57, 0.08], [0.02, 0.08, 0.065]),
+    part(box(), 0xffffff, [0.467, 0.592, -0.065], [0.01, 0.025, 0.022]),
+    part(box(), 0xffffff, [0.467, 0.592, 0.095], [0.01, 0.025, 0.022]),
+    part(cone(4), coatDark, [0.25, 0.75, -0.1], [0.11, 0.2, 0.07], [-0.15, 0, 0]),
+    part(cone(4), coatDark, [0.25, 0.75, 0.1], [0.11, 0.2, 0.07], [0.15, 0, 0]),
+    part(cone(4), ear, [0.27, 0.735, -0.1], [0.06, 0.13, 0.03], [-0.15, 0, 0]),
+    part(cone(4), ear, [0.27, 0.735, 0.1], [0.06, 0.13, 0.03], [0.15, 0, 0]),
+  )
+  head.name = 'head'
+  const tail = pivot([-0.2, 0.37, 0], part(box(), coat, [-0.31, 0.47, 0], [0.24, 0.14, 0.14], [0, 0, -0.75]), part(box(), pale, [-0.4, 0.57, 0], [0.11, 0.12, 0.12], [0, 0, -0.75]))
+  tail.name = 'tail'
+  body.add(head, tail)
+  body.name = 'body'
+  const made = group(body)
+  for (const [name, lx, lz] of [['leg-fl', 0.13, -0.08], ['leg-fr', 0.13, 0.08], ['leg-bl', -0.13, -0.08], ['leg-br', -0.13, 0.08]] as const) {
+    const leg = pivot([lx, 0.22, lz], part(box(), coat, [lx, 0.12, lz], [0.085, 0.2, 0.085]), part(box(), pale, [lx + 0.01, 0.025, lz], [0.095, 0.05, 0.095]))
+    leg.name = name
+    made.add(leg)
+  }
+  return made
+}
+
+// A pet's model by its kind (a little box for one with none).
+export function pet(kind: string): THREE.Group {
+  if (kind === 'straw-golem') return petStrawGolem()
+  if (kind === 'mushroom-guy') return petMushroomGuy()
+  if (kind === 'pet-wolf') return petWolf()
+  return group(part(box(), 0xd0a060, [0, 0.3, 0], [0.5, 0.6, 0.5]))
+}
+
 // A skeleton: bones, a skull with dark eyes, and a rusty sword held out in front. All of it is in a group (`body`) so it
 // can crouch and lean into a charge; the sword arm in its own (`weapon-arm`, from the shoulder) so it can be raised to
 // swing or held out to charge; and its eyes (`fury`) blaze red while it charges and dashes.
@@ -2431,11 +3977,7 @@ export function skeletonArcher(): THREE.Group {
     stick(PALETTE.wood, [0.36, 0.74, -0.05], [0.31, 1.02, -0.05], 0.035, 4),
     stick(PALETTE.wood, [0.36, 0.74, -0.05], [0.31, 0.46, -0.05], 0.035, 4),
   )
-  const string = new THREE.Line(
-    new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0.31, 1.02, -0.05), new THREE.Vector3(0.24, 0.74, -0.05), new THREE.Vector3(0.31, 0.46, -0.05)]),
-    new THREE.LineBasicMaterial({ color: 0xf2efe6 }),
-  )
-  made.add(string)
+  made.add(bowStrands([0.31, 1.02, -0.05], [0.24, 0.74, -0.05], [0.31, 0.46, -0.05]))
   const nocked = group(
     stick(PALETTE.woodLight, [0.14, 0.74, -0.05], [0.5, 0.74, -0.05], 0.018, 4),
     part(cone(4), PALETTE.stoneDark, [0.53, 0.74, -0.05], [0.035, 0.07, 0.035], [0, 0, -Math.PI / 2]),
@@ -2509,6 +4051,15 @@ export function iceDoor(): THREE.Group {
   const made = group(part(box(), PALETTE.iceDeep, [0, 0.55, 0], [0.96, 1.1, 0.5]), part(box(), PALETTE.ice, [0, 0.55, 0.01], [0.86, 1.0, 0.52]))
   for (const z of [-0.3, 0, 0.3]) made.add(part(box(), PALETTE.iron, [z, 0.55, 0], [0.06, 1.1, 0.56]))
   made.add(part(box(), PALETTE.iron, [0, 0.95, 0], [0.96, 0.06, 0.56]))
+  return made
+}
+
+// The pyramid's door (and what seals the way out at the back of the golem's hall): a slab of sandstone filling the
+// doorway, carved with bands, a dark sun disc in the middle.
+export function sandstoneDoor(): THREE.Group {
+  const made = group(part(box(), SANDSTONE.dark, [0, 0.55, 0], [0.96, 1.1, 0.5]), part(box(), SANDSTONE.main, [0, 0.55, 0.01], [0.86, 1.0, 0.52]))
+  for (const y of [0.22, 0.88]) made.add(part(box(), SANDSTONE.dark, [0, y, 0], [0.9, 0.06, 0.56]))
+  made.add(part(cylinder(10), SANDSTONE.deep, [0, 0.55, 0], [0.3, 0.58, 0.3], [Math.PI / 2, 0, 0]))
   return made
 }
 
@@ -2632,6 +4183,50 @@ export function dungeonExit(): THREE.Group {
   return made
 }
 
+// The pyramid in the desert (see pyramidSite in terrain.ts), standing on the 3 by 3 tiles round its middle (the
+// model's middle): courses of sandstone stepping in as they rise, PYRAMID_COURSES of them, each a little different in
+// shade, up to a gilded capstone; and in the middle of its south side (towards the camera), its doorway: an opening a
+// tile wide cut into the lowest courses, between two pillars under a lintel, its back dark, steps going down into it.
+const SANDSTONE = { main: 0xd2b47a, light: 0xdcc08a, dark: 0xa98a55, deep: 0x7a6038 }
+const PYRAMID_COURSES = 9
+const PYRAMID_HEIGHT = 2.4
+const PYRAMID_DOOR = { half: 0.5, high: (PYRAMID_HEIGHT / PYRAMID_COURSES) * 4, back: 0.5 }
+export function pyramid(): THREE.Group {
+  const made = group()
+  const course = PYRAMID_HEIGHT / PYRAMID_COURSES
+  for (let i = 0; i < PYRAMID_COURSES; i++) {
+    const half = 1.5 - (i * 1.35) / PYRAMID_COURSES
+    const y = i * course + course / 2
+    const shade = i % 3 === 0 ? SANDSTONE.main : i % 3 === 1 ? SANDSTONE.light : 0xcaab70
+    // Below the lintel, the course is cut round the doorway: the part behind it, and the parts either side of it. And a
+    // dark seam under each course (a little wider, so it shows as a line round it), cut round the doorway the same way,
+    // so none of it lies across the opening.
+    const cut = y < PYRAMID_DOOR.high && half > PYRAMID_DOOR.back
+    for (const [at, tall, grow, color] of [[y, course, 0, shade], [i * course + 0.01, 0.02, 0.01, SANDSTONE.dark]] as const) {
+      const out = half + grow
+      if (cut) {
+        const { back, half: inner } = PYRAMID_DOOR
+        made.add(part(box(), color, [0, at, (back - out) / 2], [out * 2, tall, out + back]))
+        for (const side of [-1, 1]) made.add(part(box(), color, [side * (inner + out) / 2, at, (back + out) / 2], [out - inner, tall, out - back]))
+      } else made.add(part(box(), color, [0, at, 0], [out * 2, tall, out * 2]))
+    }
+  }
+  // The capstone.
+  made.add(part(cone(4), 0xe8c050, [0, PYRAMID_HEIGHT + 0.2, 0], [0.42, 0.4, 0.42], [0, Math.PI / 4, 0]))
+  // The doorway: its dark back, and steps going down into the dark over the whole of its floor (the camera looks down
+  // on them over the lintel, which hides the back), only the lip of each catching a little light, less the further in;
+  // its pillars and its lintel.
+  const { half, high, back } = PYRAMID_DOOR
+  made.add(part(box(), PALETTE.void, [0, high / 2, back + 0.01], [half * 2, high, 0.02]))
+  made.add(part(box(), PALETTE.void, [0, 0.012, (back + 1.5) / 2], [half * 2, 0.024, 1.5 - back]))
+  for (const [z, shade] of [[1.36, 0x4a3822], [1.08, 0x33261a], [0.8, 0x21180f]] as const) made.add(part(box(), shade, [0, 0.026, z], [half * 2, 0.006, 0.05]))
+  for (const side of [-1, 1]) made.add(part(box(), SANDSTONE.dark, [side * (half + 0.07), high / 2, 1.42], [0.16, high, 0.18]))
+  made.add(part(box(), SANDSTONE.main, [0, high + 0.08, 1.4], [half * 2 + 0.42, 0.18, 0.24]))
+  // The passage's roof, from the lintel back to the courses over it.
+  made.add(part(box(), SANDSTONE.dark, [0, high + 0.08, (back + 1.3) / 2], [half * 2, 0.18, 1.3 - back]))
+  return made
+}
+
 // ---- rafts
 
 // A raft (see rafts.ts), 1.5 tiles a side, its middle at the model's, floating with its deck just over the ground's
@@ -2669,8 +4264,19 @@ export const RAFT_POST_HEIGHT = 0.42
 
 // ---- what flies
 
-// An arrow, a thrown spear, a sling stone, a shard of ice or an icicle, pointing along +x.
-export function projectile(kind: 'arrow' | 'spear' | 'stone' | 'shard' | 'icicle' | 'ice-spear' | 'hex' | 'twister'): THREE.Group {
+// An arrow, a crossbow's bolt, a thrown spear, a sling stone, a shard of ice or an icicle, the golem's fist or one of
+// the rocks it brings down, pointing along +x.
+export function projectile(kind: 'arrow' | 'bolt' | 'spear' | 'stone' | 'shard' | 'icicle' | 'ice-spear' | 'hex' | 'twister' | 'boulder' | 'rock'): THREE.Group {
+  // A boulder the golem throws: a great rough lump of its stone, as wide as it hits (BOULDER_SIZE across), tumbling.
+  if (kind === 'boulder') {
+    const made = boulder()
+    made.scale.setScalar(BOULDER_SIZE)
+    return made
+  }
+  // A rock falling from the ceiling: a rough lump of sandstone.
+  if (kind === 'rock') {
+    return group(part(lump(), SANDSTONE.dark, [0, 0.2, 0], [0.62, 0.48, 0.56], [0.4, 0.7, 0.2]), part(lump(), SANDSTONE.main, [0.08, 0.3, 0.05], [0.4, 0.32, 0.38], [0.2, 1.3, 0.5]))
+  }
   // A twister: a funnel of whirling dust standing on the ground, wide at its top, a few shades of sand.
   if (kind === 'twister') {
     const made = group()
@@ -2709,6 +4315,17 @@ export function projectile(kind: 'arrow' | 'spear' | 'stone' | 'shard' | 'icicle
     )
   }
   if (kind === 'stone') return group(part(lump(), PALETTE.stoneDark, [0, 0, 0], [0.14, 0.12, 0.14]))
+  // A bolt, after its icon (icons/tools/weapons/bolt.png): shorter and thicker than an arrow, a stout bronze head, and
+  // red vanes at its tail.
+  if (kind === 'bolt') {
+    const length = 0.42
+    return group(
+      part(cylinder(5), PALETTE.wood, [0, 0, 0], [0.055, length, 0.055], [0, 0, Math.PI / 2]),
+      metalPart(cone(5), BRONZE.light, [length / 2 + 0.05, 0, 0], [0.1, 0.12, 0.1], [0, 0, -Math.PI / 2]),
+      part(box(), 0xd8322a, [-length / 2 + 0.06, 0, 0], [0.13, 0.1, 0.012]),
+      part(box(), 0xb02a22, [-length / 2 + 0.06, 0, 0], [0.13, 0.012, 0.1]),
+    )
+  }
   // A shard of ice, long and sharp, along +x.
   if (kind === 'shard') {
     return group(
@@ -2730,22 +4347,62 @@ export function projectile(kind: 'arrow' | 'spear' | 'stone' | 'shard' | 'icicle
 
 // ---- the desert and the meadow
 
-// A sunflower, as tall as a player: a green stem leaning a little (each its own way), broad leaves, and a big head
-// tipped to face the camera, a dark disc of seeds ringed with yellow petals.
+// A sunflower, as tall as a player: a ribbed green stem leaning a little (each its own way), thickening to a bend under
+// the head; broad, pointed, veined leaves on short stalks all the way up, the lowest drooping; and a big head tipped to
+// face the camera: a green cup of sepals behind, two rings of yellow petals (the back ring darker, between the front
+// ones), and a domed disc of seeds, dark at the rim and in rings of lighter seeds towards a pale middle.
 export function sunflower(x: number, y: number): THREE.Group {
   const lean = (vary(x, y, 70) - 0.5) * 0.2
   const tall = 1.0 + vary(x, y, 71) * 0.25
+  const turn = vary(x, y, 72) * Math.PI * 2
   const made = group(
-    part(cylinder(5), PALETTE.leafDark, [0, tall / 2, 0], [0.05, tall, 0.05]),
-    part(blob(), PALETTE.leaf, [0.12, tall * 0.35, 0], [0.26, 0.04, 0.14], [0, 0.3, -0.5]),
-    part(blob(), PALETTE.leafLight, [-0.12, tall * 0.55, 0.02], [0.24, 0.04, 0.13], [0, -0.4, 0.5]),
+    part(cylinder(6), SUNFLOWER.stem, [0, tall * 0.45, 0], [0.055, tall * 0.9, 0.055]),
+    part(cylinder(6), SUNFLOWER.stemDark, [0, tall * 0.92, -0.005], [0.06, tall * 0.12, 0.06], [0.25, 0, 0]),
+    // Fine hairs of the stem: a few slim ribs up it.
+    ...[0, 2.1, 4.2].map((a) => part(box(), SUNFLOWER.stemDark, [Math.cos(a) * 0.026, tall * 0.45, Math.sin(a) * 0.026], [0.008, tall * 0.85, 0.008])),
   )
-  const head = group(part(cylinder(10), SUNFLOWER.seeds, [0, 0, 0], [0.26, 0.05, 0.26]))
-  for (let i = 0; i < 12; i++) {
-    const angle = (i / 12) * Math.PI * 2
-    head.add(part(blob(), i % 2 ? SUNFLOWER.petal : SUNFLOWER.petalDark, [Math.cos(angle) * 0.2, -0.005, Math.sin(angle) * 0.2], [0.13, 0.025, 0.07], [0, -angle, 0]))
+  // Leaves: a stalk out from the stem and a broad pointed blade, with a pale vein down it, each a little higher and
+  // turned on round the stem; smaller further up.
+  const leaves = 5
+  for (let i = 0; i < leaves; i++) {
+    const up = 0.18 + (i / leaves) * (tall * 0.7)
+    const around = turn + i * 2.4
+    const size = 1.15 - i * 0.12
+    const droop = i === 0 ? -0.55 : -0.25 + i * 0.06
+    const leaf = group(
+      part(cylinder(4), SUNFLOWER.stem, [0.05, 0, 0], [0.014, 0.1, 0.014], [0, 0, Math.PI / 2 - 0.4]),
+      part(blob(), i % 2 ? SUNFLOWER.leaf : SUNFLOWER.leafLight, [0.17 * size, 0.02, 0], [0.24 * size, 0.025, 0.16 * size]),
+      part(cone(4), i % 2 ? SUNFLOWER.leaf : SUNFLOWER.leafLight, [0.33 * size, 0.02, 0], [0.07 * size, 0.1 * size, 0.022], [0, 0, -Math.PI / 2]),
+      part(box(), SUNFLOWER.vein, [0.18 * size, 0.035, 0], [0.28 * size, 0.006, 0.01]),
+    )
+    leaf.position.set(0, up, 0)
+    leaf.rotation.set(0, around, droop)
+    made.add(leaf)
   }
-  head.position.set(0, tall + 0.04, 0.04)
+  const head = group(
+    // The green cup behind the face, and its pointed sepals.
+    part(cylinder(12), SUNFLOWER.cup, [0, -0.045, 0], [0.24, 0.05, 0.24]),
+    // The disc of seeds: dark at the rim, rings lighter in towards the middle, domed a little.
+    part(cylinder(14), SUNFLOWER.seeds, [0, 0, 0], [0.27, 0.05, 0.27]),
+    part(cylinder(12), SUNFLOWER.seedsMid, [0, 0.012, 0], [0.19, 0.05, 0.19]),
+    part(cylinder(10), SUNFLOWER.seedsLight, [0, 0.022, 0], [0.1, 0.05, 0.1]),
+    part(cylinder(8), SUNFLOWER.middle, [0, 0.03, 0], [0.04, 0.05, 0.04]),
+  )
+  for (let i = 0; i < 10; i++) {
+    const angle = (i / 10) * Math.PI * 2 + 0.3
+    head.add(part(cone(3), SUNFLOWER.cup, [Math.cos(angle) * 0.13, -0.055, Math.sin(angle) * 0.13], [0.05, 0.07, 0.02], [Math.PI / 2, 0, -angle + Math.PI / 2]))
+  }
+  // Two rings of petals: the back ring darker, set between the front ones.
+  for (const [ring, count, out, color, tilt] of [
+    [0, 16, 0.205, SUNFLOWER.petalDark, -0.02],
+    [1, 16, 0.2, SUNFLOWER.petal, 0.006],
+  ] as const) {
+    for (let i = 0; i < count; i++) {
+      const angle = ((i + ring * 0.5) / count) * Math.PI * 2
+      head.add(part(blob(), color, [Math.cos(angle) * out, tilt, Math.sin(angle) * out], [0.14, 0.02, 0.055], [0, -angle, 0]))
+    }
+  }
+  head.position.set(0, tall + 0.04, 0.06)
   // Its face towards the camera (south), and up a little.
   head.rotation.x = Math.PI / 2 - 0.45
   made.add(head)
@@ -2753,7 +4410,111 @@ export function sunflower(x: number, y: number): THREE.Group {
   made.rotation.x = lean / 2
   return made
 }
-const SUNFLOWER = { petal: 0xf2c41c, petalDark: 0xe0a812, seeds: 0x4a3018 }
+const SUNFLOWER = {
+  petal: 0xf5c518,
+  petalDark: 0xdc9e10,
+  seeds: 0x3a2410,
+  seedsMid: 0x553418,
+  seedsLight: 0x6e4a1e,
+  middle: 0x7a8a2a,
+  cup: 0x3f7a35,
+  stem: 0x4f8a3a,
+  stemDark: 0x3d6e2e,
+  leaf: 0x3f7a35,
+  leafLight: 0x5a9a44,
+  vein: 0x8cc06a,
+}
+
+// A clump of mushrooms (1 to 3 of them: `bulbs`), as in their icon: round red caps spotted white on pale stems, the first
+// the biggest, the others smaller round it, each leaning a little its own way.
+export function mushrooms(bulbs: number, x: number, y: number): THREE.Group {
+  const made = group()
+  const spots: ReadonlyArray<readonly [number, number, number]> = [
+    [0, 0, 1],
+    [0.17, 0.1, 0.72],
+    [-0.15, 0.12, 0.6],
+  ]
+  for (let i = 0; i < Math.max(1, Math.min(spots.length, bulbs)); i++) {
+    const [dx, dz, size] = spots[i]
+    const stem = 0.16 * size
+    const cap = 0.22 * size
+    const one = group(
+      part(cylinder(7), MUSHROOM.stem, [0, stem / 2, 0], [0.07 * size, stem, 0.07 * size]),
+      part(cylinder(8), MUSHROOM.gills, [0, stem + 0.005, 0], [cap * 0.92, 0.02, cap * 0.92]),
+      part(ball(), MUSHROOM.cap, [0, stem + 0.02, 0], [cap, cap * 0.62, cap]),
+    )
+    // White spots on the cap.
+    for (let s = 0; s < 5; s++) {
+      const a = s * 1.3 + i
+      const r = s === 0 ? 0 : cap * 0.32
+      const up = s === 0 ? cap * 0.31 : cap * 0.24
+      one.add(part(ball(), MUSHROOM.spot, [Math.cos(a) * r, stem + 0.02 + up, Math.sin(a) * r], [0.035 * size, 0.018 * size, 0.035 * size], [Math.sin(a) * 0.5, 0, Math.cos(a) * 0.5]))
+    }
+    one.position.set(dx, 0, dz)
+    one.rotation.set((vary(x, y, 90 + i) - 0.5) * 0.3, vary(x, y, 93 + i) * 3, (vary(x, y, 96 + i) - 0.5) * 0.3)
+    made.add(one)
+  }
+  return made
+}
+const MUSHROOM = { cap: 0xd23a2a, spot: 0xf4efe6, stem: 0xeee6d2, gills: 0xd8c8aa }
+
+// Frostgrass growing wild at a skeletons' camp: a tuft of pale blue-white blades, their tips frost white, fanning out of
+// a little drift of snow, as in its icon.
+export function frostgrass(x: number, y: number): THREE.Group {
+  const made = group(part(lump(), FROSTGRASS.snow, [0, 0.02, 0], [0.42, 0.07, 0.36], [0, vary(x, y, 101) * 3, 0]))
+  const blades = 11
+  for (let b = 0; b < blades; b++) {
+    const turn = (b / blades) * Math.PI * 2 + vary(x, y, 102)
+    const lean = 0.25 + 0.35 * ((b * 7) % 5) / 5
+    const high = 0.34 + 0.2 * (((b * 3) % 7) / 7)
+    const blade = group(
+      part(cone(3), FROSTGRASS.blades[b % FROSTGRASS.blades.length], [0, high / 2, 0], [0.045, high, 0.03]),
+      part(cone(3), FROSTGRASS.frost, [0, high * 0.92, 0], [0.026, high * 0.2, 0.018]),
+    )
+    blade.position.set(Math.cos(turn) * 0.05, 0.02, Math.sin(turn) * 0.05)
+    blade.rotation.set(Math.sin(turn) * lean, 0, -Math.cos(turn) * lean)
+    made.add(blade)
+  }
+  return made
+}
+
+// A sandstone wall across the way between two of the pyramid's rooms, which a bronze pickaxe breaks: a block filling its
+// tile, as tall as the pyramid's walls, of rough reddish sandstone blocks laid in courses, set back in dark mortar, with
+// cracks across them (so it reads as something to break, not the pyramid's own pale walls).
+export function sandstoneWall(x: number, y: number): THREE.Group {
+  return group(
+    ...merged(`sandstone-wall${(x * 3 + y * 5) & 3}`, () => {
+      const pieces: Piece[] = [{ shape: box(), color: SANDSTONE_WALL.mortar, at: [0, 0.55, 0], scale: [0.98, 1.1, 0.98] }]
+      const courses = 4
+      const high = 1.1 / courses
+      for (let c = 0; c < courses; c++) {
+        const across = c % 2 === 0 ? [-0.25, 0.25] : [-0.375, 0, 0.375]
+        const wide = c % 2 === 0 ? 0.48 : [0.23, 0.48, 0.23]
+        across.forEach((at, i) => {
+          const width = typeof wide === 'number' ? wide : wide[i]
+          const tone = SANDSTONE_WALL.blocks[(c * 3 + i + ((x + y) & 3)) % SANDSTONE_WALL.blocks.length]
+          // Each face's blocks, a little proud of the mortar: south and north, then east and west.
+          for (const side of [-1, 1]) {
+            pieces.push({ shape: box(), color: tone, at: [at, c * high + high / 2, side * 0.495], scale: [width - 0.025, high - 0.03, 0.03] })
+            pieces.push({ shape: box(), color: tone, at: [side * 0.495, c * high + high / 2, at], scale: [0.03, high - 0.03, width - 0.025] })
+          }
+        })
+      }
+      // The top, and cracks across the south face (towards the camera).
+      pieces.push({ shape: box(), color: SANDSTONE_WALL.top, at: [0, 1.105, 0], scale: [1, 0.03, 1] })
+      for (const [cx, cy, angle, length] of [
+        [-0.12, 0.7, 0.9, 0.34],
+        [0.05, 0.55, -0.5, 0.26],
+        [0.22, 0.3, 1.2, 0.22],
+        [-0.28, 0.25, -0.3, 0.18],
+      ] as const) {
+        pieces.push({ shape: box(), color: SANDSTONE_WALL.crack, at: [cx, cy, 0.515], scale: [length, 0.018, 0.01], turn: [0, 0, angle] })
+      }
+      return pieces
+    }),
+  )
+}
+const SANDSTONE_WALL = { blocks: [0xc8784a, 0xb86a40, 0xd08a58, 0xa85e38], mortar: 0x4a2a18, top: 0xd89a68, crack: 0x2a160c }
 
 // A sunflower seedling, at each of its looks on the way to a sunflower (see `growthLook`): two seed leaves; then a short
 // stem with a few leaves; then a tall stem with a green bud not yet open.
@@ -2794,20 +4555,20 @@ export function clay(x: number, y: number): THREE.Group {
   return group(lumps)
 }
 
-// A rock with ore in it (copper, tin): a rock, with nuggets of the metal showing in it, catching the light.
+// A rock with ore in it (copper, tin): a rock, with chunks of the metal showing in it, catching the light.
 export function oreRock(x: number, y: number, metal: 'copper' | 'tin'): THREE.Group {
   const made = rock(x, y)
   const color = metal === 'copper' ? 0xd27a3c : 0xdcdfd4
   const turn = vary(x, y, 5) * Math.PI * 2
-  const nuggets = group()
+  const chunks = group()
   // On the rock's face, poking out of it, all the way round.
   for (const [nx, ny, nz, size] of [[0, 0.47, 0.08, 0.16], [0.25, 0.36, 0.2, 0.15], [-0.22, 0.33, 0.25, 0.14], [0.08, 0.2, 0.36, 0.13], [-0.1, 0.42, -0.18, 0.14], [0.3, 0.26, -0.2, 0.12]] as const) {
-    const nugget = part(lump(), color, [nx, ny, nz], [size, size * 0.8, size], [nx * 3, nz * 5, 0])
-    nugget.material = shiny(color)
-    nuggets.add(nugget)
+    const chunk = part(lump(), color, [nx, ny, nz], [size, size * 0.8, size], [nx * 3, nz * 5, 0])
+    chunk.material = shiny(color)
+    chunks.add(chunk)
   }
-  nuggets.rotation.y = turn
-  made.add(nuggets)
+  chunks.rotation.y = turn
+  made.add(chunks)
   return made
 }
 
@@ -2875,6 +4636,90 @@ export function youngCactus(look: number): THREE.Group {
   return made
 }
 
+// A palm's colours: its ringed bark, its fronds (two greens, a frond's blades alternating), and its coconuts.
+const PALM = { bark: 0xa47d55, barkDark: 0x7d5c3c, frond: 0x58993f, frondDark: 0x3f7a33, nut: 0x6b4424 }
+
+// A flat blade of a palm frond from one point to another, `width` across, lying flat (its width level, across the way
+// it runs).
+function frondBlade(color: number, from: [number, number, number], to: [number, number, number], width: number): THREE.Mesh {
+  const start = new THREE.Vector3(...from)
+  const end = new THREE.Vector3(...to)
+  const along = end.clone().sub(start)
+  const length = along.length()
+  along.normalize()
+  const side = new THREE.Vector3(-along.z, 0, along.x)
+  if (side.lengthSq() < 1e-6) side.set(1, 0, 0)
+  side.normalize()
+  const normal = side.clone().cross(along).normalize()
+  const mesh = part(box(), color, [0, 0, 0], [width, length, 0.025])
+  mesh.position.copy(start.add(end).multiplyScalar(0.5))
+  mesh.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, along, normal))
+  return mesh
+}
+
+// A palm's crown at `top`: `count` fronds, each `length` long and `width` wide at its root, rising a little out of the
+// crown and arching over to droop at their tips, every other one a darker green (the way each points varies with
+// `salt`).
+function palmFronds(made: THREE.Group, top: [number, number, number], count: number, length: number, width: number, salt: number): void {
+  const pieces = 4
+  for (let f = 0; f < count; f++) {
+    const angle = (f / count) * Math.PI * 2 + salt * 6.28 + (f % 2) * 0.2
+    const long = length * (0.85 + 0.3 * (((f * 37 + Math.round(salt * 100)) % 7) / 7))
+    let [x, y, z] = top
+    for (let p = 0; p < pieces; p++) {
+      const slope = 0.4 - p * 0.42
+      const step = long / pieces
+      const next: [number, number, number] = [x + Math.cos(angle) * Math.cos(slope) * step, y + Math.sin(slope) * step, z + Math.sin(angle) * Math.cos(slope) * step]
+      made.add(frondBlade((f + p) % 2 ? PALM.frondDark : PALM.frond, [x, y, z], next, width * (1 - p * 0.22)))
+      ;[x, y, z] = next
+    }
+  }
+}
+
+// A palm tree, by the desert's shore: a tall trunk, ringed, curving up and leaning a little, under a crown of long
+// fronds arching out and drooping, with coconuts clustered under them; each palm a little different (how tall, how it
+// leans, which way).
+export function palmTree(x: number, y: number): THREE.Group {
+  const tall = 2 + vary(x, y, 91) * 0.5
+  const lean = 0.18 + vary(x, y, 92) * 0.22
+  const made = group()
+  const segments = 7
+  const at = (t: number): [number, number, number] => [Math.sin(lean) * tall * t * t, tall * t, 0]
+  for (let i = 0; i < segments; i++) {
+    const from = at(i / segments)
+    const to = at((i + 1) / segments)
+    const thick = 0.22 - 0.08 * (i / segments)
+    made.add(stick(i % 2 ? PALM.bark : PALM.barkDark, from, to, thick, 7))
+    // A ring of rougher bark where each piece of the trunk meets the next.
+    made.add(part(cylinder(7), PALM.barkDark, [to[0], to[1] - 0.01, 0], [thick * 1.15, 0.035, thick * 1.15]))
+  }
+  const top = at(1)
+  palmFronds(made, [top[0], top[1] + 0.02, top[2]], 8, 1.05, 0.26, vary(x, y, 94))
+  // The coconuts, in a cluster under the crown.
+  for (let i = 0; i < 4; i++) {
+    const angle = i * 1.7 + vary(x, y, 95) * 6
+    made.add(part(ball(), PALM.nut, [top[0] + Math.cos(angle) * 0.13, top[1] - 0.14 - (i % 2) * 0.06, Math.sin(angle) * 0.13], [0.19, 0.21, 0.19]))
+  }
+  made.rotation.y = vary(x, y, 93) * Math.PI * 2
+  return made
+}
+
+// A young palm, planted from a coconut on sand, as it grows (`look` 0 to GROWTH_LOOKS - 1): first the coconut half in
+// the sand with a shoot of two leaves out of it; then a short trunk with a few small fronds; then nearly a palm.
+export function youngPalm(look: number): THREE.Group {
+  const stage = Math.max(0, Math.min(2, look))
+  const made = group()
+  if (stage === 0) {
+    made.add(part(ball(), PALM.nut, [0.04, 0.05, 0], [0.24, 0.2, 0.22]))
+    palmFronds(made, [0.02, 0.12, 0], 2, 0.28, 0.1, 0.3)
+    return made
+  }
+  const tall = stage === 1 ? 0.3 : 0.65
+  made.add(stick(PALM.bark, [0, 0, 0], [0.03, tall, 0], 0.12 + stage * 0.03, 7))
+  palmFronds(made, [0.03, tall + 0.02, 0], stage === 1 ? 4 : 6, stage === 1 ? 0.4 : 0.65, stage === 1 ? 0.13 : 0.19, 0.6)
+  return made
+}
+
 // A pocket of loose sand: a low drift heaped a little higher than the desert round it, rippled by the wind.
 export function sandPile(x: number, y: number): THREE.Group {
   const turn = vary(x, y, 81) * Math.PI * 2
@@ -2896,23 +4741,50 @@ export function cobweb(x: number, y: number): THREE.Group {
     stick(PALETTE.barkDark, [0.34, 0, 0], [0.4, 0.56, 0], 0.025),
     stick(PALETTE.barkDark, [0.4, 0.4, 0], [0.48, 0.54, 0.02], 0.015),
   )
-  const points: number[] = []
-  const middle = { x: 0.02, y: 0.34 }
-  const spokes = 8
-  const tip = (i: number, r: number): [number, number, number] => {
-    const angle = (i / spokes) * Math.PI * 2 + 0.2
-    return [middle.x + Math.cos(angle) * r * 1.15, middle.y + Math.sin(angle) * r, 0]
-  }
-  for (let i = 0; i < spokes; i++) points.push(middle.x, middle.y, 0, ...tip(i, 0.3))
-  for (const r of [0.08, 0.15, 0.22, 0.29]) for (let i = 0; i < spokes; i++) points.push(...tip(i, r), ...tip(i + 1, r))
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3))
-  const web = new THREE.LineSegments(geometry, COBWEB_THREAD)
+  const web = new THREE.Mesh(cobwebThreads(), COBWEB_THREAD)
+  web.receiveShadow = true
   made.add(web)
   made.rotation.y = (vary(x, y, 82) - 0.5) * 0.5
   return made
 }
-const COBWEB_THREAD = new THREE.LineBasicMaterial({ color: 0xf4f4ee, transparent: true, opacity: 0.85 })
+// The web's threads, one geometry for every cobweb: each a thin flat ribbon (lit as everything else is, so it is as dark
+// as its surroundings at night rather than glowing), spokes out from its middle and rings round them.
+function cobwebThreads(): THREE.BufferGeometry {
+  return geometry('cobweb', () => {
+    const middle = { x: 0.02, y: 0.34 }
+    const spokes = 8
+    const tip = (i: number, r: number): [number, number] => {
+      const angle = (i / spokes) * Math.PI * 2 + 0.2
+      return [middle.x + Math.cos(angle) * r * 1.15, middle.y + Math.sin(angle) * r]
+    }
+    const segments: Array<[[number, number], [number, number]]> = []
+    for (let i = 0; i < spokes; i++) segments.push([[middle.x, middle.y], tip(i, 0.3)])
+    for (const r of [0.08, 0.15, 0.22, 0.29]) for (let i = 0; i < spokes; i++) segments.push([tip(i, r), tip(i + 1, r)])
+    const width = 0.007
+    const positions: number[] = []
+    const normals: number[] = []
+    for (const [[ax, ay], [bx, by]] of segments) {
+      const length = Math.hypot(bx - ax, by - ay) || 1
+      const nx = (-(by - ay) / length) * width
+      const ny = ((bx - ax) / length) * width
+      const corners = [
+        [ax + nx, ay + ny],
+        [ax - nx, ay - ny],
+        [bx - nx, by - ny],
+        [bx + nx, by + ny],
+      ]
+      for (const index of [0, 1, 2, 0, 2, 3]) {
+        positions.push(corners[index][0], corners[index][1], 0)
+        normals.push(0, 0, 1)
+      }
+    }
+    const made = new THREE.BufferGeometry()
+    made.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+    made.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
+    return made
+  })
+}
+const COBWEB_THREAD = new THREE.MeshStandardMaterial({ color: 0xf4f4ee, transparent: true, opacity: 0.85, side: THREE.DoubleSide, roughness: 0.6, metalness: 0 })
 
 // A wild beehive: a rounded heap of papery comb in tiers, banded darker between them, with a dark hole to fly in by at
 // its foot, facing the camera.
@@ -3114,11 +4986,7 @@ export function goblinArcher(): THREE.Group {
     stick(PALETTE.wood, [0.28, 0.52, -0.05], [0.24, 0.74, -0.05], 0.03, 4),
     stick(PALETTE.wood, [0.28, 0.52, -0.05], [0.24, 0.3, -0.05], 0.03, 4),
   )
-  const string = new THREE.Line(
-    new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0.24, 0.74, -0.05), new THREE.Vector3(0.18, 0.52, -0.05), new THREE.Vector3(0.24, 0.3, -0.05)]),
-    new THREE.LineBasicMaterial({ color: 0xf2efe6 }),
-  )
-  made.add(string)
+  made.add(bowStrands([0.24, 0.74, -0.05], [0.18, 0.52, -0.05], [0.24, 0.3, -0.05]))
   const nocked = group(
     stick(PALETTE.woodLight, [0.1, 0.52, -0.05], [0.4, 0.52, -0.05], 0.015, 4),
     part(cone(4), PALETTE.stoneDark, [0.42, 0.52, -0.05], [0.03, 0.06, 0.03], [0, 0, -Math.PI / 2]),
@@ -3240,6 +5108,84 @@ export function mummy(): THREE.Group {
   return made
 }
 
+// The golem: a hulking giant of sandstone blocks, hunched, its small head sunk between boulder shoulders, two amber eyes
+// and amber cracks glowing in its chest, its long arms hanging to great stone fists near the ground. Forward is +x.
+// What moves is named, for its poses (see three-view's `poseGolem`): all of it but its legs (`body`, to lean, crouch
+// and jolt); each arm from its shoulder (`arm-l`, `arm-r`: turned about z, swung forward and up overhead); its right
+// fist (`fist`, gone while it flies); and its right leg from the hip (`leg-r`, raised to stomp). Made GOLEM_SIZE
+// tiles tall, as the view takes it.
+export const GOLEM_SIZE = 1
+const GOLEM = { stone: 0xb39668, stoneDark: 0x8a7149, stoneDeep: 0x5e4b30, glow: 0xffb040 }
+// A boulder, a tile across (scaled to what it is): rough lumps of the golem's stone.
+export const BOULDER_SIZE = 0.9
+function boulder(): THREE.Group {
+  return group(
+    part(lump(), GOLEM.stone, [0, 0, 0], [1, 0.86, 0.92], [0.3, 0.5, 0.2]),
+    part(lump(), GOLEM.stoneDark, [0.14, -0.1, 0.12], [0.62, 0.5, 0.58], [0.9, 1.4, 0.4]),
+    part(lump(), GOLEM.stoneDeep, [-0.16, 0.12, -0.1], [0.5, 0.42, 0.5], [0.2, 2.2, 0.7]),
+  )
+}
+
+function golemFist(): THREE.Group {
+  return group(
+    part(lump(), GOLEM.stone, [0, 0, 0], [0.22, 0.2, 0.2]),
+    part(box(), GOLEM.stoneDark, [0.08, 0.03, 0], [0.08, 0.1, 0.19]),
+    part(box(), GOLEM.stoneDeep, [0.1, 0.05, 0], [0.04, 0.02, 0.2]),
+  )
+}
+export function golem(): THREE.Group {
+  const body = group(
+    // The hips, and the great block of its chest leaning forward, cracks of amber light in it.
+    part(box(), GOLEM.stoneDark, [0, 0.38, 0], [0.32, 0.12, 0.46]),
+    part(box(), GOLEM.stone, [0.02, 0.62, 0], [0.4, 0.38, 0.58], [0, 0, -0.12]),
+    part(box(), GOLEM.stoneDark, [0.1, 0.56, 0], [0.24, 0.16, 0.46], [0, 0, -0.12]),
+    part(box(), GOLEM.glow, [0.215, 0.62, 0.05], [0.01, 0.16, 0.025], [0.5, 0, -0.12]),
+    part(box(), GOLEM.glow, [0.205, 0.55, -0.08], [0.01, 0.1, 0.02], [-0.6, 0, -0.12]),
+    // Boulder shoulders, and the small head sunk low between them.
+    part(lump(), GOLEM.stone, [0, 0.8, -0.32], [0.24, 0.22, 0.24]),
+    part(lump(), GOLEM.stone, [0, 0.8, 0.32], [0.24, 0.22, 0.24]),
+    part(box(), GOLEM.stone, [0.12, 0.86, 0], [0.2, 0.17, 0.2]),
+    part(box(), GOLEM.stoneDeep, [0.2, 0.9, 0], [0.04, 0.03, 0.2]),
+  )
+  for (const z of [-0.05, 0.05]) {
+    const eye = new THREE.Mesh(box(), glowing(GOLEM.glow))
+    eye.position.set(0.222, 0.86, z)
+    eye.scale.set(0.01, 0.035, 0.05)
+    body.add(eye)
+  }
+  // The arms, hanging from the shoulders, each a thick upper arm, a thicker forearm and a fist near the ground.
+  const arm = (side: number, name: string): THREE.Group => {
+    const z = side * 0.36
+    const made = pivot(
+      [0, 0.8, z],
+      part(box(), GOLEM.stone, [0.02, 0.64, z], [0.14, 0.26, 0.14], [0, 0, 0.1]),
+      part(box(), GOLEM.stoneDark, [0.05, 0.42, z], [0.17, 0.24, 0.17], [0, 0, 0.15]),
+    )
+    const fist = golemFist()
+    fist.position.set(0.08, 0.24 - 0.8, 0)
+    if (side > 0) {
+      fist.name = 'fist'
+      // A boulder held in the right fist, to throw (shown only while it throws: see poseGolem in three-view.ts).
+      const held = boulder()
+      held.scale.setScalar(0.34)
+      held.position.set(0.05, -0.12, 0)
+      held.name = 'held-boulder'
+      held.visible = false
+      fist.add(held)
+    }
+    made.add(fist)
+    made.name = name
+    return made
+  }
+  body.add(arm(-1, 'arm-l'), arm(1, 'arm-r'))
+  body.name = 'body'
+  // The legs: thick blocks, the right one from its hip, to be raised.
+  const leg = (z: number): THREE.Object3D[] => [part(box(), GOLEM.stoneDark, [0, 0.17, z], [0.2, 0.34, 0.18]), part(box(), GOLEM.stone, [0.04, 0.03, z], [0.26, 0.06, 0.22])]
+  const right = pivot([0, 0.34, 0.14], ...leg(0.14))
+  right.name = 'leg-r'
+  return group(body, ...leg(-0.14), right)
+}
+
 // A worker bee: a striped body, black and gold, a small dark head, and two pale, see-through wings. It flies, and the
 // view bobs it.
 export function bee(): THREE.Group {
@@ -3270,7 +5216,8 @@ function beeModel(length: number, gold: number): THREE.Group {
   }
   return made
 }
-const BEE_WING = new THREE.MeshBasicMaterial({ color: 0xf0f6ff, transparent: true, opacity: 0.55, depthWrite: false })
+// Lit (not glowing): as dark as the bee at night.
+const BEE_WING = new THREE.MeshStandardMaterial({ color: 0xf0f6ff, transparent: true, opacity: 0.55, depthWrite: false, roughness: 0.4, metalness: 0 })
 
 // The smoke off a fire cooking leaves: grey puffs, named so the view can float them up and fade them (see
 // `smokePuffs` in three-view.ts).
@@ -3278,7 +5225,8 @@ export const SMOKE_PUFFS = 6
 export function smoke(): THREE.Group {
   const made = group()
   for (let i = 0; i < SMOKE_PUFFS; i++) {
-    const puff = new THREE.Mesh(blob(), new THREE.MeshBasicMaterial({ color: i % 2 ? 0xd6d6d2 : 0xbcbcb8, transparent: true, opacity: 0.5, depthWrite: false }))
+    // Lit (not glowing): grey smoke is dark at night.
+    const puff = new THREE.Mesh(blob(), new THREE.MeshStandardMaterial({ color: i % 2 ? 0xd6d6d2 : 0xbcbcb8, transparent: true, opacity: 0.5, depthWrite: false, roughness: 1, metalness: 0, flatShading: true }))
     puff.name = 'smoke-puff'
     puff.userData.offset = i / SMOKE_PUFFS
     made.add(puff)
