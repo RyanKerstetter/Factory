@@ -1,7 +1,7 @@
 import stationsData from '../../../data/stations.json' with { type: 'json' }
 import { failIn, fieldsOf, onlyFields, secondsField, textField, wholeField, type Fail, type Fields } from './data-check.ts'
 import { countIn, fitsIn, inventoryTotals, putIn, takeIn, type Inventory } from './inventory.ts'
-import { getItem, itemFromKey, matches, matchesOf, TOOL_KINDS, type ItemId, type Match, type ToolKind } from './items.ts'
+import { getItem, itemFromKey, ITEMS, matches, matchesOf, TOOL_KINDS, type ItemId, type Match, type ToolKind } from './items.ts'
 import { PLAYER_CRAFT_SPEED, RECIPES } from './recipes.ts'
 
 // Work stations, from data/stations.json: the stump and the workbench, which work the same way (and are the same kind
@@ -9,7 +9,8 @@ import { PLAYER_CRAFT_SPEED, RECIPES } from './recipes.ts'
 // what comes out (STATION_LAYOUT). The player picks a recipe and presses Craft: enough for one more (or five, or all)
 // goes in from their inventory, and the tool the recipe needs goes into the tool slot (taking the place of any other
 // tool there, which goes back to the player); then it makes the recipe every `seconds`, again and again while what is
-// in it is enough, but only while a player stays at it (see GameRoom). A tool is not used up.
+// in it is enough, but only while a player stays at it (see GameRoom). A tool is not used up, and a full bucket (a
+// bucket of honey) is only emptied: the empty bucket is left where it was (see `stationMake`).
 //
 // A new station is a kind here (STATION_KINDS, STATION_LAYOUT), its recipes in stations.json, and a building that is
 // one (see BUILDINGS and entity.ts).
@@ -80,8 +81,8 @@ function parseStations(data: unknown): Record<StationKind, StationRecipe[]> {
     // The player's recipes are read in recipes.ts; the fires' (the campfire's, the oven's and the kiln's), the barrel's,
     // the drying rack's and the firing of bricks in machines.ts; the crucible's and the casting table's in crucible.ts;
     // the altar's in altar.ts; the bronze heater's, the boiler's, the loom's and the well's (its piping) in steam.ts and
-    // pipes.ts.
-    if (['player', 'fire', 'oven', 'kiln', 'barrel', 'rack', 'bricks', 'crucible', 'casting', 'altar', 'heater', 'boiler', 'loom', 'well'].includes(station)) continue
+    // pipes.ts; the lunchbox's in lunchbox.ts.
+    if (['player', 'fire', 'oven', 'kiln', 'barrel', 'rack', 'bricks', 'crucible', 'casting', 'altar', 'heater', 'boiler', 'loom', 'well', 'lunchbox'].includes(station)) continue
     const fail = failIn(`data/stations.json, ${station}`)
     if (!isStationKind(station)) fail('there is no station of that name')
     const kind = station as StationKind
@@ -221,11 +222,33 @@ export function stationCan(kind: StationKind, inv: Inventory, recipe: StationRec
   )
 }
 
-// Takes one recipe's inputs out of a station's input slots and puts what it makes in its output slot.
+// Takes one recipe's inputs out of a station's input slots and puts what it makes in its output slot. A full bucket
+// (a tool, such as a bucket of honey) is emptied, not used up: the empty bucket is left in its slot.
 export function stationMake(kind: StationKind, inv: Inventory, recipe: StationRecipe): void {
   const layout = STATION_LAYOUT[kind]
-  for (const [match, need] of recipe.inputs) takeIn(inv, layout.inputs, (held) => matches(match, held), need)
+  for (const [match, need] of recipe.inputs) {
+    let left = need
+    for (const index of layout.inputs) {
+      const slot = inv.slots[index]
+      if (left === 0) break
+      if (!slot || slot.count === 0 || !matches(match, slot.item) || !emptiesToBucket(slot.item)) continue
+      // (A bucket does not stack: each is one, emptied where it is.)
+      const emptied = Math.min(left, slot.count)
+      if (emptied < slot.count) continue
+      slot.item = EMPTY_BUCKET
+      left -= emptied
+    }
+    if (left > 0) takeIn(inv, layout.inputs, (held) => matches(match, held), left)
+  }
   putIn(inv, layout.output, recipe.output, recipe.count)
+}
+
+// The empty bucket, and whether an item is a full bucket that a recipe empties (a tool: not a liquid that is an item
+// of its own).
+const EMPTY_BUCKET: ItemId = ITEMS.find((item) => item.bucket === 'empty')?.id ?? 0
+function emptiesToBucket(item: ItemId): boolean {
+  const def = getItem(item)
+  return EMPTY_BUCKET !== 0 && def.category === 'tool' && def.bucket !== undefined && def.bucket !== 'empty'
 }
 
 // Which slots of a station an item put in by hand goes to: a tool to the tool slot (one); anything else to the input

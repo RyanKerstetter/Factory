@@ -1,7 +1,7 @@
 import { GOLEM_ATTACKS, JAB_WIDTH, LICH_SPELLS, monsterDef, PLAYER_HALF_SIZE, SUB, TICK_MS, type LichSpell, type MonsterInfo } from '../../../../packages/shared/src/index.ts'
 import { monsterSound } from '../audio/sounds.ts'
 import { blizzard } from '../clouds.ts'
-import { castMarks, golemMarks } from '../ground-marks.ts'
+import { castMarks } from '../ground-marks.ts'
 import type { AttackView, MonsterView } from '../render3d/frame.ts'
 import { tilesOf, type Game } from './context.ts'
 import type { Effects } from './effects.ts'
@@ -19,7 +19,7 @@ export class Monsters {
   private readonly actHeard = new Map<number, { at: number; heardAt: number }>()
   // A goblin's jab or throw just made (the arm going, after its windup), or a mummy's slam coming down, or the golem's
   // blow landing, by monster: drawn for MONSTER_STRIKE_MS.
-  private readonly strikes = new Map<number, { k: 'thrust' | 'hurl' | 'smash' | 'swipe' | 'stamp' | 'pounded' | 'landed'; at: number; angle: number }>()
+  private readonly strikes = new Map<number, { k: 'thrust' | 'hurl' | 'smash' | 'swipe' | 'stamp' | 'pounded' | 'swept' | 'landed'; at: number; angle: number; follows?: number }>()
   // The frost lich's blizzards blowing (tiles, and from and until when).
   private readonly blizzards: Array<{ x: number; y: number; radius: number; at: number; until: number }> = []
   // When dust was last kicked up behind a monster dashing.
@@ -40,7 +40,7 @@ export class Monsters {
     if (info.act && this.actHeard.get(info.id)?.at !== info.act.at) this.actHeard.set(info.id, { at: info.act.at, heardAt: now })
     const spot = monsterTracks.spot(info.id)
     if (!spot) return
-    if (lost > 0) effects.creatureHurt(spot, lost, monsterSound(info.kind))
+    if (lost > 0) effects.creatureHurt(spot, lost, monsterSound(info.kind), info.pz === true)
     // An archer that stops aiming without being hurt has loosed its arrow; a skeleton raising its sword, or crouching to
     // charge, is heard, and so is the swing that ends its windup (with a red swish where it cuts) and the dash that ends
     // its charge (a red streak along it, and dust kicked up behind); the lich starting a spell is heard.
@@ -51,6 +51,8 @@ export class Monsters {
     // and its arms seen going (see `strikes`).
     for (const [drawn, going] of [['jab', 'thrust'], ['throw', 'hurl'], ['slam', 'smash']] as const) {
       if (before?.act?.k !== drawn || info.act?.k === drawn) continue
+      // (A mummy's plain blow shows as its swipe when it lands, below; stopped by a hit, it shows nothing.)
+      if (drawn === 'jab' && monsterDef(info.kind).attack.kind === 'melee') continue
       this.strikes.set(info.id, { k: going, at: now, angle: before.act.angle })
       sounds.play(drawn === 'jab' ? 'attack/jab' : drawn === 'slam' ? 'attack/slam' : 'attack/thrust', from)
     }
@@ -87,45 +89,71 @@ export class Monsters {
 
   // The golem: each attack heard as it winds up (a creak as it raises a foot or a fist, a rising rumble as it draws a
   // boulder back or crouches to leap), each boulder heard thrown and its leap taking off; and each blow heard landing,
-  // its arm or foot seen coming down (see `strikes`), and a red ring on the ground as far as it reached (a stomp's round
-  // it, a swing's blow's and a leap's where they came down).
+  // its arm or foot seen coming down (see `strikes`), and the dust it throws up over all the ground it covered, so its
+  // shape shows (to learn how to get out of its way): round it for a stomp and a swing's sweep, along the strip each
+  // straight blow of a swing hits,
+  // round where it lands from a leap. Nothing marks the ground before an attack lands.
   private golemHeard(info: MonsterInfo, before: MonsterInfo | undefined, from: { x: number; y: number }, now: number): void {
     const { sounds } = this.game
     const was = before?.act
     const act = info.act
     if (act && act.k !== 'cast' && was?.at !== act.at) {
-      if (act.k === 'stomp' || act.k === 'pound' || act.k === 'rockfall') sounds.play('monster/raise', from)
+      if (act.k === 'stomp' || act.k === 'pound' || act.k === 'sweep' || act.k === 'rockfall') sounds.play('monster/raise', from)
       if (act.k === 'launch' || act.k === 'leap') sounds.play('monster/charge', from)
       if (act.k === 'launched') sounds.play('attack/thrust', from)
       if (act.k === 'airborne') sounds.play('attack/dash', from)
     }
     if (!was || was.k === 'cast' || act?.at === was.at) return
-    const half = PLAYER_HALF_SIZE / SUB
-    const ring = (x: number, y: number, radius: number): void => this.effects.enemySwish({ x, y, angle: 0, shape: 'ring', arc: 0, inner: 0, outer: radius / SUB + half, width: 0, distance: 0, at: now, ms: MONSTER_SWISH_MS })
     const to = was.to ? { x: was.to[0] / SUB, y: was.to[1] / SUB } : from
-    const landed = (k: 'stamp' | 'pounded' | 'landed' | 'smash'): void => {
-      this.strikes.set(info.id, { k, at: now, angle: was.angle })
+    const landed = (k: 'stamp' | 'pounded' | 'swept' | 'landed' | 'smash'): void => {
+      // (A swing's blow straight on into the next: see `views`.)
+      const follows = (k === 'pounded' || k === 'swept') && act && act.k !== 'cast' ? act.at : undefined
+      this.strikes.set(info.id, { k, at: now, angle: was.angle, ...(follows !== undefined ? { follows } : {}) })
       sounds.play('attack/slam', k === 'pounded' ? to : from)
     }
+    const half = PLAYER_HALF_SIZE / SUB
+    const dust = (x: number, y: number, reach: number, salt: number): void => this.effects.burst({ kind: 'dust', x, y, at: now, reach, seed: info.id * 997 + was.at * 13 + salt })
     if (was.k === 'stomp') {
       landed('stamp')
-      ring(from.x, from.y, GOLEM_ATTACKS.stomp.radius)
+      dust(from.x, from.y, GOLEM_ATTACKS.stomp.radius / SUB + half, 0)
     } else if (was.k === 'pound') {
       landed('pounded')
-      ring(to.x, to.y, GOLEM_ATTACKS.swing.radius)
+      // The strip it swept: from its middle (after its lunge: its fist comes down `reach` on from there, at `to`) out to
+      // its reach past its edge, as wide as it reaches, in clumps of dust along it.
+      const { swing } = GOLEM_ATTACKS
+      const dx = Math.cos(was.angle)
+      const dy = Math.sin(was.angle)
+      const start = { x: to.x - (dx * swing.reach) / SUB, y: to.y - (dy * swing.reach) / SUB }
+      const length = (monsterDef(info.kind).halfSize + swing.reach) / SUB + half
+      const width = swing.width / SUB / 2 + half
+      const clumps = Math.max(2, Math.ceil(length / width))
+      for (let i = 0; i < clumps; i++) {
+        const along = ((i + 0.5) / clumps) * length
+        dust(start.x + dx * along, start.y + dy * along, width, i + 1)
+      }
+    } else if (was.k === 'sweep') {
+      // Round it, as far as its arm swept, in clumps round where the arm went (and one in the middle).
+      landed('swept')
+      const reach = GOLEM_ATTACKS.swing.sweep.radius / SUB + half
+      const clumps = 8
+      dust(from.x, from.y, reach * 0.5, 0)
+      for (let i = 0; i < clumps; i++) {
+        const turn = was.angle + (i / clumps) * Math.PI * 2
+        dust(from.x + Math.cos(turn) * reach * 0.6, from.y + Math.sin(turn) * reach * 0.6, reach * 0.45, i + 1)
+      }
     } else if (was.k === 'airborne') {
       landed('landed')
-      ring(to.x, to.y, GOLEM_ATTACKS.leap.radius)
+      dust(to.x, to.y, GOLEM_ATTACKS.leap.radius / SUB + half, 0)
     } else if (was.k === 'rockfall') landed('smash')
   }
 
   // A monster gone from near the player. Killed: the blow's number rises off it, and it falls over (a wisp does not: it
   // bursts). A wisp that is gone without being killed burst against someone.
-  gone(id: number, died: number | undefined): void {
+  gone(id: number, died: number | undefined, poison = false): void {
     this.actHeard.delete(id)
     const gone = this.game.monsterTracks.gone(id, died, performance.now(), (info) => info.kind !== 'frost-wisp')
     if (!gone) return
-    if (died !== undefined) this.effects.creatureHurt(gone.spot, died, monsterSound(gone.info.kind))
+    if (died !== undefined) this.effects.creatureHurt(gone.spot, died, monsterSound(gone.info.kind), poison)
     else if (gone.info.kind === 'frost-wisp') {
       const at = tilesOf(gone.spot)
       this.effects.spark(at.x, at.y, 0xcfeaff, performance.now())
@@ -155,8 +183,17 @@ export class Monsters {
       // An attack faces its way; a boss that never moves (the frost lich) faces the player.
       const act = info.act
       const strike = this.strikes.get(track.id)
-      const striking = !act && strike && now - strike.at < MONSTER_STRIKE_MS ? strike : undefined
-      if (strike && !striking) this.strikes.delete(track.id)
+      // A golem's swing: each blow seen landing even as the next begins (`follows`), whose windup then plays out over
+      // what is left of it.
+      const chained = act && strike?.follows !== undefined && act.k !== 'cast' && strike.follows === act.at ? strike : undefined
+      const striking = (!act || chained) && strike && now - strike.at < MONSTER_STRIKE_MS ? strike : undefined
+      if (strike && !striking && !chained) this.strikes.delete(track.id)
+      const progress = (): number => {
+        const p = this.actProgress(info, now)
+        if (!chained || !act || act.k === 'cast') return p
+        const from = Math.min(0.9, MONSTER_STRIKE_MS / Math.max(1, act.ticks * TICK_MS))
+        return Math.max(0, (p - from) / (1 - from))
+      }
       const facing = striking
         ? striking.angle
         : act && act.k !== 'cast'
@@ -175,7 +212,7 @@ export class Monsters {
         angry: info.angry === true && !def.boss,
         // Hurt (and not yet dead): its health bar (not a boss's, which has its own across the screen).
         ...(!def.boss && info.hp > 0 && info.hp < info.maxHp ? { health: info.hp / info.maxHp } : {}),
-        ...(act ? { act: { k: act.k, progress: this.actProgress(info, now), ...(act.k === 'cast' ? { spell: act.spell } : {}) } } : {}),
+        ...(act && !striking ? { act: { k: act.k, progress: progress(), ...(act.k === 'cast' ? { spell: act.spell } : {}) } } : {}),
         ...(striking ? { act: { k: striking.k, progress: (now - striking.at) / MONSTER_STRIKE_MS } } : {}),
         ...(info.fx?.includes('poison') ? { poisoned: true } : {}),
       })
@@ -188,8 +225,8 @@ export class Monsters {
 
   // Into a frame's attacks: what the monsters are doing that shows on the ground, and the blizzards blowing. A
   // skeleton's attacks show nothing on the ground as they come (its pose and its sounds give them away); dust is kicked
-  // up behind one dashing. The frost lich casting shows, and so does where each of the golem's attacks will land (see
-  // ground-marks.ts).
+  // up behind one dashing. The frost lich casting shows (see ground-marks.ts); the golem's attacks show nothing on the
+  // ground.
   drawActs(view: AttackView, now: number): void {
     const dust = now - this.lastDustAt > DUST_EVERY_MS
     if (dust) this.lastDustAt = now
@@ -203,8 +240,6 @@ export class Monsters {
         if (act.k === 'dash' && dust) this.effects.spark(cx - Math.cos(act.angle) * 0.3, cy - Math.sin(act.angle) * 0.3, 0xb8a68a, now)
       }
       if (act.k === 'cast') view.marks.push(...castMarks(cx, cy, act.spell, progress))
-      // The golem's attack coming: where it will land.
-      else if (attack.kind === 'golem') view.marks.push(...golemMarks(cx, cy, act, progress))
       // A blizzard coming: its snow gathering round the lich, as far as it will blow, thicker as the cast goes on.
       if (act.k === 'cast' && act.spell === 'blizzard') view.puffs.push(...blizzard(cx, cy, LICH_SPELLS.blizzard.radius / SUB, 0.15 + 0.45 * progress, now, info.id))
     }

@@ -8,6 +8,7 @@ import {
   CAMP_ROCKS,
   CAMPS,
   campFrostgrassSpots,
+  campInSnow,
   campRockSpots,
   campSites,
   countOf,
@@ -67,7 +68,11 @@ const kill = (room: GameRoom, client: TestClient, which: (monster: Monster) => b
 test('each camp is kept by a building in the world, with its rocks by it: broken (for leather), the camp is gone and nothing comes back to it; its rocks (and frostgrass) come back as its monsters do', () => {
   const room = new GameRoom('CAMPS', 7, { terrain: { radius: 70 }, dropsOnGround: false })
   const client = new TestClient(room, 'Raider')
-  const [camp, other] = campSites(room.terrain)
+  // A camp in the snow (only there does frostgrass grow by it), and another.
+  const sites = campSites(room.terrain)
+  const camp = sites.find((site) => campInSnow(room.terrain, site))!
+  assert.ok(camp, 'a camp in the snow')
+  const other = sites.find((site) => site !== camp)
   const tent = room.world.entityAt(camp.x, camp.y)!
   assert.equal(tent.kind, 'skeleton-camp')
   const spots = campRockSpots(room.seed, camp.x, camp.y, CAMP_ROCKS['skeleton-camp'].count)
@@ -96,14 +101,11 @@ test('each camp is kept by a building in the world, with its rocks by it: broken
   assert.equal(room.world.entityAt(spots[0].x, spots[0].y)?.kind, 'rock', 'and the rock with them')
   for (const spot of grass) assert.equal(room.world.entityAt(spot.x, spot.y)?.kind, 'frostgrass', 'and the frostgrass')
 
-  // Brought down with an axe: leather, and the camp is gone for good.
+  // Brought down with the building hammer: leather, and the camp is gone for good.
   kill(room, client, (monster) => monster.post?.camp === tent.id)
-  client.player.inventory.slots[0] = { item: itemId('axe'), count: 1 }
+  client.player.inventory.slots[0] = { item: itemId('building-hammer'), count: 1 }
   client.player.position = center(camp.x, camp.y - 1)
-  for (let i = 0; i < 40 && room.world.entity(tent.id); i++) {
-    client.command({ k: 'attack', slot: 0, x: center(camp.x, camp.y).x, y: center(camp.x, camp.y).y })
-    run(room, [client], WEAPONS.get('axe')!.cooldown + 1)
-  }
+  client.hammerDown(tent.id, 0)
   assert.equal(room.world.entity(tent.id), undefined, 'broken')
   const leather = countOf(client.player.inventory, itemId('leather'))
   assert.ok(leather >= 2 && leather <= 4, `${leather} leather`)
@@ -141,11 +143,11 @@ test("goblins' camps keep goblins, an archer and a shaman round a lean-to, with 
 
 test('a skeleton camp is made at an altar, and put down (only in the mountains) it keeps skeletons, with its stones by it', () => {
   const ritual = ALTAR_RECIPES.find((recipe) => recipe.output === itemId('skeleton-camp'))!
+  assert.deepEqual(ritual.onAltar, { item: itemId('lich-core'), count: 1 }, 'a lich core on the altar')
   assert.deepEqual(
     new Map(ritual.inputs),
     new Map([
       [itemId('leather'), 12],
-      [itemId('lich-core'), 1],
       [itemId('essence'), 30],
       [itemId('bone'), 20],
     ]),
@@ -371,7 +373,7 @@ test('armour sets: leather armour, boots and a wolf helmet hit 3 harder with eve
   for (const piece of ['bone-helmet', 'bone-chestplate', 'bone-greaves']) {
     const ritual = ALTAR_RECIPES.find((recipe) => recipe.output === itemId(piece))!
     const inputs = new Map(ritual.inputs)
-    assert.ok(inputs.get(itemId('bone'))! > 0 && inputs.get(itemId('leather'))! > 0 && inputs.get(itemId('lich-core')) === 1, piece)
+    assert.ok(inputs.get(itemId('bone'))! > 0 && inputs.get(itemId('leather'))! > 0 && ritual.onAltar?.item === itemId('lich-core'), piece)
     assert.ok(ritual.liquids.length === 1, `${piece}: blood`)
   }
 

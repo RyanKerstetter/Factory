@@ -1,4 +1,5 @@
 import {
+  addItems,
   attackTicks,
   HIT_KNOCKBACK,
   SHOT_KNOCKBACK,
@@ -11,6 +12,7 @@ import {
   DASH_TICKS,
   dungeonBlocks,
   floorDiv,
+  getItem,
   inArea,
   flightTicks,
   PLAYER_HALF_SIZE,
@@ -151,11 +153,16 @@ export class Combat {
   private later: Later[] = []
   private nextId = 1
 
+  // The creatures attacks hurt: all but those only a bug net touches (the bugs).
+  private readonly hurtable: readonly Creatures[]
+
   constructor(
     private readonly world: FactoryWorld,
     private readonly creatures: readonly Creatures[],
     private readonly players?: PlayerTargets,
-  ) {}
+  ) {
+    this.hurtable = creatures.filter((set) => !set.catchOnly)
+  }
 
   // ---- attacking
 
@@ -301,14 +308,22 @@ export class Combat {
     const reach = areaReach(area)
     // Knocked back from where a strike comes down, else from the attacker.
     const from = area.kind === 'circle' ? strikeSpot(origin, facing, area.distance) : origin
-    for (const creatures of this.creatures) {
+    // A bug net catches what it can (a bug, a bee) into the player's inventory, and does nothing else: it hurts nothing
+    // and breaks nothing.
+    for (const creatures of weapon.catches ? this.creatures : this.hurtable) {
       for (const spot of creatures.nearAt(origin, reach, seen)) {
         if (!inArea(area, origin, facing, spot, spot.halfSize)) continue
+        if (weapon.catches) {
+          const caught = creatures.capture?.(spot.id)
+          if (caught !== undefined) moved += this.keepCaught(context, caught, spot, spot.id)
+          continue
+        }
         moved += this.hurt(context, creatures, spot.id, damage, from, knockback)
         this.players?.dealt?.(context.player.id)
         this.players?.struck?.(context.player.id, creatures, spot.id)
       }
     }
+    if (weapon.catches) return moved
     for (const other of this.players?.near(origin, reach, seen, context.player.id) ?? []) {
       if (!inArea(area, origin, facing, other, PLAYER_HALF_SIZE)) continue
       this.players!.hurt(other.id, damage, from, weapon.charged?.kind === 'leap' && area === weapon.charged.area ? knockback : 0)
@@ -321,6 +336,13 @@ export class Combat {
       if ('drops' in result) moved += giveDrops(context, tileMiddle(target.x, target.y), target.id, result.drops)
     }
     return moved
+  }
+
+  // What a bug net caught: into the player's inventory, or, with no room there, where what they knock loose goes.
+  // Gives how many went into the inventory.
+  private keepCaught(context: CommandContext, item: ItemId, where: PlayerPosition, salt: number): number {
+    if (addItems(context.player.inventory, item, 1) > 0) return 1
+    return giveDrops(context, where, salt, [[getItem(item).key, 1]])
   }
 
   // Hurts a creature (knocked back `knockback` units, and stunned a little); if that kills it, what it drops goes where
@@ -451,7 +473,7 @@ export class Combat {
           for (const player of this.players?.everyone(shot, shot.blast.radius) ?? []) this.players!.hurt(player.id, shot.damage, shot, shot.knockback ?? SHOT_KNOCKBACK)
         } else {
           // A player's: every creature round it, and every other player (with players hurting each other).
-          for (const creatures of this.creatures) {
+          for (const creatures of this.hurtable) {
             for (const target of creatures.nearAt(shot, shot.blast.radius)) {
               const drops = creatures.damage(target.id, shot.damage, shot, context.tick, { knockback: shot.knockback ?? SHOT_KNOCKBACK, stun: HIT_STUN_TICKS }, shot.owner)
               if (drops) context.dropRound({ x: target.x, y: target.y }, target.id, drops)
@@ -499,7 +521,7 @@ export class Combat {
           break
         }
         if (shot.hostile) continue
-        for (const creatures of this.creatures) {
+        for (const creatures of this.hurtable) {
           const target = creatures.nearAt(shot, HIT_MARGIN)[0]
           if (!target) continue
           const drops = creatures.damage(target.id, shot.damage, from, context.tick, { knockback: shot.knockback ?? SHOT_KNOCKBACK, stun: HIT_STUN_TICKS }, shot.owner)
@@ -527,7 +549,7 @@ export class Combat {
       this.players!.hurt(player.id, shot.damage, from, shot.knockback ?? SHOT_KNOCKBACK)
       this.players!.dealt?.(shot.owner)
     }
-    this.creatures.forEach((creatures, set) => {
+    this.hurtable.forEach((creatures, set) => {
       for (const target of creatures.nearAt(shot, HIT_MARGIN)) {
         if (pierced.has(`${set}:${target.id}`)) continue
         pierced.add(`${set}:${target.id}`)

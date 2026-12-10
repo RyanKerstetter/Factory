@@ -16,6 +16,7 @@ import {
   type WaystoneInfo,
   type MonsterInfo,
   type PetInfo,
+  type BugInfo,
   type ChunkSnapshot,
   type Inventory,
   type ItemId,
@@ -40,7 +41,7 @@ export type MirrorCallbacks = {
   // there is any, whether its clock runs fast, and the clock).
   onRoom?: (room: RoomSettings) => void
   // A player was hurt by another, and whether it knocked them out.
-  onHurt?: (hurt: { id: number; amount: number; died: boolean }) => void
+  onHurt?: (hurt: { id: number; amount: number; died: boolean; poison?: boolean }) => void
   // A target dummy was hit, this hard.
   onDummyHit?: (id: number, amount: number) => void
   // The player has truesight (see `sight` in protocol.ts).
@@ -50,15 +51,19 @@ export type MirrorCallbacks = {
   onFly?: (percent: number) => void
   // What an animal near the player is, whenever it changes; and one that is gone.
   onAnimal?: (info: AnimalInfo) => void
-  onAnimalGone?: (id: number, died?: number) => void
+  onAnimalGone?: (id: number, died?: number, poison?: boolean) => void
   onGear?: (gear: { id: number; held: number; armor: number[] }) => void
   onSwung?: (swing: { id: number; item: number; angle: number; charged?: 1 }) => void
   // What a monster near the player is, whenever it changes; and one that is gone.
   onMonster?: (info: MonsterInfo) => void
-  onMonsterGone?: (id: number, died?: number) => void
+  onMonsterGone?: (id: number, died?: number, poison?: boolean) => void
   // What a pet near the player is, whenever it changes; and one that is gone (or put away).
   onPet?: (info: PetInfo) => void
   onPetGone?: (id: number) => void
+  // What a bug near the player is; one no longer near; and tiles dug up with a spade (`on`) or put back.
+  onBug?: (info: BugInfo) => void
+  onBugGone?: (id: number) => void
+  onDug?: (tiles: Array<[number, number]>, on: boolean) => void
   // A spike trap in the dungeon was set off; the frost lich cast a spell the page draws.
   onTrap?: (trap: { slot: number; trap: number; delay: number }) => void
   onSpell?: (spell: { spell: LichSpell; x: number; y: number; radius: number; ticks: number }) => void
@@ -71,7 +76,7 @@ export type MirrorCallbacks = {
   // One of this page's commands has run (or been turned down), on the tick just simulated.
   onResult?: (result: CommandResult) => void
   // The player's inventory, as of the tick just simulated.
-  onPlayerInventory?: (inventory: Inventory) => void
+  onPlayerInventory?: (inventory: Inventory, lunch?: Array<[number, number[]]>) => void
   // A chunk's copy here does not match the server's. The page should tell the server, which sends it again.
   onDesync?: (report: DesyncReport, local: ChunkSnapshot) => void
   // The server's copy of a chunk this page reported (development builds only).
@@ -150,7 +155,7 @@ export class FactoryMirror {
         if (event.ev.t === 'drop+' && !this.world.hasChunk(chunkOfDrop({ x: event.ev.d[3], y: event.ev.d[4] }))) continue
         applyWorldEvent(this.world, event.ev)
       } else if (event.k === 'result') this.callbacks.onResult?.(event)
-      else if (event.k === 'pinv') this.callbacks.onPlayerInventory?.(playerInventory(inventoryFromWire(event.inv)))
+      else if (event.k === 'pinv') this.callbacks.onPlayerInventory?.(playerInventory(inventoryFromWire(event.inv)), event.lunch)
     }
 
     this.world.stepInterior(tick, this.seed)
@@ -243,11 +248,17 @@ export class FactoryMirror {
     } else if (event.k === 'monster') {
       this.callbacks.onMonster?.(event.m)
     } else if (event.k === 'monster-') {
-      this.callbacks.onMonsterGone?.(event.id, event.died)
+      this.callbacks.onMonsterGone?.(event.id, event.died, event.poison === true)
     } else if (event.k === 'pet') {
       this.callbacks.onPet?.(event.p)
     } else if (event.k === 'pet-') {
       this.callbacks.onPetGone?.(event.id)
+    } else if (event.k === 'bug') {
+      this.callbacks.onBug?.(event.b)
+    } else if (event.k === 'bug-') {
+      this.callbacks.onBugGone?.(event.id)
+    } else if (event.k === 'dug') {
+      this.callbacks.onDug?.(event.tiles, event.on)
     } else if (event.k === 'trap') {
       this.callbacks.onTrap?.(event)
     } else if (event.k === 'spell') {
@@ -261,7 +272,7 @@ export class FactoryMirror {
     } else if (event.k === 'net') {
       this.callbacks.onPipeNet?.(event.id, event.net)
     } else if (event.k === 'animal-') {
-      this.callbacks.onAnimalGone?.(event.id, event.died)
+      this.callbacks.onAnimalGone?.(event.id, event.died, event.poison === true)
     }
   }
 

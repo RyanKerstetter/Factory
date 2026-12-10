@@ -99,6 +99,14 @@ import {
   dungeonSlotAt,
   dungeonKindAt,
   inventoryToWire,
+  isLunchboxNumber,
+  Lunchboxes,
+  type Refusal,
+  BUGS,
+  bugOfItem,
+  digTableAt,
+  tileKey,
+  tileOfKey,
   applyWorldEvent,
   FactoryWorld,
   HASH_INTERVAL,
@@ -160,6 +168,7 @@ import { PositionHistory, type CreatureSet, type Creature } from './creatures.ts
 import { Dungeons, type DungeonContext } from './dungeons.ts'
 import { isBee, Monsters, type Monster, type MonsterContext } from './monsters.ts'
 import { Pets, type Foe, type FoeSet, type Pet, type PetContext } from './pets.ts'
+import { Bugs, type Bug } from './bugs.ts'
 import { drawRitual, giveDrops, handCraft, runCommand, scatterAt, type CommandContext } from './commands.ts'
 import { Pipes } from './pipes.ts'
 import { armorFromEffects, effectsEvent, stepEffects, type ActiveEffect } from './effects.ts'
@@ -200,6 +209,7 @@ export type ServerPlayer = {
   // The same, of the monsters near it, and of the pets.
   readonly monstersSent: Map<number, string>
   readonly petsSent: Map<number, string>
+  readonly bugsSent: Map<number, string>
   // The work station this player has open (0 for none): a station only works while someone is at it.
   using: number
   // The tick the player can attack again (every weapon shares it), when they started charging an attack, and their
@@ -394,6 +404,11 @@ export class GameRoom {
   readonly monsters: Monsters | undefined
   // The players' pets (see pets.ts).
   readonly pets = new Pets()
+  // The bugs a spade turns up (see bugs.ts), and the tiles dug up (by `tileKey`): only how they look.
+  readonly bugs: Bugs
+  private readonly dug = new Set<number>()
+  // When each tile was last turned with a spade (by `tileKey`): not again for BUGS.spadeCooldown ticks.
+  private readonly turnedAt = new Map<number, number>()
   // The bees' colonies (see bees.ts).
   readonly bees: Bees | undefined
   // The copies of the dungeon players are in (see dungeons.ts).
@@ -440,6 +455,8 @@ export class GameRoom {
   // one who has left can still be given one.
   private readonly bound = new Map<number, string>()
   private readonly namesById = new Map<number, string>()
+  // What is in every lunchbox in the world that holds something (see lunchbox.ts).
+  private lunchboxes = new Lunchboxes()
   // Where every player was over the last few ticks, so an attack is judged against where its player saw the others
   // (as for creatures: see creatures.ts).
   private readonly playersPast = new PositionHistory()
@@ -457,7 +474,8 @@ export class GameRoom {
     this.rng = new Rng((seed ^ 0x6a55) >>> 0)
     this.dungeons = new Dungeons(seed)
     this.rafts = new Rafts(this.terrain)
-    this.combat = new Combat(this.world, [this.animals, this.monsters].filter((set) => set !== undefined), {
+    this.bugs = new Bugs(seed)
+    this.combat = new Combat(this.world, [this.animals, this.monsters, this.bugs].filter((set) => set !== undefined), {
       near: (point, reach, seen, except) => this.playersNear(point, reach, seen, except),
       hurt: (id, damage, from, knockback) => this.hurtPlayer(id, damage, from, knockback),
       position: (id) => this.players.get(id)?.position,
@@ -518,6 +536,7 @@ export class GameRoom {
       animalsSent: new Map(),
       monstersSent: new Map(),
       petsSent: new Map(),
+      bugsSent: new Map(),
       using: 0,
       attackReadyAt: 0,
       graceUntil: 0,
@@ -566,8 +585,9 @@ export class GameRoom {
       name: this.name,
       terrain: this.terrain.settings,
     })
-    player.outbox.push({ k: 'pinv', tick: this.tick, inv: inventoryToWire(player.inventory) })
+    player.outbox.push(this.inventoryEvent(player.inventory, this.tick))
     player.outbox.push({ k: 'waystones', list: this.waystoneList() })
+    if (this.dug.size > 0) player.outbox.push({ k: 'dug', tiles: [...this.dug].map((key) => { const tile = tileOfKey(key); return [tile.x, tile.y] as [number, number] }), on: true })
     if (player.truesight) player.outbox.push({ k: 'sight' })
     this.updateChunks(player, this.tick)
     this.sendRoster()
@@ -689,10 +709,9 @@ export class GameRoom {
     // time is up (and, if what it needs is gone by then, the rest is let go).
     for (const player of players) {
       if (!player.crafting || player.crafting.length === 0) continue
-      const before = inventoryToWire(player.inventory)
+      const before = this.inventoryKey(player.inventory)
       handCraft(player)
-      const after = inventoryToWire(player.inventory)
-      if (after.join() !== before.join()) player.outbox.push({ k: 'pinv', tick, inv: after })
+      if (this.inventoryKey(player.inventory) !== before) player.outbox.push(this.inventoryEvent(player.inventory, tick))
     }
 
     // 1a. Bodies warm and cool towards the air round them (or a campfire); one in deadly cold loses health.
@@ -709,7 +728,7 @@ export class GameRoom {
       const heal = (amount: number): void => {
         player.health = Math.min(playerMaxHealth(player.inventory, player.truesight), player.health + amount)
       }
-      const hurt = (amount: number): void => this.hurtPlayer(player.id, amount, player.position, 0, true)
+      const hurt = (amount: number): void => this.hurtPlayer(player.id, amount, player.position, 0, true, true)
       if (stepEffects(player, tick, heal, hurt)) player.outbox.push(effectsEvent(player, tick))
     }
 
@@ -762,9 +781,11 @@ export class GameRoom {
     // the ground); and the pets follow their owners and fight for them.
     this.stepCreatureEffects(tick)
     this.pets.step(this.petContext(tick))
+    this.bugs.step({ tick, blocked: (x, y) => this.solid(x, y) !== false || waterAt(this.terrain, x, y) })
     this.animals?.remember(tick)
     this.monsters?.remember(tick)
     this.pets.remember(tick)
+    this.bugs.remember(tick)
     // What comes down in water (an arrow over the sea) sinks, and is gone.
     const dropAt = (item: ItemId, count: number, x: number, y: number): void => {
       if (waterAt(this.terrain, tileOfUnits(x), tileOfUnits(y))) return
@@ -839,12 +860,15 @@ export class GameRoom {
     const monsterNews = newsOf((monster: Monster) => monsters!.info(monster), (info) => ({ k: 'monster', m: info }))
     const petPositions = new Map<number, Array<[number, number, number]>>()
     const petNews = newsOf((pet: Pet) => this.pets.info(pet), (info) => ({ k: 'pet', p: info }))
+    const bugPositions = new Map<number, Array<[number, number, number]>>()
+    const bugNews = newsOf((bug: Bug) => this.bugs.info(bug), (info) => ({ k: 'bug', b: info }))
     for (const player of players) {
       this.updateChunks(player, tick)
       this.sendPipeInfo(player, tick)
-      animalPositions.set(player.id, this.syncNear(player, animals, player.animalsSent, animalNews, (id, died) => ({ k: 'animal-', id, ...(died !== undefined ? { died } : {}) })))
-      monsterPositions.set(player.id, this.syncNear(player, monsters, player.monstersSent, monsterNews, (id, died) => ({ k: 'monster-', id, ...(died !== undefined ? { died } : {}) })))
+      animalPositions.set(player.id, this.syncNear(player, animals, player.animalsSent, animalNews, (id, died) => ({ k: 'animal-', id, ...(died !== undefined ? { died } : {}), ...(animals?.killedByPoison(id) ? { poison: true } : {}) })))
+      monsterPositions.set(player.id, this.syncNear(player, monsters, player.monstersSent, monsterNews, (id, died) => ({ k: 'monster-', id, ...(died !== undefined ? { died } : {}), ...(monsters?.killedByPoison(id) ? { poison: true } : {}) })))
       petPositions.set(player.id, this.syncNear(player, this.pets, player.petsSent, petNews, (id) => ({ k: 'pet-', id })))
+      bugPositions.set(player.id, this.syncNear(player, this.bugs, player.bugsSent, bugNews, (id) => ({ k: 'bug-', id })))
       this.flush(player, tick)
     }
     this.animals?.forgetKills()
@@ -856,6 +880,7 @@ export class GameRoom {
       const near = animalPositions.get(player.id) ?? []
       const monsters = monsterPositions.get(player.id) ?? []
       const pets = petPositions.get(player.id) ?? []
+      const bugs = bugPositions.get(player.id) ?? []
       const flying = this.combat.inChunks(player.chunks, tick)
       player.transport.sendState({
         t: tick,
@@ -867,6 +892,7 @@ export class GameRoom {
         ...(near.length > 0 ? { n: near } : {}),
         ...(monsters.length > 0 ? { m: monsters } : {}),
         ...(pets.length > 0 ? { e: pets } : {}),
+        ...(bugs.length > 0 ? { g: bugs } : {}),
         ...(flying.length > 0 ? { j: flying } : {}),
         ...this.raftsNear(player),
         ...(aboard.length > 0 ? { q: aboard } : {}),
@@ -946,7 +972,7 @@ export class GameRoom {
       player.outbox.push(isHost ? { k: 'result', tick, seq: queued.seq, ok: true } : { k: 'result', tick, seq: queued.seq, ok: false, why: 'notHost' })
       return
     }
-    const before = inventoryToWire(player.inventory).join()
+    const before = this.inventoryKey(player.inventory)
     // What they attack with, before the attack (a spear thrown is gone after it).
     const holding = queued.command.k === 'attack' ? player.inventory.slots[queued.command.slot] : undefined
     const swungWith = holding && holding.count > 0 ? holding.item : 0
@@ -956,8 +982,7 @@ export class GameRoom {
         ? { k: 'result', tick, seq: queued.seq, ok: true, ...(outcome.moved !== undefined ? { moved: outcome.moved } : {}) }
         : { k: 'result', tick, seq: queued.seq, ok: false, why: outcome.why },
     )
-    const after = inventoryToWire(player.inventory)
-    if (after.join() !== before) player.outbox.push({ k: 'pinv', tick, inv: after })
+    if (this.inventoryKey(player.inventory) !== before) player.outbox.push(this.inventoryEvent(player.inventory, tick))
     // Everyone else sees the attack.
     const command = queued.command
     if (command.k === 'attack' && outcome.ok) {
@@ -1183,7 +1208,7 @@ export class GameRoom {
       const inv = cloneInventory(station.inv)
       inv.slots[toolSlot] = { item: NO_ITEM, count: 0 }
       this.logWorldEvent({ t: 'set', e: entityToState({ ...station, inv }) }, tick)
-      player.outbox.push({ k: 'pinv', tick, inv: inventoryToWire(player.inventory) })
+      player.outbox.push(this.inventoryEvent(player.inventory, tick))
     }
   }
 
@@ -1359,6 +1384,8 @@ export class GameRoom {
     const swarms = this.bees?.toSave() ?? []
     const rafts = this.rafts.toSave()
     const pipes = this.pipes.toSave()
+    const lunchboxes = this.lunchboxes.toSave()
+    const dug = [...this.dug].sort((a, b) => a - b).map((key) => { const tile = tileOfKey(key); return [tile.x, tile.y] as [number, number] })
     return {
       version: SAVE_VERSION,
       code: this.code,
@@ -1385,6 +1412,8 @@ export class GameRoom {
       ...(swarms.length > 0 ? { swarms } : {}),
       ...(rafts.length > 0 ? { rafts } : {}),
       ...(pipes.length > 0 ? { pipes } : {}),
+      ...(lunchboxes.boxes.length > 0 ? { lunchboxes } : {}),
+      ...(dug.length > 0 ? { dug } : {}),
       players,
       ...(this.host ? { host: this.host } : {}),
       pvp: this.pvp,
@@ -1523,7 +1552,63 @@ export class GameRoom {
     if (save.swarms) this.bees?.loadSave(save.swarms)
     if (save.rafts) this.rafts.loadSave(save.rafts)
     if (save.pipes) this.pipes.loadSave(save.pipes)
+    this.lunchboxes = Lunchboxes.fromSave(save.lunchboxes, remap)
+    for (const [x, y] of save.dug ?? []) this.dug.add(tileKey(x, y))
     for (const [name, player] of Object.entries(save.players)) this.savedPlayers.set(name.toLowerCase(), player)
+  }
+
+  // A tile dug up with a spade, or, dug already, put back as it was; every page is told. Dug up, it may turn up a bug
+  // (see bugs.ts). Not a tile turned within BUGS.spadeCooldown.
+  private dig(x: number, y: number, tick: number): Refusal | undefined {
+    const key = tileKey(x, y)
+    const last = this.turnedAt.get(key)
+    if (last !== undefined && tick < last + BUGS.spadeCooldown) return 'digTooSoon'
+    this.turnedAt.set(key, tick)
+    for (const [turned, at] of this.turnedAt) if (tick >= at + BUGS.spadeCooldown) this.turnedAt.delete(turned)
+    const on = !this.dug.has(key)
+    if (on) this.dug.add(key)
+    else this.dug.delete(key)
+    for (const player of this.players.values()) player.outbox.push({ k: 'dug', tiles: [[x, y]], on })
+    if (!on) return undefined
+    const table = BUGS.digs.get(digTableAt(this.terrain, x, y) ?? '') ?? []
+    for (const { bug, chance } of table) {
+      if (this.rng.next() >= chance) continue
+      const middle = tileMiddle(x, y)
+      this.bugs.spawn(BUGS.bugs.get(bug)!, middle.x, middle.y, tick)
+      return undefined
+    }
+    return undefined
+  }
+
+  // A bug (or a bee) a player lets go at a point (units): a bug where it can crawl (not water, not anything solid); a
+  // bee anywhere but over water. False if it cannot be there.
+  private releaseBug(item: ItemId, x: number, y: number, tick: number): boolean {
+    const tx = tileOfUnits(x)
+    const ty = tileOfUnits(y)
+    if (waterAt(this.terrain, tx, ty) || !this.grown.has(chunkOfTile(tx, ty))) return false
+    const bug = bugOfItem(item)
+    if (bug) {
+      if (this.solid(tx, ty) !== false) return false
+      this.bugs.spawn(bug, x, y, tick)
+      return true
+    }
+    if (!this.bees) return false
+    this.bees.release(getItem(item).key === 'queen-bee', { x, y })
+    return true
+  }
+
+  // A player's inventory for their page ('pinv'): its slots, and what is in each lunchbox in it that holds something.
+  private inventoryEvent(inventory: Inventory, tick: number): StreamEvent {
+    const lunch: Array<[number, number[]]> = []
+    for (const slot of inventory.slots) {
+      if (slot.count > 0 && isLunchboxNumber(slot.item)) lunch.push([slot.item, inventoryToWire(this.lunchboxes.contents(slot.item))])
+    }
+    return { k: 'pinv', tick, inv: inventoryToWire(inventory), ...(lunch.length > 0 ? { lunch } : {}) }
+  }
+
+  // The same, to tell whether it changed (eating from a lunchbox changes only what is in it).
+  private inventoryKey(inventory: Inventory): string {
+    return JSON.stringify({ ...this.inventoryEvent(inventory, 0), tick: 0 })
   }
 
   // What a command runs with on a tick: the world, and the player who asked (or, without one, nobody: for what lands on
@@ -1543,6 +1628,9 @@ export class GameRoom {
       emit: (event) => this.logWorldEvent(event, tick),
       nextEntityId: () => this.nextEntity++,
       nextLinkId: () => this.nextLink++,
+      lunchboxes: this.lunchboxes,
+      dig: (x, y) => this.dig(x, y, tick),
+      release: (item, x, y) => this.releaseBug(item, x, y, tick),
       ...(this.dropsOnGround ? { drops: this.dropping() } : {}),
       ...(this.animals ? { animals: this.animals } : {}),
       combat: this.combat,
@@ -1911,7 +1999,7 @@ export class GameRoom {
         this.logWorldEvent(taken === drop.count ? { t: 'drop-', id: drop.id } : { t: 'drop=', id: drop.id, count: drop.count - taken }, tick)
       }
     }
-    if (changed) player.outbox.push({ k: 'pinv', tick, inv: inventoryToWire(player.inventory) })
+    if (changed) player.outbox.push(this.inventoryEvent(player.inventory, tick))
   }
 
   private pushSnapshot(player: ServerPlayer, chunk: number, tick: number): void {
@@ -1977,7 +2065,7 @@ export class GameRoom {
   // A player is hurt (less what their armour stops, but always at least 1; `pierce`: all of it, armour or not, like the
   // cold): knocked back, or, with no health left, back where they last slept (or the spawn) with all of it. Everyone
   // is told, to show it.
-  private hurtPlayer(id: number, damage: number, from: PlayerPosition, knockback: number, pierce = false): void {
+  private hurtPlayer(id: number, damage: number, from: PlayerPosition, knockback: number, pierce = false, poison = false): void {
     const player = this.players.get(id)
     if (!player) return
     // Leaping, rushing or dashing (see combat.ts): nothing hurts them.
@@ -2014,7 +2102,7 @@ export class GameRoom {
         ticks: KNOCKBACK_TICKS,
       }
     }
-    for (const other of this.players.values()) other.outbox.push({ k: 'hurt', id, amount, died })
+    for (const other of this.players.values()) other.outbox.push({ k: 'hurt', id, amount, died, ...(poison ? { poison: true } : {}) })
   }
 
   // Where a knocked-out player wakes up: beside the bed they last slept in, if it is still there; else the
@@ -2116,7 +2204,7 @@ export class GameRoom {
         tick,
         (creature, amount, by) => {
           const where = { x: creature.x, y: creature.y }
-          const drops = set.damage(creature.id, amount, where, tick, { pierce: true, quiet: true }, by)
+          const drops = set.damage(creature.id, amount, where, tick, { pierce: true, quiet: true, poison: true }, by)
           if (drops) giveDrops({ ...this.commandContext(tick), drops: this.dropping() }, where, creature.id, drops)
         },
         (creature, amount) => {

@@ -25,7 +25,7 @@ import {
   stepCampfire,
   stepRack,
 } from '../machines.ts'
-import { stepAltar } from '../altar.ts'
+import { ALTAR_CORE, ALTAR_CORE_ITEMS, stepAltar } from '../altar.ts'
 import { CASTING_SLOTS, holdsMetal, stepMold } from '../crucible.ts'
 import { isStationKind, STATION_LAYOUT, STATION_RECIPES, stationCan, stationMake, stationSlotsFor, type StationKind } from '../stations.ts'
 import { LOOM_INPUTS, LOOM_SLOTS, loomTakes, stepBoiler, stepLoom } from '../steam.ts'
@@ -126,7 +126,7 @@ export type PedestalEntity = EntityBase & { kind: 'pedestal'; hp: number; inv: I
 // An armour stand: three slots, one for each piece of armour (head, body, feet, as a player wears them: ARMOR_SLOTS),
 // which it wears on show.
 export type ArmorStandEntity = EntityBase & { kind: 'armor-stand'; hp: number; inv: Inventory }
-// An altar (see altar.ts): its one slot, the ritual it is working through (its index in ALTAR_RECIPES, plus one; 0 for
+// An altar (see altar.ts): its two slots (what a ritual makes, and its own slot for a lich core: ALTAR_CORE), the ritual it is working through (its index in ALTAR_RECIPES, plus one; 0 for
 // none) and how far, how long it still glows after one, and what the ritual took from where (its offerings, sent after
 // its numbers).
 export type AltarEntity = EntityBase & { kind: 'altar'; hp: number; inv: Inventory; recipe: number; progress: number; glow: number; offerings: number[] }
@@ -186,7 +186,8 @@ export const MACHINE_SLOTS: Readonly<Record<MachineKind, number>> = {
   bricks: BRICKS_SLOTS,
   mold: CASTING_SLOTS,
   pedestal: 1,
-  altar: 1,
+  // What a ritual makes, and the altar's own slot (see ALTAR_CORE).
+  altar: 2,
   'armor-stand': ARMOR_SLOTS.length,
 }
 export type MachineEntity = StationEntity | CampfireEntity | BarrelEntity | RackEntity | BricksEntity | MoldEntity | PedestalEntity | AltarEntity | BoilerEntity | LoomEntity | ArmorStandEntity
@@ -476,9 +477,11 @@ function slotsFor(entity: Entity & { inv: Inventory }, item: ItemId): { slots: r
     case 'bricks':
       return bricksRefusal(entity, item) === undefined ? { slots: [BRICKS_SLOT], limit: BRICK_FIRING.most } : undefined
     case 'pedestal':
-    case 'altar':
       // One slot, for anything.
       return { slots: [0], limit }
+    case 'altar':
+      // Only what a ritual takes from the altar itself (a lich core), into its own slot; nothing into what it makes.
+      return ALTAR_CORE_ITEMS.has(item) ? { slots: [ALTAR_CORE], limit } : undefined
     case 'loom':
       return loomTakes(item) ? { slots: LOOM_INPUTS, limit } : undefined
     case 'armor-stand': {

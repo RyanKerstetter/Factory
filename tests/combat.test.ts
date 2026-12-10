@@ -172,8 +172,8 @@ test('a basic attack hits every plant and rock in its swing, not just the neares
   for (const id of [910, 911]) assert.equal((room.world.entity(id) as { hp: number }).hp, 10 - axe.harvest, `bush ${id} was hit`)
 })
 
-test('every placed building comes down to an axe, and heals once it has gone a while without being hit', () => {
-  const { room, client } = arena('HEAL', { axe: 1 })
+test('no weapon touches a placed building: it only comes down to the building hammer, a swing a hit', () => {
+  const { room, client } = arena('HEAL', { axe: 1, 'building-hammer': 1 })
   const kinds = ['fence', 'gate', 'stump', 'plot', 'feeder', 'workbench', 'campfire', 'barrel', 'rack', 'chest'] as const
   // Three tiles apart, so each swing reaches one.
   kinds.forEach((kind, i) => room.world.addEntity(createEntity(920 + i, kind, 1, i * 3 - 12, 0, 0)))
@@ -181,20 +181,10 @@ test('every placed building comes down to an axe, and heals once it has gone a w
     client.player.position = center(0, i * 3 - 12)
     attack(client, 0, center(1, i * 3 - 12))
     run(room, [client], WEAPONS.get('axe')!.cooldown + 1)
-    const hp = (room.world.entity(920 + i) as { hp: number } | undefined)?.hp
-    assert.ok(hp === undefined || hp < BUILDINGS[kind].maxHp, `the ${kind} took the axe`)
+    assert.equal((room.world.entity(920 + i) as { hp: number } | undefined)?.hp, BUILDINGS[kind].maxHp, `the axe did nothing to the ${kind}`)
+    client.hammerDown(920 + i, 1, BUILDINGS[kind].maxHp)
+    assert.equal(room.world.entity(920 + i), undefined, `the ${kind} came down in ${BUILDINGS[kind].maxHp} swings`)
   }
-  // Hit the fence again, and time its healing from that.
-  run(room, [client], 6 * TPS)
-  client.player.position = center(0, -12)
-  attack(client, 0, center(1, -12))
-  run(room, [client], 3)
-  const fence = room.world.entity(920) as { hp: number }
-  assert.ok(fence.hp < BUILDINGS.fence.maxHp)
-  run(room, [client], 5 * TPS)
-  assert.ok(fence.hp < BUILDINGS.fence.maxHp, 'not straight away')
-  run(room, [client], 4 * TPS)
-  assert.equal(fence.hp, BUILDINGS.fence.maxHp, 'healed after six seconds without a hit')
 })
 
 test('an attack is judged against where the player saw the animals, up to half a second back', () => {
@@ -367,4 +357,36 @@ test('melee attacks step the player forward, a pushed input moves the same on th
   const went = (client.player.position.x - start.x) / SUB
   assert.ok(went > 3, `it moves (${went.toFixed(1)} tiles)`)
   assert.ok(went < (60 * PUSH_MAX) / SUB / 2, `but nowhere near as far as sixty full pushes (${went.toFixed(1)} tiles)`)
+})
+
+test('a lunging attack comes out from where the lunge takes the player, not from where they stood', () => {
+  const { room, client } = arena('LUNGEHIT', { 'fist-wraps': 1 })
+  const wraps = WEAPONS.get('fist-wraps')!
+  const cow = animalDef('cow')
+  // Just out of reach from where the player stands, within it once they have stepped forward.
+  const start = { ...client.player.position }
+  const far = wraps.range + cow.halfSize + wraps.lunge / 2
+  const target = room.animals!.spawn(cow, start.x + far, start.y)
+  target.stunnedUntil = Number.MAX_SAFE_INTEGER
+  run(room, [client], 2)
+  const first = client.player.lastPlayedInput + 1
+  // The attack at the last of the lunge's steps (as the page sends it), then the steps.
+  client.command({ k: 'attack', slot: 0, x: start.x + 4 * SUB, y: start.y, at: first + LUNGE_TICKS - 1 })
+  for (let i = 0; i < LUNGE_TICKS; i++) {
+    room.receiveInputs(client.player, [[first + i, withPush(0, 0, wraps.lunge / LUNGE_TICKS)]])
+    run(room, [client], 1)
+  }
+  run(room, [client], 3)
+  assert.ok(client.player.position.x - start.x >= wraps.lunge - 2, 'it stepped forward')
+  assert.ok(target.hp < cow.hp, 'and hit from there')
+})
+
+test("a lunge's hit comes out lungeHit of the way through it, and its end lag is a slide of endLag ticks after it", () => {
+  for (const weapon of WEAPONS.values()) {
+    const lunge = lungeOf(weapon, false)
+    if (!lunge) continue
+    assert.ok(weapon.lungeHit >= 0 && weapon.lungeHit <= 1, weapon.key)
+    assert.equal(lunge.hit, Math.round(weapon.lungeHit * LUNGE_TICKS), `${weapon.key}: the hit's step`)
+    assert.equal(lunge.brake, weapon.endLag, `${weapon.key}: its end lag`)
+  }
 })

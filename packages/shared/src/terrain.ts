@@ -381,6 +381,15 @@ export function isSandAt(terrain: Terrain, x: number, y: number): boolean {
   return isSeaAt(terrain, x + 1, y) || isSeaAt(terrain, x - 1, y) || isSeaAt(terrain, x, y + 1) || isSeaAt(terrain, x, y - 1)
 }
 
+// Whether a tile is the desert's sand (not a beach: only the desert's counts for what grows on sand, and for a
+// spade); and whether it is a beach (sand along the sea, in a biome with soil), where nothing is grown or dug.
+export function isDesertSandAt(terrain: Terrain, x: number, y: number): boolean {
+  return biomeSiteAt(terrain, x, y)?.biome.ground === 'sand'
+}
+export function isBeachAt(terrain: Terrain, x: number, y: number): boolean {
+  return isSandAt(terrain, x, y) && !isDesertSandAt(terrain, x, y)
+}
+
 // Whether a tile is under the fog that shrouds the far islands (a biome that is `fogged`): all of one, its rivers too.
 // A player who has not eaten a truesight flesh cannot set foot there, and sees only fog.
 export function isFoggedAt(terrain: Terrain, x: number, y: number): boolean {
@@ -589,24 +598,62 @@ function findLandmarks(terrain: Terrain): Landmarks {
       }
     }
   }
-  const camps: Array<{ x: number; y: number }> = []
+  // Every cell's spots that would do for a camp (CAMP_TRIES of them, in a seeded order): the first of them, and the
+  // first where snow lies; and whether the cell's chance came up with its first spot one that does (as many camps are
+  // made as that, as before there were more spots to a cell).
+  const cellSpots: CampCell[] = []
   const cells = Math.ceil((site.radius + site.bump) / CAMP_CELL)
   const middleX = Math.floor(site.x / CAMP_CELL)
   const middleY = Math.floor(site.y / CAMP_CELL)
   for (let gy = middleY - cells; gy <= middleY + cells; gy++) {
     for (let gx = middleX - cells; gx <= middleX + cells; gx++) {
-      if (hashInts(terrain.seed, gx, gy, 711) % 100 >= CAMP_CHANCE) continue
-      const x = gx * CAMP_CELL + 6 + (hashInts(terrain.seed, gx, gy, 712) % (CAMP_CELL - 12))
-      const y = gy * CAMP_CELL + 6 + (hashInts(terrain.seed, gx, gy, 713) % (CAMP_CELL - 12))
-      if (biomeSiteAt(terrain, x, y) !== site) continue
-      const air = airTemperatureAt(terrain, x, y)
-      if (air > CAMP_WARMEST || air < CAMP_COLDEST) continue
-      if (entrance && Math.hypot(x - entrance.x, y - entrance.y) < CAMP_APART) continue
-      if (!goodSpot(x, y, 6)) continue
-      camps.push({ x, y })
+      let first: { x: number; y: number } | undefined
+      let snowy: { x: number; y: number } | undefined
+      let counts = false
+      for (let i = 0; i < CAMP_TRIES && !(first && snowy); i++) {
+        const x = gx * CAMP_CELL + 6 + (hashInts(terrain.seed, gx, gy, i === 0 ? 712 : 720 + i * 2) % (CAMP_CELL - 12))
+        const y = gy * CAMP_CELL + 6 + (hashInts(terrain.seed, gx, gy, i === 0 ? 713 : 721 + i * 2) % (CAMP_CELL - 12))
+        if (biomeSiteAt(terrain, x, y) !== site) continue
+        const air = airTemperatureAt(terrain, x, y)
+        if (air > CAMP_WARMEST || air < CAMP_COLDEST) continue
+        if (entrance && Math.hypot(x - entrance.x, y - entrance.y) < CAMP_APART) continue
+        if (!goodSpot(x, y, 6)) continue
+        if (i === 0) counts = true
+        first ??= { x, y }
+        if (!snowy && snowOnTile(terrain, x, y)) snowy = { x, y }
+      }
+      if (first) cellSpots.push({ first, snowy, picked: counts && hashInts(terrain.seed, gx, gy, 711) % 100 < CAMP_CHANCE, order: hashInts(terrain.seed, gx, gy, 714) })
     }
   }
-  return { entrance, camps, pyramid }
+  return { entrance, camps: halfInSnow(terrain, cellSpots), pyramid }
+}
+
+// How many spots in each cell are tried for a skeletons' camp (see findLandmarks).
+const CAMP_TRIES = 12
+type CampCell = { first: { x: number; y: number }; snowy: { x: number; y: number } | undefined; picked: boolean; order: number }
+
+// The skeletons' camps out of the cells that have a spot for one: as many as came up, one to a cell, half of them (the
+// odd one over too) where snow lies (on a cell's snowy spot) and the rest where it does not (on its first, if that is
+// bare), those that came up first and then the others in a seeded order, as far as there are cells for each (short of
+// one, more of the other). In the order of the cells.
+function halfInSnow(terrain: Terrain, cells: readonly CampCell[]): Array<{ x: number; y: number }> {
+  const total = cells.filter((cell) => cell.picked).length
+  const inTurn = (list: CampCell[]): CampCell[] => list.sort((a, b) => Number(b.picked) - Number(a.picked) || a.order - b.order)
+  const snowy = inTurn(cells.filter((cell) => cell.snowy))
+  const bareOf = (cell: CampCell): boolean => !snowOnTile(terrain, cell.first.x, cell.first.y)
+  const wantSnowy = Math.ceil(total / 2)
+  const chosenSnowy = new Set(snowy.slice(0, wantSnowy))
+  const bare = inTurn(cells.filter((cell) => !chosenSnowy.has(cell) && bareOf(cell)))
+  const chosenBare = new Set(bare.slice(0, total - chosenSnowy.size))
+  // Short of bare cells: more in the snow.
+  for (const cell of snowy) if (chosenSnowy.size + chosenBare.size < total && !chosenSnowy.has(cell) && !chosenBare.has(cell)) chosenSnowy.add(cell)
+  return cells.flatMap((cell) => (chosenSnowy.has(cell) ? [cell.snowy!] : chosenBare.has(cell) ? [cell.first] : []))
+}
+
+// Whether snow lies on a skeletons' camp: only then does frostgrass grow wild by it (see `frostgrass` in
+// data/camps.json).
+export function campInSnow(terrain: Terrain, camp: { x: number; y: number }): boolean {
+  return snowOnTile(terrain, camp.x, camp.y)
 }
 
 // The pyramid's middle: the nearest tile to the point PYRAMID_SHARE of the way into the desert with desert all round it

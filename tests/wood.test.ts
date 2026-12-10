@@ -66,8 +66,8 @@ test('wooden walls join the walls and doors beside them (not fences) and stand i
   assert.deepEqual(differingChunks(room, client), [])
 })
 
-test('a wooden floor lies under what stands on its tile: one to a tile, over a tuft of grass, not under a rock; an axe takes up what is on it first, then the floor', () => {
-  const { room, client } = builder('FLOOR', { 'wood-floor': 4, chest: 1, axe: 1 })
+test('a wooden floor lies under what stands on its tile: one to a tile, over a tuft of grass, not under a rock; the building hammer takes up what is on it first, then the floor', () => {
+  const { room, client } = builder('FLOOR', { 'wood-floor': 4, chest: 1, 'building-hammer': 1 })
   client.command({ k: 'place', x: 2, y: 2, slot: 0 })
   run(room, [client], 5)
   const floor = room.world.floorAt(2, 2)
@@ -91,17 +91,22 @@ test('a wooden floor lies under what stands on its tile: one to a tile, over a t
   assert.equal(room.world.entityAt(3, 2), undefined, 'the grass is covered')
   assert.equal(room.world.floorAt(4, 2), undefined)
   assert.equal(client.results.at(-1)?.why, 'occupied', 'not under a rock')
-  // A swing at the tile hits the chest, not the floor under it; once it is gone, the floor.
+  // A swing of the building hammer at the tile hits the chest, not the floor under it; once it is gone, the floor.
   const swing = () => tilesIn(room.world, center(2, 3), -Math.PI / 2, 1.5 * SUB, Math.PI / 3).map((entity) => entity.id)
   assert.ok(swing().includes(chest!.id) && !swing().includes(floor!.id))
-  room.world.removeEntity(chest!.id)
-  assert.ok(swing().includes(floor!.id))
   const floors = countOf(client.player.inventory, itemId('wood-floor'))
-  for (let i = 0; i < 4 && room.world.floorAt(2, 2); i++) {
-    client.command({ k: 'punch', id: floor!.id, slot: 2 })
-    run(room, [client], PUNCH_COOLDOWN_TICKS + 1)
+  const hammer = () => {
+    client.command({ k: 'hammer', x: 2, y: 2, slot: 2 })
+    run(room, [client], 2)
   }
-  assert.equal(room.world.floorAt(2, 2), undefined, 'taken up with an axe')
+  for (let i = 0; i < 40 && room.world.entityAt(2, 2); i++) {
+    hammer()
+    assert.ok(room.world.floorAt(2, 2), 'the floor stays while the chest stands on it')
+  }
+  assert.equal(room.world.entityAt(2, 2), undefined, 'the chest first')
+  assert.equal(countOf(client.player.inventory, itemId('chest')), 1, 'given back')
+  for (let i = 0; i < 40 && room.world.floorAt(2, 2); i++) hammer()
+  assert.equal(room.world.floorAt(2, 2), undefined, 'then the floor')
   assert.equal(countOf(client.player.inventory, itemId('wood-floor')), floors + 1, 'and given back')
   assert.deepEqual(differingChunks(room, client), [])
   // Saved and loaded, the floor is still there.
@@ -110,10 +115,10 @@ test('a wooden floor lies under what stands on its tile: one to a tile, over a t
   for (const chunk of room.world.chunkIds) assert.equal(loaded.world.hashChunk(chunk), room.world.hashChunk(chunk), `chunk ${chunk}`)
 })
 
-test('a stone floor is made at the carpenter’s bench, four from a stone, lies under what stands on its tile like a wooden one, and comes up only to a pickaxe', () => {
+test('a stone floor is made at the carpenter’s bench, four from a stone, lies under what stands on its tile like a wooden one, and comes up only to the building hammer', () => {
   const recipe = STATION_RECIPES.carpenter.find((one) => one.output === itemId('stone-floor'))!
   assert.deepEqual([recipe.inputs, recipe.count], [[[itemId('stone'), 1]], 4])
-  const { room, client } = builder('STONEFLOOR', { 'stone-floor': 2, axe: 1, pickaxe: 1, chest: 1 })
+  const { room, client } = builder('STONEFLOOR', { 'stone-floor': 2, axe: 1, pickaxe: 1, chest: 1, 'building-hammer': 1 })
   client.command({ k: 'place', x: 2, y: 2, slot: 0 })
   client.command({ k: 'place', x: 2, y: 2, slot: 3 })
   run(room, [client], 5)
@@ -121,14 +126,13 @@ test('a stone floor is made at the carpenter’s bench, four from a stone, lies 
   assert.equal(floor?.kind, 'stone-floor')
   assert.equal(room.world.entityAt(2, 2)?.kind, 'chest', 'a chest stands on it')
   room.world.removeEntity(room.world.entityAt(2, 2)!.id)
-  client.command({ k: 'punch', id: floor!.id, slot: 1 })
-  run(room, [client], PUNCH_COOLDOWN_TICKS + 1)
-  assert.equal(client.results.at(-1)?.why, 'needsPickaxe', 'not to an axe')
-  for (let i = 0; i < 4 && room.world.floorAt(2, 2); i++) {
-    client.command({ k: 'punch', id: floor!.id, slot: 2 })
+  for (const slot of [1, 2]) {
+    client.command({ k: 'punch', id: floor!.id, slot })
     run(room, [client], PUNCH_COOLDOWN_TICKS + 1)
+    assert.equal(client.results.at(-1)?.why, 'needsHammer', 'not to an axe or a pickaxe')
   }
-  assert.equal(room.world.floorAt(2, 2), undefined, 'taken up with a pickaxe')
+  client.hammerDown(floor!.id, 4)
+  assert.equal(room.world.floorAt(2, 2), undefined, 'taken up with the building hammer')
   assert.equal(countOf(client.player.inventory, itemId('stone-floor')), 2, 'and given back')
 })
 

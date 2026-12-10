@@ -156,6 +156,8 @@ type Goal =
 export type Animal = {
   id: number
   def: AnimalDef
+  // Whether the health it last lost was to poison (see CreatureSet.takeBlow).
+  poisoned?: boolean
   // Where its middle is, in units.
   x: number
   y: number
@@ -207,8 +209,10 @@ export type Animal = {
   roll?: { k: 'curl' | 'roll'; at: number; until: number; angle: number; length: number; hit: Set<number> }
   // When a roller stops chasing and rolls (see `planRoll`).
   rollReadyAt?: number
-  // The tick of a hunter's last bite (for the pages to show it).
+  // The tick of a hunter's last bite (for the pages to show it); and, drawing back to bite (its hunt's `windup`), from
+  // when until when (a hit stops it: see `damage`).
   bitAt?: number
+  windup?: { at: number; until: number; angle: number }
   // Food it could not get to (a tuft through a fence, a feed trough out of reach), let be until `until` (see `moveToward`).
   shunned?: { id: number; until: number }
   // The way round something in its way (tile middles, in units, next first), what it leads to, and when it was found.
@@ -382,8 +386,10 @@ export class Animals extends CreatureSet<Animal> {
       doing: this.doing(animal),
       ...(animal.target !== 0 ? { angry: true } : {}),
       ...(animal.roll ? { act: { k: animal.roll.k, angle: Math.round(animal.roll.angle * 100) / 100, ticks: animal.roll.until - animal.roll.at, at: animal.roll.at } } : {}),
+      ...(!animal.roll && animal.windup ? { act: { k: 'windup' as const, angle: Math.round(animal.windup.angle * 100) / 100, ticks: animal.windup.until - animal.windup.at, at: animal.windup.at } } : {}),
       ...(animal.bitAt !== undefined ? { bit: animal.bitAt } : {}),
       ...(this.effectKinds(animal) ? { fx: this.effectKinds(animal) } : {}),
+      ...(animal.poisoned ? { pz: true } : {}),
     }
   }
 
@@ -888,9 +894,22 @@ export class Animals extends CreatureSet<Animal> {
         }
         // It bites from up close: its own size, the player's, and its reach between them.
         const biteRange = animal.def.halfSize + PLAYER_HALF_SIZE + hunt.reach
-        if (!this.pursue(context, animal, target.position.x, target.position.y, hunt.pace, biteRange)) return
+        if (!this.pursue(context, animal, target.position.x, target.position.y, hunt.pace, biteRange)) {
+          // (Got away from it while it drew back: it has to start again.)
+          animal.windup = undefined
+          return
+        }
         animal.stuck = 0
         if (context.tick < animal.biteReadyAt) return
+        // First it draws back, a moment (a hit meanwhile stops the bite: see `damage`).
+        if (hunt.windup > 0) {
+          if (!animal.windup) {
+            const angle = Math.atan2(target.position.y - animal.y, target.position.x - animal.x)
+            animal.windup = { at: context.tick, until: context.tick + hunt.windup, angle }
+          }
+          if (context.tick < animal.windup.until) return
+          animal.windup = undefined
+        }
         animal.biteReadyAt = context.tick + hunt.cooldown
         animal.bitAt = context.tick
         if (animal.chase) animal.chase.since = context.tick
@@ -1275,6 +1294,8 @@ export class Animals extends CreatureSet<Animal> {
     if (!animal) return undefined
     animal.hurtAt = tick
     this.takeBlow(animal, amount, from, tick, effects)
+    // Drawing back to bite, a hit stops the bite (poison working on it does not).
+    if (!effects.quiet) animal.windup = undefined
     // Poison working on it: nothing more to it than the health lost.
     if (animal.hp > 0 && effects.quiet) return undefined
     if (animal.hp > 0) {

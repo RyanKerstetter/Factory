@@ -36,8 +36,8 @@ function marked(grid: Grid, marks: readonly SlotMark[], tips: readonly string[])
 
 export type BuildingPanelView = {
   id: number
-  // (A crucible's panel is no building's: opened holding one, it shows what is in it.)
-  kind: BuildingKind | 'crucible'
+  // (A crucible's panel, or a lunchbox's, is no building's: opened holding one, it shows what is in it.)
+  kind: BuildingKind | 'crucible' | 'lunchbox'
   title: string
   slots: readonly Slot[]
   // A miner: what it digs. How far through the next one it is goes to `setProgress`, every frame.

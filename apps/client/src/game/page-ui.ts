@@ -1,6 +1,7 @@
 import {
   BUILDINGS,
   crucibleHolds,
+  isLunchbox,
   distanceToTileSquared,
   POTION_SLOT,
   hasInventory,
@@ -28,6 +29,7 @@ import type { WaystonePanel } from '../ui/waystone-view.ts'
 import { tilesOf, type Game, type Predicted } from './context.ts'
 import { surroundingsOf, type Crafting } from './crafting.ts'
 import type { Crucible } from './crucible.ts'
+import type { Lunchbox } from './lunchbox.ts'
 import type { Use } from './use.ts'
 import type { Travel } from './waystones.ts'
 
@@ -47,7 +49,7 @@ export class PageUi {
   constructor(
     private readonly game: Game,
     private readonly views: PageViews,
-    private readonly parts: { crafting: Crafting; crucible: Crucible; travel: Travel; use: Use },
+    private readonly parts: { crafting: Crafting; crucible: Crucible; lunchbox: Lunchbox; travel: Travel; use: Use },
   ) {}
 
   update(): void {
@@ -86,12 +88,13 @@ export class PageUi {
       potion: predicted.player.slots[POTION_SLOT] ?? { item: NO_ITEM, count: 0 },
       potionKey: settings.keyLabel('eat'),
       potionReady: use.potionReady(performance.now()),
+      potionCooldown: use.potionCooldown(performance.now()),
       buffs: session.effects,
       now: performance.now(),
     })
     this.closeWhatIsGone(predicted)
     const opened = open.building !== undefined ? mirror.world.entity(open.building) : undefined
-    this.views.panels.show(open.inventory || opened || open.crucible !== undefined ? this.panelsView(opened, predicted) : undefined)
+    this.views.panels.show(open.inventory || opened || open.crucible !== undefined || open.lunchbox !== undefined ? this.panelsView(opened, predicted) : undefined)
     const stone = open.waystone !== undefined ? mirror.world.entity(open.waystone) : undefined
     this.views.waystonePanel.show(stone?.kind === 'waystone' ? travel.panel(stone) : undefined)
     crafting.tellOpen(opened && (isStation(opened) || opened.kind === 'pipe') ? opened.id : 0, open.inventory)
@@ -99,7 +102,7 @@ export class PageUi {
 
   // What is open closes once it is gone; a building's panel once the player has walked off well out of its reach, and
   // a waystone's out of WAYSTONE_REACH (or arrived away from it); a crucible's once it is not in its slot any more
-  // (moved, dropped), or is molten.
+  // (moved, dropped), or is molten; a lunchbox's once it is not in its slot any more.
   private closeWhatIsGone(predicted: Predicted): void {
     const { local, mirror, open } = this.game
     if (open.building !== undefined) {
@@ -110,6 +113,10 @@ export class PageUi {
     if (open.crucible !== undefined) {
       const crucible = predicted.player.slots[open.crucible]
       if (!crucible || crucible.count === 0 || !crucibleHolds(crucible.item) || isMolten(crucible.item)) open.close()
+    }
+    if (open.lunchbox !== undefined) {
+      const lunchbox = predicted.player.slots[open.lunchbox]
+      if (!lunchbox || lunchbox.count === 0 || !isLunchbox(lunchbox.item)) open.close()
     }
     if (open.waystone !== undefined) {
       const stone = mirror.world.entity(open.waystone)
@@ -136,13 +143,14 @@ export class PageUi {
     })
   }
 
-  // The panels: the player's inventory, beside the crucible or the building open (`opened`), or with nothing else the
+  // The panels: the player's inventory, beside the crucible, the lunchbox or the building open (`opened`), or with nothing else the
   // recipes to make by hand.
   private panelsView(opened: Entity | undefined, predicted: Predicted): PanelsView {
     const { local, open, session } = this.game
-    const { crafting, crucible } = this.parts
+    const { crafting, crucible, lunchbox } = this.parts
     const shown = { player: predicted.player.slots, selected: this.game.selection.slot, ...(session.room.items ? { spawning: true } : {}) }
     if (open.crucible !== undefined) return { ...shown, building: crucible.panel(open.crucible, predicted.player) }
+    if (open.lunchbox !== undefined) return { ...shown, building: lunchbox.panel(open.lunchbox, predicted.player) }
     // A pipe's panel: no slots, only what its whole network holds (as the server last said).
     if (opened?.kind === 'pipe') {
       const net = session.pipeNet?.id === opened.id ? session.pipeNet.net : undefined

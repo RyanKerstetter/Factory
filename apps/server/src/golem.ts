@@ -18,11 +18,13 @@ import { pursue } from './steering.ts'
 // The golem's fight, once it has started (see dungeons.ts for its hall in the pyramid, the door and the line across the
 // hall's mouth). The golem walks after the player it is set on, and when it is ready attacks: close in (within
 // `closeRange`), a stomp or a swing; further off, a launch or a leap (each picked at random, a half of the time). Each
-// winds up first, in its own pose (a stomp's and a swing's landing shown on the ground: the pages draw it from what it
+// winds up first, in its own pose (nothing shows on the ground where it will land: the pages draw only it, from what it
 // is doing, see MonsterAct), and nothing stops it once it has started:
 // - a stomp: quick, a foot raised and brought down, hurting everyone round it;
-// - a swing: a fist raised and slammed into the ground in front of it, twice, lunging forward the way it swings each
-//   time; the first aimed at the player as it winds up, the second afresh as the first lands;
+// - a swing: 2 or 3 blows, in turn a straight one (a fist raised and slammed into the ground in front of it, lunging
+//   forward the way it swings, hurting along a strip out in front) and a sweep (its arm drawn back to its side and
+//   swept round, hurting everyone close round it): straight, sweep, and (at random) straight again; the first aimed at
+//   the player as it winds up, each after afresh as the one before lands;
 // - a launch: a boulder drawn back, then thrown at the player, and another, and another (`count`, `between` apart),
 //   each aimed straight at them as it is thrown and then off by up to `miss` either way, at random;
 // - a leap: it crouches, aimed where the player was a moment ago, leaps there, and crashes down, hurting everyone round
@@ -36,6 +38,9 @@ import { pursue } from './steering.ts'
 // down to every `fastest`. Every number is the golem's `attack` in data/monsters.json (see GolemAttacks), where to tweak them.
 const ATTACKS = GOLEM_ATTACKS
 const { stomp: STOMP, swing: SWING, launch: LAUNCH, leap: LEAP, rockfall: ROCKFALL } = ATTACKS
+const SWEEP = SWING.sweep
+// How many ticks a swing's lunge takes (the last of each blow's windup).
+const LUNGE_TICKS = 6
 // Tries at a spot in the hall for each rock before it is left out.
 const ROCK_TRIES = 8
 
@@ -64,8 +69,10 @@ export class GolemFight {
   private boulders = 0
   // The waves of rocks still to fall: when each comes.
   private wavesDue: number[] = []
-  // A swing's second blow still to come.
-  private secondBlow = false
+  // How many of a swing's blows are still to come after the one under way, and how many have come before it (the
+  // even ones straight, the odd ones sweeps).
+  private blowsLeft = 0
+  private blowsDone = 0
   // Where a leap took off from (units).
   private leapFrom = { x: 0, y: 0 }
 
@@ -126,7 +133,8 @@ export class GolemFight {
     if (close && either) {
       golem.act = { k: 'stomp', at: tick, until: tick + STOMP.windup, angle }
     } else if (close) {
-      this.secondBlow = true
+      this.blowsLeft = SWING.blows.min + this.rng.nextInt(SWING.blows.max - SWING.blows.min + 1) - 1
+      this.blowsDone = 0
       golem.act = { k: 'pound', at: tick, until: tick + SWING.windup, angle, to: this.blowAt(golem, angle) }
     } else if (either) {
       this.boulders = LAUNCH.count - 1
@@ -147,16 +155,24 @@ export class GolemFight {
         this.hurtRound(context, players, golem, STOMP.radius, STOMP.damage, STOMP.knockback)
         return this.done(context, golem)
       case 'pound': {
+        // Lunging the way it swings over the last LUNGE_TICKS of its windup (smoothly, as its fist comes down), then
+        // sweeping the strip straight out in front of it.
+        const lunging = Math.min(LUNGE_TICKS, act.until - act.at)
+        const step = tick - (act.until - lunging)
+        if (step > 0 && step <= lunging) {
+          const share = (n: number): number => Math.round((SWING.lunge * n) / lunging)
+          const by = share(step) - share(step - 1)
+          Object.assign(golem, moveBox(golem, Math.round(Math.cos(act.angle) * by), Math.round(Math.sin(act.angle) * by), golem.def.halfSize, context.blocked))
+        }
         if (tick < act.until) return
-        // Lunging the way it swings, and the fist down where it was aimed.
-        Object.assign(golem, moveBox(golem, Math.round(Math.cos(act.angle) * SWING.lunge), Math.round(Math.sin(act.angle) * SWING.lunge), golem.def.halfSize, context.blocked))
-        this.hurtRound(context, players, act.to ?? golem, SWING.radius, SWING.damage, SWING.knockback)
-        if (!this.secondBlow) return this.done(context, golem)
-        this.secondBlow = false
-        const angle = target ? Math.atan2(target.position.y - golem.y, target.position.x - golem.x) : act.angle
-        golem.act = { k: 'pound', at: tick, until: tick + SWING.between, angle, to: this.blowAt(golem, angle) }
-        return
+        this.hurtAlong(context, players, golem, act.angle, golem.def.halfSize + SWING.reach, SWING.width, SWING.damage, SWING.knockback)
+        return this.nextBlow(context, golem, target, act.angle)
       }
+      case 'sweep':
+        // Its arm swept round, low, through everyone close round it.
+        if (tick < act.until) return
+        this.hurtRound(context, players, golem, SWEEP.radius, SWEEP.damage, SWEEP.knockback)
+        return this.nextBlow(context, golem, target, act.angle)
       case 'launch':
         // It turns to face the player as it draws the boulder back, and throws it.
         if (target) act.angle = Math.atan2(target.position.y - golem.y, target.position.x - golem.x)
@@ -191,7 +207,8 @@ export class GolemFight {
       }
       case 'rockfall':
         if (tick < act.until) return
-        for (let wave = 0; wave < ROCKFALL.waves; wave++) this.wavesDue.push(tick + wave * ROCKFALL.between)
+        const waves = ROCKFALL.waves.min + this.rng.nextInt(ROCKFALL.waves.max - ROCKFALL.waves.min + 1)
+        for (let wave = 0; wave < waves; wave++) this.wavesDue.push(tick + wave * ROCKFALL.between)
         this.wavesDue.sort((a, b) => a - b)
         // (Its wait for the next attack ran on all the while: see `act`.)
         golem.act = undefined
@@ -213,6 +230,20 @@ export class GolemFight {
     golem.act = { k: 'launched', at: tick, until: tick + Math.max(1, LAUNCH.between), angle }
   }
 
+  // A swing's blow landed: the next, `between` on, aimed afresh at the player (straight after a sweep, a sweep after a
+  // straight one), or the swing is done.
+  private nextBlow(context: GolemContext, golem: Monster, target: { position: PlayerPosition } | undefined, was: number): void {
+    if (this.blowsLeft <= 0) return this.done(context, golem)
+    this.blowsLeft--
+    this.blowsDone++
+    const { tick } = context
+    const angle = target ? Math.atan2(target.position.y - golem.y, target.position.x - golem.x) : was
+    golem.act =
+      this.blowsDone % 2 === 1
+        ? { k: 'sweep', at: tick, until: tick + SWING.between, angle }
+        : { k: 'pound', at: tick, until: tick + SWING.between, angle, to: this.blowAt(golem, angle) }
+  }
+
   // An attack over: it can begin another `wait` later.
   private done(context: GolemContext, golem: Monster, wait = ATTACKS.cooldown): void {
     golem.act = undefined
@@ -232,6 +263,21 @@ export class GolemFight {
     const away = Math.hypot(was.x - golem.x, was.y - golem.y)
     const share = away > LEAP.range ? LEAP.range / away : 1
     return { x: Math.round(golem.x + (was.x - golem.x) * share), y: Math.round(golem.y + (was.y - golem.y) * share) }
+  }
+
+  // Hurts everyone in a strip straight out from a point along `angle`, `length` long and `width` across (units),
+  // knocking them away from the point.
+  private hurtAlong(context: GolemContext, players: Players, at: { x: number; y: number }, angle: number, length: number, width: number, damage: number, knockback: number): void {
+    const from = { x: Math.round(at.x), y: Math.round(at.y) }
+    const cos = Math.cos(angle)
+    const sin = Math.sin(angle)
+    for (const player of players) {
+      const dx = player.position.x - from.x
+      const dy = player.position.y - from.y
+      const along = dx * cos + dy * sin
+      const side = -dx * sin + dy * cos
+      if (along >= -PLAYER_HALF_SIZE && along <= length + PLAYER_HALF_SIZE && Math.abs(side) <= width / 2 + PLAYER_HALF_SIZE) context.hurtPlayer(player.id, damage, from, knockback)
+    }
   }
 
   // Hurts everyone within `radius` of a point, knocking them away from it.

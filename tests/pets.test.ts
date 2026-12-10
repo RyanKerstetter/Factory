@@ -12,6 +12,7 @@ import {
   PETS,
   playerInventory,
   STATION_RECIPES,
+  PLAYER_SPEED,
   SUB,
   TPS,
   type PlayerPosition,
@@ -40,8 +41,11 @@ test('the pets: each an item, the straw golem made at the stump, the mushroom gu
     return recipe ? new Map(recipe.inputs) : undefined
   }
   assert.deepEqual(made('straw-golem', STATION_RECIPES.stump), new Map([[itemId('essence'), 5], [itemId('straw'), 20]]))
-  assert.deepEqual(made('mushroom-guy', ALTAR_RECIPES), new Map([[itemId('mushroom'), 50], [itemId('compost'), 10], [itemId('lich-core'), 1]]))
-  assert.deepEqual(made('pet-wolf', ALTAR_RECIPES), new Map([[itemId('fang'), 10], [itemId('hide'), 10], [itemId('lich-core'), 1]]))
+  assert.deepEqual(made('mushroom-guy', ALTAR_RECIPES), new Map([[itemId('mushroom'), 50], [itemId('compost'), 10]]))
+  assert.deepEqual(made('pet-wolf', ALTAR_RECIPES), new Map([[itemId('fang'), 10], [itemId('hide'), 10]]))
+  for (const key of ['mushroom-guy', 'pet-wolf']) {
+    assert.deepEqual(ALTAR_RECIPES.find((recipe) => recipe.output === itemId(key))!.onAltar, { item: itemId('lich-core'), count: 1 }, `${key}: a lich core on the altar`)
+  }
   const slot = playerInventory().slots[PET_SLOT]
   assert.ok(fitsSlot(slot, itemId('pet-wolf')))
   assert.ok(!fitsSlot(slot, itemId('oak-log')))
@@ -148,7 +152,7 @@ test('a wolf stalks: it waits off out of reach, then darts in to bite and backs 
   assert.ok(Math.max(...between) >= stalk.distance * 0.8, `backed off to ${(Math.max(...between) / SUB).toFixed(2)} tiles`)
 })
 
-test("a mushroom guy's hits poison: health lost every second through any armour, even after it stops", () => {
+test("a mushroom guy's hits poison: health lost twice a second through any armour, even after it stops", () => {
   const { room, client } = arena('SPORES')
   setPet(client, 'mushroom-guy')
   client.command({ k: 'pet', act: 'aggressive' })
@@ -167,7 +171,17 @@ test("a mushroom guy's hits poison: health lost every second through any armour,
   setPet(client, undefined)
   run(room, [client], 2)
   const before = goblin.hp
-  run(room, [client], 2 * TPS)
+  // It hurts twice a second (and the pages are told that it was poison).
+  let hurts = 0
+  for (let i = 0; i < 2 * TPS; i++) {
+    const was = goblin.hp
+    run(room, [client], 1)
+    if (goblin.hp < was) {
+      hurts++
+      assert.equal(room.monsters!.info(goblin).pz, true, 'lost to poison')
+    }
+  }
+  assert.equal(hurts, 4, 'twice a second')
   const poison = petDef('mushroom-guy').poison!
   assert.ok(Math.abs(before - goblin.hp - 2 * poison.perSecond) <= poison.perSecond, `${before - goblin.hp} lost in 2 seconds, its armour (${goblin.def.armor}) or not`)
   run(room, [client], poison.ticks)
@@ -207,3 +221,27 @@ test('knocked out, its owner wakes at the spawn and their pet jumps to them ther
   assert.equal(room.pets.info(pet).act?.k, 'jump')
 })
 
+
+test('a pet keeps pace beside its owner running in a line: faster while far behind, then at their speed, never stopping and starting; once they stop, it stands', () => {
+  const { room, client } = arena('PACE')
+  setPet(client, 'straw-golem')
+  run(room, [client], TPS)
+  const pet = room.pets.of(client.player.id)!
+  const steps: number[] = []
+  for (let t = 0; t < 4 * TPS; t++) {
+    const was = { x: pet.x, y: pet.y }
+    client.player.position = { x: client.player.position.x + PLAYER_SPEED, y: client.player.position.y }
+    run(room, [client], 1)
+    steps.push(Math.hypot(pet.x - was.x, pet.y - was.y))
+  }
+  const going = steps.slice(steps.findIndex((step) => step > 0))
+  assert.ok(Math.max(...going) > PLAYER_SPEED, 'faster than its owner while far behind')
+  assert.ok(going.every((step) => step > 0), 'never stopping')
+  for (let i = 1; i < going.length; i++) assert.ok(Math.abs(going[i] - going[i - 1]) <= PLAYER_SPEED / 4, 'no sudden changes of pace')
+  assert.ok(going.slice(-TPS).every((step) => Math.abs(step - PLAYER_SPEED) <= 1), 'at last, at their speed')
+  assert.ok(apart(pet, client.player.position) <= room.pets.of(client.player.id)!.def.wander, 'within its range')
+  run(room, [client], 3 * TPS)
+  const stood = { x: pet.x, y: pet.y }
+  run(room, [client], TPS)
+  assert.deepEqual({ x: pet.x, y: pet.y }, stood, 'stands once they stop')
+})

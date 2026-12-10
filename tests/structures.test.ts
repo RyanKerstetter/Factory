@@ -30,22 +30,14 @@ function builder(code: string, items: Record<string, number> = {}): { room: Game
 
 const slotOf = (client: TestClient, key: string): number => client.player.inventory.slots.findIndex((held) => held.count > 0 && held.item === itemId(key))
 
-// Hits a building with what is in a slot until it comes down (or `most` hits), as the page sends them.
-function hitDown(room: GameRoom, client: TestClient, id: number, slot: number, most = 40): void {
-  for (let i = 0; i < most && room.world.entity(id); i++) {
-    client.command({ k: 'punch', id, slot })
-    run(room, [client], PUNCH_COOLDOWN_TICKS + 1)
-  }
-}
-
 test('stone and brick walls are made at the carpenter’s bench from stone and from bricks', () => {
   const inputs = (key: string) => STATION_RECIPES.carpenter.find((one) => one.output === itemId(key))?.inputs.map(([item]) => item)
   assert.deepEqual(inputs('stone-wall'), [itemId('stone')])
   assert.deepEqual(inputs('brick-wall'), [itemId('brick')])
 })
 
-test('stone and brick walls join any wall or door beside them, stand in the way as a wooden wall does, and come down only to a pickaxe', () => {
-  const { room, client } = builder('MASONRY', { 'stone-wall': 2, 'brick-wall': 1, 'wood-wall': 1, 'wood-door': 1, axe: 1, pickaxe: 1 })
+test('stone and brick walls join any wall or door beside them, stand in the way as a wooden wall does, and come down only to the building hammer', () => {
+  const { room, client } = builder('MASONRY', { 'stone-wall': 2, 'brick-wall': 1, 'wood-wall': 1, 'wood-door': 1, axe: 1, pickaxe: 1, 'building-hammer': 1 })
   for (const [key, x, y] of [['stone-wall', 2, 2], ['brick-wall', 3, 2], ['wood-wall', 4, 2], ['wood-door', 5, 2], ['stone-wall', 2, 3]] as const) {
     client.command({ k: 'place', x, y, slot: slotOf(client, key) })
     run(room, [client], 3)
@@ -57,13 +49,15 @@ test('stone and brick walls join any wall or door beside them, stand in the way 
   const solid = solidIn(room.world)
   assert.ok(solid(3, 2), 'a brick wall is in the way')
   assert.deepEqual(solid(3, 2), solid(4, 2), 'just as a wooden wall joined the same way is')
-  // An axe does nothing to a brick wall; a pickaxe takes it down, and it is given back.
+  // An axe or a pickaxe does nothing to a brick wall; the building hammer takes it down, and it is given back.
   const brick = room.world.entityAt(3, 2)!
-  client.command({ k: 'punch', id: brick.id, slot: slotOf(client, 'axe') })
-  run(room, [client], PUNCH_COOLDOWN_TICKS + 1)
-  assert.equal(client.results.at(-1)?.why, 'needsPickaxe')
-  hitDown(room, client, brick.id, slotOf(client, 'pickaxe'))
-  assert.equal(room.world.entity(brick.id), undefined, 'down to a pickaxe')
+  for (const tool of ['axe', 'pickaxe']) {
+    client.command({ k: 'punch', id: brick.id, slot: slotOf(client, tool) })
+    run(room, [client], PUNCH_COOLDOWN_TICKS + 1)
+    assert.equal(client.results.at(-1)?.why, 'needsHammer', tool)
+  }
+  client.hammerDown(brick.id, slotOf(client, 'building-hammer'))
+  assert.equal(room.world.entity(brick.id), undefined, 'down to the hammer')
   assert.equal(countOf(client.player.inventory, itemId('brick-wall')), 1, 'and given back')
   assert.deepEqual(differingChunks(room, client), [])
 })
@@ -76,7 +70,7 @@ test('the chest, the target dummy and the armour stand are made at the carpenter
 })
 
 test('an armour stand wears a helmet, body armour and boots, one of each in its own slot, and nothing else; broken, it gives them back', () => {
-  const { room, client } = builder('STAND', { 'armor-stand': 1, 'bronze-helmet': 2, 'bronze-plate-armor': 1, 'leather-boots': 1, string: 5, axe: 1 })
+  const { room, client } = builder('STAND', { 'armor-stand': 1, 'bronze-helmet': 2, 'bronze-plate-armor': 1, 'leather-boots': 1, string: 5, 'building-hammer': 1 })
   client.command({ k: 'place', x: 2, y: 2, slot: 0 })
   run(room, [client], 3)
   const stand = room.world.entityAt(2, 2)!
@@ -97,8 +91,8 @@ test('an armour stand wears a helmet, body armour and boots, one of each in its 
   // Saved and loaded, it still wears it all.
   const loaded = GameRoom.fromSave(JSON.parse(JSON.stringify(room.exportSave())), { wildAnimals: false })
   assert.deepEqual((loaded.world.entity(stand.id) as Extract<Entity, { kind: 'armor-stand' }>).inv.slots.map((slot) => [slot.item, slot.count]), worn)
-  // An axe takes it down, and what it wore comes back with it.
-  hitDown(room, client, stand.id, slotOf(client, 'axe'))
+  // The building hammer takes it down, and what it wore comes back with it.
+  client.hammerDown(stand.id, slotOf(client, 'building-hammer'))
   assert.equal(room.world.entity(stand.id), undefined)
   for (const [key, count] of [['armor-stand', 1], ['bronze-helmet', 2], ['bronze-plate-armor', 1], ['leather-boots', 1]] as const) {
     assert.equal(countOf(client.player.inventory, itemId(key)), count, key)

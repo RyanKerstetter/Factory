@@ -17,7 +17,8 @@ import { CAMP_ROCK_SPOTS } from './world-gen-data.ts'
 // - `rocks`: `count` rocks of `kind` ("rock", "tin-rock" or "copper-rock") by what keeps it (at most
 //   CAMP_ROCK_SPOTS), broken ones put back as its monsters come back.
 // - `frostgrass`: how many patches of frostgrass grow wild by it (on the spots round it its rocks leave: the two
-//   together at most CAMP_ROCK_SPOTS; 0 if left out). Picked, they do not come back.
+//   together at most CAMP_ROCK_SPOTS; 0 if left out), only by a camp where snow lies (half the skeletons' camps are:
+//   see `halfInSnow` in terrain.ts). Picked, they do not come back.
 export type CampRock = 'rock' | 'tin-rock' | 'copper-rock'
 export type CampDef = {
   monsters: ReadonlyArray<{ kind: string; min: number; max: number }>

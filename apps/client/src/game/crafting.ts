@@ -2,6 +2,7 @@ import {
   ALTAR_RECIPES,
   altarBusy,
   altarRoomFor,
+  altarHasCore,
   altarSurroundings,
   canAfford,
   countMatching,
@@ -204,7 +205,7 @@ export class Crafting {
   // rest, and does it again while it can).
   private startRitual(altar: Extract<Entity, { kind: 'altar' }>, index: number): void {
     const recipe = ALTAR_RECIPES[index]
-    if (!recipe || altarBusy(altar) || !altarRoomFor(altar, recipe) || !planRitual(recipe, surroundingsOf(this.game.mirror.world, altar))) return this.failed()
+    if (!recipe || altarBusy(altar) || !altarRoomFor(altar, recipe) || !altarHasCore(altar, recipe) || !planRitual(recipe, surroundingsOf(this.game.mirror.world, altar))) return this.failed()
     this.game.sounds.play('craft/one')
     this.game.send({ k: 'work', id: altar.id, recipe: index })
   }

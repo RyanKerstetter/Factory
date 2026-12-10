@@ -12,9 +12,14 @@ import type { Effects } from './effects.ts'
 const HEX_REACH: ReadonlyMap<number, number> = new Map(MONSTERS.flatMap((def) => (def.attack.kind === 'lob' ? [[def.attack.item, def.attack.radius / SUB] as const] : [])))
 // What falls from above, by item: the frost lich's icicles, a staff's ice spear (see `blast` in weapons.ts), and the
 // golem's rocks. How long one takes to fall, and how far round where it lands it hurts (tiles), shown by cold mist
-// gathering there (a rock's by its shadow, darkening as it comes).
+// gathering there (a rock shows only its shadow, darkening as it comes, and a small clump of dust where it lands).
 const ICICLE = itemByKey('icicle')?.id ?? -1
 const ROCK = GOLEM_ATTACKS.rockfall.item
+// A falling rock's size (tiles across): its shadow is that big, and so is the clump of dust it throws up landing.
+const ROCK_SIZE = 0.65
+// The golem's boulders: where one comes down, a clump of dust as big as it is.
+const BOULDER = GOLEM_ATTACKS.launch.item
+const BOULDER_SIZE = GOLEM_ATTACKS.launch.width / SUB
 const FALLING: ReadonlyMap<number, { ms: number; ring: number }> = new Map([
   [ICICLE, { ms: 1200, ring: 0.9 }],
   [ROCK, { ms: GOLEM_ATTACKS.rockfall.warning * TICK_MS, ring: GOLEM_ATTACKS.rockfall.radius / SUB }],
@@ -76,11 +81,16 @@ export class Shots {
           this.effects.burst({ kind: 'poison', ...at, at: now, reach: HEX_REACH.get(item)!, seed: shot.id })
           this.sounds.play('hex/burst', at)
         }
+        // A boulder thrown throws up a clump of dust where it comes down.
+        if (item === BOULDER && !this.shattered.has(shot.id)) {
+          this.shattered.add(shot.id)
+          this.effects.burst({ kind: 'dust', ...tilesOf(shot), at: now, reach: BOULDER_SIZE, seed: shot.id })
+        }
         // Ice shatters where it lands, its frost flowing out as far as it hurts; a rock throws up dust.
         if (item !== undefined && FALLING.has(item) && !this.shattered.has(shot.id)) {
           this.shattered.add(shot.id)
           const at = tilesOf(shot)
-          this.effects.burst({ kind: item === ROCK ? 'dust' : 'frost', ...at, at: now, reach: FALLING.get(item)!.ring, seed: shot.id })
+          this.effects.burst({ kind: item === ROCK ? 'dust' : 'frost', ...at, at: now, reach: item === ROCK ? ROCK_SIZE : FALLING.get(item)!.ring, seed: shot.id })
           this.sounds.play(item === ROCK ? 'attack/slam' : 'punch/stone', at)
         }
         continue
@@ -92,7 +102,7 @@ export class Shots {
         if (!this.seen.has(shot.id)) this.seen.set(shot.id, now)
         const fall = Math.min(1, (now - this.seen.get(shot.id)!) / falling.ms)
         const { x: landX, y: landY } = tilesOf(shot)
-        if (item === ROCK) view.marks.push(...rockShadow(landX, landY, falling.ring, fall))
+        if (item === ROCK) view.marks.push(...rockShadow(landX, landY, ROCK_SIZE, fall))
         else view.puffs.push(...frostGathering(landX, landY, falling.ring, fall, now, shot.id))
         view.shots.push({ id: shot.id, item, x: landX, y: landY, angle: 0, fall })
         continue

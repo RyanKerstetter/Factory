@@ -1,0 +1,15 @@
+{
+  "spadeReach": 3,
+  "spadeCooldownSeconds": 3,
+  "despawnSeconds": 120,
+  "bugs": {
+    "earthworm": { "bait": 1, "speed": 0.3, "size": 0.4 },
+    "beetle": { "bait": 2, "speed": 0.6, "size": 0.35 },
+    "sand-worm": { "bait": 3, "speed": 0.4, "size": 0.5 }
+  },
+  "digs": {
+    "sand": [{ "bug": "sand-worm", "chance": 0.25 }],
+    "forest": [{ "bug": "earthworm", "chance": 0.2 }, { "bug": "beetle", "chance": 0.15 }],
+    "meadow": [{ "bug": "earthworm", "chance": 0.3 }]
+  }
+}

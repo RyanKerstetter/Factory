@@ -4,6 +4,7 @@ import {
   isMachineKind,
   ITEMS,
   itemByKey,
+  isLunchboxNumber,
   MACHINE_SLOTS,
   NO_ITEM,
   type DropState,
@@ -77,6 +78,11 @@ export type WorldSave = {
   swarms?: SwarmSave
   // The rafts on the water (see the server's rafts.ts).
   rafts?: RaftSave
+  // What is in each lunchbox that holds something, by its item number, and the number the next one filled gets (see
+  // lunchbox.ts).
+  lunchboxes?: { next: number; boxes: Array<[number, number[]]> }
+  // The tiles dug up with a spade (see bugs.ts): [x, y].
+  dug?: Array<[number, number]>
   // What the pipes hold: [pipe ID, the liquid in it, how many buckets] for each pipe holding any (see the server's
   // pipes.ts).
   pipes?: PipeSave
@@ -101,13 +107,14 @@ export function itemKeys(): string[] {
   return keys
 }
 
-// How to turn the item numbers in a save into today's: by key (0 for one that is gone).
+// How to turn the item numbers in a save into today's: by key (0 for one that is gone). A lunchbox that holds something
+// keeps its number (see LUNCHBOX_SETUP: it is not in `items`).
 export function itemRemap(saved: readonly string[]): (id: number) => number {
   const map = new Map<number, number>()
   saved.forEach((key, id) => {
     if (key) map.set(id, itemByKey(key)?.id ?? 0)
   })
-  return (id) => (id === 0 ? 0 : (map.get(id) ?? 0))
+  return (id) => (id === 0 ? 0 : isLunchboxNumber(id) ? id : (map.get(id) ?? 0))
 }
 
 // An entity's state from a save, as it is now: brought up to date if it was saved by an older version (see

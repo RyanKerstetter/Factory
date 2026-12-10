@@ -28,7 +28,7 @@ import {
   WORLD_GEN,
   type Terrain,
 } from '../packages/shared/src/index.ts'
-import { run, TestClient } from './helpers.ts'
+import { desertTile, run, TestClient } from './helpers.ts'
 
 const SEED = 7
 
@@ -101,11 +101,19 @@ test('a coconut is planted on sand (not grass) as a young palm, which grows into
   run(room, [client], 3)
   client.command({ k: 'place', x, y: forest.y, slot: 0 })
   run(room, [client], 3)
-  const young = room.world.entityAt(x, forest.y)!
+  assert.equal(client.results.at(-1)?.why, 'palmOnlySand', 'not on a beach: only the desert\'s sand')
+  // The desert's sand.
+  const sand = desertTile(room)
+  client.player.truesight = true
+  client.player.position = tileMiddle(sand.x - 1, sand.y)
+  run(room, [client], 3)
+  client.command({ k: 'place', x: sand.x, y: sand.y, slot: 0 })
+  run(room, [client], 3)
+  const young = room.world.entityAt(sand.x, sand.y)!
   assert.equal(young?.kind, 'young-palm', 'planted on the sand')
   client.command({ k: 'punch', id: young.id, slot: -1 })
   run(room, [client], PUNCH_COOLDOWN_TICKS + 1)
-  assert.equal(room.world.entityAt(x, forest.y), undefined)
+  assert.equal(room.world.entityAt(sand.x, sand.y), undefined)
   assert.equal(countOf(client.player.inventory, itemId('coconut')), 3, 'dug back up')
   // It grows as long as plants.json says.
   assert.equal(GROWS_INTO['young-palm'].stages, PLANT_GROWTH.palm.growTicks)

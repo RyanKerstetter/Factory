@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { GameRoom } from '../apps/server/src/game-room.ts'
-import { countOf, getItem, itemId, PUNCH_COOLDOWN_TICKS, RECIPES, STATION_RECIPES, SUB } from '../packages/shared/src/index.ts'
+import { countOf, getItem, itemId, RECIPES, STATION_RECIPES, SUB } from '../packages/shared/src/index.ts'
 import { differingChunks, run, TestClient } from './helpers.ts'
 
 const center = (x: number, y: number): { x: number; y: number } => ({ x: x * SUB + SUB / 2, y: y * SUB + SUB / 2 })
@@ -16,14 +16,6 @@ function arena(code: string, items: Record<string, number> = {}): { room: GameRo
 }
 
 const slotOf = (client: TestClient, key: string): number => client.player.inventory.slots.findIndex((held) => held.count > 0 && held.item === itemId(key))
-
-// Hits a building with what is in a slot until it comes down (or `most` hits), as the page sends them.
-function hitDown(room: GameRoom, client: TestClient, id: number, slot: number, most = 40): void {
-  for (let i = 0; i < most && room.world.entity(id); i++) {
-    client.command({ k: 'punch', id, slot })
-    run(room, [client], PUNCH_COOLDOWN_TICKS + 1)
-  }
-}
 
 test('a straw mat (of straw and rope) is made by hand, and a bed (of planks and sheets) at the carpenter’s bench', () => {
   const keys = (recipe: { inputs: ReadonlyArray<readonly [number | string, number]> } | undefined) =>
@@ -63,16 +55,16 @@ for (const [key, kind, code] of [
   })
 }
 
-test('broken with an axe, a straw mat comes apart (nothing comes back), and a bed is given back', () => {
-  const { room, client } = arena('BREAKBEDS', { 'straw-mat': 1, bed: 1, axe: 1 })
+test('broken with the building hammer, a straw mat comes apart (nothing comes back), and a bed is given back', () => {
+  const { room, client } = arena('BREAKBEDS', { 'straw-mat': 1, bed: 1, 'building-hammer': 1 })
   client.command({ k: 'place', x: 2, y: 0, slot: slotOf(client, 'straw-mat') })
   client.command({ k: 'place', x: 3, y: 0, slot: slotOf(client, 'bed') })
   run(room, [client], 3)
   const mat = room.world.entityAt(2, 0)!
   const bed = room.world.entityAt(3, 0)!
   assert.deepEqual([mat.kind, bed.kind], ['straw-mat', 'wood-bed'])
-  hitDown(room, client, mat.id, slotOf(client, 'axe'))
-  hitDown(room, client, bed.id, slotOf(client, 'axe'))
+  client.hammerDown(mat.id, slotOf(client, 'building-hammer'))
+  client.hammerDown(bed.id, slotOf(client, 'building-hammer'))
   assert.equal(room.world.entity(mat.id), undefined, 'the mat is down')
   assert.equal(room.world.entity(bed.id), undefined, 'the bed is down')
   assert.equal(countOf(client.player.inventory, itemId('straw-mat')), 0, 'the mat is not given back')

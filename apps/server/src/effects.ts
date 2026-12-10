@@ -40,8 +40,11 @@ export function armorFromEffects(player: HasEffects): number {
   return effectOn(player, 'armor')?.amount ?? 0
 }
 
-// A tick of a player's effects: regen heals and poison hurts (a point at a time, as each whole point comes due), and what
-// has run out wears off. `heal` and `hurt` change their health; gives whether any wore off.
+// Poison hurts every POISON_EVERY ticks (twice a second), all that has come due since at once.
+export const POISON_EVERY = TPS / 2
+
+// A tick of a player's effects: regen heals (a point at a time, as each whole point comes due) and poison hurts (every
+// POISON_EVERY ticks, what has come due since), and what has run out wears off. `heal` and `hurt` change their health; gives whether any wore off.
 export function stepEffects(player: HasEffects, tick: number, heal: (amount: number) => void, hurt: (amount: number) => void): boolean {
   const effects = player.effects
   if (!effects || effects.length === 0) return false
@@ -49,6 +52,7 @@ export function stepEffects(player: HasEffects, tick: number, heal: (amount: num
     if (effect.kind === 'armor') continue
     // Hundredths of a point a tick: a point every TPS * 100 / (amount * 100) ticks.
     effect.carry += Math.round(effect.amount * 100)
+    if (effect.kind === 'poison' && (tick - (effect.until - effect.ticks)) % POISON_EVERY !== 0) continue
     const whole = Math.floor(effect.carry / (100 * TPS))
     if (whole <= 0) continue
     effect.carry -= whole * 100 * TPS

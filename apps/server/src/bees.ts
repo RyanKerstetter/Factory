@@ -74,8 +74,10 @@ export type BeeState = {
   // A queen looking for a home: the hive she is going to (0: none found yet), and the one she left (never back to it).
   to: number
   left: number
-  // When it can sting again; where it was angered (its leash is from there); where it drifts round.
+  // When it can sting again; until when it is winding up a sting (0: it is not; a hit stops it, see Monsters.damage);
+  // where it was angered (its leash is from there); where it drifts round.
   stingAt: number
+  stingAfter: number
   fromX: number
   fromY: number
   driftX: number
@@ -164,6 +166,12 @@ export class Bees {
     bee.bee.fromY = from.y
   }
 
+  // A bee let go by a player (one caught in a bug net), at a point (units): a worker, with no home, drifts there; a
+  // queen looks for a hive to move into, as one whose hive is gone does.
+  release(queen: boolean, at: PlayerPosition): void {
+    this.spawn(queen, at, queen ? { job: 'seek' } : { job: 'drift' })
+  }
+
   // ---- each tick
 
   step(context: HiveContext): void {
@@ -248,8 +256,18 @@ export class Bees {
           this.calm(bee)
           return
         }
-        if (!this.fly(bee, target.position.x, target.position.y, bee.def.halfSize + PLAYER_HALF_SIZE)) return
+        // (Got away from it while it wound up: it has to start again.)
+        if (!this.fly(bee, target.position.x, target.position.y, bee.def.halfSize + PLAYER_HALF_SIZE)) {
+          state.stingAfter = 0
+          return
+        }
         if (attack.kind !== 'sting' || tick < state.stingAt) return
+        // A small windup first (a hit during it stops the sting).
+        if (attack.windup > 0) {
+          if (state.stingAfter === 0) state.stingAfter = tick + attack.windup
+          if (tick < state.stingAfter) return
+          state.stingAfter = 0
+        }
         state.stingAt = tick + attack.cooldown
         context.hurtPlayer(target.id, attack.damage, { x: bee.x, y: bee.y }, 0)
         return
@@ -422,6 +440,7 @@ export class Bees {
       to: 0,
       left: 0,
       stingAt: 0,
+      stingAfter: 0,
       fromX: at.x,
       fromY: at.y,
       driftX: at.x,

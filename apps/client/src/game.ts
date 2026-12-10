@@ -42,6 +42,8 @@ import { OpenPanel, Pointer, Selection, Session, tilesOf, type Game } from './ga
 import { Controls } from './game/controls.ts'
 import { Crafting } from './game/crafting.ts'
 import { Crucible, CRUCIBLE_PANEL } from './game/crucible.ts'
+import { hearLunchboxes, Lunchbox, LUNCHBOX_PANEL } from './game/lunchbox.ts'
+import { Bugs } from './game/bugs.ts'
 import { DebugInfo } from './game/debug.ts'
 import { Effects } from './game/effects.ts'
 import { Footsteps } from './game/footsteps.ts'
@@ -167,11 +169,13 @@ export async function startGame({ container, code, name, onLeave, local: solo }:
   const panels = createInventoryPanels(hudRoot, {
     take: (id, item, max) => {
       if (id === CRUCIBLE_PANEL) return crucible.take(item, max)
+      if (id === LUNCHBOX_PANEL) return lunchbox.take(item, max)
       send({ k: 'take', id, item, max })
       sounds.play('move')
     },
     put: (id, item, max, slot) => {
       if (id === CRUCIBLE_PANEL) return slot === undefined ? undefined : crucible.put(slot, max)
+      if (id === LUNCHBOX_PANEL) return slot === undefined ? undefined : lunchbox.put(slot, max)
       send({ k: 'put', id, item, max, ...(slot !== undefined ? { slot } : {}) })
       sounds.play('move')
     },
@@ -189,11 +193,15 @@ export async function startGame({ container, code, name, onLeave, local: solo }:
       if (to.id === CRUCIBLE_PANEL && from.id === 0) return crucible.put(from.i, count)
       if (from.id === CRUCIBLE_PANEL && to.id === 0) return crucible.takeAt(from.i)
       if (from.id === CRUCIBLE_PANEL || to.id === CRUCIBLE_PANEL) return
+      // Into the open lunchbox (onto the slot it is dropped on), or out of it (nor does it move things between its own).
+      if (to.id === LUNCHBOX_PANEL && from.id === 0) return lunchbox.put(from.i, count, to.i)
+      if (from.id === LUNCHBOX_PANEL && to.id === 0) return lunchbox.takeAt(from.i, count)
+      if (from.id === LUNCHBOX_PANEL || to.id === LUNCHBOX_PANEL) return
       send({ k: 'slot', from, to, count })
       sounds.play('move')
     },
     drop: (from, count, screen) => {
-      if (from.id === CRUCIBLE_PANEL) return
+      if (from.id === CRUCIBLE_PANEL || from.id === LUNCHBOX_PANEL) return
       const rect = view.canvas.getBoundingClientRect()
       const at = view.pick({ x: screen.x - rect.left, y: screen.y - rect.top })
       send({ k: 'drop', from, count, x: Math.round(at.x * SUB), y: Math.round(at.y * SUB) })
@@ -233,11 +241,11 @@ export async function startGame({ container, code, name, onLeave, local: solo }:
     },
     // A player hurt by another: it flashes red with the damage rising off it; knocked out, it wakes up where it last
     // slept.
-    onHurt: ({ id, amount, died }) => {
+    onHurt: ({ id, amount, died, poison }) => {
       const now = performance.now()
       playerViews.hurt(id, now)
       const spot = id === mirror.playerId ? local.position : remotes.positionOf(id, game.remoteTick)
-      if (spot) effects.damage(spot.x / SUB, spot.y / SUB, amount, now)
+      if (spot) effects.damage(spot.x / SUB, spot.y / SUB, amount, now, poison === true)
       // Hurt yourself: a thud and a grunt; someone else, the dull thump of the hit, from where they are.
       if (id === mirror.playerId) sounds.play('hurt')
       else if (spot) sounds.play('hit/animal', { ...tilesOf(spot), other: true })
@@ -267,16 +275,19 @@ export async function startGame({ container, code, name, onLeave, local: solo }:
       effects.damage(dummy.x + 0.5, dummy.y + 0.5, amount, now)
     },
     onAnimal: (info) => animals.heard(info),
-    onAnimalGone: (id, died) => animals.gone(id, died),
+    onAnimalGone: (id, died, poison) => animals.gone(id, died, poison),
     onGear: (gear) => playerViews.dress(gear),
     onSwung: (swing) => {
       attacks.swung(swing)
       playerViews.turn(swing.id, swing.angle)
     },
     onMonster: (info) => monsters.heard(info),
-    onMonsterGone: (id, died) => monsters.gone(id, died),
+    onMonsterGone: (id, died, poison) => monsters.gone(id, died, poison),
     onPet: (info) => pets.heard(info),
     onPetGone: (id) => pets.gone(id),
+    onBug: (info) => bugs.heard(info),
+    onBugGone: (id) => bugs.gone(id),
+    onDug: (tiles, on) => bugs.dug(tiles, on),
     onTrap: (trap) => traps.heard(trap),
     onSpell: (spell) => monsters.spell(spell),
     onWaystones: (list) => {
@@ -295,7 +306,8 @@ export async function startGame({ container, code, name, onLeave, local: solo }:
       if (!result.ok && result.why && QUIET_REFUSALS.has(result.why)) sounds.play('craft/fail')
       else if (!result.ok && result.why && result.why !== 'tooSoon') hud.toast(REFUSALS[result.why], 'error')
     },
-    onPlayerInventory: (inventory) => {
+    onPlayerInventory: (inventory, lunch) => {
+      hearLunchboxes(lunch)
       const gained = session.setInventory(inventory)
       for (const { item, count } of gained) hud.pickup(`+${count} ${getItem(item).name}`)
       if (gained.length > 0) sounds.play('pickup')
@@ -329,6 +341,7 @@ export async function startGame({ container, code, name, onLeave, local: solo }:
       animalTracks.update(state.t, state.n ?? [])
       monsterTracks.update(state.t, state.m ?? [])
       petTracks.update(state.t, state.e ?? [])
+      bugs.update(state.t, state.g ?? [])
       shots.update(state.t, state.j ?? [])
       if (state.h !== undefined) session.health = state.h
       if (state.b !== undefined) session.bodyTenths = state.b
@@ -456,10 +469,12 @@ export async function startGame({ container, code, name, onLeave, local: solo }:
   const use = new Use(game, stage)
   const crafting = new Crafting(game)
   const crucible = new Crucible(game)
+  const lunchbox = new Lunchbox(game)
+  const bugs = new Bugs(game)
   // What each part of a frame takes, for the debug view.
   const timer = new FrameTimer()
   const debug = new DebugInfo(game, timer, () => zoom.drawn)
-  const pageUi = new PageUi(game, { map, bossBar, hotbar, panels, waystonePanel }, { crafting, crucible, travel, use })
+  const pageUi = new PageUi(game, { map, bossBar, hotbar, panels, waystonePanel }, { crafting, crucible, lunchbox, travel, use })
   const disposeTooltips = createTooltips(hudRoot)
   const controls = new Controls(game, { keys, zoom, attacks, use, pageUi, map, panels, debug, pets, petMenu })
   // Closing the tab while playing (Ctrl+W, which a page cannot take for itself, or the tab's ×) or reloading asks first:
@@ -632,6 +647,8 @@ export async function startGame({ container, code, name, onLeave, local: solo }:
       animals: animalList,
       monsters: monsters.views(remoteTick, now),
       pets: petList,
+      bugs: bugs.views(remoteTick),
+      dug: bugs.dugTilesView,
       traps: traps.views(now),
       rafts: raftTracks.posesAt(remoteTick).map(({ id, pose }) => {
         const on = raftTracks.ropes.get(id)

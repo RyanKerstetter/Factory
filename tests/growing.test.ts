@@ -5,6 +5,7 @@ import {
   biomeSiteAt,
   campFrostgrassSpots,
   CAMPS,
+  campInSnow,
   campSites,
   countOf,
   createEntity,
@@ -90,18 +91,20 @@ test('a mushroom is planted on any ground with soil (no farmland), not on sand; 
   assert.equal(countOf(client.player.inventory, itemId('mushroom')) - had, 3, 'every mushroom on it')
 })
 
-test("frostgrass grows wild at every skeletons' camp (as many patches as camps.json says), and breaks for frostgrass and its seeds", () => {
+test("half the skeletons' camps are in the snow, and frostgrass grows wild only at those (as many patches as camps.json says); it breaks for frostgrass and its seeds", () => {
   const room = new GameRoom('FROST', 3, { dropsOnGround: false, animals: false })
   const camps = campSites(room.terrain)
-  assert.ok(camps.length > 0)
+  assert.ok(camps.length > 1)
+  const snowy = camps.filter((camp) => campInSnow(room.terrain, camp))
+  assert.equal(snowy.length, Math.ceil(camps.length / 2), `half of ${camps.length} in the snow`)
   const patches = CAMPS['skeleton-camp'].frostgrass
-  assert.equal(patches, 1, 'one patch a camp')
+  assert.ok(patches > 0)
   for (const camp of camps) {
     const spots = campFrostgrassSpots(room.seed, camp.x, camp.y, CAMPS['skeleton-camp'].rocks.count, patches)
-    assert.equal(spots.length, patches)
-    for (const spot of spots) assert.equal(room.world.entityAt(spot.x, spot.y)?.kind, 'frostgrass', `by the camp at ${camp.x}, ${camp.y}`)
+    const inSnow = snowy.includes(camp)
+    for (const spot of spots) assert.equal(room.world.entityAt(spot.x, spot.y)?.kind === 'frostgrass', inSnow, `frostgrass ${inSnow ? '' : 'not '}by the camp at ${camp.x}, ${camp.y}`)
   }
-  const spot = campFrostgrassSpots(room.seed, camps[0].x, camps[0].y, CAMPS['skeleton-camp'].rocks.count, patches)[0]
+  const spot = campFrostgrassSpots(room.seed, snowy[0].x, snowy[0].y, CAMPS['skeleton-camp'].rocks.count, patches)[0]
   const client = new TestClient(room, 'Picker')
   client.player.position = tileMiddle(spot.x, spot.y + 1)
   client.player.health = 1_000_000

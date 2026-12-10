@@ -63,7 +63,8 @@ export type ItemDef = {
   truesight?: boolean
   maxHealth?: number
   // A crucible: what it holds (see crucible-items.ts). One that holds something is an item of its own, worked out from
-  // data/stations.json (not in items.json), and `variantOf` is the empty crucible it is.
+  // data/stations.json (not in items.json), and `variantOf` is the empty crucible it is. So is a lunchbox that holds
+  // something (see LUNCHBOX_SETUP), `variantOf` the empty lunchbox.
   crucible?: CrucibleHolds
   variantOf?: ItemId
 }
@@ -81,8 +82,10 @@ export type ArmorSlot = (typeof ARMOR_SLOTS)[number]
 // A "projectile" is only drawn flying (a staff's icicle, the frost lich's ice, a goblin shaman's hex): never had.
 const CATEGORIES = ['plant', 'mineral', 'tool', 'weapon', 'food', 'material', 'animal', 'structure', 'armor', 'projectile', 'pet'] as const
 export type ItemCategory = (typeof CATEGORIES)[number]
-// (A hammer is what an anvil works with, in its tool slot; a wrench sets a pipe's ends: see pipes.ts.)
-export const TOOL_KINDS = ['axe', 'pickaxe', 'knife', 'mortar', 'hammer', 'wrench', 'blowpipe'] as const
+// (A hammer is what an anvil works with, in its tool slot; a wrench sets a pipe's ends: see pipes.ts; a spade digs up
+// the top of the ground: see bugs.ts; the building hammer is all that takes down what was built, and the camps: see
+// `resourceDamage` in weapons.ts.)
+export const TOOL_KINDS = ['axe', 'pickaxe', 'knife', 'mortar', 'hammer', 'wrench', 'blowpipe', 'spade', 'building-hammer'] as const
 export type ToolKind = (typeof TOOL_KINDS)[number]
 
 // Every item, from data/items.json. Their numbers are part of the save format and the protocol, so a new item takes
@@ -107,6 +110,39 @@ export const CRUCIBLE_SETUP: CrucibleSetup = CRUCIBLES.setup
 
 const byId = new Map(ITEMS.map((item) => [item.id, item]))
 const byKey = new Map(ITEMS.map((item) => [item.key, item]))
+
+// The lunchbox, from data/stations.json ("lunchbox"): its item (the empty lunchbox, which must not stack) and how many
+// slots it has (each a stack of food). A lunchbox with something in it is an item of its own, each one numbered from
+// FIRST_LUNCHBOX_ID on (no two the same), so that it is that one lunchbox wherever it goes (in a chest, on the ground,
+// in a save): what is in each is kept by the game's room (see lunchbox.ts). Its item is made the first time it is asked
+// for, the empty lunchbox's but for its number and its key (the empty one's key and its number: "lunchbox-3").
+export const FIRST_LUNCHBOX_ID = 1_000_000
+export const LUNCHBOX_SETUP: { item: ItemId; slots: number } = lunchboxSetup((stationsData as Record<string, unknown>).lunchbox)
+
+function lunchboxSetup(data: unknown): { item: ItemId; slots: number } {
+  const fail = failIn('data/stations.json, lunchbox')
+  const raw = fieldsOf(data, 'it', fail)
+  onlyFields(raw, ['item', 'slots'], fail)
+  const base = (typeof raw.item === 'string' ? byKey.get(raw.item) : undefined) ?? fail(`"item": there is no item "${String(raw.item)}"`)
+  if (base.stack !== 1) fail(`"item": ${base.key} must not stack ("stack": 1 in items.json), as each lunchbox holds its own`)
+  return { item: base.id, slots: wholeField(raw, 'slots', fail, 1) }
+}
+
+// Whether a number is one of a lunchbox that holds something (see LUNCHBOX_SETUP).
+export function isLunchboxNumber(id: number): boolean {
+  return Number.isSafeInteger(id) && id >= FIRST_LUNCHBOX_ID
+}
+
+// An item by its number: one listed, or a lunchbox that holds something (made now, the first time).
+function lookup(id: ItemId): ItemDef | undefined {
+  const item = byId.get(id)
+  if (item || !isLunchboxNumber(id)) return item
+  const base = byId.get(LUNCHBOX_SETUP.item)!
+  const made: ItemDef = { ...base, id, key: `${base.key}-${id - FIRST_LUNCHBOX_ID}`, variantOf: base.id }
+  byId.set(id, made)
+  byKey.set(made.key, made)
+  return made
+}
 
 function parseItems(data: unknown): ItemDef[] {
   if (!Array.isArray(data)) throw new Error('data/items.json must be a list of items.')
@@ -201,19 +237,19 @@ export function itemFromKey(key: unknown, fail: Fail): ItemId {
 }
 
 export function getItem(id: ItemId): ItemDef {
-  const item = byId.get(id)
+  const item = lookup(id)
   if (!item) throw new Error(`There is no item ${id}.`)
   return item
 }
 
 // Whether a number is an item (NO_ITEM is not): what a page sends is checked with it, since `getItem` throws.
 export function isItemId(id: number): boolean {
-  return byId.has(id)
+  return byId.has(id) || isLunchboxNumber(id)
 }
 
 // How many of an item fit in one slot of an inventory whose stacks are `stack`: its own `stack`, if it has one.
 export function stackLimit(id: ItemId, stack: number): number {
-  return byId.get(id)?.stack ?? stack
+  return lookup(id)?.stack ?? stack
 }
 
 // Items that have been renamed: the key a save made before may still have, and the key it is now (so the save keeps
@@ -221,7 +257,11 @@ export function stackLimit(id: ItemId, stack: number): number {
 const RENAMED: Readonly<Record<string, string>> = { twine: 'fiber', 'garden-plot': 'farmland', 'feed-box': 'feed-trough', steak: 'meat', 'cooked-steak': 'cooked-meat', 'copper-nugget': 'copper-chunk', 'tin-nugget': 'tin-chunk', log: 'oak-log', plank: 'oak-plank' }
 
 export function itemByKey(key: string): ItemDef | undefined {
-  return byKey.get(key) ?? (Object.hasOwn(RENAMED, key) ? byKey.get(RENAMED[key]) : undefined)
+  const found = byKey.get(key) ?? (Object.hasOwn(RENAMED, key) ? byKey.get(RENAMED[key]) : undefined)
+  if (found) return found
+  // A lunchbox that holds something (see LUNCHBOX_SETUP).
+  const lunchbox = new RegExp(`^${byId.get(LUNCHBOX_SETUP.item)!.key}-(\\d+)$`).exec(key)
+  return lunchbox ? lookup(FIRST_LUNCHBOX_ID + Number(lunchbox[1])) : undefined
 }
 
 // An ingredient in a recipe: an item, or "#tag" for any item with that tag (a station's "#cooked meat", a barrel's

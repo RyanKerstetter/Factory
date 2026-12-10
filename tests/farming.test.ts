@@ -114,18 +114,13 @@ test('a seed sown in farmland grows, and breaking it when grown gives the crop a
   assert.ok(seeds >= wheat.seedsMin && seeds <= wheat.seedsMax, `${seeds} seeds back`)
   const after = room.world.entity(plot.id)
   assert.ok(after?.kind === 'plot' && after.crop === 0, 'the plot is still there, empty')
-  // An empty plot does not come up by hand; an axe takes it down and gives it back.
+  // An empty plot does not come up by hand; the building hammer takes it down and gives it back.
   client.command({ k: 'punch', id: plot.id, slot: 3 })
   run(room, [client], PUNCH_COOLDOWN_TICKS)
-  assert.equal(client.results.at(-1)?.why, 'needsAxe')
-  client.player.inventory.slots[4] = { item: itemId('axe'), count: 1 }
-  const hits = Math.ceil(BUILDINGS.plot.maxHp / WEAPONS.get('axe')!.harvest)
-  for (let i = 0; i < hits; i++) {
-    assert.ok(room.world.entity(plot.id), `still there before hit ${i + 1} of ${hits}`)
-    client.command({ k: 'punch', id: plot.id, slot: 4 })
-    run(room, [client], PUNCH_COOLDOWN_TICKS)
-  }
-  assert.equal(room.world.entity(plot.id), undefined, `${hits} hits with an axe`)
+  assert.equal(client.results.at(-1)?.why, 'needsHammer')
+  client.player.inventory.slots[4] = { item: itemId('building-hammer'), count: 1 }
+  client.hammerDown(plot.id, 4, BUILDINGS.plot.maxHp)
+  assert.equal(room.world.entity(plot.id), undefined, `${BUILDINGS.plot.maxHp} swings of the hammer`)
   assert.equal(countOf(client.player.inventory, itemId('farmland')), 1)
   assert.deepEqual(differingChunks(room, client), [])
 })
@@ -392,19 +387,18 @@ test('a fence is solid only where it is drawn: a lone post can be passed close b
   assert.ok(walkDown(4 * SUB - 10) < SUB / 2, 'not through the rails between two fences')
 })
 
-test('what a player put down only comes down to an axe', () => {
-  const { room, client } = farm('AXE', { fence: 1, axe: 1 })
+test('what a player put down only comes down to the building hammer, not an axe', () => {
+  const { room, client } = farm('AXE', { fence: 1, axe: 1, 'building-hammer': 1 })
   client.command({ k: 'place', x: 2, y: 2, slot: 0 })
   run(room, [client], 5)
   const fence = room.world.entityAt(2, 2)!
   client.command({ k: 'punch', id: fence.id, slot: 5 })
   run(room, [client], PUNCH_COOLDOWN_TICKS)
-  assert.equal(client.results.at(-1)?.why, 'needsAxe')
-  const hits = Math.ceil(BUILDINGS.fence.maxHp / WEAPONS.get('axe')!.harvest)
-  for (let i = 0; i < hits && room.world.entity(fence.id); i++) {
-    client.command({ k: 'punch', id: fence.id, slot: 1 })
-    run(room, [client], PUNCH_COOLDOWN_TICKS)
-  }
+  assert.equal(client.results.at(-1)?.why, 'needsHammer')
+  client.command({ k: 'punch', id: fence.id, slot: 1 })
+  run(room, [client], PUNCH_COOLDOWN_TICKS)
+  assert.equal(client.results.at(-1)?.why, 'needsHammer', 'not an axe')
+  client.hammerDown(fence.id, 2, BUILDINGS.fence.maxHp)
   assert.equal(room.world.entity(fence.id), undefined)
   assert.equal(countOf(client.player.inventory, itemId('fence')), 1)
 })

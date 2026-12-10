@@ -57,6 +57,10 @@ export const CommandSchema = z.discriminatedUnion('k', [
   z.object({ k: z.literal('rename'), id: int.min(1), name: z.string().max(64) }),
   z.object({ k: z.literal('warp'), id: int.min(1), to: int.min(1) }),
   z.object({ k: z.literal('crucible'), slot: int.min(0).max(255), action: z.enum(['put', 'take']), i: int.min(0).max(255) }),
+  z.object({ k: z.literal('dig'), x: tile, y: tile, slot: int.min(0).max(255) }),
+  z.object({ k: z.literal('hammer'), x: tile, y: tile, slot: int.min(0).max(255) }),
+  z.object({ k: z.literal('release'), slot: int.min(0).max(255), x: int.min(-1_000_000_000).max(1_000_000_000), y: int.min(-1_000_000_000).max(1_000_000_000) }),
+  z.object({ k: z.literal('lunchbox'), slot: int.min(0).max(255), action: z.enum(['put', 'take']), i: int.min(0).max(255), count: int.min(1).max(100_000), to: int.min(0).max(255).optional() }),
   z.object({ k: z.literal('cast'), id: int.min(1), slot: int.min(0).max(255) }),
   z.object({ k: z.literal('wrench'), id: int.min(1), dir: int.min(0).max(3), slot: int.min(0).max(255) }),
 ])

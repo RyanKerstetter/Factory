@@ -1,10 +1,13 @@
 import {
+  CATCHABLE_BEES,
+  itemId,
   attackClear,
   BUILDINGS,
   CAMP_KINDS,
   CAMPS,
   CAMP_ROCKS,
   campFrostgrassSpots,
+  campFrostgrass,
   campRockSpots,
   chunkOfTile,
   dungeonBlocks,
@@ -107,6 +110,8 @@ const WISP_PUSH = 0.35
 export type Monster = {
   id: number
   def: MonsterDef
+  // Whether the health it last lost was to poison (see CreatureSet.takeBlow).
+  poisoned?: boolean
   // Where its middle is, in units.
   x: number
   y: number
@@ -213,6 +218,15 @@ export class Monsters extends CreatureSet<Monster> {
 
   // ---- what there is
 
+  // A bug net's swing over a bee (a worker or a queen): it is caught, as the item of its kind, and gone (to its hive,
+  // as if it had been killed: see bees.ts). Nothing else is caught.
+  capture(id: number): ItemId | undefined {
+    const monster = this.all.get(id)
+    if (!monster || !CATCHABLE_BEES.includes(monster.def.kind)) return undefined
+    this.remove(id)
+    return itemId(monster.def.kind)
+  }
+
   info(monster: Monster): MonsterInfo {
     const act = monster.casting ?? this.actInfo(monster)
     return {
@@ -224,6 +238,7 @@ export class Monsters extends CreatureSet<Monster> {
       ...(act ? { act } : {}),
       ...(monster.struckAt !== undefined ? { struck: monster.struckAt } : {}),
       ...(this.effectKinds(monster) ? { fx: this.effectKinds(monster) } : {}),
+      ...(monster.poisoned ? { pz: true } : {}),
     }
   }
 
@@ -302,9 +317,16 @@ export class Monsters extends CreatureSet<Monster> {
   damage(id: number, amount: number, from: PlayerPosition, tick: number, effects: HitEffects = {}, by = 0): Dropped | undefined {
     const monster = this.all.get(id)
     if (!monster) return undefined
-    const attacking = monster.act?.k === 'swing' || monster.act?.k === 'charge' || monster.act?.k === 'dash' || monster.act?.k === 'jab' || monster.act?.k === 'slam'
+    // Winding up a plain blow (a mummy's: see `melee`) is not an attack it is committed to, as a swing, a charge, a jab
+    // with a spear or a slam is: a hit stops it, and knocks it back as any hit does. So does a bee's sting wound up.
+    const plain = monster.act?.k === 'jab' && monster.def.attack.kind === 'melee'
+    const attacking = !plain && (monster.act?.k === 'swing' || monster.act?.k === 'charge' || monster.act?.k === 'dash' || monster.act?.k === 'jab' || monster.act?.k === 'slam')
     if (monster.def.boss && by !== 0) (monster.hurtBy ??= new Set()).add(by)
     this.takeBlow(monster, amount, from, tick, effects, monster.def.boss || attacking)
+    if (!effects.quiet) {
+      if (plain) monster.act = undefined
+      if (monster.bee) monster.bee.stingAfter = 0
+    }
     if (monster.hp > 0) {
       if (by !== 0 && !monster.def.boss && monster.def.aggroRadius > 0) {
         monster.target = by
@@ -537,8 +559,8 @@ export class Monsters extends CreatureSet<Monster> {
       if (distance > within * 0.7) pursue(monster, monster.def.halfSize, prey.x, prey.y, monster.def.speed, within * 0.7, blocked, tick)
       return
     }
-    // A mummy: up to the player, and hits them once it is close enough (after its windup, if it has one); now and then,
-    // with them in front of it near enough, it slams instead.
+    // A mummy: up to the player, and hits them once it is close enough (after its windup, if it has one: a hit during
+    // it stops the blow, see `damage`); now and then, with them in front of it near enough, it slams instead.
     if (attack.kind === 'melee') {
       const within = monster.def.halfSize + PLAYER_HALF_SIZE + attack.reach
       const slam = attack.slam
@@ -917,7 +939,8 @@ export class Monsters extends CreatureSet<Monster> {
       }
     }
     refill(rock, campRockSpots(context.seed, camp.tileX, camp.tileY, count))
-    refill('frostgrass', campFrostgrassSpots(context.seed, camp.tileX, camp.tileY, count, CAMPS[camp.kind].frostgrass))
+    // (Frostgrass only by a camp in the snow: see campFrostgrass.)
+    refill('frostgrass', campFrostgrassSpots(context.seed, camp.tileX, camp.tileY, count, campFrostgrass(context.terrain, { kind: camp.kind, x: camp.tileX, y: camp.tileY })))
   }
 }
 

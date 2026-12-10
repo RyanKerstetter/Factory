@@ -33,7 +33,7 @@ export class Animals {
     // A bite: seen (its lunge, see `bites`), with nothing drawn for it.
     if (info.bit !== undefined && before !== undefined && before.bit !== info.bit) this.bites.set(info.id, now)
     const spot = animalTracks.spot(info.id)
-    if (lost > 0 && spot) this.effects.creatureHurt(spot, lost, animalSound(info.kind))
+    if (lost > 0 && spot) this.effects.creatureHurt(spot, lost, animalSound(info.kind), info.pz === true)
     // A scarab curling up is heard; rolling, it is heard, with a red streak along the way it rolls.
     const started = info.act !== undefined && before?.act?.at !== info.act.at
     if (!started || !spot) return
@@ -49,10 +49,10 @@ export class Animals {
 
   // An animal gone from near the player. Killed: the blow's number rises off it, and it falls over (its drops show once
   // it has: see BuildingViews.drops).
-  gone(id: number, died: number | undefined): void {
+  gone(id: number, died: number | undefined, poison = false): void {
     this.actHeard.delete(id)
     const gone = this.game.animalTracks.gone(id, died, performance.now())
-    if (gone && died !== undefined) this.effects.creatureHurt(gone.spot, died, animalSound(gone.info.kind))
+    if (gone && died !== undefined) this.effects.creatureHurt(gone.spot, died, animalSound(gone.info.kind), poison)
   }
 
   // The animals in view, as drawn at `tick` (and those just killed, falling over), the one under the mouse `hovered`.

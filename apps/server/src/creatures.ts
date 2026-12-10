@@ -7,6 +7,7 @@ import {
   SUB,
   type EffectKind,
   type IsSolid,
+  type ItemId,
   type PlayerPosition,
 } from '../../../packages/shared/src/index.ts'
 import type { Dropped } from './commands.ts'
@@ -30,7 +31,7 @@ const UNCLUMP_CELL = 2 * SUB
 
 // How a hit moves and holds what it hits: knocked back this many units, stunned for this many ticks; `pierce`, through
 // any armour (poison); `quiet`, with nothing else to it (no running off, no backing off: poison working).
-export type HitEffects = { knockback?: number; stun?: number; pierce?: boolean; quiet?: boolean }
+export type HitEffects = { knockback?: number; stun?: number; pierce?: boolean; quiet?: boolean; poison?: boolean }
 
 // A creature an attack can reach: where it was where the attacker saw it, and how far it reaches from its middle.
 export type Target = { id: number; x: number; y: number; halfSize: number }
@@ -44,6 +45,10 @@ export type Creatures = {
   where(id: number): PlayerPosition | undefined
   // Hurts one by `amount` (less its armour), from a point, by a player (`by`): what it drops, if that killed it.
   damage(id: number, amount: number, from: PlayerPosition, tick: number, effects?: HitEffects, by?: number): Dropped | undefined
+  // A bug net's swing over one: if it can be caught (a bug, a bee), it is gone, and this is the item it is caught as.
+  capture?(id: number): ItemId | undefined
+  // Only a bug net touches these (the bugs): every other attack goes through them.
+  readonly catchOnly?: boolean
 }
 
 // Where things were at the end of each of the last MAX_REWIND_TICKS ticks (by ID), oldest first, so an attack is
@@ -81,6 +86,8 @@ export type Creature = {
   def: { halfSize: number; armor: number; size: number; unclump: number }
   // What is working on it (poison from a mushroom guy's bite): see `afflict`.
   effects?: ActiveEffect[]
+  // Whether the health it last lost was to poison (the pages draw that number in its own colour).
+  poisoned?: boolean
 }
 
 export abstract class CreatureSet<C extends Creature> implements Creatures {
@@ -96,6 +103,8 @@ export abstract class CreatureSet<C extends Creature> implements Creatures {
   // The ones killed on the tick being run, and the damage of the blow that killed each (pages show it, and it falling,
   // before its drops).
   private readonly killed = new Map<number, number>()
+  // Those of them that poison killed.
+  private readonly poisonKilled = new Set<number>()
 
   // Hurts one: see each kind's.
   abstract damage(id: number, amount: number, from: PlayerPosition, tick: number, effects?: HitEffects, by?: number): Dropped | undefined
@@ -159,9 +168,15 @@ export abstract class CreatureSet<C extends Creature> implements Creatures {
     return this.killed.get(id)
   }
 
+  // Whether poison killed one on the tick being run.
+  killedByPoison(id: number): boolean {
+    return this.poisonKilled.has(id)
+  }
+
   // Forgets the tick's kills, once pages have been told of them.
   forgetKills(): void {
     this.killed.clear()
+    this.poisonKilled.clear()
   }
 
   protected add(creature: C): C {
@@ -176,9 +191,11 @@ export abstract class CreatureSet<C extends Creature> implements Creatures {
   protected takeBlow(creature: C & { hp: number }, amount: number, from: PlayerPosition, tick: number, effects: HitEffects, steady = false): number {
     const dealt = effects.pierce ? Math.max(1, Math.round(amount)) : damageAfterArmor(amount, creature.def.armor + armorFromEffects(creature))
     creature.hp -= dealt
+    creature.poisoned = effects.poison === true
     if (creature.hp <= 0) {
       this.all.delete(creature.id)
       this.killed.set(creature.id, dealt)
+      if (effects.poison) this.poisonKilled.add(creature.id)
       return dealt
     }
     if (steady) return dealt

@@ -11,6 +11,7 @@
   "stump": { "speed": 2, "includes": ["player"], "recipes": [
     
     { "category": "Tools", "inputs": { "oak-plank": 5 }, "output": "oar", "count": 1, "seconds": 4 },
+    { "category": "Tools", "inputs": { "stick": 5, "rope": 1, "stone": 5 }, "output": "building-hammer", "count": 1, "seconds": 4 },
     { "category": "Materials", "tool": "axe", "inputs": { "oak-log": 1 }, "output": "oak-plank", "count": 2, "seconds": 2 },
     { "category": "Weapons", "tool": "knife", "inputs": { "oak-log": 1 }, "output": "wood-spear", "count": 1, "seconds": 3 },
     { "category": "Tools", "tool": "knife", "inputs": { "oak-log": 1 }, "output": "wood-bowl", "count": 1, "seconds": 3 },
@@ -42,6 +43,7 @@
   ] },
   "workbench": { "speed": 3, "includes": ["stump"], "recipes": [
     { "category": "Buildings", "inputs": { "palm-plank": 10 }, "output": "alchemy-table", "count": 1, "seconds": 5 },
+    { "category": "Tools", "inputs": { "thread": 4, "palm-plank": 5 }, "output": "bug-net", "count": 1, "seconds": 4 },
     { "category": "Materials", "tool": "axe", "tier": 2, "inputs": { "palm-log": 1 }, "output": "palm-plank", "count": 2, "seconds": 2 },
     { "category": "Tools", "tool": "pickaxe", "inputs": { "stone": 4 }, "output": "mortar", "count": 1, "seconds": 4 },
     { "category": "Tools", "inputs": { "oak-plank": 3, "rope": 1 }, "output": "bucket", "count": 1, "seconds": 3 },
@@ -49,6 +51,7 @@
     { "category": "Materials", "tool": "mortar", "inputs": { "brick": 1 }, "output": "grog", "count": 2, "seconds": 1 },
     { "category": "Weapons", "tool": "knife", "inputs": { "oak-log": 1, "fiber": 2, "flint": 1 }, "output": "flint-spear", "count": 1, "seconds": 6 },
     { "category": "Weapons", "inputs": { "rope": 2, "leather": 1 }, "output": "sling", "count": 1, "seconds": 5 },
+    { "category": "Weapons", "inputs": { "mummy-bandages": 10 }, "output": "fist-wraps", "count": 1, "seconds": 5 },
     { "category": "Weapons", "tool": "knife", "inputs": { "stick": 3, "rope": 1, "leather": 1 }, "output": "bow", "count": 1, "seconds": 12 },
     { "category": "Ammo", "inputs": { "flint": 1, "stick": 2, "feather": 1 }, "output": "arrow", "count": 10, "seconds": 2 },
     { "category": "Ammo", "inputs": { "stone": 1 }, "output": "sling-stone", "count": 10, "seconds": 1 },
@@ -73,7 +76,9 @@
     { "category": "Buildings", "inputs": { "oak-plank": 12, "bronze-gear": 4, "bronze-rod": 4 }, "output": "mechanical-loom", "count": 1, "seconds": 8 }
   ] },
   "alchemy-table": { "speed": 1, "recipes": [
-    { "category": "Glass", "tool": "blowpipe", "inputs": { "molten-glass": 1 }, "output": "empty-potion", "count": 2, "seconds": 3 }
+    { "category": "Glass", "tool": "blowpipe", "inputs": { "molten-glass": 1 }, "output": "empty-potion", "count": 2, "seconds": 3 },
+    { "category": "Potions", "inputs": { "empty-potion": 1, "honey-bucket": 1, "sunflower": 1, "mushroom": 1 }, "output": "health-potion", "count": 1, "seconds": 5 },
+    { "category": "Potions", "inputs": { "empty-potion": 1, "bowl-frostgrass-soup": 1, "cactus": 1, "bronze-ingot": 1 }, "output": "defense-potion", "count": 1, "seconds": 5 }
   ] },
   "anvil": { "speed": 1, "tool": "hammer", "recipes": [
     { "category": "Materials", "inputs": { "tin-ingot": 1 }, "output": "tin-rod", "count": 1, "seconds": 2 },
@@ -101,7 +106,12 @@
     { "category": "Armor", "inputs": { "bronze-plate": 5, "leather": 3, "sheet": 2, "tempered-scarab-shell": 5 }, "output": "bronze-plate-armor", "count": 1, "seconds": 8 },
     { "category": "Armor", "inputs": { "bronze-plate": 2, "leather": 2, "sheet": 1, "tempered-scarab-shell": 3 }, "output": "bronze-boots", "count": 1, "seconds": 5 },
     { "category": "Buildings", "inputs": { "bronze-plate": 6, "bronze-rod": 2 }, "output": "bronze-heater", "count": 1, "seconds": 6 },
-    { "category": "Buildings", "inputs": { "bronze-plate": 8, "copper-pipe": 2 }, "output": "bronze-boiler", "count": 1, "seconds": 8 }
+    { "category": "Buildings", "inputs": { "bronze-plate": 8, "copper-pipe": 2 }, "output": "bronze-boiler", "count": 1, "seconds": 8 },
+    { "category": "Tools", "inputs": { "bronze-plate": 3, "palm-plank": 10 }, "output": "lunchbox", "count": 1, "seconds": 5 },
+    { "category": "Tools", "inputs": { "bronze-ingot": 3, "stick": 2, "string": 2 }, "output": "bronze-spade", "count": 1, "seconds": 6 },
+    { "category": "Fishing", "inputs": { "bronze-gear": 1, "bronze-plate": 1 }, "output": "bronze-reel", "count": 1, "seconds": 4 },
+    { "category": "Fishing", "inputs": { "bronze-rod": 1 }, "output": "bronze-hook", "count": 1, "seconds": 2 },
+    { "category": "Fishing", "inputs": { "palm-plank": 10, "bronze-reel": 1, "bronze-hook": 1, "fishing-line": 1 }, "output": "fishing-rod", "count": 1, "seconds": 6 }
   ] },
   "pottery": { "speed": 1, "recipes": [
     { "category": "Materials", "inputs": { "clay": 1 }, "output": "unfired-brick", "count": 1, "seconds": 2 },
@@ -122,15 +132,15 @@
     { "category": "Open", "sealed": false, "liquid": "water", "liquidUse": 8, "solids": { "hot-scarab-shell": 1 }, "output": "tempered-scarab-shell", "count": 1, "seconds": 2 }
   ],
   "altar": [
-    { "inputs": { "fang": 4, "leather": 4, "essence": 8, "bone": 8, "charcoal": 4, "breakfast-sandwich": 4, "compost": 4, "feather": 8 }, "liquids": { "blood": 8 }, "output": "lich-core", "count": 1, "seconds": 15 },
-    { "inputs": { "lich-core": 1, "essence": 20, "bone": 20, "meat": 20, "raw-chicken": 20 }, "liquids": { "blood": 16 }, "output": "truesight-flesh", "count": 1, "seconds": 15 },
-    { "inputs": { "leather": 12, "lich-core": 1, "essence": 30, "bone": 20 }, "output": "skeleton-camp", "count": 1, "seconds": 15 },
-    { "inputs": { "bone": 8, "leather": 4, "lich-core": 1 }, "liquids": { "blood": 4 }, "output": "bone-helmet", "count": 1, "seconds": 15 },
-    { "inputs": { "bone": 15, "leather": 8, "lich-core": 1 }, "liquids": { "blood": 8 }, "output": "bone-chestplate", "count": 1, "seconds": 15 },
-    { "inputs": { "bone": 10, "leather": 6, "lich-core": 1 }, "liquids": { "blood": 6 }, "output": "bone-greaves", "count": 1, "seconds": 15 },
+    { "onAltar": { "oak-plank": 10}, "inputs": { "fang": 4, "leather": 4, "essence": 8, "bone": 8, "charcoal": 4, "breakfast-sandwich": 4, "compost": 4, "feather": 8 }, "liquids": { "blood": 8 }, "output": "lich-core", "count": 1, "seconds": 15 },
+    { "onAltar": { "lich-core": 1 }, "inputs": { "essence": 20, "bone": 20, "meat": 20, "raw-chicken": 20 }, "liquids": { "blood": 16 }, "output": "truesight-flesh", "count": 1, "seconds": 15 },
+    { "onAltar": { "lich-core": 1 }, "inputs": { "leather": 12, "essence": 30, "bone": 20 }, "output": "skeleton-camp", "count": 1, "seconds": 15 },
+    { "onAltar": { "lich-core": 1 }, "inputs": { "bone": 8, "leather": 4 }, "liquids": { "blood": 4 }, "output": "bone-helmet", "count": 1, "seconds": 15 },
+    { "onAltar": { "lich-core": 1 }, "inputs": { "bone": 15, "leather": 8 }, "liquids": { "blood": 8 }, "output": "bone-chestplate", "count": 1, "seconds": 15 },
+    { "onAltar": { "lich-core": 1 }, "inputs": { "bone": 10, "leather": 6 }, "liquids": { "blood": 6 }, "output": "bone-greaves", "count": 1, "seconds": 15 },
     { "inputs": { "mushroom": 1, "essence": 2 }, "output": "poisonous-mushroom", "count": 1, "seconds": 5 },
-    { "inputs": { "mushroom": 50, "compost": 10, "lich-core": 1 }, "output": "mushroom-guy", "count": 1, "seconds": 15 },
-    { "inputs": { "fang": 10, "hide": 10, "lich-core": 1 }, "output": "pet-wolf", "count": 1, "seconds": 15 }
+    { "onAltar": { "lich-core": 1 }, "inputs": { "mushroom": 50, "compost": 10 }, "output": "mushroom-guy", "count": 1, "seconds": 15 },
+    { "onAltar": { "lich-core": 1 }, "inputs": { "fang": 10, "hide": 10 }, "output": "pet-wolf", "count": 1, "seconds": 15 }
   ],
   "fire": [
     { "input": "meat", "output": "cooked-meat", "heat": 200, "seconds": 8 },
@@ -150,9 +160,12 @@
   "heater": { "fuelLasts": 2 },
   "boiler": { "heat": 250, "seconds": 2, "water": 8, "steam": 8 },
   "loom": { "steam": 8, "recipes": [
-    { "category": "Materials", "inputs": { "string": 4 }, "output": "sheet", "count": 1, "seconds": 6, "steam": 1 }
+    { "category": "Materials", "inputs": { "string": 4 }, "output": "thread", "count": 1, "seconds": 6, "steam": 1 },
+    { "category": "Materials", "inputs": { "thread": 4 }, "output": "sheet", "count": 1, "seconds": 6, "steam": 1 },
+    { "category": "Fishing", "inputs": { "thread": 4 }, "output": "fishing-line", "count": 1, "seconds": 6, "steam": 1 }
   ] },
   "well": { "seconds": 1 },
+  "lunchbox": { "item": "lunchbox", "slots": 5 },
   "crucible": {
     "item": "crucible",
     "slots": 4,

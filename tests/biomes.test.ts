@@ -319,11 +319,16 @@ test('wolves leave a player alone at a distance, but go for one who comes close,
   assert.ok(pack.every((member) => member.target === client.player.id), 'the pack hunts together')
   assert.equal(loner.target, 0)
   assert.ok(room.animals!.info(pack[0]).angry, 'and shows it')
-  // They spread out round the player rather than coming in a line.
+  // They spread out round the player rather than coming in a line (as wide as they get over a second and a half: each
+  // comes in close a moment, drawing back to bite, then falls back to its place).
   run(room, [client], TPS)
-  const prey = client.player.position
-  const angles = pack.map((member) => Math.atan2(member.y - prey.y, member.x - prey.x)).sort((a, b) => a - b)
-  const spread = angles.at(-1)! - angles[0]
+  let spread = 0
+  for (let i = 0; i < 1.5 * TPS; i++) {
+    run(room, [client], 1)
+    const prey = client.player.position
+    const angles = pack.map((member) => Math.atan2(member.y - prey.y, member.x - prey.x)).sort((a, b) => a - b)
+    spread = Math.max(spread, angles.at(-1)! - angles[0])
+  }
   assert.ok(spread > 1.5, `they flank (spread over ${spread.toFixed(2)} radians)`)
   // (Plenty of health, so three wolves biting do not knock the player out, and back to full health, in the time.)
   client.player.health = 100_000

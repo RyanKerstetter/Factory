@@ -7,6 +7,8 @@ import { tilesOf } from './context.ts'
 export const SHAKE_MS = 260
 const SPARK_MS = 280
 const NUMBER_MS = 900
+// The colour of a number for health lost to poison (others are drawn in the labels' own).
+export const POISON_NUMBER = '#8fdc58'
 // How long a hex's poison billows out where it landed, the frost off ice that has landed flows out, and the steam off
 // an ingot that has just hardened rises, and the dust where a rock fell settles.
 const HEX_BURST_MS = 1100
@@ -29,7 +31,7 @@ export class Effects {
   private readonly shakes = new Map<number, number>()
   // Sparks where hits land, and the numbers that rise off what is hurt (tiles).
   private readonly sparks: Array<{ x: number; y: number; at: number; color: number }> = []
-  private readonly numbers: Array<{ x: number; y: number; text: string; at: number }> = []
+  private readonly numbers: Array<{ x: number; y: number; text: string; at: number; color?: string }> = []
   // Enemies' attacks landing, tracing what each covered: a skeleton's swing and its dash, a goblin's jab, a mummy's slam,
   // a scarab's roll.
   private readonly enemySwishes: EnemySwish[] = []
@@ -45,9 +47,9 @@ export class Effects {
     this.sparks.push({ x, y, at: now, color })
   }
 
-  // The damage rising off what was hurt (tiles).
-  damage(x: number, y: number, amount: number, now: number): void {
-    this.numbers.push({ x, y, text: `-${amount}`, at: now })
+  // The damage rising off what was hurt (tiles); green for poison.
+  damage(x: number, y: number, amount: number, now: number, poison = false): void {
+    this.numbers.push({ x, y, text: `-${amount}`, at: now, ...(poison ? { color: POISON_NUMBER } : {}) })
   }
 
   enemySwish(swish: EnemySwish): void {
@@ -59,10 +61,12 @@ export class Effects {
   }
 
   // A creature hurt (or killed) where it was drawn (units): the damage rising off it, a spark, and its cry, from there.
-  creatureHurt(spot: { x: number; y: number }, amount: number, sound: SoundId): void {
+  // Poison only puts its number up.
+  creatureHurt(spot: { x: number; y: number }, amount: number, sound: SoundId, poison = false): void {
     const now = performance.now()
     const at = tilesOf(spot)
-    this.damage(at.x, at.y, amount, now)
+    this.damage(at.x, at.y, amount, now, poison)
+    if (poison) return
     this.spark(at.x, at.y, 0xd9483b, now)
     this.sounds.play(sound, at)
   }
@@ -87,7 +91,7 @@ export class Effects {
     for (let i = swishes.length - 1; i >= 0; i--) if (now - swishes[i].at > swishes[i].ms) swishes.splice(i, 1)
     for (const { at, ms, ...swish } of swishes) view.swishes.push({ ...swish, tint: 0xff5a4a, progress: (now - at) / ms })
     for (const spark of this.sparks) view.sparks.push({ x: spark.x, y: spark.y, age: (now - spark.at) / SPARK_MS, color: spark.color })
-    for (const number of this.numbers) view.numbers.push({ x: number.x, y: number.y, text: number.text, age: (now - number.at) / NUMBER_MS })
+    for (const number of this.numbers) view.numbers.push({ x: number.x, y: number.y, text: number.text, age: (now - number.at) / NUMBER_MS, ...(number.color ? { color: number.color } : {}) })
   }
 
   // Into a frame's puffs: each cloud bursting out (forgetting those that are over).

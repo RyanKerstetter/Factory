@@ -309,6 +309,93 @@ function across(field: Float32Array, c00: number, c10: number, c01: number, c11:
   return field[c00] + (field[c10] - field[c00]) * fx + (field[c01] + (field[c11] - field[c01]) * fx - (field[c00] + (field[c10] - field[c00]) * fx)) * fy
 }
 
+// Tiles dug up with a spade (see bugs.ts), painted over a chunk's picture (`perTile` pixels to a tile side, its top
+// left tile `left`, `top`): grass dug down to dirt, sand to firmer, darker sand. Each is dug all over but for a thin
+// rim, and fades into the ground round it out past its edge, unevenly, pixel by pixel, so there is no hard line; dug
+// tiles side by side run together. `tiles`: those in the chunk and round it (their fade reaches in); `land`: whether a
+// tile is ground a fade reaches onto (not water: the fade stops at the shore).
+const DIRT_DARK = rgb(0x553a24)
+const DIRT_LIGHT = rgb(0x7a5737)
+const PACKED_DARK = rgb(0xa38652)
+const PACKED_LIGHT = rgb(0xbb9f68)
+// Dug fully up to this far in from a tile's edge, and faded out over this far from there (tiles); how far the edge
+// wanders in and out (tiles), in soft bumps this big (tiles).
+const DUG_INSET = 0.18
+const DUG_FADE = 0.6
+const DUG_WOBBLE = 0.3
+const DUG_BUMPS = 0.45
+export function paintDug(
+  seed: number,
+  pixels: Uint8ClampedArray,
+  size: number,
+  perTile: number,
+  left: number,
+  top: number,
+  tiles: ReadonlyArray<{ x: number; y: number; sand: boolean }>,
+  land: (x: number, y: number) => boolean,
+): void {
+  const strength = new Float32Array(size * size)
+  const sandy = new Uint8Array(size * size)
+  const beyond = DUG_FADE - DUG_INSET + DUG_WOBBLE / 2
+  const landKnown = new Map<number, boolean>()
+  const isLand = (x: number, y: number): boolean => {
+    const key = (x - left + 2) * 1024 + (y - top + 2)
+    let known = landKnown.get(key)
+    if (known === undefined) {
+      known = land(x, y)
+      landKnown.set(key, known)
+    }
+    return known
+  }
+  for (const tile of tiles) {
+    const x0 = Math.max(0, Math.floor((tile.x - left - beyond) * perTile))
+    const x1 = Math.min(size, Math.ceil((tile.x + 1 - left + beyond) * perTile))
+    const y0 = Math.max(0, Math.floor((tile.y - top - beyond) * perTile))
+    const y1 = Math.min(size, Math.ceil((tile.y + 1 - top + beyond) * perTile))
+    for (let py = y0; py < y1; py++) {
+      const fy = top + (py + 0.5) / perTile
+      const dy = Math.max(tile.y + DUG_INSET - fy, 0, fy - (tile.y + 1 - DUG_INSET))
+      for (let px = x0; px < x1; px++) {
+        const fx = left + (px + 0.5) / perTile
+        if (!isLand(Math.floor(fx), Math.floor(fy))) continue
+        const dx = Math.max(tile.x + DUG_INSET - fx, 0, fx - (tile.x + 1 - DUG_INSET))
+        // The edge wandering in and out in soft bumps, so it is no square.
+        const wobble = (organicNoise(seed + 77, fx / DUG_BUMPS, fy / DUG_BUMPS, 1) - 0.5) * DUG_WOBBLE
+        const d = Math.max(0, Math.hypot(dx, dy) + wobble) / DUG_FADE
+        if (d >= 1) continue
+        const s = 1 - d * d * (3 - 2 * d)
+        const i = py * size + px
+        if (s > strength[i]) {
+          strength[i] = s
+          sandy[i] = tile.sand ? 1 : 0
+        }
+      }
+    }
+  }
+  const color: Rgb = [0, 0, 0]
+  const under: Rgb = [0, 0, 0]
+  for (let i = 0; i < strength.length; i++) {
+    if (strength[i] <= 0) continue
+    const px = i % size
+    const py = (i - px) / size
+    const grain = (hashInts(seed, left * perTile + px, top * perTile + py, 71) % 1000) / 1000
+    // The edge broken up pixel by pixel: some of the ground left showing in the fade, some of the dug ground reaching out.
+    const t = (strength[i] - 0.5) * 1.8 + 0.5 + (grain - 0.5) * 0.9
+    if (t <= 0) continue
+    const shade = (hashInts(seed, left * perTile + px, top * perTile + py, 72) % 1000) / 1000
+    if (sandy[i]) mixInto(color, PACKED_DARK, PACKED_LIGHT, shade)
+    else mixInto(color, DIRT_DARK, DIRT_LIGHT, shade)
+    const at = i * 4
+    under[0] = pixels[at]
+    under[1] = pixels[at + 1]
+    under[2] = pixels[at + 2]
+    mixInto(under, under, color, t)
+    pixels[at] = under[0]
+    pixels[at + 1] = under[1]
+    pixels[at + 2] = under[2]
+  }
+}
+
 // Sets `out` to `t` of the way from `a` to `b` (out may be a or b).
 function mixInto(out: Rgb, a: Rgb, b: Rgb, t: number): void {
   const k = Math.max(0, Math.min(1, t))

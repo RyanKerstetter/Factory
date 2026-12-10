@@ -1,4 +1,4 @@
-import { BUILDINGS, checkPlace, getItem, hpOf, isHittable, isRaftItem, isWithinReach, SUB, type Entity } from '../../../../packages/shared/src/index.ts'
+import { BUILDINGS, checkPlace, getItem, hpOf, isHittable, isRaftItem, isWithinReach, SUB, toolIn, type Entity } from '../../../../packages/shared/src/index.ts'
 import type { BuildingView, GhostView, OverlayView } from '../render3d/frame.ts'
 import type { Attacks } from './attacks.ts'
 import type { Game } from './context.ts'
@@ -15,9 +15,15 @@ function punchable(game: Game, x: number, y: number): Entity | undefined {
 // on what is being broken a bit at a time; what is about to go; the building open; and a named chest's name.
 export function overlayView(game: Game, attacks: Attacks, use: Use, buildings: readonly BuildingView[]): OverlayView {
   const { local, mirror, open, pause, pointer, prediction, selection, view } = game
-  // Holding a weapon or tool, a click is an attack the way the mouse points, not at a tile: no tile lights up.
-  const hover = pointer.at && !pause.isOpen && attacks.heldWeapon().key === 'hand' ? pointer.tile() : undefined
-  const target = hover && pointer.animal === undefined && !game.inFog(hover.x, hover.y) ? punchable(game, hover.x, hover.y) : undefined
+  // Holding a weapon or tool, a click is an attack the way the mouse points, not at a tile: no tile lights up. Holding
+  // a spade, the tile it would dig lights up, only within its reach (see bugs.ts); holding the building hammer, what it
+  // would swing at (see Use.hammerTarget).
+  const tool = toolIn(game.predictedInventory(), selection.slot)
+  const spade = tool === 'spade'
+  const hammer = tool === 'building-hammer'
+  const pointed = pointer.at && !pause.isOpen && attacks.heldWeapon().key === 'hand' ? pointer.tile() : undefined
+  const hover = pointed && (!spade || use.canDig(pointed)) && (!hammer || use.hammerTarget(pointed)) ? pointed : undefined
+  const target = hover && hammer ? use.hammerTarget(hover) : hover && !spade && pointer.animal === undefined && !game.inFog(hover.x, hover.y) ? punchable(game, hover.x, hover.y) : undefined
   // With something that can be put down in the picked slot, a ghost of it under the mouse, red where it cannot go.
   let ghost: GhostView | undefined
   let raftGhost: OverlayView['raftGhost']

@@ -136,6 +136,12 @@ input {
   background: var(--slot);
 }
 
+/* A chest's name, over its slots, with room between them. */
+.chest-name {
+  display: block;
+  margin-bottom: 0.6rem;
+}
+
 .field-input::placeholder {
   color: #6c6b5c;
 }
@@ -450,6 +456,15 @@ kbd {
 .buff-bar[hidden],
 .buff[hidden] {
   display: none;
+}
+
+/* Over the potion slot (the hotbar's right end: its panel's 4px padding and 1px border, then the 60px slot, the 40px
+   picture centred over it), while the potion cooldown runs. */
+.potion-cooldown {
+  position: absolute;
+  right: 15px;
+  bottom: 0;
+  pointer-events: auto;
 }
 
 /* The menu over the player's pet (held right click): a ring round where it was pressed, cut into four wedges. */

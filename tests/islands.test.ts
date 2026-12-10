@@ -54,7 +54,7 @@ import {
   type IsSolid,
   type Terrain,
 } from '../packages/shared/src/index.ts'
-import { differingChunks, run, TestClient } from './helpers.ts'
+import { desertTile, differingChunks, run, TestClient } from './helpers.ts'
 
 // The meadow and the desert: two islands more, curving round from the first two, joined to each other, under fog until a player eats a
 // truesight flesh; and what lives on them.
@@ -216,10 +216,10 @@ test('the meadow grows grass, sunflowers and beehives (no rocks), with rivers ru
 
 test('a truesight flesh comes from the altar; eaten it hurts 99, is not eaten if that would kill, and lifts the fog for good: a player without it cannot set foot on the far islands or travel there', () => {
   const ritual = ALTAR_RECIPES.find((recipe) => recipe.output === itemId('truesight-flesh'))!
+  assert.deepEqual(ritual.onAltar, { item: itemId('lich-core'), count: 1 }, 'a lich core on the altar')
   assert.deepEqual(
     new Map(ritual.inputs.map(([item, count]) => [item, count])),
     new Map([
-      [itemId('lich-core'), 1],
       [itemId('essence'), 20],
       [itemId('bone'), 20],
       [itemId('meat'), 20],
@@ -381,7 +381,17 @@ test('a sunflower seed is only sown in farmland, and grows into a sunflower ther
   run(room, [client], 3)
   client.command({ k: 'place', x, y: forest.y, slot: 1 })
   run(room, [client], 3)
-  const dug = room.world.entityAt(x, forest.y)
+  assert.equal(client.results.at(-1)?.why, 'onlySand', 'not on a beach: only the desert\'s sand')
+  // The desert's sand.
+  const sand = desertTile(room)
+  client.player.truesight = true
+  client.player.position = tileMiddle(sand.x - 1, sand.y)
+  run(room, [client], 3)
+  x = sand.x
+  const y = sand.y
+  client.command({ k: 'place', x, y, slot: 1 })
+  run(room, [client], 3)
+  const dug = room.world.entityAt(x, y)
   assert.equal(dug?.kind, 'young-cactus', 'a young cactus on the sand')
   // Dug straight back up: a cactus back.
   const had = countOf(client.player.inventory, itemId('cactus'))
@@ -390,9 +400,9 @@ test('a sunflower seed is only sown in farmland, and grows into a sunflower ther
   assert.equal(room.world.entity(dug!.id), undefined, 'dug up at a punch')
   assert.equal(countOf(client.player.inventory, itemId('cactus')) - had, 1, 'as a cactus')
   // Put down again, it grows.
-  client.command({ k: 'place', x, y: forest.y, slot: 1 })
+  client.command({ k: 'place', x, y, slot: 1 })
   run(room, [client], 3)
-  const young = room.world.entityAt(x, forest.y)
+  const young = room.world.entityAt(x, y)
   assert.equal(young?.kind, 'young-cactus')
   // The other grows, stage by stage, into a cactus.
   let stages = 0

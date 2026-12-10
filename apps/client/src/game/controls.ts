@@ -103,6 +103,8 @@ export class Controls {
     if (event.button === 0) {
       // Holding food, the left button eats it (it does not attack).
       if (this.parts.use.eatHeld()) return
+      // Holding a spade, it digs; holding a bug, it is let go.
+      if (this.parts.use.useHeld(tile)) return
       this.leftHeld = true
       this.parts.attacks.press()
     } else if (event.button === 2) {

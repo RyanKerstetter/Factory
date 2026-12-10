@@ -6,6 +6,7 @@ import type { EffectKind } from './items.ts'
 import type { TerrainSettings } from './terrain.ts'
 import type { PipeNetInfo } from './pipes.ts'
 import type { PetInfo, PetPosition } from './pets.ts'
+import type { BugInfo, BugPosition } from './bugs.ts'
 import type { Numbered } from './reliable-stream.ts'
 import type { EntityState } from './sim/entity.ts'
 import type { ChunkSnapshot, LinkResult } from './sim/factory-world.ts'
@@ -36,7 +37,7 @@ export type StreamEvent =
   // someone sleeping through the night, the host setting the time, or how fast it runs).
   | { k: 'room'; host: string; pvp: boolean; items?: boolean; dayNight?: boolean; clock?: Clock }
   // A player was hurt by another (`amount`), and whether that knocked them out (back to the spawn, healed).
-  | { k: 'hurt'; id: number; amount: number; died: boolean }
+  | { k: 'hurt'; id: number; amount: number; died: boolean; poison?: boolean }
   // A target dummy was hit, this hard (it never breaks: this is only to show the number).
   | { k: 'dummy'; id: number; amount: number }
   // The player has truesight (they ate a truesight flesh): the fog over the far islands is lifted for them. Sent on
@@ -56,7 +57,7 @@ export type StreamEvent =
   // What a monster near the player is (see monsters.ts), sent when it comes near and whenever that changes; and one that
   // is gone (out of range, or dead: `died`, the damage of the killing blow).
   | { k: 'monster'; m: MonsterInfo }
-  | { k: 'monster-'; id: number; died?: number }
+  | { k: 'monster-'; id: number; died?: number; poison?: boolean }
   // A spike trap in a copy of the dungeon was set off (for drawing it): its spikes come up `delay` ticks from now (see
   // DUNGEON_TRAPS and the server's dungeons.ts).
   | { k: 'trap'; slot: number; trap: number; delay: number }
@@ -74,11 +75,18 @@ export type StreamEvent =
   // range, or dead). Animals are not part of the simulation either (see animals.ts).
   | { k: 'animal'; a: AnimalInfo }
   // An animal is no longer near the player; `died` (the damage of the killing blow) if it was killed.
-  | { k: 'animal-'; id: number; died?: number }
+  | { k: 'animal-'; id: number; died?: number; poison?: boolean }
   // What a pet near the player is (see pets.ts), sent when it comes near and whenever that changes; and one that is no
   // longer near (or no longer out). Pets are not part of the simulation either (see the server's pets.ts).
   | { k: 'pet'; p: PetInfo }
   | { k: 'pet-'; id: number }
+  // What a bug near the player is (see bugs.ts), sent when it comes near; and one no longer near (caught, gone, or out
+  // of range).
+  | { k: 'bug'; b: BugInfo }
+  | { k: 'bug-'; id: number }
+  // Tiles dug up with a spade (`on`), or put back as they were: every one dug on joining, then each as it changes (see
+  // bugs.ts). Only how the ground looks.
+  | { k: 'dug'; tiles: Array<[number, number]>; on: boolean }
   // The network of the pipe `id` (which the player has open: see `use`), as it is now (see PipeNetInfo): only shown,
   // sent every PIPE_INFO_EVERY ticks while it changes. Networks are the server's alone (see pipes.ts).
   | { k: 'net'; id: number; net: PipeNetInfo }
@@ -87,8 +95,9 @@ export type StreamEvent =
   // Before phase A of `tick`: what became of one of this page's own commands (`seq` is the number it was sent with),
   // and how many items it moved, if it moves items.
   | { k: 'result'; tick: number; seq: number; ok: boolean; why?: Refusal; moved?: number }
-  // Before phase A of `tick`: the player's inventory, whenever a command changes it.
-  | { k: 'pinv'; tick: number; inv: number[] }
+  // Before phase A of `tick`: the player's inventory, whenever a command changes it; and what is in each lunchbox in
+  // it that holds something (`lunch`: its item number, and its slots as an inventory's are sent; see lunchbox.ts).
+  | { k: 'pinv'; tick: number; inv: number[]; lunch?: Array<[number, number[]]> }
   // Phase B of `tick`: what happened on a link that this page simulates only one end of.
   | { k: 'link'; tick: number; r: LinkResult }
   // Phase B of `tick`, after the links: a bucket of liquid `f` (its number in LIQUIDS) piped into (`d` 1) or out of
@@ -133,6 +142,9 @@ export function eventPhase(event: StreamEvent): EventPhase {
     case 'animal-':
     case 'pet':
     case 'pet-':
+    case 'bug':
+    case 'bug-':
+    case 'dug':
     case 'net':
       return 'now'
     case 'world':
@@ -155,7 +167,7 @@ export function eventPhase(event: StreamEvent): EventPhase {
 // Where everyone is, once a tick: [player ID, x, y] in units. `t` is the server's tick, `s` the number of the last log
 // message sent before it (so a page that has every log message up to `s` has the whole log up to `t`), and `a` the
 // last of this page's movement inputs the server has played. `n` is where the animals near the player are, `m` the
-// monsters, `e` the pets, `j` what is in flight near it (arrows, stones, spells: [id, item, x, y, 1 once it has stopped], and for
+// monsters, `e` the pets, `g` the bugs, `j` what is in flight near it (arrows, stones, spells: [id, item, x, y, 1 once it has stopped], and for
 // something lobbed up and over, a goblin shaman's hex, how high it is, in units), `h` the
 // player's own health, and `b` how warm their body is, in tenths of a °C (see cold.ts). `r` is where the rafts near the
 // player are ([id, x, y, angle in thousandths of a radian, the player leading it on a rope or 0, the fence it is tied
@@ -172,6 +184,7 @@ export type StateMessage = {
   n?: AnimalPosition[]
   m?: MonsterPosition[]
   e?: PetPosition[]
+  g?: BugPosition[]
   j?: Array<[number, number, number, number, number] | [number, number, number, number, number, number]>
   h?: number
   b?: number

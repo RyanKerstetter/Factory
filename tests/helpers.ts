@@ -1,6 +1,9 @@
 import { GameRoom, type PlayerTransport, type ServerPlayer } from '../apps/server/src/game-room.ts'
 import { FactoryMirror, type CommandResult } from '../apps/client/src/factory-mirror.ts'
 import {
+  isDesertSandAt,
+  onPyramid,
+  waterAt,
   ReliableReceiver,
   ReliableSender,
   type AnimalInfo,
@@ -11,6 +14,24 @@ import {
   type RequestMessage,
 } from '../packages/shared/src/index.ts'
 
+// A tile of the desert's sand with nothing on it (nearest the desert's middle), and the tile west of it, to stand on.
+export function desertTile(room: GameRoom): { x: number; y: number } {
+  const desert = room.terrain.sites.find((site) => site.biome.key === 'desert')
+  if (!desert) throw new Error('no desert in this world')
+  for (let ring = 0; ring < 60; ring++) {
+    for (let dy = -ring; dy <= ring; dy++) {
+      for (let dx = -ring; dx <= ring; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring) continue
+        const x = desert.x + dx
+        const y = desert.y + dy
+        const fine = (tx: number): boolean => isDesertSandAt(room.terrain, tx, y) && !waterAt(room.terrain, tx, y) && !onPyramid(room.terrain, tx, y) && !room.world.entityAt(tx, y)
+        if (fine(x) && fine(x - 1)) return { x, y }
+      }
+    }
+  }
+  throw new Error('no open desert sand')
+}
+
 // A pretend network: messages wait in a queue until `deliver`, may be dropped, and come out shuffled.
 export type Wire = { loss?: number; shuffle?: boolean; random?: () => number }
 
@@ -19,6 +40,10 @@ export class TestClient {
   readonly mirror: FactoryMirror
   readonly results: CommandResult[] = []
   inventory: Inventory | undefined
+  // What the server last said is in each lunchbox in the player's inventory that holds something (see 'pinv').
+  lunch: Array<[number, number[]]> = []
+  // The tiles the server has said were dug up with a spade (true) or put back (false), in order.
+  readonly dug: Array<[number, number, boolean]> = []
   readonly player: ServerPlayer
   desyncReports = 0
   // How many link results the server has sent this client (one per item over an edge it sees only one side of).
@@ -44,8 +69,9 @@ export class TestClient {
   constructor(readonly room: GameRoom, name: string, readonly wire: Wire = {}) {
     this.mirror = new FactoryMirror({
       onResult: (result) => this.results.push(result),
-      onPlayerInventory: (inventory) => {
+      onPlayerInventory: (inventory, lunch) => {
         this.inventory = inventory
+        this.lunch = lunch ?? []
       },
       onAnimal: (info) => {
         this.animals.set(info.id, info)
@@ -61,6 +87,9 @@ export class TestClient {
       },
       onFly: (percent) => {
         this.fly = percent
+      },
+      onDug: (tiles, on) => {
+        for (const [x, y] of tiles) this.dug.push([x, y, on])
       },
       onPipeNet: (id, net) => {
         this.pipeNets.set(id, net)
@@ -108,6 +137,16 @@ export class TestClient {
     }
     this.requests.resend()
     this.room.resend(Number.POSITIVE_INFINITY)
+  }
+
+  // Swings the building hammer in slot `slot` at the tile of building `id` until it is gone (at most `most` swings).
+  hammerDown(id: number, slot: number, most = 40): void {
+    for (let i = 0; i < most; i++) {
+      const target = this.room.world.entity(id)
+      if (!target) return
+      this.command({ k: 'hammer', x: target.x, y: target.y, slot })
+      run(this.room, [this], 2)
+    }
   }
 
   // Simulates every tick the log is complete for.

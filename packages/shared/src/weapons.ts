@@ -1,5 +1,5 @@
 import weaponsData from '../../../data/weapons.json' with { type: 'json' }
-import { BUILDINGS, type BuildingKind } from './buildings.ts'
+import { BUILDINGS, isCampKind, type BuildingKind } from './buildings.ts'
 import { SUB, TPS } from './constants.ts'
 import { failIn, fieldsOf, numberField, onlyFields, secondsField, speedField, ticksField, tilesField, type Fail, type Fields } from './data-check.ts'
 import { floorDiv, tileMiddle } from './geometry.ts'
@@ -104,6 +104,10 @@ export type ChargedAttack = {
   charge: number
   windup: number
   lunge: number
+  // A lunging one's: how far through its lunge the hit comes out, and how long the player slides on after (as a weapon's
+  // `lungeHit` and `endLag`).
+  lungeHit: number
+  endLag: number
   // A blast's: what comes down, how far round it it hurts (units), and how long it takes to come down (ticks).
   projectile?: ItemId
   radius?: number
@@ -151,23 +155,30 @@ export type Weapon = {
   windup: number
   speed: number
   lunge: number
+  // A lunging one's: how far through its lunge the hit comes out (`lungeHit`, 0 as it starts to 1 at its end), and how
+  // long the player slides on after it, braking to a stop, with no say in where they go (`endLag`, ticks).
+  lungeHit: number
+  endLag: number
   // How far its hits knock what they hurt back (units), and how long its swing takes to finish once it has come out
   // (milliseconds, only drawn).
   knockback: number
   swingMs: number
   // What it does held down and let go, if anything.
   charged?: ChargedAttack
+  // A bug net (`catches`): what its swing covers that can be caught (a bug, a bee) is caught, into the player's
+  // inventory, instead of hurt (see the server's combat.ts).
+  catches?: boolean
 }
 
 const BASICS: readonly BasicStyle[] = ['jab', 'swing', 'thrust', 'strike', 'shot', 'row', 'cast']
-const WEAPON_FIELDS = ['name', 'damage', 'harvest', 'range', 'arc', 'width', 'radius', 'cooldown', 'basic', 'ammo', 'projectile', 'windup', 'swing', 'knockback', 'speed', 'charged', 'lunge']
+const WEAPON_FIELDS = ['name', 'damage', 'harvest', 'range', 'arc', 'width', 'radius', 'cooldown', 'basic', 'ammo', 'projectile', 'windup', 'swing', 'knockback', 'speed', 'charged', 'lunge', 'lungeHit', 'endLag', 'catches']
 // The fields of each kind of charged attack, besides `kind` (and `charge`, `knockback` and, but for a spin,
 // `swing`, which any can have).
 const CHARGED_FIELDS: Readonly<Record<ChargedKind, readonly string[]>> = {
-  spin: ['damage', 'spins', 'cooldown', 'windup', 'lunge'],
-  strike: ['damage', 'range', 'radius', 'cooldown', 'windup', 'lunge'],
+  spin: ['damage', 'spins', 'cooldown', 'windup', 'lunge', 'lungeHit', 'endLag'],
+  strike: ['damage', 'range', 'radius', 'cooldown', 'windup', 'lunge', 'lungeHit', 'endLag'],
   dash: ['damage', 'range', 'width', 'cooldown', 'windup'],
-  slam: ['damage', 'range', 'width', 'cooldown', 'windup', 'lunge'],
+  slam: ['damage', 'range', 'width', 'cooldown', 'windup', 'lunge', 'lungeHit', 'endLag'],
   throw: ['damage', 'speed', 'range', 'cooldown', 'windup'],
   shot: ['damage', 'speed', 'range', 'pierce', 'cooldown', 'windup'],
   blast: ['projectile', 'damage', 'range', 'radius', 'delay', 'cooldown', 'windup'],
@@ -213,13 +224,23 @@ function parseWeapons(data: unknown): Map<string, Weapon> {
       windup: ticksField(raw, 'windup', fail, 0),
       speed: speedField(raw, 'speed', fail, 0),
       lunge: tilesField(raw, 'lunge', fail, 0),
+      ...lungeTiming(raw, fail),
       knockback: raw.knockback === undefined ? (basic === 'shot' || basic === 'cast' ? SHOT_KNOCKBACK : HIT_KNOCKBACK) : tilesField(raw, 'knockback', fail),
       swingMs: Math.round(numberField(raw, 'swing', fail, 0, basic === 'row' ? ROW_SECONDS : SWING_SECONDS) * 1000),
       ...(charged ? { charged } : {}),
+      ...(raw.catches === true ? { catches: true } : raw.catches !== undefined && raw.catches !== false ? fail('"catches" must be true or false') : {}),
     })
   }
   if (!weapons.has('hand')) throw new Error('data/weapons.json needs a "hand" weapon: what a player hits with bare-handed.')
   return weapons
+}
+
+// A lunge's timing, from a weapon's (or a charged attack's) `lungeHit` (0 to 1: at its end if not given) and `endLag`
+// (seconds: none if not given).
+function lungeTiming(raw: Fields, fail: Fail): { lungeHit: number; endLag: number } {
+  const lungeHit = numberField(raw, 'lungeHit', fail, 0, 1)
+  if (lungeHit > 1) fail('"lungeHit" must be 0 (as the lunge starts) to 1 (at its end)')
+  return { lungeHit, endLag: ticksField(raw, 'endLag', fail, 0) }
 }
 
 // A weapon's charged attack, from its "charged" in weapons.json (`range` is the weapon's own, in units: a spin's reach).
@@ -238,6 +259,7 @@ function chargedOf(raw: Fields, range: number, basic: BasicStyle, fail: Fail): C
     charge: secondsField(raw, 'charge', fail, CHARGE_TICKS / TPS),
     windup: ticksField(raw, 'windup', fail, 0),
     lunge: raw.lunge === undefined ? 0 : tiles('lunge'),
+    ...lungeTiming(raw, fail),
     knockback: raw.knockback === undefined ? (flies ? SHOT_KNOCKBACK : HIT_KNOCKBACK) : tiles('knockback'),
     swingMs: Math.round(numberField(raw, 'swing', fail, 0, swing) * 1000),
     hits: 1,
@@ -305,15 +327,22 @@ export function inArea(area: AttackArea, origin: { x: number; y: number }, facin
 
 // How a player steps as they attack: its `lunge` (a dash: its range), in units, over how many ticks; nothing for an
 // attack with no lunge, which they make standing. A rush or a leap goes to the spot aimed at, `aim` units away, but no
-// further than its range (a rush over DASH_TICKS, a leap over its time in the air).
-export function lungeOf(weapon: Weapon, charged: boolean, aim = Number.POSITIVE_INFINITY): { distance: number; ticks: number } | undefined {
+// further than its range (a rush over DASH_TICKS, a leap over its time in the air). A lunge's `hit`: how many ticks
+// into it the hit comes out (its `lungeHit` of the way through); and its `brake`: how many ticks the player slides
+// on after it, slowing to a stop, with no say in where they go (its `endLag`). (A dash, a rush or a leap: neither.)
+export type Lunge = { distance: number; ticks: number; hit: number; brake: number }
+export function lungeOf(weapon: Weapon, charged: boolean, aim = Number.POSITIVE_INFINITY): Lunge | undefined {
+  const step = (distance: number, timing: { lungeHit: number; endLag: number }): Lunge => ({ distance, ticks: LUNGE_TICKS, hit: Math.round(timing.lungeHit * LUNGE_TICKS), brake: timing.endLag })
   if (charged && weapon.charged) {
     const attack = weapon.charged
-    if (attack.kind === 'dash') return { distance: attack.area?.kind === 'band' ? attack.area.length : 0, ticks: DASH_TICKS }
-    if (attack.kind === 'rush' || attack.kind === 'leap') return { distance: Math.round(Math.max(0, Math.min(attack.range, aim))), ticks: travelTicks(attack) }
-    return attack.lunge > 0 ? { distance: attack.lunge, ticks: LUNGE_TICKS } : undefined
+    if (attack.kind === 'dash') return { distance: attack.area?.kind === 'band' ? attack.area.length : 0, ticks: DASH_TICKS, hit: 0, brake: 0 }
+    if (attack.kind === 'rush' || attack.kind === 'leap') {
+      const ticks = travelTicks(attack)
+      return { distance: Math.round(Math.max(0, Math.min(attack.range, aim))), ticks, hit: ticks, brake: 0 }
+    }
+    return attack.lunge > 0 ? step(attack.lunge, attack) : undefined
   }
-  return weapon.lunge > 0 ? { distance: weapon.lunge, ticks: LUNGE_TICKS } : undefined
+  return weapon.lunge > 0 ? step(weapon.lunge, weapon) : undefined
 }
 
 // How long a rush or a leap takes the player to get where it goes, in ticks (0 for any other attack): the hit all round
@@ -354,12 +383,21 @@ export function weaponIn(inventory: Inventory, slot: number): Weapon {
   return weaponOf(held && held.count > 0 ? held.item : NO_ITEM)
 }
 
+// The least tier of axe that brings down a goblin camp (see `tier` in items.json).
+// Whether something only gives way to the building hammer: anything a player put down (see `breakable` in
+// buildings.ts), and the camps.
+export function isHammered(kind: BuildingKind): boolean {
+  return BUILDINGS[kind].breakable || isCampKind(kind)
+}
+
 // What an attack with a weapon does to a plant, a rock or a building: a tree only gives way to an axe and a rock to a
-// pickaxe, and what a player put down only to an axe, each by the weapon's `harvest` (0: it cannot be broken that way;
-// a tree hit with anything else gives up sticks, or bark to a knife). A bush takes any weapon's; grass, saplings and
-// sprouts come up at a touch. The sandstone walls between the pyramid's rooms only give way to a bronze pickaxe, a hit
-// at a time (their hits in data/buildings.json are how many it takes). A palm tree only to a bronze axe.
+// pickaxe, each by the weapon's `harvest` (0: it cannot be broken that way; a tree hit with anything else gives up
+// sticks, or bark to a knife). A bush takes any weapon's; grass, saplings and sprouts come up at a touch. The sandstone
+// walls between the pyramid's rooms only give way to a bronze pickaxe, a hit at a time (their hits in
+// data/buildings.json are how many it takes). A palm tree only to a bronze axe. What a player put down, and the camps,
+// only to the building hammer (`tool` "building-hammer"), one hit a swing: no weapon touches them.
 export function resourceDamage(kind: BuildingKind, weapon: Weapon, tool: ToolKind | undefined): number {
+  if (isHammered(kind)) return tool === 'building-hammer' ? 1 : 0
   switch (kind) {
     case 'tree':
       return tool === 'axe' ? weapon.harvest : 0
@@ -367,17 +405,6 @@ export function resourceDamage(kind: BuildingKind, weapon: Weapon, tool: ToolKin
     case 'clay':
     case 'copper-rock':
     case 'tin-rock':
-    // The mummies' sandstone tomb, like a rock.
-    case 'tomb':
-      return tool === 'pickaxe' ? weapon.harvest : 0
-    // A skeletons' tent and a goblins' lean-to come down to an axe, as anything put down.
-    case 'skeleton-camp':
-    case 'goblin-camp':
-      return tool === 'axe' ? weapon.harvest : 0
-    // A stone floor, put down by a player, comes up only to a pickaxe; a stone or a brick wall comes down only to one.
-    case 'stone-floor':
-    case 'stone-wall':
-    case 'brick-wall':
       return tool === 'pickaxe' ? weapon.harvest : 0
     case 'sandstone-wall':
       return weapon.key === 'bronze-pickaxe' ? 1 : 0
@@ -392,8 +419,7 @@ export function resourceDamage(kind: BuildingKind, weapon: Weapon, tool: ToolKin
     case 'hive':
       return weapon.key === 'hand' ? 0 : weapon.harvest
     default:
-      // Anything a player put down (see `breakable` in buildings.ts) only comes down to an axe.
-      return BUILDINGS[kind].breakable ? (tool === 'axe' ? weapon.harvest : 0) : 1
+      return 1
   }
 }
 

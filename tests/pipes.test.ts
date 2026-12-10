@@ -180,15 +180,15 @@ test('water is piped from a well into a boiler a bucket a second, boiled into st
   const loom = room.world.entityAt(-2, 3) as Extract<Entity, { kind: 'loom' }>
   assert.ok(loom.steam > 0, 'steam reached the loom')
   assert.notEqual(room.pipes.info(room.world, pipeAt(room, 0, 3).id)?.fluid, LIQUID_WATER, 'the steam side carries no water')
-  // String put in and the recipe picked: it weaves sheets, by itself, the fitter walking off.
-  const sheet = LOOM_RECIPES.find((recipe) => recipe.output === itemId('sheet'))!
+  // String put in and the recipe picked: it weaves thread, by itself, the fitter walking off.
+  const sheet = LOOM_RECIPES.find((recipe) => recipe.output === itemId('thread'))!
   client.command({ k: 'put', id: loom.id, item: itemId('string'), max: 40 })
   client.command({ k: 'work', id: loom.id, recipe: sheet.index })
   run(room, [client], 3)
   client.player.position = center(-30, 3)
   run(room, [client], sheet.ticks * 3 + 200)
   const woven = (room.world.entity(loom.id) as Extract<Entity, { kind: 'loom' }>).inv.slots[LOOM_OUTPUT]
-  assert.equal(woven.item, itemId('sheet'))
+  assert.equal(woven.item, itemId('thread'))
   assert.ok(woven.count >= 2, `it wove (${woven.count})`)
   assert.ok(LOOM.steam >= sheet.steam)
   assert.deepEqual(differingChunks(room, client), [], 'the page agrees all the way')
@@ -283,9 +283,9 @@ test('a bronze heater burns fuel twice as long as a campfire, heats a boiler bes
   assert.deepEqual(differingChunks(room, client), [])
 })
 
-test('the mechanical loom is made at the workbench, takes only what its recipes work from, and weaves sheets from string', () => {
+test('the mechanical loom is made at the workbench, takes only what its recipes work from, and weaves thread from string', () => {
   assert.ok(STATION_RECIPES.workbench.some((recipe) => recipe.output === itemId('mechanical-loom')))
-  const sheet = LOOM_RECIPES.find((recipe) => recipe.output === itemId('sheet'))!
+  const sheet = LOOM_RECIPES.find((recipe) => recipe.output === itemId('thread'))!
   assert.deepEqual(sheet.inputs.map(([item]) => item), [itemId('string')])
   const { room, client } = workshop('LOOM', { 'mechanical-loom': 1, string: 8, 'oak-log': 5 })
   const loom = place(room, client, 'mechanical-loom', 2, 2)

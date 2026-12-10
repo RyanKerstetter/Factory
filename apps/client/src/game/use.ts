@@ -1,4 +1,10 @@
 import {
+  isHammered,
+  BUGS,
+  bugOfItem,
+  CATCHABLE_BEES,
+  dugGroundAt,
+  tileMiddle,
   bricksRefusal,
   CASTING,
   castingStage,
@@ -10,6 +16,7 @@ import {
   hasInventory,
   isBedKind,
   isFood,
+  isLunchbox,
   isMolten,
   isPotion,
   isRaftItem,
@@ -42,6 +49,7 @@ import {
   type Refusal,
 } from '../../../../packages/shared/src/index.ts'
 import type { Game } from './context.ts'
+import { lunchboxContents } from './lunchbox.ts'
 import { tiedFences } from './ropes.ts'
 
 // Which side of tile x, y a point (tiles) is nearest: the end of a pipe there that a wrench sets.
@@ -60,8 +68,12 @@ export class Use {
   private tyingTo: number | undefined
   // Until when (page time) this player is held still, pouring metal from a crucible into a mold (see `castAt`).
   private pouringUntil = 0
-  // When the player can take a potion again (page time).
+  // When the player can take a potion again (page time), and the potion they took last (shown over the potion slot as
+  // its cooldown runs down).
   private potionReadyAt = 0
+  private potionTaken = NO_ITEM
+  // When each tile this player turned with a spade was turned (page time, by "x,y"): not again for a while (see BUGS).
+  private readonly turned = new Map<string, number>()
 
   constructor(
     private readonly game: Game,
@@ -122,13 +134,128 @@ export class Use {
     this.eatFrom(POTION_SLOT)
   }
 
-  // The attack button pressed holding food: it is eaten instead of attacking with it. Gives whether what is held is food.
+  // The attack button pressed holding food, or a lunchbox: it is eaten instead of attacking with it (a lunchbox,
+  // everything in it). Gives whether what is held is food or a lunchbox.
   eatHeld(): boolean {
     const slot = this.game.selection.slot
     const held = this.game.predictedInventory().slots[slot]
-    if (slot < 0 || !held || held.count === 0 || !isFood(held.item)) return false
+    if (slot < 0 || !held || held.count === 0) return false
+    if (isLunchbox(held.item)) {
+      this.eatLunchbox(slot, held.item)
+      return true
+    }
+    if (!isFood(held.item)) return false
     this.eatFrom(slot)
     return true
+  }
+
+  // The attack button pressed holding a spade (the tile under the mouse dug up, or put back: see bugs.ts), the building
+  // hammer (a swing at what was built there), or a bug or a bee (let go where the mouse is). Gives whether what is held
+  // is one of those (it does not attack then).
+  useHeld(tile: { x: number; y: number }): boolean {
+    const slot = this.game.selection.slot
+    const inventory = this.game.predictedInventory()
+    const held = inventory.slots[slot]
+    if (slot < 0 || !held || held.count === 0) return false
+    if (toolIn(inventory, slot) === 'spade') {
+      this.dig(tile, slot)
+      return true
+    }
+    if (toolIn(inventory, slot) === 'building-hammer') {
+      this.hammer(tile, slot)
+      return true
+    }
+    if (bugOfItem(held.item) || CATCHABLE_BEES.includes(getItem(held.item).key)) {
+      this.release(slot)
+      return true
+    }
+    return false
+  }
+
+  // Whether a tile is one the spade held can dig (or put back) now: in its reach, grass or sand with nothing on it.
+  canDig(tile: { x: number; y: number }): boolean {
+    const { local, mirror } = this.game
+    const middle = tileMiddle(tile.x, tile.y)
+    if (Math.hypot(middle.x - local.position.x, middle.y - local.position.y) > BUGS.spadeReach) return false
+    if (!mirror.terrain || this.game.inFog(tile.x, tile.y) || !dugGroundAt(mirror.terrain, tile.x, tile.y)) return false
+    return !mirror.world.entityAt(tile.x, tile.y) && !mirror.world.floorAt(tile.x, tile.y)
+  }
+
+  private dig(tile: { x: number; y: number }, slot: number): void {
+    const { hud, local, sounds } = this.game
+    const middle = tileMiddle(tile.x, tile.y)
+    if (Math.hypot(middle.x - local.position.x, middle.y - local.position.y) > BUGS.spadeReach) return void hud.toast(REFUSALS.reach, 'error')
+    if (!this.canDig(tile)) return void hud.toast(REFUSALS.cannotDig, 'error')
+    const now = performance.now()
+    const key = `${tile.x},${tile.y}`
+    if (now < (this.turned.get(key) ?? -Infinity) + BUGS.spadeCooldown * TICK_MS) return void hud.toast(REFUSALS.digTooSoon, 'error')
+    this.turned.set(key, now)
+    this.game.send({ k: 'dig', x: tile.x, y: tile.y, slot })
+    sounds.play('plant')
+  }
+
+  // What the building hammer would swing at on a tile: what stands there if it was built (or is a camp), else the floor
+  // under it; undefined out of reach or with nothing built there.
+  hammerTarget(tile: { x: number; y: number }): Entity | undefined {
+    const { local, mirror } = this.game
+    if (!isWithinReach(local.position, tile.x, tile.y) || this.game.inFog(tile.x, tile.y)) return undefined
+    const target = mirror.world.entityAt(tile.x, tile.y) ?? mirror.world.floorAt(tile.x, tile.y)
+    return target && isHammered(target.kind) ? target : undefined
+  }
+
+  private hammer(tile: { x: number; y: number }, slot: number): void {
+    const { hud, local, sounds } = this.game
+    if (!isWithinReach(local.position, tile.x, tile.y)) return void hud.toast(REFUSALS.reach, 'error')
+    if (!this.hammerTarget(tile)) return void hud.toast(REFUSALS.nothingBuilt, 'error')
+    this.game.send({ k: 'hammer', x: tile.x, y: tile.y, slot })
+    sounds.play('punch/wood')
+  }
+
+  // A bug (or a bee) held let go where the mouse is, within reach.
+  private release(slot: number): void {
+    const { hud, local, pointer, sounds, view } = this.game
+    if (!pointer.at) return
+    const point = view.pick(pointer.at)
+    if (!isWithinReach(local.position, Math.floor(point.x), Math.floor(point.y))) return void hud.toast(REFUSALS.reach, 'error')
+    this.game.send({ k: 'release', slot, x: Math.round(point.x * SUB), y: Math.round(point.y * SUB) })
+    sounds.play('move')
+  }
+
+  // Eats everything in the lunchbox in a slot, from its left slot to its right, as the server would (see its
+  // `eatLunchbox`): what cannot be eaten now stays in it. As near as the page can tell: the server has the last word.
+  private eatLunchbox(slot: number, item: ItemId): void {
+    const { hud, session, sounds } = this.game
+    const now = performance.now()
+    let health = session.health
+    const most = playerMaxHealth(this.game.predictedInventory(), session.truesight)
+    let potionReady = now >= this.potionReadyAt
+    let eaten = 0
+    let sight = false
+    for (const stack of lunchboxContents(item).slots) {
+      for (let i = 0; i < stack.count; i++) {
+        const food = getItem(stack.item)
+        if (food.hurts !== undefined) {
+          if (health <= food.hurts) break
+          health -= food.hurts
+        } else if (isPotion(food.id)) {
+          if (!potionReady || health >= most) break
+          potionReady = false
+          this.potionReadyAt = now + POTION_COOLDOWN_TICKS * TICK_MS
+          this.potionTaken = food.id
+        }
+        if (food.heals) health = Math.min(most, health + food.heals)
+        if (food.truesight) sight = true
+        eaten++
+      }
+    }
+    if (eaten === 0) {
+      hud.toast(REFUSALS.lunchboxEmpty, 'error')
+      sounds.play('craft/fail')
+      return
+    }
+    this.game.send({ k: 'eat', slot })
+    if (sight) session.expectingSight = true
+    sounds.play('eat')
   }
 
   // Eats one of what is in a slot, as the server would let them (else just a sound, or what is in the way said): a
@@ -153,10 +280,19 @@ export class Use {
       if (now < this.potionReadyAt) return refuse()
       if (session.health >= playerMaxHealth(this.game.predictedInventory(), session.truesight)) return refuse()
       this.potionReadyAt = now + POTION_COOLDOWN_TICKS * TICK_MS
+      this.potionTaken = food.id
     }
     this.game.send({ k: 'eat', slot })
     if (food.truesight) session.expectingSight = true
     sounds.play('eat')
+  }
+
+  // The potion last taken while its cooldown runs: what it was, how far through the cooldown it is (0 to 1), and how
+  // long is left (ms); undefined once another can be taken.
+  potionCooldown(now: number): { item: ItemId; done: number; left: number } | undefined {
+    const left = this.potionReadyAt - now
+    if (left <= 0 || this.potionTaken === NO_ITEM) return undefined
+    return { item: this.potionTaken, done: 1 - left / (POTION_COOLDOWN_TICKS * TICK_MS), left }
   }
 
   // How far the cooldown on potions is over, 0 to 1 (for the hotbar's potion slot).
@@ -241,6 +377,11 @@ export class Use {
     }
     const inventory = this.game.predictedInventory()
     const held = inventory.slots[slot]
+    // Holding a lunchbox, a right click anywhere else opens it (see lunchbox.ts), as a crucible does.
+    if (held && held.count > 0 && isLunchbox(held.item)) {
+      if (!quiet) open.show({ k: 'lunchbox', slot })
+      return
+    }
     // Holding a crucible, a right click anywhere else opens it (see crucible.ts): not while its metal is molten.
     if (held && held.count > 0 && crucibleHolds(held.item)) {
       if (quiet) return

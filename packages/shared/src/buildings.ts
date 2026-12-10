@@ -133,9 +133,10 @@ const FACTORY: Flags = {
   maxHp: 0,
 }
 const NATURAL: Flags = { ...FACTORY, natural: true, maxHp: 1 }
-// Hit points are counted in a weapon's `harvest` (see weapons.json): an axe's is 3, so what a player put down with 6
-// takes two hits with one, a tree of 30 ten, and a rock of 12 four with a pickaxe. Each kind's is in data/buildings.json.
-const PLACED: Flags = { ...FACTORY, breakable: true, maxHp: 6, rotatable: true }
+// Hit points are counted in a weapon's `harvest` (see weapons.json): a tree of 30 takes ten hits with an axe (3), and
+// a rock of 12 four with a pickaxe. What a player put down only comes down to the building hammer, a hit a swing, so its
+// hit points are how many swings it takes. Each kind's is in data/buildings.json.
+const PLACED: Flags = { ...FACTORY, breakable: true, maxHp: 1, rotatable: true }
 // Something put down that takes its shape from what it joins (a wall, a fence, a floor, a pipe): it is not turned.
 const JOINED: Flags = { ...PLACED, rotatable: false }
 // A building a player puts down and uses: it has slots to open, takes items by hand, and stands in the way.
@@ -575,7 +576,7 @@ const DEFS: Record<BuildingKind, Omit<BuildingDef, 'kind'>> = {
     ...NATURAL,
     code: 50,
     name: 'Goblin camp',
-    description: 'The lean-to the goblins keep: they come back to it while it stands. Bring it down with an axe to end the camp, for leather.',
+    description: 'The lean-to the goblins keep: they come back to it while it stands. Bring it down with a bronze axe (or better) to end the camp, for leather.',
     solid: true,
     blocksAnimals: true,
   },
@@ -583,7 +584,7 @@ const DEFS: Record<BuildingKind, Omit<BuildingDef, 'kind'>> = {
     ...NATURAL,
     code: 51,
     name: 'Tomb',
-    description: 'The tomb the mummies keep: they come back to it while it stands. Break it with a pickaxe to end it, for leather.',
+    description: 'The tomb the mummies keep: they come back to it while it stands. Break it with a bronze pickaxe (or better) to end it, for leather.',
     solid: true,
     blocksAnimals: true,
   },

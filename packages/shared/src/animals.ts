@@ -74,6 +74,9 @@ export type Hunt = {
   aggroRadius: number
   packRadius: number
   pace: number
+  // Ticks: how long it draws back before each bite (0: none). A hit while it does stops the bite (see the server's
+  // animals.ts).
+  windup: number
   damage: number
   reach: number
   cooldown: number
@@ -123,7 +126,7 @@ export type AnimalDef = {
 
 const ANIMAL_FIELDS = ['id', 'name', 'hp', 'armor', 'speed', 'size', 'halfSize', 'unclump', 'mass', 'foods', 'herd', 'population', 'biomes', 'temper', 'fleeRadius', 'fleePace', 'hunt', 'grazes', 'solitary', 'webs', 'drops', 'milk', 'lays', 'life', 'stats']
 const LIFE_FIELDS = ['hungerMinutes', 'hungryAt', 'grassFills', 'grassRadius', 'wellFedMinutes', 'breedCooldownMinutes', 'milkMinutes']
-const HUNT_FIELDS = ['aggroRadius', 'packRadius', 'pace', 'damage', 'reach', 'cooldown', 'flank', 'territory', 'recoil', 'roll']
+const HUNT_FIELDS = ['aggroRadius', 'packRadius', 'pace', 'windup', 'damage', 'reach', 'cooldown', 'flank', 'territory', 'recoil', 'roll']
 
 export const ANIMALS: readonly AnimalDef[] = parseAnimals(animalsData)
 const BY_KIND = new Map(ANIMALS.map((def) => [def.kind, def]))
@@ -233,6 +236,7 @@ function huntOf(hunt: Fields, fail: Fail): Hunt {
     aggroRadius: tilesField(hunt, 'aggroRadius', fail),
     packRadius: tilesField(hunt, 'packRadius', fail),
     pace: numberField(hunt, 'pace', fail),
+    windup: ticksField(hunt, 'windup', fail, 0),
     damage: numberField(hunt, 'damage', fail, 1),
     reach: tilesField(hunt, 'reach', fail),
     ...(roll ? { roll } : {}),
@@ -292,11 +296,14 @@ export type AnimalInfo = {
   angry?: boolean
   // A roller (a scarab) curling up to roll, or rolling: which way, for how many ticks from tick `at` (which also tells
   // one roll from the next).
-  act?: { k: 'curl' | 'roll'; angle: number; ticks: number; at: number }
+  // Or a hunter drawing back to bite (`windup`).
+  act?: { k: 'curl' | 'roll' | 'windup'; angle: number; ticks: number; at: number }
   // The tick of its last bite (a hunter), for the pages to show it biting.
   bit?: number
   // What is working on it, if anything (see `effect` in items.ts): a poisoned one is drawn so.
   fx?: EffectKind[]
+  // Whether the health it last lost was to poison (its number is drawn in poison's colour).
+  pz?: boolean
 }
 
 // Tying to a fence (an animal or a raft, on a rope: see the server's commands.ts): the rope goes from the fence's post

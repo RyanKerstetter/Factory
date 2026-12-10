@@ -1,13 +1,15 @@
 import * as THREE from 'three'
-import { CHUNK_SIZE, chunkCoords, chunkId, DUNGEON_TRAPS, dungeonTrapAt, floorDiv, type Terrain } from '../../../../packages/shared/src/index.ts'
+import { CHUNK_SIZE, chunkCoords, chunkId, dugGroundAt, DUNGEON_TRAPS, dungeonTrapAt, floorDiv, isFoggedAt, tileOfKey, type Terrain } from '../../../../packages/shared/src/index.ts'
 import {
   DUNGEON_WALLS,
   groundChunk,
+  paintDug,
   PIXELS_PER_TILE_3D,
   SEA_SHELF_COLOR,
   type GroundKind,
 } from './ground-colors.ts'
 import type { TileBounds } from '../camera.ts'
+import type { DugTiles } from './frame.ts'
 import { withTileLight } from './tile-light.ts'
 import { FOG_DEPTH_GLSL, FOG_RAMP, FOG_REACH, fogDepth, fogDepthAt, fogDepthTexture } from './fog-depth.ts'
 
@@ -184,9 +186,12 @@ export class Ground {
   private readonly chunks = new Map<number, THREE.Group>()
   private terrain: Terrain | undefined
   private fogged = false
+  // The tiles dug up with a spade as the chunks were last painted with them.
+  private dug: DugTiles = { version: -1, tiles: new Set() }
 
-  // `fogged`: the far islands are under their fog (the player has no truesight), and painted so.
-  update(terrain: Terrain | undefined, bounds: TileBounds, fogged = false): void {
+  // `fogged`: the far islands are under their fog (the player has no truesight), and painted so. `dug`: the tiles dug
+  // up with a spade, painted over the ground (see paintDug), the chunks repainted whenever they change.
+  update(terrain: Terrain | undefined, bounds: TileBounds, fogged = false, dug?: DugTiles): void {
     surfUniforms.time.value = (performance.now() / 1000) % 100_000
     if (terrain !== this.terrain || fogged !== this.fogged) {
       this.terrain = terrain
@@ -195,6 +200,13 @@ export class Ground {
       this.chunks.clear()
     }
     if (!terrain) return
+    if (dug && dug.version !== this.dug.version) {
+      this.dug = { version: dug.version, tiles: dug.tiles }
+      for (const [id, made] of this.chunks) {
+        const { cx, cy } = chunkCoords(id)
+        this.paintDugOn(made, terrain, cx, cy)
+      }
+    }
     const left = floorDiv(bounds.left, CHUNK_SIZE)
     const right = floorDiv(bounds.right, CHUNK_SIZE)
     const top = floorDiv(bounds.top, CHUNK_SIZE)
@@ -210,6 +222,7 @@ export class Ground {
     const started = performance.now()
     for (const { cx, cy } of missing) {
       const made = buildChunk(terrain, cx, cy, fogged)
+      this.paintDugOn(made, terrain, cx, cy)
       this.chunks.set(chunkId(cx, cy), made)
       this.view.add(made)
       if (!all && performance.now() - started >= BUILD_BUDGET_MS) break
@@ -221,6 +234,28 @@ export class Ground {
         this.chunks.delete(id)
       }
     }
+  }
+
+  // A chunk's picture with the tiles dug up in it (and round it, whose edges fade into it) painted over it: from its
+  // picture as it was made, so a tile put back is as it was. Only a chunk with any, or that had some, is painted again.
+  private paintDugOn(made: THREE.Group, terrain: Terrain, cx: number, cy: number): void {
+    const picture = made.userData.picture as ChunkPicture | undefined
+    if (!picture) return
+    const left = cx * CHUNK_SIZE
+    const top = cy * CHUNK_SIZE
+    const tiles: Array<{ x: number; y: number; sand: boolean }> = []
+    for (const key of this.dug.tiles) {
+      const { x, y } = tileOfKey(key)
+      if (x < left - 1 || x > left + CHUNK_SIZE || y < top - 1 || y > top + CHUNK_SIZE) continue
+      if (this.fogged && isFoggedAt(terrain, x, y)) continue
+      const ground = dugGroundAt(terrain, x, y)
+      if (ground) tiles.push({ x, y, sand: ground === 'sand' })
+    }
+    if (tiles.length === 0 && !picture.base) return
+    if (!picture.base) picture.base = picture.pixels.slice()
+    else picture.pixels.set(picture.base)
+    if (tiles.length > 0) paintDug(terrain.seed, picture.pixels, picture.size, PIXELS_PER_TILE_3D, left, top, tiles, (x, y) => dugGroundAt(terrain, x, y) !== undefined)
+    picture.texture.needsUpdate = true
   }
 
   private drop(made: THREE.Group): void {
@@ -237,6 +272,10 @@ export class Ground {
     })
   }
 }
+
+// A chunk's picture, kept to paint the tiles dug up over it (see Ground.paintDugOn): its pixels (as the texture shows
+// them), and, once anything has been painted over them, how they were made.
+type ChunkPicture = { pixels: Uint8ClampedArray; size: number; texture: THREE.DataTexture; base?: Uint8ClampedArray }
 
 function buildChunk(terrain: Terrain, cx: number, cy: number, fogged: boolean): THREE.Group {
   const ground = groundChunk(terrain, cx, cy, PIXELS_PER_TILE_3D, fogged)
@@ -291,6 +330,7 @@ function buildChunk(terrain: Terrain, cx: number, cy: number, fogged: boolean): 
   const mesh = new THREE.Mesh(sheet, material)
   mesh.receiveShadow = true
   const made = new THREE.Group()
+  made.userData.picture = { pixels: ground.pixels, size: ground.size, texture } satisfies ChunkPicture
   made.add(mesh)
   const walls = cryptWalls(left, top, tileAt)
   if (walls) made.add(walls)

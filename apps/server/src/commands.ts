@@ -105,6 +105,20 @@ import {
   POTION_SLOT,
   isFood,
   isPotion,
+  isLunchbox,
+  fitsLunchbox,
+  isHammered,
+  WEAPONS,
+  altarHasCore,
+  ALTAR_CORE,
+  takeFromSlot as takeOutOf,
+  BUGS,
+  bugOfItem,
+  CATCHABLE_BEES,
+  dugGroundAt,
+  type ItemDef,
+  type Lunchboxes,
+  type Slot,
   stackLimit,
   HOTBAR_SLOTS,
   CHEST_NAME_LENGTH,
@@ -209,6 +223,12 @@ export type CommandContext = {
     tiedTo(fence: number): boolean
     untie(fence: number): boolean
   }
+  // What is in every lunchbox in the world that holds something (the room's: see lunchbox.ts).
+  lunchboxes?: Lunchboxes
+  // The spade and the bugs (the room's: see bugs.ts): a tile dug up, or put back as it was if it is dug already (or why
+  // not: turned too lately); and a bug (or a bee: by its item) let go at a point (units), false if it cannot be there.
+  dig?: (x: number, y: number) => Refusal | undefined
+  release?: (item: ItemId, x: number, y: number) => boolean
 }
 
 export type CommandOutcome = { ok: true; moved?: number } | { ok: false; why: Refusal }
@@ -340,7 +360,7 @@ export function hit(context: CommandContext, target: Entity, tool: ToolKind | un
     case 'skeleton-camp':
     case 'goblin-camp':
     case 'tomb': {
-      if (damage === 0) return { refused: target.kind === 'tomb' ? 'needsPickaxe' : 'needsAxe' }
+      if (damage === 0) return { refused: 'needsHammer' }
       const kind = target.kind
       return wearDown(() => from(DROP_TABLES[kind].broken, 640))
     }
@@ -431,11 +451,12 @@ function hitHive(context: CommandContext, target: HiveEntity, damage: number, we
   return { drops: [] }
 }
 
-// A hit on something a player put down: without an axe it does nothing; with one it loses `damage`, and when it has
-// none left it comes down and gives back the item that put it there and whatever was in it.
+// A hit on something a player put down: without the building hammer it does nothing; with it it loses `damage`, and
+// when it has none left it comes down and gives back the item that put it there and whatever was in it. (Never more hits
+// left than its kind has now: one put down before its hits in data/buildings.json were lowered.)
 function breakStructure(context: CommandContext, target: Entity, damage: number): Hit {
-  if (damage === 0) return { refused: target.kind === 'stone-floor' || target.kind === 'stone-wall' || target.kind === 'brick-wall' ? 'needsPickaxe' : 'needsAxe' }
-  const hp = ('hp' in target ? target.hp : 1) - damage
+  if (damage === 0) return { refused: 'needsHammer' }
+  const hp = Math.min('hp' in target ? target.hp : 1, BUILDINGS[target.kind].maxHp) - damage
   if (hp > 0) {
     context.emit({ t: 'hp', id: target.id, hp })
     return { drops: [] }
@@ -479,7 +500,7 @@ export function drawRitual(
   const { world } = context
   const around = altarSurroundings(altar.x, altar.y, (x, y) => world.entityAt(x, y))
   const plan = planRitual(recipe, around)
-  if (!plan) return false
+  if (!plan || !altarHasCore(altar, recipe)) return false
   // What each barrel gives, all together (one barrel can give to more than one offering).
   const drawn = new Map<number, number>()
   for (const offering of plan) {
@@ -493,7 +514,10 @@ export function drawRitual(
     context.emit({ t: 'set', e: withMachine(barrel, { amount, liquid: amount === 0 ? LIQUID_NONE : barrel.liquid }) })
   }
   const offerings = flatOfferings(plan.map(({ id: _id, ...offering }) => offering))
-  context.emit({ t: 'set', e: entityToState({ ...altar, recipe: recipe.index + 1, progress: 0, glow: 0, offerings }) })
+  // What it takes from the altar itself (a lich core), out of its own slot.
+  const inv = cloneInventory(altar.inv)
+  if (recipe.onAltar) takeOutOf(inv, ALTAR_CORE, recipe.onAltar.count)
+  context.emit({ t: 'set', e: entityToState({ ...altar, inv, recipe: recipe.index + 1, progress: 0, glow: 0, offerings }) })
   return true
 }
 
@@ -580,6 +604,121 @@ function useCrucible(context: CommandContext, slot: number, action: 'put' | 'tak
     return { ok: false, why: 'inventoryFull' }
   }
   return { ok: true, moved: 1 }
+}
+
+// The lunchbox in a player's slot (its panel): up to `count` of what is in their slot `i` put in (`put`: into its slot
+// `to` if given, else onto its stacks of that and into its first empty slots), or up to `count` of its slot `i` taken
+// out (`take`), into their inventory. A lunchbox is the item it is for what it holds (see lunchbox.ts): filled for the
+// first time it gets a number of its own, and emptied it is the empty lunchbox again.
+function useLunchbox(context: CommandContext, slot: number, action: 'put' | 'take', i: number, count: number, to: number | undefined): CommandOutcome {
+  const { inventory } = context.player
+  const boxes = context.lunchboxes
+  const held = inventory.slots[slot]
+  if (!boxes || !held || held.count === 0 || !isLunchbox(held.item)) return { ok: false, why: 'noLunchbox' }
+  const contents = boxes.contents(held.item)
+  if (action === 'put') {
+    const from = inventory.slots[i]
+    if (!from || from.count === 0 || i === slot) return { ok: false, why: 'nothing' }
+    if (!fitsLunchbox(from.item)) return { ok: false, why: 'notLunchFood' }
+    const item = from.item
+    const wanted = Math.min(count, from.count)
+    let put = 0
+    if (to !== undefined) {
+      const target = contents.slots[to]
+      if (!target) return { ok: false, why: 'nothing' }
+      const most = stackLimit(item, contents.stack)
+      put = Math.min(wanted, target.count === 0 ? most : target.item === item ? most - target.count : 0)
+      if (put > 0) contents.slots[to] = { item, count: target.count + put }
+    } else {
+      put = addItems(contents, item, wanted)
+    }
+    if (put <= 0) return { ok: false, why: 'lunchboxFull' }
+    takeFromSlot(inventory, i, put)
+    held.item = boxes.store(held.item, contents)
+    return { ok: true, moved: put }
+  }
+  const from = contents.slots[i]
+  if (!from || from.count === 0) return { ok: false, why: 'nothing' }
+  const moved = addItems(inventory, from.item, Math.min(count, from.count))
+  if (moved === 0) return { ok: false, why: 'inventoryFull' }
+  takeFromSlot(contents, i, moved)
+  held.item = boxes.store(held.item, contents)
+  return { ok: true, moved }
+}
+
+// A swing of the building hammer at a tile in reach: at what stands there, if it was built (or is a camp), else at the
+// floor under it once nothing stands on it. A hit a swing (see `resourceDamage`): what is broken comes down as a hit
+// with anything else that breaks it would (see `breakStructure`), what it gives back round the tile.
+function hammerAt(context: CommandContext, x: number, y: number, slot: number): CommandOutcome {
+  const { player, world } = context
+  if (toolIn(player.inventory, slot) !== 'building-hammer') return { ok: false, why: 'noHammer' }
+  if (!isWithinReach(player.position, x, y)) return { ok: false, why: 'reach' }
+  if (!player.truesight && isFoggedAt(context.terrain, x, y)) return { ok: false, why: 'fogged' }
+  const on = world.entityAt(x, y)
+  const target = on ?? world.floorAt(x, y)
+  if (!target || !isHammered(target.kind)) return { ok: false, why: 'nothingBuilt' }
+  // (Its own key, so a bee box is not punched for honeycomb: see hitHive.)
+  const hammer = { ...WEAPONS.get('hand')!, key: 'building-hammer' }
+  const result = hit(context, target, 'building-hammer', hammer)
+  if ('refused' in result) return { ok: false, why: result.refused }
+  const moved = giveDrops(context, tileMiddle(x, y), target.id, result.drops)
+  return { ok: true, moved }
+}
+
+// Eats one of a food, if the player can now (else why not): food that hurts (a truesight flesh) not if it would knock
+// them out; a potion only when they are hurt, and once every POTION_COOLDOWN_TICKS. Food that works for a while can be
+// eaten while one of its kind still is: it takes that one's place, from the start (see addEffect). What it does is
+// done here; taking it from where it was is for the caller.
+function eatOne(context: CommandContext, food: ItemDef): Refusal | undefined {
+  const { player } = context
+  if (player.health === undefined || !isFood(food.id)) return 'notFood'
+  if (food.hurts) {
+    if (player.health - food.hurts <= 0) return 'wouldKill'
+  } else if (isPotion(food.id)) {
+    if (player.health >= playerMaxHealth(player.inventory, player.truesight)) return 'fullHealth'
+    // A couple of ticks' grace, as for attacks: the page times the cooldown by its own clock.
+    if (context.tick + 2 < (player.potionReadyAt ?? 0)) return 'eatTooSoon'
+    player.potionReadyAt = context.tick + POTION_COOLDOWN_TICKS
+  }
+  if (food.heals) player.health = Math.min(playerMaxHealth(player.inventory, player.truesight), player.health + food.heals)
+  if (food.effect) {
+    addEffect(player, food.id, food.effect, context.tick)
+    context.onEffects?.()
+  }
+  if (food.hurts) {
+    player.health -= food.hurts
+    context.onHurtSelf?.(food.hurts)
+  }
+  if (food.truesight) {
+    player.truesight = true
+    context.onTruesight?.()
+  }
+  return undefined
+}
+
+// Everything in the lunchbox held eaten, from its left slot to its right, each stack all of it: but what cannot be
+// eaten now (see `eatOne`), which stays in it. Refused, with the first reason, if nothing could be.
+function eatLunchbox(context: CommandContext, held: Slot): CommandOutcome {
+  const boxes = context.lunchboxes
+  if (!boxes) return { ok: false, why: 'notFood' }
+  const contents = boxes.contents(held.item)
+  let eaten = 0
+  let refused: Refusal | undefined
+  for (const slot of contents.slots) {
+    while (slot.count > 0) {
+      const why = eatOne(context, getItem(slot.item))
+      if (why) {
+        refused ??= why
+        break
+      }
+      eaten++
+      slot.count--
+      if (slot.count === 0) slot.item = NO_ITEM
+    }
+  }
+  if (eaten === 0) return { ok: false, why: refused ?? 'lunchboxEmpty' }
+  held.item = boxes.store(held.item, contents)
+  return { ok: true }
 }
 
 // A right click on an ingot mold put down, holding slot `slot` (see crucible.ts): the ingot taken out once it has
@@ -737,36 +876,15 @@ export function runCommand(context: CommandContext, command: Command): CommandOu
       // From the potion slot (F), or the hotbar slot held (the attack button).
       if (command.slot !== POTION_SLOT && command.slot >= HOTBAR_SLOTS) return { ok: false, why: 'notFood' }
       const held = player.inventory.slots[command.slot]
+      // A lunchbox held: everything in it.
+      if (held && held.count > 0 && command.slot !== POTION_SLOT && isLunchbox(held.item)) return eatLunchbox(context, held)
       const food = held && held.count > 0 ? getItem(held.item) : undefined
       if (!food || !isFood(food.id) || player.health === undefined) return { ok: false, why: 'notFood' }
-      const potion = isPotion(food.id)
       // Only a potion is drunk from the potion slot (an older save may have food there, from when it was the food slot).
-      if (command.slot === POTION_SLOT && !potion) return { ok: false, why: 'notPotion' }
-      // Food that hurts (a truesight flesh) is not eaten if it would knock the player out; a potion, only when they are
-      // hurt, and once every POTION_COOLDOWN_TICKS. Food that works for a while can be eaten while one of its kind still
-      // is: it takes that one's place, from the start (see addEffect).
-      if (food.hurts) {
-        if (player.health - food.hurts <= 0) return { ok: false, why: 'wouldKill' }
-      } else if (potion) {
-        if (player.health >= playerMaxHealth(player.inventory, player.truesight)) return { ok: false, why: 'fullHealth' }
-        // A couple of ticks' grace, as for attacks: the page times the cooldown by its own clock.
-        if (context.tick + 2 < (player.potionReadyAt ?? 0)) return { ok: false, why: 'eatTooSoon' }
-        player.potionReadyAt = context.tick + POTION_COOLDOWN_TICKS
-      }
+      if (command.slot === POTION_SLOT && !isPotion(food.id)) return { ok: false, why: 'notPotion' }
+      const why = eatOne(context, food)
+      if (why) return { ok: false, why }
       takeFromSlot(player.inventory, command.slot, 1)
-      if (food.heals) player.health = Math.min(playerMaxHealth(player.inventory, player.truesight), player.health + food.heals)
-      if (food.effect) {
-        addEffect(player, food.id, food.effect, context.tick)
-        context.onEffects?.()
-      }
-      if (food.hurts) {
-        player.health -= food.hurts
-        context.onHurtSelf?.(food.hurts)
-      }
-      if (food.truesight) {
-        player.truesight = true
-        context.onTruesight?.()
-      }
       return { ok: true }
     }
     case 'sleep': {
@@ -839,6 +957,32 @@ export function runCommand(context: CommandContext, command: Command): CommandOu
       return { ok: true }
     case 'crucible':
       return useCrucible(context, command.slot, command.action, command.i)
+    case 'lunchbox':
+      return useLunchbox(context, command.slot, command.action, command.i, command.count, command.to)
+    case 'dig': {
+      // Holding a spade, a tile within its reach: grass or sand with nothing on it (see bugs.ts).
+      const { x, y } = command
+      if (toolIn(player.inventory, command.slot) !== 'spade') return { ok: false, why: 'noSpade' }
+      const middle = tileMiddle(x, y)
+      if (Math.hypot(middle.x - player.position.x, middle.y - player.position.y) > BUGS.spadeReach) return { ok: false, why: 'reach' }
+      if (!player.truesight && isFoggedAt(context.terrain, x, y)) return { ok: false, why: 'fogged' }
+      if (!dugGroundAt(context.terrain, x, y) || world.entityAt(x, y) || world.floorAt(x, y)) return { ok: false, why: 'cannotDig' }
+      if (!context.dig) return { ok: false, why: 'nothing' }
+      const why = context.dig(x, y)
+      return why ? { ok: false, why } : { ok: true }
+    }
+    case 'hammer':
+      return hammerAt(context, command.x, command.y, command.slot)
+    case 'release': {
+      // A bug or a bee held, let go where the mouse is, within reach.
+      const held = player.inventory.slots[command.slot]
+      const item = held && held.count > 0 ? held.item : NO_ITEM
+      if (item === NO_ITEM || (!bugOfItem(item) && !CATCHABLE_BEES.includes(getItem(item).key))) return { ok: false, why: 'notBug' }
+      if (!isWithinReach(player.position, floorDiv(command.x, SUB), floorDiv(command.y, SUB))) return { ok: false, why: 'reach' }
+      if (!context.release?.(item, command.x, command.y)) return { ok: false, why: 'cannotRelease' }
+      takeFromSlot(player.inventory, command.slot, 1)
+      return { ok: true }
+    }
     case 'cast':
       return cast(context, command.id, command.slot)
     case 'wrench': {

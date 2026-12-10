@@ -9,7 +9,7 @@ import { playerOverlapsTile, type Box, type IsSlow, type IsSolid } from './movem
 import type { FactoryWorld } from './sim/factory-world.ts'
 import { CAMP_BIOME, groundBlocks, oreAt, waterAt } from './world-gen.ts'
 import { isInDungeons } from './dungeon.ts'
-import { biomeAt, canGrowAt, isSandAt, onPyramid, snowOnTile, type Terrain } from './terrain.ts'
+import { biomeAt, canGrowAt, isBeachAt, isDesertSandAt, onPyramid, snowOnTile, type Terrain } from './terrain.ts'
 import { cropOfSeed } from './crops.ts'
 
 // What a player asks to happen to the factory. A client sends it stamped with the tick it should run on; the server
@@ -86,7 +86,8 @@ export type Command =
   // Eat one of what is in slot `slot`: the potion slot (with F), or the hotbar slot held (the attack button, holding
   // food). What it does is in data/food.json: a potion (a mushroom) heals at once, at most once every
   // POTION_COOLDOWN_TICKS; other food heals over a while, gives armour or poisons (one of each kind on a player at once);
-  // a truesight flesh hurts and gives truesight.
+  // a truesight flesh hurts and gives truesight. Holding a lunchbox, everything in it is eaten, from its left slot to its
+  // right, but what cannot be eaten now (a second potion, before its cooldown is over), which stays in it.
   | { k: 'eat'; slot: number }
   // Flying (from the settings, the host only): over and through everything, at `percent` of walking speed.
   | { k: 'fly'; on: boolean; percent: number }
@@ -112,6 +113,17 @@ export type Command =
   // The crucible in slot `slot` of the player's inventory (its panel, see crucible.ts): put one of what is in their slot
   // `i` into it (`put`), or take out the thing at `i` in it, in item order, back into their inventory (`take`).
   | { k: 'crucible'; slot: number; action: 'put' | 'take'; i: number }
+  // The lunchbox in slot `slot` of the player's inventory (its panel, see lunchbox.ts): up to `count` of what is in
+  // their slot `i` put into it (`put`: into its slot `to`, if given, else onto its stacks of that and into its first
+  // empty slots), or up to `count` of what is in its slot `i` taken out, back into their inventory (`take`).
+  | { k: 'lunchbox'; slot: number; action: 'put' | 'take'; i: number; count: number; to?: number }
+  // Holding the spade in slot `slot`: the tile x, y dug up, or, dug already, put back as it was (see bugs.ts).
+  | { k: 'dig'; x: number; y: number; slot: number }
+  // Holding the building hammer in slot `slot`: a swing at what was built on the tile x, y, in reach (what stands
+  // there first, then the floor under it), or at a camp there.
+  | { k: 'hammer'; x: number; y: number; slot: number }
+  // Holding a bug (or a bee) in slot `slot`: one let go at the point x, y (units), within reach.
+  | { k: 'release'; slot: number; x: number; y: number }
   // A right click on an ingot mold put down, holding slot `slot` (see crucible.ts): a crucible of molten metal pours one
   // ingot's worth into it (from within CASTING.reach); or the ingot hardened in it comes out, into the player's
   // inventory, and the mold is gone.
@@ -176,6 +188,14 @@ export const REFUSALS = {
   molten: 'The crucible is molten.',
   notMeltable: 'That does not melt.',
   crucibleFull: 'The crucible is full.',
+  noLunchbox: 'That is not a lunchbox.',
+  notLunchFood: 'Only food goes in a lunchbox.',
+  lunchboxFull: 'The lunchbox is full.',
+  lunchboxEmpty: 'The lunchbox is empty.',
+  noSpade: 'Hold a spade to dig.',
+  cannotDig: 'A spade only digs grass and the desert\'s sand, with nothing on it.',
+  notBug: 'That is not a bug.',
+  cannotRelease: 'It cannot be let go there.',
   notMolten: 'Nothing molten to pour.',
   hardening: 'Still hardening.',
   pourReach: 'Too far away to pour.',
@@ -187,9 +207,13 @@ export const REFUSALS = {
   fullHealth: 'You are not hurt.',
   wouldKill: 'Eating that now would kill you: you need more health.',
   fogged: 'That is lost in the fog: eat a truesight flesh to see your way there.',
-  onlySand: 'A cactus only grows on sand.',
-  palmOnlySand: 'A palm only grows on sand.',
+  onlySand: 'A cactus only grows on the desert\'s sand.',
+  palmOnlySand: 'A palm only grows on the desert\'s sand.',
   needsBronzeAxe: 'Only a bronze axe fells a palm tree.',
+  needsHammer: 'Only a building hammer takes down what was built.',
+  noHammer: 'Hold a building hammer.',
+  nothingBuilt: 'There is nothing built there.',
+  digTooSoon: 'That ground was only just turned.',
   campBiome: 'A camp only goes in its own land: a skeleton camp in the mountains, a goblin camp on the meadow, a mummy camp in the desert.',
   notBed: 'That is not a bed.',
   invalid: 'The server could not read that.',
@@ -232,10 +256,11 @@ function checkTile(world: FactoryWorld, terrain: Terrain | undefined, player: { 
   if (terrain !== undefined && waterAt(terrain, x, y)) return 'water'
   if (terrain !== undefined && onPyramid(terrain, x, y)) return 'occupied'
   // A plant only on ground it grows in: not sand, not the mountains' rock and snow (a mushroom needs no garden plot,
-  // only soil); a cactus or a palm (planted young) only on sand.
+  // only soil); a cactus or a palm (planted young) only on the desert's sand (not a beach's); farmland not on a beach.
   if (terrain !== undefined && (kind === 'grass' || kind === 'sprout' || kind === 'sapling' || kind === 'seedling' || kind === 'mushroom') && !canGrowAt(terrain, x, y)) return 'barren'
-  if (terrain !== undefined && (kind === 'cactus' || kind === 'young-cactus') && !isSandAt(terrain, x, y)) return 'onlySand'
-  if (terrain !== undefined && (kind === 'palm-tree' || kind === 'young-palm') && !isSandAt(terrain, x, y)) return 'palmOnlySand'
+  if (terrain !== undefined && (kind === 'cactus' || kind === 'young-cactus') && !isDesertSandAt(terrain, x, y)) return 'onlySand'
+  if (terrain !== undefined && (kind === 'palm-tree' || kind === 'young-palm') && !isDesertSandAt(terrain, x, y)) return 'palmOnlySand'
+  if (terrain !== undefined && kind === 'plot' && isBeachAt(terrain, x, y)) return 'barren'
   // A camp only in its own biome: a skeleton camp in the mountains, a goblin camp on the meadow, a mummy camp in the desert.
   if (terrain !== undefined && isCampKind(kind) && biomeAt(terrain, x, y)?.key !== CAMP_BIOME[kind]) return 'campBiome'
   if (BUILDINGS[kind].solid && playerOverlapsTile(player, x, y)) return 'standing'

@@ -22,7 +22,7 @@ import {
 } from '../../../../packages/shared/src/index.ts'
 import { cameraPitch, PX_PER_TILE, VIEW_HEIGHT, type TileBounds } from '../camera.ts'
 import type { GameView, ViewStats } from './game-view.ts'
-import { STRIKE_DOWN, type AnimalView, type BuildingView, type GhostView, type MonsterView, type OverlayView, type PetView, type PlayerView, type Swish, type TrapView, type WorldFrame } from './frame.ts'
+import { STRIKE_DOWN, type AnimalView, type BugView, type BuildingView, type GhostView, type MonsterView, type OverlayView, type PetView, type PlayerView, type Swish, type TrapView, type WorldFrame } from './frame.ts'
 import { bake, bakeMoving, flickerFlames, unbake } from './bake.ts'
 import { Fog } from './fog.ts'
 import { Lighting } from './lighting.ts'
@@ -141,6 +141,11 @@ const ROLL_LIFT = 0.12
 // The golem (see poseGolem): how far its arms hang forward from straight down standing (radians), and how high it
 // leaps (tiles, at the top of its arc).
 const GOLEM_ARM_REST = 0.2
+// How high it lifts its leg to stomp (radians, forward from hanging straight down).
+const GOLEM_STOMP_LIFT = 1.6
+// How far it puts its arm out to its side to sweep (radians, up from hanging), and turns its body back with it.
+const GOLEM_SWEEP_OUT = 1.25
+const GOLEM_SWEEP_TURN = 0.8
 const GOLEM_LEAP_HEIGHT = 1.8
 // How far a mummy's arms turn up from straight out (radians): raised for a slam, and brought down past level.
 const MUMMY_ARMS_UP = 2.2
@@ -346,8 +351,9 @@ class World {
   private readonly effects = new THREE.Group()
   private readonly labels = new THREE.Group()
   private readonly monsters = new THREE.Group()
-  // The pets (see updatePets).
+  // The pets (see updatePets), and the bugs (see updateBugs).
   private readonly pets = new THREE.Group()
+  private readonly bugs = new THREE.Group()
   private readonly paint = new GroundPaint()
   private readonly rituals = new RitualEffects()
   private readonly puffs = new Puffs()
@@ -358,6 +364,7 @@ class World {
   private readonly keptAnimals = new KeptById<KeptCreature>(this.animals)
   private readonly keptMonsters = new KeptById<KeptCreature>(this.monsters)
   private readonly keptPets = new KeptById<KeptCreature>(this.pets)
+  private readonly keptBugs = new KeptById<{ object: THREE.Object3D }>(this.bugs)
   private readonly keptPlayers = new KeptById<KeptPlayer>(this.players, (kept) => {
     this.labels.remove(kept.name.sprite)
     kept.name.dispose()
@@ -459,7 +466,7 @@ class World {
     this.spikes = new THREE.InstancedMesh(new THREE.ConeGeometry(0.5, 1, 4).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: 0xb8c4cc, roughness: 0.4, metalness: 0.6, flatShading: true }), MAX_SPIKES)
     this.spikes.frustumCulled = false
     this.spikes.count = 0
-    scene.add(this.ground.view, this.paint.mesh, this.buildings, this.animals, this.monsters, this.pets, this.spikes, this.players, this.drops, this.dropShadows, this.shots, this.ghosts, this.rafts)
+    scene.add(this.ground.view, this.paint.mesh, this.buildings, this.animals, this.monsters, this.pets, this.bugs, this.spikes, this.players, this.drops, this.dropShadows, this.shots, this.ghosts, this.rafts)
     scene.add(this.effects, this.labels, this.hoverRing, this.ropes, this.landmarks, this.rituals.group, this.waystoneEffects.group, this.puffs.points, this.fog.view)
   }
 
@@ -471,7 +478,7 @@ class World {
     // The ropes (lines, which the lights do not light) as dark as the light where the player is.
     const here = frame.players.find((player) => player.local)
     ;(this.ropes.material as THREE.LineBasicMaterial).color.setHex(ROPE).multiply(here ? light(here.x, here.y) : WHITE)
-    this.ground.update(frame.terrain, bounds, !frame.fogLifted)
+    this.ground.update(frame.terrain, bounds, !frame.fogLifted, frame.dug)
     const you = frame.players.find((player) => player.local)
     this.fog.update(frame.terrain, bounds, !frame.fogLifted, you, camera)
     this.updateLandmarks(frame.terrain, frame.fogLifted)
@@ -481,6 +488,7 @@ class World {
     this.updateAnimals(frame.animals, frame.now, pxPerTile)
     this.updateMonsters(frame.monsters, frame.now, pxPerTile)
     this.updatePets(frame.pets, frame.now)
+    this.updateBugs(frame.bugs)
     this.angryMarks.finish()
     this.updateTraps(frame.traps, frame.now)
     this.updatePlayers(frame.players, pxPerTile)
@@ -685,6 +693,17 @@ class World {
     this.keptPets.sweep()
   }
 
+  // The bugs: each on the ground where it is, its size, facing the way it last went.
+  private updateBugs(bugs: readonly BugView[]): void {
+    for (const bug of bugs) {
+      const kept = this.keptBugs.keep(bug.id, bug.kind, () => ({ object: creatureModel(`bug|${bug.kind}`, () => models.bug(bug.kind)) }))
+      kept.object.position.set(bug.x, 0, bug.y)
+      kept.object.rotation.y = -bug.facing
+      kept.object.scale.setScalar(bug.size)
+    }
+    this.keptBugs.sweep()
+  }
+
   // A red mark bobbing over a hostile creature after a player, `height` up, and a red ring under it.
   private markAngry(creature: { id: number; x: number; y: number; size: number }, height: number, now: number, pxPerTile: number): void {
     const { label, ring } = this.angryMarks.next()
@@ -802,6 +821,12 @@ class World {
     if (model) {
       model.name = 'held'
       ;(isBow(key) ? left : right)?.add(model)
+      // Fist wraps are worn on both hands.
+      if (isWorn(key)) {
+        const other = models.heldModel(key)!
+        other.name = 'held'
+        left?.add(other)
+      }
       return
     }
     const picture = new THREE.Sprite(itemMaterial(item))
@@ -1043,7 +1068,7 @@ class World {
     // Damage numbers rise off what was hurt and fade.
     for (const number of frame.attacks.numbers) {
       const label = this.numberLabels.next()
-      label.set(number.text)
+      label.set(number.text, number.color)
       label.fit(pxPerTile)
       label.sprite.material.opacity = 1 - number.age
       label.sprite.position.set(number.x, 1, number.y).addScaledVector(up, number.age * 0.8)
@@ -1462,6 +1487,8 @@ function poseMummyArms(object: THREE.Object3D, act: MonsterView['act']): void {
   const p = Math.min(1, Math.max(0, act?.progress ?? 0))
   let lift = 0
   if (act?.k === 'slam') lift = MUMMY_ARMS_UP * (1 - (1 - p) ** 3)
+  // Drawing back for a plain blow: its arms raised a little, ready to swipe.
+  if (act?.k === 'jab') lift = MUMMY_SWIPE_UP * (1 - (1 - p) ** 2)
   if (act?.k === 'smash') lift = p < 0.3 ? MUMMY_ARMS_UP + (MUMMY_ARMS_DOWN - MUMMY_ARMS_UP) * (p / 0.3) : MUMMY_ARMS_DOWN * (1 - (p - 0.3) / 0.7)
   if (act?.k === 'swipe') lift = p < 0.2 ? MUMMY_SWIPE_UP * (p / 0.2) : p < 0.45 ? MUMMY_SWIPE_UP + (MUMMY_ARMS_DOWN - MUMMY_SWIPE_UP) * ((p - 0.2) / 0.25) : MUMMY_ARMS_DOWN * (1 - (p - 0.45) / 0.55)
   for (const name of ['arm-l', 'arm-r']) {
@@ -1475,6 +1502,8 @@ function poseMummyArms(object: THREE.Object3D, act: MonsterView['act']): void {
 // - stomp: its right foot raised, quickly, leaning back; stamp: brought down hard, the body jolting;
 // - pound: its right fist raised up and back over its shoulder, shaking at the top; pounded: slammed down in front,
 //   leaning into it;
+// - sweep: its right arm drawn out to its side and back, the body turned away with it, shaking; swept: swung round low
+//   across its front and out the other side, the body turning with it;
 // - launch: a boulder in its right fist, drawn back, the body turned with it, trembling; launched: the arm thrust
 //   straight out as it throws, then drawn back again with another boulder for the next;
 // - leap: crouched low, both arms swung back; airborne: up in the air (GOLEM_LEAP_HEIGHT at the top), arms raised;
@@ -1505,13 +1534,14 @@ function poseGolem(object: THREE.Object3D, act: MonsterView['act'], now: number)
   const lean = (amount: number): number => amount * Math.sin(Math.PI * Math.min(1, p * 1.3))
   switch (act.k) {
     case 'stomp': {
+      // The foot raised high in front, leaning back to do it, so it is plain a stomp is coming.
       const t = ease(Math.min(1, p / 0.8))
-      leg.rotation.z = 0.9 * t
-      body.rotation.z = 0.12 * t
+      leg.rotation.z = GOLEM_STOMP_LIFT * t
+      body.rotation.z = 0.22 * t
       return 0
     }
     case 'stamp':
-      leg.rotation.z = 0.9 * Math.max(0, 1 - p * 4)
+      leg.rotation.z = GOLEM_STOMP_LIFT * Math.max(0, 1 - p * 4)
       body.position.y = -0.04 * Math.sin(Math.PI * Math.min(1, p * 2))
       return 0
     case 'pound': {
@@ -1525,6 +1555,25 @@ function poseGolem(object: THREE.Object3D, act: MonsterView['act'], now: number)
       right.rotation.z = slam(2.9, 0.9)
       body.rotation.z = lean(-0.5)
       return 0
+    case 'sweep': {
+      // The arm out to the side (about x: its fist away from the body) and the body turned so it goes back.
+      const t = ease(Math.min(1, p / 0.75))
+      right.rotation.x = -GOLEM_SWEEP_OUT * t
+      right.rotation.z = GOLEM_ARM_REST + 0.3 * t
+      body.rotation.y = -GOLEM_SWEEP_TURN * t + shake(0.75) * 0.6
+      body.position.y = -0.03 * t
+      return 0
+    }
+    case 'swept': {
+      // Round from behind across the front (over the first half), then back to standing.
+      const across = ease(Math.min(1, p / 0.5))
+      const back = ease(Math.max(0, (p - 0.5) / 0.5))
+      right.rotation.x = -GOLEM_SWEEP_OUT * (1 - back)
+      right.rotation.z = GOLEM_ARM_REST + 0.3 + (1.1 - 0.3) * across * (1 - back)
+      body.rotation.y = (-GOLEM_SWEEP_TURN + (GOLEM_SWEEP_TURN + 0.9) * across) * (1 - back)
+      body.position.y = -0.03 * (1 - back)
+      return 0
+    }
     case 'launch': {
       const t = ease(p)
       right.rotation.z = GOLEM_ARM_REST + (-0.9 - GOLEM_ARM_REST) * t
@@ -1810,9 +1859,17 @@ function gaitCrawler(kept: KeptCreature, crawler: CreatureLook, scale: number, n
   }
 }
 
-// A hunter biting (a wolf, a scarab): it lunges forward and back, dipping its head down into the bite as it goes.
+// A hunter biting (a wolf, a scarab): it lunges forward and back, dipping its head down into the bite as it goes; and
+// before that, drawing back for it (its windup), its head raised.
 function poseBite(kept: KeptCreature, animal: AnimalView, scale: number): void {
   const object = kept.object
+  if (animal.act?.k === 'windup' && animal.dying === undefined) {
+    const back = Math.min(1, animal.act.progress * 1.5)
+    object.position.x -= Math.cos(kept.angle) * BITE_LUNGE * 0.5 * scale * back
+    object.position.z -= Math.sin(kept.angle) * BITE_LUNGE * 0.5 * scale * back
+    object.rotation.z = BITE_DIP * 0.6 * back
+    return
+  }
   if (animal.bite === undefined || animal.dying !== undefined) {
     object.rotation.z = 0
     return
@@ -1943,9 +2000,10 @@ function poseArms(object: THREE.Object3D, player: PlayerView, stride: number): v
   leftHand.rotation.set(0, 0, 0)
   if (held) held.visible = true
   const heldKey = player.held ? getItem(player.held as ItemId).key : ''
-  const carrying = heldKey !== ''
-  // A weapon or tool held in the right fist (not a bow, held in the left; not an item's picture).
-  const wielded = held instanceof THREE.Group && !isBow(heldKey)
+  // (Fist wraps are worn, not held: the arms hang as with bare fists.)
+  const carrying = heldKey !== '' && !isWorn(heldKey)
+  // A weapon or tool held in the right fist (not a bow, held in the left; not an item's picture, nor fist wraps).
+  const wielded = held instanceof THREE.Group && !isBow(heldKey) && !isWorn(heldKey)
   const sling = heldKey === 'sling'
   left.rotation.z = stride
   right.rotation.z = carrying ? CARRY_ARM - stride * 0.25 : -stride
@@ -1972,10 +2030,15 @@ function poseArms(object: THREE.Object3D, player: PlayerView, stride: number): v
         break
       }
       case 'thrust': {
-        // Straight out and back, the weapon along the arm.
+        // Straight out and back, the weapon along the arm; a punch with the left fist, every other one.
         const out = Math.sin(Math.min(1, pose.progress / 0.8) * Math.PI)
-        right.rotation.z = Math.PI / 2
-        rightArm.position.x = 0.3 * out
+        if (pose.left) {
+          left.rotation.z = Math.PI / 2
+          leftArm.position.x = 0.3 * out
+        } else {
+          right.rotation.z = Math.PI / 2
+          rightArm.position.x = 0.3 * out
+        }
         grip = 0
         break
       }
@@ -2141,6 +2204,11 @@ function stride(object: THREE.Object3D, walk: number, amount: number): number {
   if (body) body.rotation.set(swing * 0.03 * amount, -swing * STRIDE_TWIST * amount, -STRIDE_LEAN * amount)
   const spread = LEG_SWING * swing * amount
   return -models.HIP_HEIGHT * (1 - Math.cos(spread)) * 0.8 + Math.abs(forward) * 0.025 * amount
+}
+
+// Whether what is held is worn on both hands rather than held (fist wraps).
+function isWorn(key: string): boolean {
+  return key === 'fist-wraps'
 }
 
 // The smallest turn from one angle to another, between -π and π.

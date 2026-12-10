@@ -203,8 +203,14 @@ export class Selection {
 }
 
 // What the player can have open over the world, one at a time: their inventory; the panel of a building (a chest, a
-// station, a pipe); a waystone's (see waystones.ts); or a crucible's, the crucible in a slot of theirs (see crucible.ts).
-export type Opened = { k: 'inventory' } | { k: 'building'; id: number } | { k: 'waystone'; id: number } | { k: 'crucible'; slot: number }
+// station, a pipe); a waystone's (see waystones.ts); or a crucible's or a lunchbox's, the one in a slot of theirs (see
+// crucible.ts, lunchbox.ts).
+export type Opened =
+  | { k: 'inventory' }
+  | { k: 'building'; id: number }
+  | { k: 'waystone'; id: number }
+  | { k: 'crucible'; slot: number }
+  | { k: 'lunchbox'; slot: number }
 
 export class OpenPanel {
   private opened: Opened | undefined
@@ -227,6 +233,10 @@ export class OpenPanel {
 
   get crucible(): number | undefined {
     return this.opened?.k === 'crucible' ? this.opened.slot : undefined
+  }
+
+  get lunchbox(): number | undefined {
+    return this.opened?.k === 'lunchbox' ? this.opened.slot : undefined
   }
 
   // Opens one (closing whatever else was open).

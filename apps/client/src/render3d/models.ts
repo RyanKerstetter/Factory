@@ -3399,6 +3399,37 @@ export function heldModel(key: string): THREE.Group | undefined {
         metalPart(box(), BRONZE.light, [0.12, -0.44, 0], [0.012, 0.07, 0.07]),
         metalPart(box(), BRONZE.dark, [-0.08, -0.44, 0], [0.012, 0.05, 0.08]),
       )
+    case 'bug-net':
+      // A long wooden handle, and at its end a hoop of bronze with a pale, see-through net hanging from it.
+      return group(
+        part(cylinder(6), PALETTE.wood, [0, -0.35, 0], [0.04, 0.8, 0.04]),
+        metalPart(geometry('netHoop', () => new THREE.TorusGeometry(0.16, 0.014, 4, 14)), BRONZE.main, [0, -0.9, 0], [1, 1, 1], [0, Math.PI / 2, 0]),
+        withMaterial(part(cone(8), 0xf0ede4, [0.06, -0.9, 0], [0.3, 0.2, 0.3], [0, 0, Math.PI / 2]), NET),
+      )
+    case 'fist-wraps':
+      // A thin layer of pale linen wound over the whole fist, knuckles too (just over it: the fist is 0.075 across and
+      // 0.07 long), a darker strip across it, and a narrow band round the wrist. One for each hand (see three-view's
+      // `hold`).
+      return group(
+        part(box(), 0xd8cba8, [0, -0.002, 0], [0.081, 0.078, 0.081]),
+        part(box(), 0xc4b38b, [0, 0.008, 0], [0.0815, 0.01, 0.0815]),
+        part(box(), 0xd8cba8, [0, 0.043, 0], [0.071, 0.026, 0.071]),
+      )
+    case 'building-hammer':
+      // A wooden handle, and a block of stone across its end bound on with rope.
+      return group(
+        part(cylinder(6), PALETTE.wood, [0, -0.22, 0], [0.05, 0.55, 0.05]),
+        part(box(), PALETTE.stoneDark, [0, -0.5, 0], [0.24, 0.13, 0.13]),
+        part(box(), PALETTE.rope, [0, -0.5, 0], [0.07, 0.15, 0.15]),
+      )
+    case 'bronze-spade':
+      // A wooden shaft with a crosspiece at the top, and a flat bronze blade at its foot.
+      return group(
+        part(cylinder(6), PALETTE.wood, [0, -0.3, 0], [0.045, 0.75, 0.045]),
+        part(box(), PALETTE.wood, [0, 0.08, 0], [0.14, 0.035, 0.035]),
+        metalPart(box(), BRONZE.main, [0, -0.78, 0], [0.18, 0.24, 0.02]),
+        metalPart(box(), BRONZE.dark, [0, -0.66, 0], [0.08, 0.05, 0.03]),
+      )
     case 'wrench':
       // A bronze wrench: a flat shaft with a ring at its end, and the open jaw at its working end.
       return group(
@@ -5108,8 +5139,11 @@ export function mummy(): THREE.Group {
   return made
 }
 
-// The golem: a hulking giant of sandstone blocks, hunched, its small head sunk between boulder shoulders, two amber eyes
-// and amber cracks glowing in its chest, its long arms hanging to great stone fists near the ground. Forward is +x.
+// The golem: a hulking giant of sandstone blocks, hunched under a hump of rubble, its small head sunk between boulder
+// shoulders capped with slabs, two amber eyes glowing under a heavy brow; in its chest, set in a dark socket, the glowing
+// amber core it drops, cracks of its light running out from it; carved bands across its hips and wrists; its long arms
+// (thick at the elbow, thicker at the forearm, cracked with light) hanging to great knuckled fists near the ground; and
+// short thick legs on broad feet. Forward is +x.
 // What moves is named, for its poses (see three-view's `poseGolem`): all of it but its legs (`body`, to lean, crouch
 // and jolt); each arm from its shoulder (`arm-l`, `arm-r`: turned about z, swung forward and up overhead); its right
 // fist (`fist`, gone while it flies); and its right leg from the hip (`leg-r`, raised to stomp). Made GOLEM_SIZE
@@ -5126,42 +5160,81 @@ function boulder(): THREE.Group {
   )
 }
 
-function golemFist(): THREE.Group {
-  return group(
-    part(lump(), GOLEM.stone, [0, 0, 0], [0.22, 0.2, 0.2]),
-    part(box(), GOLEM.stoneDark, [0.08, 0.03, 0], [0.08, 0.1, 0.19]),
-    part(box(), GOLEM.stoneDeep, [0.1, 0.05, 0], [0.04, 0.02, 0.2]),
+// A fist: a great lump of stone, four knuckles across its front, a thumb on its inner side (`side`: which hand, +z
+// the right), and a carved band round the wrist.
+function golemFist(side: number): THREE.Group {
+  const made = group(
+    part(lump(), GOLEM.stone, [0, 0, 0], [0.25, 0.22, 0.24], [0.2, 0.4, 0.1]),
+    part(box(), GOLEM.stoneDark, [0.07, 0.02, 0], [0.1, 0.13, 0.21]),
+    part(box(), GOLEM.stoneDeep, [-0.01, 0.1, 0], [0.2, 0.04, 0.2]),
+    part(box(), GOLEM.stone, [0.03, -0.01, -side * 0.11], [0.08, 0.08, 0.06], [0, 0.3 * side, -0.4]),
   )
+  for (const dz of [-0.075, -0.025, 0.025, 0.075]) made.add(part(box(), dz === -0.025 || dz === 0.025 ? GOLEM.stone : GOLEM.stoneDark, [0.12, 0.03, dz], [0.05, 0.06, 0.045]))
+  return made
 }
 export function golem(): THREE.Group {
   const body = group(
-    // The hips, and the great block of its chest leaning forward, cracks of amber light in it.
-    part(box(), GOLEM.stoneDark, [0, 0.38, 0], [0.32, 0.12, 0.46]),
-    part(box(), GOLEM.stone, [0.02, 0.62, 0], [0.4, 0.38, 0.58], [0, 0, -0.12]),
-    part(box(), GOLEM.stoneDark, [0.1, 0.56, 0], [0.24, 0.16, 0.46], [0, 0, -0.12]),
-    part(box(), GOLEM.glow, [0.215, 0.62, 0.05], [0.01, 0.16, 0.025], [0.5, 0, -0.12]),
-    part(box(), GOLEM.glow, [0.205, 0.55, -0.08], [0.01, 0.1, 0.02], [-0.6, 0, -0.12]),
-    // Boulder shoulders, and the small head sunk low between them.
-    part(lump(), GOLEM.stone, [0, 0.8, -0.32], [0.24, 0.22, 0.24]),
-    part(lump(), GOLEM.stone, [0, 0.8, 0.32], [0.24, 0.22, 0.24]),
-    part(box(), GOLEM.stone, [0.12, 0.86, 0], [0.2, 0.17, 0.2]),
-    part(box(), GOLEM.stoneDeep, [0.2, 0.9, 0], [0.04, 0.03, 0.2]),
+    // The hips, a carved band across them, and the belly over them.
+    part(box(), GOLEM.stoneDark, [0, 0.38, 0], [0.34, 0.13, 0.5]),
+    part(box(), GOLEM.stoneDeep, [0.172, 0.38, 0], [0.01, 0.03, 0.4]),
+    part(box(), GOLEM.stoneDeep, [0.172, 0.4, -0.12], [0.01, 0.06, 0.02]),
+    part(box(), GOLEM.stoneDeep, [0.172, 0.4, 0.12], [0.01, 0.06, 0.02]),
+    part(box(), GOLEM.stone, [0.03, 0.49, 0], [0.32, 0.14, 0.46], [0, 0.04, -0.06]),
+    // A hump of rubble on its back, so it stoops.
+    part(lump(), GOLEM.stoneDark, [-0.16, 0.76, -0.09], [0.2, 0.18, 0.22], [0.4, 0.2, 0.3]),
+    part(lump(), GOLEM.stone, [-0.17, 0.79, 0.1], [0.18, 0.16, 0.2], [1.1, 0.6, 0.2]),
+    part(lump(), GOLEM.stoneDeep, [-0.2, 0.66, 0], [0.16, 0.14, 0.18], [0.7, 1.3, 0.5]),
+    // Boulder shoulders, each capped with a slab, and the small head sunk low between them.
+    part(lump(), GOLEM.stone, [0, 0.8, -0.33], [0.27, 0.24, 0.26], [0.3, 0.2, 0]),
+    part(lump(), GOLEM.stone, [0, 0.8, 0.33], [0.27, 0.24, 0.26], [-0.3, 0.9, 0]),
+    part(lump(), GOLEM.stoneDark, [-0.01, 0.89, -0.35], [0.22, 0.09, 0.2], [0.25, 0.4, 0]),
+    part(lump(), GOLEM.stoneDark, [-0.01, 0.89, 0.35], [0.22, 0.09, 0.2], [-0.25, 1.1, 0]),
+    part(box(), GOLEM.stone, [0.13, 0.86, 0], [0.18, 0.16, 0.19]),
+    // A heavy brow, the eyes glowing in its shadow, and a jaw jutting under them.
+    part(box(), GOLEM.stoneDark, [0.215, 0.915, 0], [0.05, 0.04, 0.21], [0, 0, -0.2]),
+    part(box(), GOLEM.stoneDark, [0.2, 0.805, 0], [0.07, 0.05, 0.15]),
+    part(box(), GOLEM.stoneDeep, [0.236, 0.82, 0], [0.01, 0.012, 0.1]),
   )
   for (const z of [-0.05, 0.05]) {
     const eye = new THREE.Mesh(box(), glowing(GOLEM.glow))
-    eye.position.set(0.222, 0.86, z)
-    eye.scale.set(0.01, 0.035, 0.05)
+    eye.position.set(0.223, 0.875, z)
+    eye.scale.set(0.01, 0.03, 0.05)
     body.add(eye)
   }
-  // The arms, hanging from the shoulders, each a thick upper arm, a thicker forearm and a fist near the ground.
+  // The great block of its chest leaning forward (all of it about its middle, so what is on its front stays on it): a
+  // weathered slab on each side, and on its front the core in a dark socket, shining, cracks of its light running out
+  // from it.
+  const core = new THREE.Mesh(blob(), glowing(GOLEM.glow))
+  core.position.set(0.225, -0.02, 0)
+  core.scale.set(0.05, 0.08, 0.08)
+  const chest = group(
+    part(box(), GOLEM.stone, [0, 0, 0], [0.42, 0.32, 0.62]),
+    part(box(), GOLEM.stoneDark, [-0.03, 0.01, -0.3], [0.3, 0.2, 0.04]),
+    part(box(), GOLEM.stoneDark, [-0.03, 0.01, 0.3], [0.3, 0.2, 0.04]),
+    part(box(), GOLEM.stoneDark, [0.205, 0.13, 0], [0.02, 0.04, 0.5]),
+    part(cylinder(8), GOLEM.stoneDeep, [0.212, -0.02, 0], [0.14, 0.02, 0.14], [0, 0, Math.PI / 2]),
+    part(box(), GOLEM.glow, [0.212, 0.06, 0.06], [0.006, 0.11, 0.018], [0.55, 0, 0]),
+    part(box(), GOLEM.glow, [0.212, -0.1, -0.07], [0.006, 0.1, 0.018], [0.6, 0, 0]),
+    part(box(), GOLEM.glow, [0.212, -0.05, 0.12], [0.006, 0.08, 0.016], [-0.9, 0, 0]),
+    part(box(), GOLEM.glow, [0.212, 0.05, -0.11], [0.006, 0.07, 0.016], [-1.1, 0, 0]),
+    core,
+  )
+  chest.position.set(0.03, 0.65, 0)
+  chest.rotation.z = -0.14
+  body.add(chest)
+  // The arms, hanging from the shoulders, each a thick upper arm, a knob of an elbow, a thicker forearm cracked with
+  // light, and a fist near the ground.
   const arm = (side: number, name: string): THREE.Group => {
-    const z = side * 0.36
+    const z = side * 0.37
     const made = pivot(
       [0, 0.8, z],
-      part(box(), GOLEM.stone, [0.02, 0.64, z], [0.14, 0.26, 0.14], [0, 0, 0.1]),
-      part(box(), GOLEM.stoneDark, [0.05, 0.42, z], [0.17, 0.24, 0.17], [0, 0, 0.15]),
+      part(box(), GOLEM.stone, [0.02, 0.65, z], [0.15, 0.24, 0.15], [0, 0, 0.1]),
+      part(lump(), GOLEM.stoneDark, [0.04, 0.52, z], [0.16, 0.12, 0.16], [0.5, 0.3, 0]),
+      part(box(), GOLEM.stone, [0.06, 0.4, z], [0.19, 0.2, 0.19], [0, 0.15 * side, 0.15]),
+      part(box(), GOLEM.stoneDark, [0.07, 0.43, z + side * 0.07], [0.15, 0.06, 0.06], [0, 0, 0.15]),
+      part(box(), GOLEM.glow, [0.06, 0.38, z + side * 0.097], [0.03, 0.1, 0.006], [0, 0, 0.7]),
     )
-    const fist = golemFist()
+    const fist = golemFist(side)
     fist.position.set(0.08, 0.24 - 0.8, 0)
     if (side > 0) {
       fist.name = 'fist'
@@ -5179,11 +5252,56 @@ export function golem(): THREE.Group {
   }
   body.add(arm(-1, 'arm-l'), arm(1, 'arm-r'))
   body.name = 'body'
-  // The legs: thick blocks, the right one from its hip, to be raised.
-  const leg = (z: number): THREE.Object3D[] => [part(box(), GOLEM.stoneDark, [0, 0.17, z], [0.2, 0.34, 0.18]), part(box(), GOLEM.stone, [0.04, 0.03, z], [0.26, 0.06, 0.22])]
+  // The legs: a thick thigh, a knee jutting forward, a shin, and a broad foot with two blunt toes; the right one from
+  // its hip, to be raised.
+  const leg = (z: number): THREE.Object3D[] => [
+    part(box(), GOLEM.stoneDark, [0, 0.26, z], [0.21, 0.16, 0.2]),
+    part(lump(), GOLEM.stone, [0.07, 0.18, z], [0.12, 0.1, 0.13], [0.3, 0.5, 0]),
+    part(box(), GOLEM.stoneDark, [0, 0.11, z], [0.18, 0.14, 0.18]),
+    part(box(), GOLEM.stone, [0.04, 0.03, z], [0.28, 0.06, 0.25]),
+    part(box(), GOLEM.stoneDark, [0.19, 0.025, z - 0.06], [0.06, 0.05, 0.09]),
+    part(box(), GOLEM.stoneDark, [0.19, 0.025, z + 0.06], [0.06, 0.05, 0.09]),
+  ]
   const right = pivot([0, 0.34, 0.14], ...leg(0.14))
   right.name = 'leg-r'
   return group(body, ...leg(-0.14), right)
+}
+
+// A bug a spade turned up (see bugs.ts), by its kind, a tile long along +x (its head that way), low on the ground (the
+// view scales it to its size): an earthworm, a pink worm of beads, darker round its middle; a sand worm, the same,
+// thicker and sandy, with a dark mouth; a beetle, a domed dark green shell split down its back, a dark head and six
+// thin legs.
+export function bug(kind: string): THREE.Group {
+  if (kind === 'beetle') return beetle()
+  return worm(kind === 'sand-worm' ? { body: 0xd6b47a, band: 0xb08850, thick: 0.2, mouth: 0x4a2e1c } : { body: 0xe08f8f, band: 0xc0646c, thick: 0.15, mouth: 0xb05660 })
+}
+
+function worm(look: { body: number; band: number; thick: number; mouth: number }): THREE.Group {
+  const made = group()
+  const beads = 7
+  for (let i = 0; i < beads; i++) {
+    const along = -0.45 + (0.9 * i) / (beads - 1)
+    // Thinner to the tail, a wiggle side to side along it.
+    const thick = look.thick * (0.7 + 0.3 * (i / (beads - 1)))
+    const side = Math.sin(i * 1.3) * 0.05
+    made.add(part(ball(), i === 3 ? look.band : look.body, [along, thick / 2, side], [0.2, thick, thick]))
+  }
+  made.add(part(ball(), look.mouth, [0.52, look.thick / 2, Math.sin(6 * 1.3) * 0.05], [0.05, look.thick * 0.5, look.thick * 0.5]))
+  return made
+}
+
+function beetle(): THREE.Group {
+  const shell = 0x2f4a2c
+  const made = group(
+    part(ball(), shell, [-0.05, 0.16, 0], [0.75, 0.3, 0.55]),
+    part(box(), 0x1a2618, [-0.05, 0.29, 0], [0.7, 0.03, 0.03]),
+    part(ball(), 0x1c1a16, [0.38, 0.12, 0], [0.22, 0.16, 0.24]),
+  )
+  for (const side of [-1, 1]) {
+    for (const along of [-0.25, 0, 0.25]) made.add(stick(0x1c1a16, [along, 0.1, side * 0.22], [along + 0.08, 0.01, side * 0.42], 0.035, 4))
+    made.add(stick(0x1c1a16, [0.45, 0.16, side * 0.06], [0.6, 0.2, side * 0.14], 0.025, 4))
+  }
+  return made
 }
 
 // A worker bee: a striped body, black and gold, a small dark head, and two pale, see-through wings. It flies, and the
@@ -5216,6 +5334,13 @@ function beeModel(length: number, gold: number): THREE.Group {
   }
   return made
 }
+// A bug net's net: pale and see-through, seen from both sides.
+const NET = new THREE.MeshStandardMaterial({ color: 0xf0ede4, transparent: true, opacity: 0.45, depthWrite: false, roughness: 1, metalness: 0, side: THREE.DoubleSide })
+function withMaterial(mesh: THREE.Mesh, material: THREE.Material): THREE.Mesh {
+  mesh.material = material
+  return mesh
+}
+
 // Lit (not glowing): as dark as the bee at night.
 const BEE_WING = new THREE.MeshStandardMaterial({ color: 0xf0f6ff, transparent: true, opacity: 0.55, depthWrite: false, roughness: 0.4, metalness: 0 })
 

@@ -1,9 +1,11 @@
-import { ARMOR_SETS, getItem, petOf, TPS, TRUESIGHT_HEALTH, WEAPONS, type ArmorSet, type ItemId } from '../../../../packages/shared/src/index.ts'
+import { ARMOR_SETS, bugOfItem, getItem, isLunchbox, lunchboxLines, petOf, TPS, TRUESIGHT_HEALTH, WEAPONS, type ArmorSet, type ItemId } from '../../../../packages/shared/src/index.ts'
+import { lunchboxContents } from '../game/lunchbox.ts'
 
 // What the tooltip over an item says: its name, and under it its numbers. A weapon (or tool) its damage; food how much
 // health it gives back (at once, a potion; or a second, for how long), the armour it gives or the poison in it (for how
 // long), or what it takes, and truesight; armour its warmth and defense, and the set it is part of: its name,
-// its pieces and what wearing them all gives. A crucible what is in it. A pet where it goes, and its damage.
+// its pieces and what wearing them all gives. A crucible what is in it, and a lunchbox (as far as the page knows). A
+// pet where it goes, and its damage.
 export function itemTip(item: ItemId): string {
   const def = getItem(item)
   const lines = [def.name]
@@ -17,6 +19,8 @@ export function itemTip(item: ItemId): string {
     else lines.push(`Poison: ${def.effect.amount} a second for ${seconds}`)
   }
   if (def.hurts) lines.push(`Hurts: ${def.hurts}`)
+  const bug = bugOfItem(item)
+  if (bug) lines.push(`Bait: ${bug.bait}`)
   const pet = petOf(item)
   if (pet) lines.push('Pet: goes in the pet slot', `Damage: ${pet.damage}${pet.poison ? ` and poison, ${pet.poison.perSecond} a second for ${Math.round(pet.poison.ticks / TPS)} s` : ''}`)
   if (def.truesight) lines.push('Truesight')
@@ -26,6 +30,7 @@ export function itemTip(item: ItemId): string {
     lines.push(`Armour: ${def.armor.defense}`)
   }
   if (def.crucible) lines.push(...crucibleLines(def.crucible))
+  if (isLunchbox(item)) lines.push(...lunchboxLines(lunchboxContents(item)))
   for (const set of ARMOR_SETS) {
     if (!set.pieces.includes(item)) continue
     lines.push(`${set.name} set: ${set.pieces.map((piece) => getItem(piece).name).join(', ')}`)

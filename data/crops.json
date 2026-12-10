@@ -30,10 +30,10 @@
     "name": "Sunflower",
     "seed": "sunflower-seed",
     "growTicks": 6,
-    "produce": "sunflower-seed",
+    "produce": "sunflower",
     "produceMin": 1,
-    "produceMax": 3,
-    "seedsMin": 0,
-    "seedsMax": 0
+    "produceMax": 1,
+    "seedsMin": 1,
+    "seedsMax": 3
   }
 ]

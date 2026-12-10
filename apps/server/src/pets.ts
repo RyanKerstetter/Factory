@@ -1,6 +1,7 @@
 import {
   PET_FIRST_MODE,
   PLAYER_HALF_SIZE,
+  PLAYER_SPEED,
   Rng,
   PET_SLOT,
   petOf,
@@ -24,8 +25,10 @@ import { pursue, type Path } from './steering.ts'
 // positions, and what each is (PetInfo) whenever that changes.
 //
 // A pet keeps near its owner: within its `wander` of them it is left be; once it is further off (its owner having
-// walked on), it picks a spot within that range and runs back to it, walking round what is in its way (or flying
-// straight over it). Fallen more than its `teleport` behind, or stuck (no nearer for its `stuck`), it jumps to them; and
+// walked on), it picks a spot within that range, kept where it is beside its owner as they go, and goes to it, walking
+// round what is in its way (or flying straight over it): slower than they walk near it, faster far from it (see
+// `followSpeed`), so it keeps pace beside them rather than stopping and starting; once there, with them stopped, it is
+// left be again. Fallen more than its `teleport` behind, or stuck (no nearer for its `stuck`), it jumps to them; and
 // when its owner is knocked out, or goes back to the spawn or their bed, it jumps to them where they wake.
 //
 // It fights for its owner as its mode has it (set from the menu over it, see PET_MODES): aggressive, it goes for any
@@ -60,6 +63,8 @@ const PETTED_REACH = SUB
 // them), on the side of them it is on, trying SPOT_TRIES spots for one it can stand on.
 const SPOT_NEAREST = 0.35
 const SPOT_TRIES = 8
+// Going to its spot, never slower than this much of a player's speed (so it gets there).
+const SLOWEST = 0.25
 
 // Something a pet can fight, as the room has it: an animal or a monster, where it is (units), how far its body reaches,
 // the player it is after (0 for none), the last attack it made on a player (on whom, when), and whether it is hostile
@@ -95,8 +100,9 @@ export type Pet = Creature & {
   stalk?: { phase: 'wait' | 'in' | 'out'; until: number }
   // Asked to be petted: on its way to its owner.
   toPet?: boolean
-  // Running back within its wander range: to where (units).
-  spot?: { x: number; y: number }
+  // Going back within its wander range: to where, from its owner (units); and where its owner was last tick.
+  offset?: { x: number; y: number }
+  ownerWas?: { x: number; y: number }
   // How near it has got to where it is going lately (units), when it last got nearer, and to what (its owner: 0; else
   // what it is after).
   nearest: number
@@ -105,6 +111,13 @@ export type Pet = Creature & {
   // What it could not get at, left alone until.
   ignoring?: { key: string; until: number }
   path?: Path
+}
+
+// How fast a pet goes to its spot beside its owner (units a tick), `off` units from it: as fast as a player walks at its
+// `catchUp`, slower nearer and faster further in proportion, between SLOWEST and its `fastest` times that.
+export function followSpeed(def: PetDef, off: number): number {
+  const times = Math.min(def.fastest, Math.max(SLOWEST, off / Math.max(1, def.catchUp)))
+  return Math.max(1, Math.round(PLAYER_SPEED * times))
 }
 
 export class Pets extends CreatureSet<Pet> {
@@ -228,8 +241,10 @@ export class Pets extends CreatureSet<Pet> {
         return
       }
     }
+    const ownerMoved = pet.ownerWas !== undefined && (pet.ownerWas.x !== owner.x || pet.ownerWas.y !== owner.y)
+    pet.ownerWas = { x: owner.x, y: owner.y }
     if (pet.toPet) {
-      pet.spot = undefined
+      pet.offset = undefined
       if (away <= close + SUB / 8) {
         pet.toPet = false
         pet.act = { k: 'petted', at: tick, until: tick + PETTED_TICKS, angle: Math.atan2(owner.y - pet.y, owner.x - pet.x) }
@@ -243,17 +258,22 @@ export class Pets extends CreatureSet<Pet> {
       pet.target = undefined
       pet.stalk = undefined
       if (pet.act?.k === 'crouch') pet.act = undefined
-      // Outside its wander range (or running to a spot its owner has since walked away from): a spot within it to run
-      // back to; there, it stands.
-      const wander = pet.def.wander
-      if (away > wander && (!pet.spot || Math.hypot(pet.spot.x - owner.x, pet.spot.y - owner.y) > wander)) pet.spot = this.spotNear(pet, owner, context.blocked)
-      const spot = pet.spot
-      if (!spot) return
-      if (this.goTo(context, pet, spot.x, spot.y, pet.def.speed, SUB / 6, `spot:${spot.x},${spot.y}`)) return this.jumpTo(pet, owner, tick, context.blocked)
-      if (Math.hypot(spot.x - pet.x, spot.y - pet.y) <= SUB / 4) pet.spot = undefined
+      // Outside its wander range: a spot within it, beside its owner wherever they go, to go to (another if where it
+      // is now is somewhere it cannot stand); there, with its owner stopped, it stands.
+      if (away > pet.def.wander && !pet.offset) pet.offset = this.offsetNear(pet, owner, context.blocked)
+      if (!pet.offset) return
+      let spot = { x: owner.x + pet.offset.x, y: owner.y + pet.offset.y }
+      if (!pet.def.flies && context.blocked(Math.floor(spot.x / SUB), Math.floor(spot.y / SUB)) !== false) {
+        pet.offset = this.offsetNear(pet, owner, context.blocked)
+        spot = { x: owner.x + pet.offset.x, y: owner.y + pet.offset.y }
+      }
+      const off = Math.hypot(spot.x - pet.x, spot.y - pet.y)
+      // (Keeping up a little way behind it while its owner goes on is not being stuck.)
+      if (this.goTo(context, pet, spot.x, spot.y, followSpeed(pet.def, off), SUB / 6, 'spot', 2 * pet.def.catchUp + SUB / 2)) return this.jumpTo(pet, owner, tick, context.blocked)
+      if (!ownerMoved && Math.hypot(spot.x - pet.x, spot.y - pet.y) <= SUB / 4) pet.offset = undefined
       return
     }
-    pet.spot = undefined
+    pet.offset = undefined
     const key = `${foe.set}:${foe.id}`
     // What it cannot get at, it leaves alone a while.
     const giveUp = (): void => {
@@ -352,8 +372,8 @@ export class Pets extends CreatureSet<Pet> {
 
   // A pet on its way to a point, at `speed` units a tick, to within `near` of it: flying straight there over everything,
   // or walking round what is in its way. `goal` names where it is going; gives whether it is stuck: no nearer to it for
-  // its `stuck`.
-  private goTo(context: PetContext, pet: Pet, x: number, y: number, speed: number, near: number, goal: string): boolean {
+  // its `stuck` (but for while it is within `slack` of it, as near as it means to keep).
+  private goTo(context: PetContext, pet: Pet, x: number, y: number, speed: number, near: number, goal: string, slack = SUB / 4): boolean {
     const { tick } = context
     const distance = Math.hypot(x - pet.x, y - pet.y)
     if (pet.def.flies) {
@@ -370,7 +390,7 @@ export class Pets extends CreatureSet<Pet> {
       pet.nearerAt = tick
     }
     const now = Math.hypot(x - pet.x, y - pet.y)
-    if (now <= near + SUB / 4 || now < pet.nearest - SUB / 4) {
+    if (now <= near + slack || now < pet.nearest - SUB / 4) {
       pet.nearest = Math.min(pet.nearest, now)
       pet.nearerAt = tick
     }
@@ -379,7 +399,7 @@ export class Pets extends CreatureSet<Pet> {
 
   // A spot within a pet's wander range of its owner, on the side of them it is on (so it does not run past them), at
   // least SPOT_NEAREST of the range out: open ground for one that walks (its owner's own spot if none is found).
-  private spotNear(pet: Pet, owner: PlayerPosition, blocked: IsSolid): { x: number; y: number } {
+  private offsetNear(pet: Pet, owner: PlayerPosition, blocked: IsSolid): { x: number; y: number } {
     const side = Math.atan2(pet.y - owner.y, pet.x - owner.x)
     const wander = pet.def.wander
     const least = Math.min(wander, Math.max(SPOT_NEAREST * wander, PLAYER_HALF_SIZE + pet.def.halfSize + PETTING_GAP))
@@ -388,9 +408,9 @@ export class Pets extends CreatureSet<Pet> {
       const out = least + this.rng.next() * (wander * 0.9 - least)
       const x = Math.round(owner.x + Math.cos(angle) * out)
       const y = Math.round(owner.y + Math.sin(angle) * out)
-      if (pet.def.flies || blocked(Math.floor(x / SUB), Math.floor(y / SUB)) === false) return { x, y }
+      if (pet.def.flies || blocked(Math.floor(x / SUB), Math.floor(y / SUB)) === false) return { x: x - owner.x, y: y - owner.y }
     }
-    return { x: owner.x, y: owner.y }
+    return { x: 0, y: 0 }
   }
 
   // A pet jumps to its owner (or where they are going): it lands beside them, on open ground for one that walks.
@@ -413,7 +433,7 @@ export class Pets extends CreatureSet<Pet> {
     pet.path = undefined
     pet.target = undefined
     pet.stalk = undefined
-    pet.spot = undefined
+    pet.offset = undefined
     pet.goal = ''
     pet.nearerAt = tick
     pet.act = { k: 'jump', at: tick, until: tick + JUMP_TICKS, angle: Math.atan2(to.y - spot.y, to.x - spot.x) }

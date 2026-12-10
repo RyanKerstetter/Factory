@@ -81,7 +81,7 @@ export type AttackView = {
   // over (a goblin shaman's hex), how high it is (tiles).
   shots: Array<{ id: number; item: number; x: number; y: number; angle: number; fall?: number; lift?: number }>
   sparks: Array<{ x: number; y: number; age: number; color: number }>
-  numbers: Array<{ x: number; y: number; text: string; age: number }>
+  numbers: Array<{ x: number; y: number; text: string; age: number; color?: string }>
   // Soft clouds (see clouds.ts): frost, poison, a blizzard's snow.
   puffs: PuffView[]
 }
@@ -115,7 +115,7 @@ export type AnimalView = {
   dying?: number
   leader?: { x: number; y: number }
   // A scarab curling up to roll, or rolling, `progress` 0 to 1 of the way through.
-  act?: { k: 'curl' | 'roll'; progress: number }
+  act?: { k: 'curl' | 'roll' | 'windup'; progress: number }
   // A hunter biting (a wolf, a scarab), 0 to 1 of the way through its lunge.
   bite?: number
   // Poisoned (a mushroom guy bit it): drawn green.
@@ -139,6 +139,12 @@ export type PetView = {
   act?: { k: 'attack' | 'petted' | 'jump' | 'crouch'; progress: number }
 }
 
+// A bug crawling about (see bugs.ts), in tiles: its kind (its item's key), how long it is drawn, and which way it faces.
+export type BugView = { id: number; kind: string; x: number; y: number; size: number; facing: number }
+
+// The tiles dug up with a spade (by `tileKey`: see bugs.ts), and a number that goes up whenever they change.
+export type DugTiles = { version: number; tiles: ReadonlySet<number> }
+
 // A monster (see monsters.ts), in tiles: which way it faces, whether it has just been hurt or is after a player, how far
 // through falling over it is if it was just killed, and what it is doing: winding up a thrust, aiming its bow, or
 // casting (which spell), `progress` 0 to 1 of the way through.
@@ -158,7 +164,7 @@ export type MonsterView = {
   // in its slam, or the golem's both fists pounding the ground for a rockfall; `swipe`: a mummy's plain blow. The
   // golem's own (see GolemActKind), and just after them `stamp` (its foot coming down in a stomp), `pounded` (its fist
   // slammed into the ground in a swing) and `landed` (crashing down from a leap).)
-  act?: { k: 'swing' | 'charge' | 'dash' | 'aim' | 'cast' | 'jab' | 'throw' | 'slam' | 'thrust' | 'hurl' | 'smash' | 'swipe' | GolemActKind | 'stamp' | 'pounded' | 'landed'; progress: number; spell?: LichSpell }
+  act?: { k: 'swing' | 'charge' | 'dash' | 'aim' | 'cast' | 'jab' | 'throw' | 'slam' | 'thrust' | 'hurl' | 'smash' | 'swipe' | GolemActKind | 'stamp' | 'pounded' | 'swept' | 'landed'; progress: number; spell?: LichSpell }
   // Poisoned (a mushroom guy bit it): drawn green.
   poisoned?: boolean
 }
@@ -206,10 +212,11 @@ export type PlayerView = {
 // - aim: a crossbow raised level to the shoulder in both hands, aimed the way it will shoot;
 // - leap: up in the air (see PlayerView's `lift`), the weapon raised high over the head in both hands, the legs
 //   tucked up under, ready to bring it down as they land.
+// (`left`: a jab thrown with the left fist, as punches go left and right in turn.)
 export type PlayerPose =
   | { kind: 'swing'; progress: number; arc: number }
   | { kind: 'spin'; progress: number; turns: number }
-  | { kind: 'thrust' | 'strike' | 'draw' | 'whirl' | 'release' | 'charge' | 'brace' | 'lunge' | 'row' | 'aim' | 'leap' | 'pet'; progress: number }
+  | { kind: 'thrust' | 'strike' | 'draw' | 'whirl' | 'release' | 'charge' | 'brace' | 'lunge' | 'row' | 'aim' | 'leap' | 'pet'; progress: number; left?: boolean }
 
 // A raft (see rafts.ts): its middle, in tiles, and which way it is turned (radians, as a player's facing).
 // A raft, in tiles; `rope`: where the rope on its post runs to (the hand of the player leading it, or the fence it is
@@ -287,6 +294,9 @@ export type WorldFrame = {
   animals: readonly AnimalView[]
   monsters: readonly MonsterView[]
   pets: readonly PetView[]
+  // The bugs (see game/bugs.ts), and the tiles dug up with a spade.
+  bugs: readonly BugView[]
+  dug: DugTiles
   traps: readonly TrapView[]
   rafts: readonly RaftView[]
   attacks: AttackView

@@ -3,7 +3,7 @@ import { floorDiv } from './geometry.ts'
 import { NO_ITEM, type ItemId } from './items.ts'
 import { hashInts, valueNoise } from './rng.ts'
 import { dungeonBlocks, isInDungeons } from './dungeon.ts'
-import { biomeSiteAt, campSites, inLandmarkClearing, inPyramidClearing, isSandAt, PYRAMID_CLEARING, pyramidBlocks, pyramidSite, seaWithin, type BiomeKey, type BiomeSite, type Terrain } from './terrain.ts'
+import { biomeSiteAt, campInSnow, campSites, inLandmarkClearing, inPyramidClearing, isSandAt, PYRAMID_CLEARING, pyramidBlocks, pyramidSite, seaWithin, type BiomeKey, type BiomeSite, type Terrain } from './terrain.ts'
 import { CAMP_KINDS, type CampKind } from './buildings.ts'
 import { CAMPS, type CampRock } from './camps.ts'
 import { TileFacts } from './tile-facts.ts'
@@ -309,6 +309,12 @@ export function campRockSpots(seed: number, x: number, y: number, count: number)
   return campSpots(seed, x, y).slice(0, Math.max(0, Math.min(ROCK_OFFSETS.length, count)))
 }
 
+// How many patches of frostgrass grow wild by a camp: its kind's `frostgrass` (data/camps.json), only where snow lies
+// on it (see `campInSnow`).
+export function campFrostgrass(terrain: Terrain, camp: { kind: CampKind; x: number; y: number }): number {
+  return campInSnow(terrain, camp) ? CAMPS[camp.kind].frostgrass : 0
+}
+
 // Where a camp's frostgrass grows: `count` spots after its `rocks` in the camp's own order (see `campRockSpots`).
 export function campFrostgrassSpots(seed: number, x: number, y: number, rocks: number, count: number): Array<{ x: number; y: number }> {
   return campSpots(seed, x, y).slice(rocks, Math.min(ROCK_OFFSETS.length, rocks + count))
@@ -367,7 +373,7 @@ function campTilesOf(terrain: Terrain): Map<number, CampClaim[]> {
     for (const spot of campRockSpots(terrain.seed, camp.x, camp.y, rocks.count)) {
       if (Math.abs(spot.x - camp.x) <= 2 && Math.abs(spot.y - camp.y) <= 2) claim(spot.x, spot.y, biome, rocks.rock)
     }
-    for (const spot of campFrostgrassSpots(terrain.seed, camp.x, camp.y, rocks.count, CAMPS[camp.kind].frostgrass)) claim(spot.x, spot.y, biome, 'frostgrass')
+    for (const spot of campFrostgrassSpots(terrain.seed, camp.x, camp.y, rocks.count, campFrostgrass(terrain, camp))) claim(spot.x, spot.y, biome, 'frostgrass')
   }
   campTilesMade.set(terrain, made)
   return made

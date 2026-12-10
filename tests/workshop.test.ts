@@ -480,6 +480,8 @@ test('an altar takes a ritual from the pedestals and barrels round it all at onc
   const { room, client } = workshop('RITUAL', items)
   const buckets = 8
   for (let i = 0; i < buckets; i++) client.player.inventory.slots[11 + i] = { item: itemId('blood-bucket'), count: 1 }
+  // What the ritual takes from the altar itself (see `onAltar` in stations.json), if anything, to put on it.
+  if (ritual.onAltar) client.player.inventory.slots[20] = { item: ritual.onAltar.item, count: ritual.onAltar.count }
   const tile = { x: Math.floor(client.player.position.x / SUB) + 4, y: Math.floor(client.player.position.y / SUB) }
   const altar = place(room, client, 0, tile.x, tile.y)
   // Seven pedestals round it, one two tiles off (still in its reach), and the barrel beside it.
@@ -487,6 +489,7 @@ test('an altar takes a ritual from the pedestals and barrels round it all at onc
   const pedestals = spots.map(([dx, dy]) => place(room, client, 1, tile.x + dx, tile.y + dy))
   const barrel = place(room, client, 2, tile.x - 1, tile.y)
   kinds.forEach((key, i) => client.command({ k: 'put', id: pedestals[i].id, item: itemId(key), max: need(key) }))
+  if (ritual.onAltar) client.command({ k: 'put', id: altar.id, item: ritual.onAltar.item, max: ritual.onAltar.count })
   run(room, [client], 3)
   // Without the blood it does not start.
   client.command({ k: 'work', id: altar.id, recipe: ritual.index })

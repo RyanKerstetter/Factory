@@ -57,7 +57,9 @@ export class Attacks {
   // The attacks being made, by this player and the others, for their arms' swing and the swish behind the weapon, each
   // for as long as it takes (see attackDurationMs). `charged`: a charged attack, drawn from where it was made, `from`
   // (tiles).
-  private readonly flashes: Array<{ id: number; weapon: Weapon; angle: number; at: number; charged?: boolean; from?: { x: number; y: number } }> = []
+  private readonly flashes: Array<{ id: number; weapon: Weapon; angle: number; at: number; charged?: boolean; from?: { x: number; y: number }; left?: boolean }> = []
+  // Each player's punches (jabs) so far, so they come from the right fist and the left in turn.
+  private readonly punches = new Map<number, number>()
 
   constructor(
     private readonly game: Game,
@@ -121,13 +123,21 @@ export class Attacks {
     return (now < this.slowUntil ? KEY_SLOW : 0) | (this.charging ? KEY_CHARGE : 0)
   }
 
+  // Which fist a punch (a jab: bare fists, fist wraps) is thrown with: the right and the left in turn, each player's own.
+  private whichFist(id: number, weapon: Weapon, charged: boolean | undefined): { left?: boolean } {
+    if (weapon.basic !== 'jab' || charged) return {}
+    const count = this.punches.get(id) ?? 0
+    this.punches.set(id, count + 1)
+    return count % 2 === 1 ? { left: true } : {}
+  }
+
   // Another player's attack, as the server tells of it: drawn, and heard from where they are, under the other players'
   // volume.
   swung({ id, item, angle, charged }: { id: number; item: number; angle: number; charged?: 1 }): void {
     const { remotes, sounds } = this.game
     const weapon = weaponOf(item as ItemId)
     const them = remotes.positionOf(id, this.game.remoteTick)
-    this.flashes.push({ id, weapon, angle, at: performance.now(), charged: charged === 1, ...(them ? { from: tilesOf(them) } : {}) })
+    this.flashes.push({ id, weapon, angle, at: performance.now(), charged: charged === 1, ...(them ? { from: tilesOf(them) } : {}), ...this.whichFist(id, weapon, charged === 1) })
     if (!them) return
     const from = { ...tilesOf(them), other: true }
     if (charged === 1) {
@@ -151,7 +161,10 @@ export class Attacks {
     for (let i = this.flashes.length - 1; i >= 0; i--) {
       const flash = this.flashes[i]
       if (flash.id !== id) continue
-      if (now - flash.at < attackDurationMs(flash.weapon, flash.charged)) return attackPose(flash.weapon, now - flash.at, flash.charged)
+      if (now - flash.at < attackDurationMs(flash.weapon, flash.charged)) {
+        const pose = attackPose(flash.weapon, now - flash.at, flash.charged)
+        return flash.left && pose.kind === 'thrust' ? { ...pose, left: true } : pose
+      }
       break
     }
     const charging = this.charging
@@ -182,8 +195,10 @@ export class Attacks {
     where.set(this.game.mirror.playerId, { x, y })
     for (const flash of flashes) {
       // A charged attack from where it was made (a dash leaves its streak behind); anything else following its player,
-      // as a rush's swipe and a leap's slam do (they come where the player gets to).
-      const goes = flash.weapon.charged?.kind === 'rush' || flash.weapon.charged?.kind === 'leap'
+      // as a rush's swipe and a leap's slam do (they come where the player gets to), and so does a charged attack that
+      // steps them forward (its cone sliding along with them as they lunge).
+      const chargedKind = flash.weapon.charged?.kind
+      const goes = chargedKind === 'rush' || chargedKind === 'leap' || (chargedKind !== 'dash' && (flash.weapon.charged?.lunge ?? 0) > 0)
       const from = (flash.charged && !goes ? flash.from : undefined) ?? where.get(flash.id)
       const swish = from ? attackSwish(flash.weapon, from.x, from.y, flash.angle, now - flash.at, flash.charged) : undefined
       if (swish) swishes.push(swish)
@@ -225,11 +240,31 @@ export class Attacks {
     }
     const aim = this.aimPoint()
     const angle = Math.atan2(aim.y - local.position.y, aim.x - local.position.x)
-    // With the tick the creatures are drawn at, so the server judges the attack against where they are seen.
-    const seen = Math.max(0, Math.round(this.game.remoteTick))
-    // With the last input made, so the server makes it from where the player stands now, before the step it takes them.
+    // A melee attack's step forward (a lunge; not a dash, a rush or a leap, which run through): how far (stopping short
+    // of walking into what hits on contact), and over how many ticks (0: none).
+    const lunge = lungeOf(weapon, charged, Math.hypot(aim.x - local.position.x, aim.y - local.position.y))
+    const kind = charged ? weapon.charged?.kind : undefined
+    const dash = kind === 'dash' || kind === 'rush' || kind === 'leap'
+    // A lunge, then (its end lag) a slide on, braking from the lunge's speed to a stop over `brake` ticks: the whole
+    // way kept short of walking into what hits on contact (the lunge and the slide shortened alike).
+    const brake = lunge && !dash ? lunge.brake : 0
+    const slide = (distance: number): number => (lunge ? ((distance / lunge.ticks) * brake) / 2 : 0)
+    const wanted = lunge ? lunge.distance : 0
+    const room = lunge && !dash ? this.lungeRoom(angle, wanted + slide(wanted)) : wanted
+    const distance = lunge && !dash && wanted + slide(wanted) > 0 ? (wanted * room) / (wanted + slide(wanted)) : wanted
+    const steps = lunge && !dash && distance > 0 ? lunge.ticks : 0
+    // How many of its steps the hit comes after (its `lungeHit` of the way through the lunge).
+    const hitStep = steps > 0 ? lunge!.hit : 0
+    // With the tick the creatures are drawn at, so the server judges the attack against where they are seen (as they
+    // will be drawn when the hit comes out).
+    const seen = Math.max(0, Math.round(this.game.remoteTick)) + hitStep
+    // With the input it is made at: the last input made, so the server makes it from where the player stands now; or,
+    // lunging, the step the hit comes out at, so it comes from where that has taken them. (Lunging, the point aimed at
+    // is sent well out ahead the same way, so a step past the mouse never turns it round.)
     const slot = this.game.selection.slot
-    this.game.send({ k: 'attack', slot, x: aim.x, y: aim.y, seen, at: local.lastInput, ...(charged ? { charged: 1 as const } : {}) })
+    const far = Math.max(Math.hypot(aim.x - local.position.x, aim.y - local.position.y), distance + slide(distance) + 2 * SUB)
+    const sent = steps > 0 ? { x: Math.round(local.position.x + Math.cos(angle) * far), y: Math.round(local.position.y + Math.sin(angle) * far) } : aim
+    this.game.send({ k: 'attack', slot, x: sent.x, y: sent.y, seen, at: local.lastInput + hitStep, ...(charged ? { charged: 1 as const } : {}) })
     // How long before it goes (a charged shot was drawn while the button was held: it flies at once, as its windup is 0).
     const windup = windupMs(weapon, charged)
     // As long as the server holds them to (a rush's or a leap's travel too: see attackTicks), so the next one is never
@@ -241,20 +276,23 @@ export class Attacks {
     // forward as it is made (a dash runs them through), which also cuts short walking backwards as they swing.
     this.stillUntil = now + comesOutMs(weapon, charged)
     local.facing = angle
-    this.flashes.push({ id: this.game.mirror.playerId, weapon, angle, at: now, charged, from: tilesOf(local.position) })
-    // (A rush or a leap goes to the spot aimed at, no further than its range.)
-    const lunge = lungeOf(weapon, charged, Math.hypot(aim.x - local.position.x, aim.y - local.position.y))
+    this.flashes.push({ id: this.game.mirror.playerId, weapon, angle, at: now, charged, from: tilesOf(local.position), ...this.whichFist(this.game.mirror.playerId, weapon, charged) })
+    // (A rush or a leap goes to the spot aimed at, no further than its range.) A step forward stops short of walking into
+    // what hits on contact; a dash (a rush, a leap) runs through as it is meant to.
     if (lunge) {
-      // A step forward stops short of walking into what hits on contact; a dash (a rush, a leap) runs through as it is
-      // meant to.
-      const kind = charged ? weapon.charged?.kind : undefined
-      const dash = kind === 'dash' || kind === 'rush' || kind === 'leap'
-      const distance = dash ? lunge.distance : this.lungeRoom(angle, lunge.distance)
       this.pushes.length = 0
-      if (distance > 0) for (let i = 0; i < lunge.ticks; i++) this.pushes.push({ angle, speed: distance / lunge.ticks })
+      if (distance > 0) {
+        const speed = distance / lunge.ticks
+        for (let i = 0; i < lunge.ticks; i++) this.pushes.push({ angle, speed })
+        // The end lag: sliding on, slower each tick, to a stop (the keys do nothing meanwhile, even once it is too slow to
+        // move them at all).
+        for (let i = 0; i < brake; i++) this.pushes.push({ angle, speed: speed * (1 - (i + 1) / (brake + 1)) })
+      }
     }
-    // What it hits shows (and is heard) once its windup is over (a rush's or a leap's once it has got there).
-    const after = (go: () => void, wait = windup): void => {
+    // What it hits shows (and is heard) once its windup is over and its lunge done (from where that takes the player; a
+    // rush's or a leap's once it has got there).
+    const lunged = windup + hitStep * TICK_MS
+    const after = (go: () => void, wait = lunged): void => {
       if (wait <= 0) go()
       else this.game.later(wait, go)
     }

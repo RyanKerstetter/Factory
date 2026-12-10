@@ -83,10 +83,13 @@ import { itemFromKey, type EffectKind, type ItemId } from './items.ts'
 //     Distances in tiles, times in seconds:
 //     - `stomp` (close): quick, a foot raised for `windup` and brought down, hurting everyone within `radius` of it for
 //       `damage` and knocking them back `knockback`.
-//     - `swing` (close): its fist raised for `windup`, aimed at the player, then slammed into the ground twice, each
-//       time lunging `lunge` the way it swings and bringing the fist down `reach` in front of where that takes it,
-//       hurting everyone within `radius` of there; the second aimed afresh at the player as the first lands, coming
-//       `between` after it.
+//     - `swing` (close): `blows` blows (`min` to `max`, at random), each `between` after the one before, turns about:
+//       a straight one (the first, the third), its fist raised for `windup` (`between` after the first), aimed at the
+//       player, then slammed into the ground, lunging `lunge` the way it swings and sweeping a strip straight out in
+//       front of it, from its middle to `reach` past its edge and `width` across, hurting everyone in it for `damage`
+//       and knocking them back `knockback`; and a sweep (the second), its arm drawn back to its side and swept round
+//       low, hurting everyone within `sweep.radius` of it for `sweep.damage`, knocking them back `sweep.knockback`.
+//       Each after the first is aimed afresh at the player as the one before lands.
 //     - `launch` (far): it draws a boulder back for `windup`, then throws `count` boulders (`item`, `width` across),
 //       `between` apart, each at `speed` for up to `range`, for `damage`: each aimed straight at the player as it is
 //       thrown, then off by up to `miss` degrees either way, at random. Nothing on the ground shows where.
@@ -96,7 +99,7 @@ import { itemFromKey, type EffectKind, type ItemId } from './items.ts'
 //       on into a stomp or a swing.
 //     - `rockfall`: the first `first` into the fight, then `every` after it, and each time `faster` sooner than the last
 //       time, but never sooner than `fastest`; it raises both fists for `windup` and pounds the ground, and rocks
-//       (`item`) fall from the ceiling in `waves` waves, `between` apart: in each, one where each player stands and
+//       (`item`) fall from the ceiling in `waves` waves (`min` to `max`, at random), `between` apart: in each, one where each player stands and
 //       `rocks` more anywhere in its hall, each shown on the ground `warning` before it lands and hurting everyone
 //       within `radius` of it for `damage`. It fights on as they fall.
 // - `drops`: what it drops when killed, `min` to `max` of each item.
@@ -128,10 +131,20 @@ export type GolemAttacks = {
   cooldown: number
   afterLeap: number
   stomp: { windup: number; radius: number; damage: number; knockback: number }
-  swing: { windup: number; between: number; lunge: number; reach: number; radius: number; damage: number; knockback: number }
+  swing: {
+    windup: number
+    between: number
+    blows: { min: number; max: number }
+    lunge: number
+    reach: number
+    width: number
+    damage: number
+    knockback: number
+    sweep: { radius: number; damage: number; knockback: number }
+  }
   launch: { windup: number; count: number; between: number; miss: number; speed: number; range: number; width: number; damage: number; item: ItemId }
   leap: { windup: number; air: number; lead: number; range: number; radius: number; damage: number; knockback: number }
-  rockfall: { first: number; every: number; faster: number; fastest: number; windup: number; waves: number; between: number; rocks: number; warning: number; radius: number; damage: number; item: ItemId }
+  rockfall: { first: number; every: number; faster: number; fastest: number; windup: number; waves: { min: number; max: number }; between: number; rocks: number; warning: number; radius: number; damage: number; item: ItemId }
 }
 export type MonsterAttack =
   | { kind: 'blade'; swing: BladeSwing; charge: BladeCharge; recover: number; cooldown: number }
@@ -141,7 +154,7 @@ export type MonsterAttack =
   | { kind: 'spear'; reach: number; lunge: number; windup: number; damage: number; cooldown: number; knockback: number; throw: SpearThrow }
   | { kind: 'twister'; range: number; aim: number; lead: number; cooldown: number; speed: number; damage: number; width: number; past: number; linger: number; item: ItemId }
   | { kind: 'lob'; range: number; aim: number; lead: number; cooldown: number; base: number; speed: number; peak: number; radius: number; damage: number; item: ItemId }
-  | { kind: 'sting'; damage: number; cooldown: number }
+  | { kind: 'sting'; windup: number; damage: number; cooldown: number }
   | { kind: 'queen' }
   | ({ kind: 'spells' } & LichSpells)
   | ({ kind: 'golem' } & GolemAttacks)
@@ -183,10 +196,11 @@ export type MonsterDef = {
 // What a monster is doing that the pages show: winding up a swing or a charge (and which way), dashing, aiming its bow
 // or a spell (and which way), drawing back to jab or to throw a spear, raising its arms to slam (a mummy), or casting a spell (the frost lich: which one, see frost-lich.ts), for `ticks` from tick `at`
 // (which also tells one such from the next). The golem's (see golem.ts): winding up a stomp, a fist to pound the ground
-// (each of a swing's two blows: `to` where it comes down, in units), its fist to launch, a leap (`to` where it will
+// (each of a swing's straight blows: `to` where it comes down, in units), its arm drawn back to sweep (a swing's
+// second blow), its fist to launch, a leap (`to` where it will
 // land) or a rockfall; in the air in a leap (`airborne`, `to` where it lands); standing without its fist while it
 // flies (`launched`).
-export type GolemActKind = 'stomp' | 'pound' | 'launch' | 'launched' | 'leap' | 'airborne' | 'rockfall'
+export type GolemActKind = 'stomp' | 'pound' | 'sweep' | 'launch' | 'launched' | 'leap' | 'airborne' | 'rockfall'
 export type MonsterAct =
   | { k: 'swing' | 'charge' | 'dash' | 'aim' | 'jab' | 'throw' | 'slam' | GolemActKind; angle: number; ticks: number; at: number; to?: [number, number] }
   | { k: 'cast'; spell: LichSpell; ticks: number; at: number }
@@ -202,8 +216,9 @@ export type LichSpell = 'icicles' | 'shards' | 'blizzard' | 'wisps' | 'summon'
 // What a monster near the player is, sent when it comes near and whenever that changes (its health out of `maxHp`, a
 // boss's being more with more players fighting it).
 // (`struck`: the tick of its last blow, a goblin's jab or a mummy's, for the pages to show where it landed.)
-// (`fx`: what is working on it, if anything: see `effect` in items.ts; a poisoned one is drawn so.)
-export type MonsterInfo = { id: number; kind: string; hp: number; maxHp: number; angry?: boolean; act?: MonsterAct; struck?: number; fx?: EffectKind[] }
+// (`fx`: what is working on it, if anything: see `effect` in items.ts; a poisoned one is drawn so. `pz`: whether the
+// health it last lost was to poison.)
+export type MonsterInfo = { id: number; kind: string; hp: number; maxHp: number; angry?: boolean; act?: MonsterAct; struck?: number; fx?: EffectKind[]; pz?: boolean }
 
 // How wide a goblin's jab reaches across, in units (a spear's point: a narrow strip).
 export const JAB_WIDTH = Math.round(0.5 * SUB)
@@ -221,7 +236,7 @@ const ATTACK_FIELDS: Readonly<Record<MonsterAttack['kind'], readonly string[]>> 
   spear: ['reach', 'lunge', 'windup', 'damage', 'cooldown', 'knockback', 'throw'],
   lob: ['range', 'aim', 'lead', 'cooldown', 'base', 'speed', 'peak', 'radius', 'damage', 'item'],
   twister: ['range', 'aim', 'lead', 'cooldown', 'speed', 'damage', 'width', 'past', 'linger', 'item'],
-  sting: ['damage', 'cooldown'],
+  sting: ['windup', 'damage', 'cooldown'],
   queen: [],
   spells: ['castEvery', 'castTime', 'firstCast', 'closeRange', 'blizzard', 'wisps', 'icicles', 'shards', 'summon'],
   golem: ['closeRange', 'firstAttack', 'cooldown', 'afterLeap', 'stomp', 'swing', 'launch', 'leap', 'rockfall'],
@@ -395,7 +410,7 @@ function attackOf(a: Fields, fail: Fail): MonsterAttack {
         item: itemFromKey(a.item, fail),
       }
     case 'sting':
-      return { kind, damage: numberField(a, 'damage', fail, 1), cooldown: secondsField(a, 'cooldown', fail) }
+      return { kind, windup: ticksField(a, 'windup', fail, 0), damage: numberField(a, 'damage', fail, 1), cooldown: secondsField(a, 'cooldown', fail) }
     case 'queen':
       return { kind }
     case 'spells':
@@ -412,7 +427,9 @@ function golemOf(a: Fields, fail: Fail): GolemAttacks {
     return raw
   }
   const stomp = part('stomp', ['windup', 'radius', 'damage', 'knockback'])
-  const swing = part('swing', ['windup', 'between', 'lunge', 'reach', 'radius', 'damage', 'knockback'])
+  const swing = part('swing', ['windup', 'between', 'blows', 'lunge', 'reach', 'width', 'damage', 'knockback', 'sweep'])
+  const sweep = fieldsOf(swing.sweep, '"attack.swing.sweep"', fail)
+  onlyFields(sweep, ['radius', 'damage', 'knockback'], fail, '"attack.swing.sweep": ')
   const launch = part('launch', ['windup', 'count', 'between', 'miss', 'speed', 'range', 'width', 'damage', 'item'])
   const leap = part('leap', ['windup', 'air', 'lead', 'range', 'radius', 'damage', 'knockback'])
   const rockfall = part('rockfall', ['first', 'every', 'faster', 'fastest', 'windup', 'waves', 'between', 'rocks', 'warning', 'radius', 'damage', 'item'])
@@ -430,11 +447,20 @@ function golemOf(a: Fields, fail: Fail): GolemAttacks {
     swing: {
       windup: ticksField(swing, 'windup', fail),
       between: ticksField(swing, 'between', fail),
+      blows: (() => {
+        const blows = rangeFields(fieldsOf(swing.blows, '"attack.swing.blows"', fail), fail, undefined, '"attack.swing.blows": ')
+        return blows.min >= 1 ? blows : fail('"attack.swing.blows": "min" must be 1 or more')
+      })(),
       lunge: tilesField(swing, 'lunge', fail, 0),
       reach: tilesField(swing, 'reach', fail),
-      radius: tilesField(swing, 'radius', fail),
+      width: tilesField(swing, 'width', fail),
       damage: numberField(swing, 'damage', fail, 1),
       knockback: tilesField(swing, 'knockback', fail, 0),
+      sweep: {
+        radius: tilesField(sweep, 'radius', fail),
+        damage: numberField(sweep, 'damage', fail, 1),
+        knockback: tilesField(sweep, 'knockback', fail, 0),
+      },
     },
     launch: {
       windup: ticksField(launch, 'windup', fail),
@@ -462,7 +488,10 @@ function golemOf(a: Fields, fail: Fail): GolemAttacks {
       faster: ticksField(rockfall, 'faster', fail, 0),
       fastest: secondsField(rockfall, 'fastest', fail, 1),
       windup: ticksField(rockfall, 'windup', fail),
-      waves: wholeField(rockfall, 'waves', fail),
+      waves: (() => {
+        const waves = rangeFields(fieldsOf(rockfall.waves, '"attack.rockfall.waves"', fail), fail, undefined, '"attack.rockfall.waves": ')
+        return waves.min >= 1 ? waves : fail('"attack.rockfall.waves": "min" must be 1 or more')
+      })(),
       between: ticksField(rockfall, 'between', fail),
       rocks: wholeField(rockfall, 'rocks', fail),
       warning: Math.max(1, ticksField(rockfall, 'warning', fail)),

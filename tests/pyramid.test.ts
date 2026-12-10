@@ -348,26 +348,67 @@ test("the golem's stomp hurts everyone round it once its foot comes down, not be
   assert.equal(golem.act, undefined, 'done')
 })
 
-test("the golem's swing slams its fist down twice where it showed, lunging forward each time, the second aimed afresh at the player", () => {
+test("the golem's swing: a straight blow (lunging, hurting along a strip in front), a sweep (round it), then at random another straight one, each after the first aimed afresh at the player", () => {
   const { golem, step, hurt, began, players } = opening('pound', 1.2)
   const first = golem.act!
   const startX = golem.x
-  assert.ok(first.to, 'where its fist comes down')
   for (let tick = began + 1; tick < first.until; tick++) step(tick, players)
   assert.equal(hurt.length, 0, 'nothing while it winds up')
   step(first.until, players)
   assert.equal(golem.x - startX, SWING.lunge, 'it lunged forward')
-  const reached = Math.hypot(players[0].position.x - first.to!.x, players[0].position.y - first.to!.y) <= SWING.radius + PLAYER_HALF_SIZE
+  // Hurt if in the strip straight out in front of it (east, the way it swung): from its middle to its reach past its
+  // edge, its width across.
+  const along = players[0].position.x - golem.x
+  const side = Math.abs(players[0].position.y - golem.y)
+  const reached = along >= -PLAYER_HALF_SIZE && along <= monsterDef('golem').halfSize + SWING.reach + PLAYER_HALF_SIZE && side <= SWING.width / 2 + PLAYER_HALF_SIZE
   assert.equal(hurt.length, reached ? 1 : 0)
-  // The second, aimed at the player, now to the south of it.
+  // The next, a sweep, aimed at the player; it does not lunge, and hurts everyone close round it.
   const second = golem.act!
-  assert.equal(second.k, 'pound')
+  assert.equal(second.k, 'sweep')
   assert.equal(second.until - second.at, SWING.between)
-  const moved = [{ id: 1, position: { x: golem.x, y: golem.y + 2 * SUB } }]
-  step(second.at + 1, moved)
+  assert.equal(second.to, undefined, 'nothing shown on the ground')
   assert.ok(Math.abs(second.angle - Math.atan2(players[0].position.y - golem.y, players[0].position.x - golem.x)) < 0.01, 'aimed where the player was as the first landed')
-  for (let tick = second.at + 1; tick <= second.until; tick++) step(tick, players)
-  assert.equal(golem.act, undefined, 'done after two')
+  const x = golem.x
+  const sweep = SWING.sweep
+  const reach = (sweep.radius + PLAYER_HALF_SIZE) / SUB
+  const around = [
+    { id: 1, position: { x: golem.x, y: golem.y + Math.round((reach - 0.2) * SUB) } },
+    { id: 2, position: { x: golem.x - Math.round((reach - 0.2) * SUB), y: golem.y } },
+    { id: 3, position: { x: golem.x, y: golem.y - Math.round((reach + 0.3) * SUB) } },
+  ]
+  const before = hurt.length
+  for (let tick = second.at + 1; tick < second.until; tick++) step(tick, around)
+  assert.equal(hurt.length, before, 'nothing while it winds up')
+  step(second.until, around)
+  assert.equal(golem.x, x, 'no lunge')
+  assert.deepEqual(hurt.slice(before).map((blow) => [blow.id, blow.damage]), [[1, sweep.damage], [2, sweep.damage]], 'everyone close round it, behind it too')
+  // Then, at random, a third (straight again), or done.
+  const kinds = ['pound', 'sweep']
+  if (golem.act) {
+    kinds.push(golem.act.k)
+    const third = golem.act
+    for (let tick = third.at + 1; tick <= third.until; tick++) step(tick, players)
+  }
+  assert.equal(golem.act, undefined, 'done')
+  assert.ok(kinds.length >= SWING.blows.min && kinds.length <= SWING.blows.max, `${kinds.length} blows`)
+  assert.deepEqual(kinds, ['pound', 'sweep', 'pound'].slice(0, kinds.length))
+})
+
+test("the golem's swing comes with 2 blows some of the time, and 3 the rest", () => {
+  const counts = new Set<number>()
+  for (let seed = 1; seed < 100 && counts.size < 2; seed++) {
+    const made = golemFight(seed)
+    const players = [eastOf(made.golem, 1.2)]
+    if (untilAttack(made.step, made.golem, players, 0) < 0 || made.golem.act?.k !== 'pound') continue
+    let blows = 1
+    for (let tick = made.golem.act.at + 1; made.golem.act && tick < 20 * TPS; tick++) {
+      const was: typeof made.golem.act = made.golem.act
+      made.step(tick, players)
+      if (made.golem.act && made.golem.act !== was) blows++
+    }
+    counts.add(blows)
+  }
+  assert.deepEqual([...counts].sort(), [SWING.blows.min, SWING.blows.max])
 })
 
 test("the golem throws boulders at the player after drawing one back: one after another, each aimed at them and off by up to its miss", () => {
@@ -464,15 +505,17 @@ test('now and then the golem brings rocks down in waves: one where each player s
   const { golem, step, fired } = golemFight(3)
   const players = [eastOf(golem, 4, 1), eastOf(golem, -5, 2)]
   let rockfallAt = -1
-  const end = ROCKFALL.first + 12 * TPS + ROCKFALL.windup + ROCKFALL.waves * ROCKFALL.between + TPS
+  const end = ROCKFALL.first + 12 * TPS + ROCKFALL.windup + ROCKFALL.waves.max * ROCKFALL.between + TPS
   for (let tick = 0; tick < end; tick++) {
     step(tick, players.map((player) => ({ ...player })))
     if (rockfallAt < 0 && golem.act?.k === 'rockfall') rockfallAt = tick
   }
   assert.ok(rockfallAt >= ROCKFALL.first, `not before it is due (${rockfallAt})`)
-  const rocks = fired.filter((shot) => shot.kind === 'rock')
+  // (Only this rockfall's: the next may have begun by the end.)
+  const last = rockfallAt + ROCKFALL.windup + (ROCKFALL.waves.max - 1) * ROCKFALL.between
+  const rocks = fired.filter((shot) => shot.kind === 'rock' && shot.at <= last)
   const waves = [...new Set(rocks.map((rock) => rock.at))]
-  assert.equal(waves.length, ROCKFALL.waves, 'in waves')
+  assert.ok(waves.length >= ROCKFALL.waves.min && waves.length <= ROCKFALL.waves.max, `in ${waves.length} waves`)
   for (let i = 0; i < waves.length; i++) {
     assert.equal(waves[i], rockfallAt + ROCKFALL.windup + i * ROCKFALL.between, 'once it has pounded the ground, a wave at a time')
     const wave = rocks.filter((rock) => rock.at === waves[i])

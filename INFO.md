@@ -113,7 +113,7 @@ any static host of `npm run build`'s output), and nobody else can join. It is no
     mushrooms another bulb (`growTicksPerBulb`, up to `bulbs`).
   - `pets.json`: the pets (`packages/shared/src/pets.ts`, the server's `pets.ts`): each by its item's key, whether it
     flies, its speed, size, how it fights (`style`, and a stalker's `stalk`), its damage, `cooldown`, `reach`,
-    `knockback` and `poison`, and how it keeps to its owner (`follow`, `range`, `leash`, `teleport`, `stuck`; see "Pets").
+    `knockback` and `poison`, and how it keeps to its owner (`wander`, `catchUp`, `fastest`, `range`, `leash`, `teleport`, `stuck`; see "Pets").
   - `animals.json`: the animals: their hp, armour, speed, size, how hard they pull on a rope, what they eat from a feed
     box, their herd size (or that one lives alone: `solitary`), what they drop, milk and eggs, the cobwebs a spider spins
     (`webs`), how a hostile one hunts (`hunt`, and a scarab's `roll`), and their stats (see "Animals").
@@ -129,6 +129,10 @@ any static host of `npm run build`'s output), and nobody else can join. It is no
   - `bees.json`: the bees' colonies (`packages/shared/src/bees.ts`): how many workers a wild hive has, how far and how
     often they forage, how long they gather, how much honey a hive holds, how
     far a queen looks for a new home, and how far smoke reaches (see "Bees").
+  - `bugs.json`: the spade and the bugs (`packages/shared/src/bugs.ts`): how far a spade reaches (`spadeReach`, tiles),
+    how long a bug stays before it goes (`despawnSeconds`), each bug's `bait`, `speed` (tiles a second) and `size`
+    (tiles long), and what digging turns up where (`digs`: by `"sand"` or a biome's key, each bug with its `chance`;
+    see "Spades and bugs").
   - `drops.json`: what trees, bushes, rocks, grass, saplings and sprouts drop, and on the far islands clay, copper and
     tin rocks, sand, cacti, sunflowers (and their seedlings) and cobwebs, wild frostgrass at the skeletons' camps, and what keeps each camp (a skeletons' tent,
     a goblins' lean-to, a mummies' tomb: leather) (each item `min` to `max`, and a
@@ -372,8 +376,8 @@ camp's rocks two tiles out to its sides and back (`campRockSpots`, `CAMP_ROCKS`;
 rest of the camp drawn round it (a fire two tiles in front, which its monsters keep to and patrol round, and bones,
 stakes or fallen blocks). While it stands, its monsters come back `respawnSeconds` after one is killed (only while
 nobody is watching), and as they do, its broken rocks come back too, on their own spots, and a skeletons' camp's
-frostgrass that was picked (`refillRocks` in the server's `monsters.ts`). **Break it** (a tent or a
-lean-to with an axe, a tomb with a pickaxe; `hp` in `buildings.json`) and it drops leather (`drops.json`), and the
+frostgrass that was picked (`refillRocks` in the server's `monsters.ts`). **Break it** (only with the building hammer,
+a swing a hit: see "Building hammer"; `hp` in `buildings.json`) and it drops leather (`drops.json`), and the
 camp is gone: its monsters still standing stay, but none comes back, and nor do its rocks. The map marks each camp
 where its building stands (as the seed grew it, or as it is now on ground you have loaded). **What keeps each kind of
 camp, and how soon they come back, is `data/camps.json`** (`CAMPS` in `camps.ts`): its monsters, each kind `min` to
@@ -506,15 +510,23 @@ their own beside the crypt's, `dungeonSlotsOf`; a friend going in joins the copy
   amber eyes and amber cracks glowing in its chest, its long arms hanging to great stone fists (`golem` in `models.ts`).
   Unlike the lich it walks after you (slower than you run), and when it is ready (`firstAttack` into the fight, then
   `cooldown` after each attack) it attacks: if you are within `closeRange` (3 tiles) a **stomp** or a **swing**, else a
-  **launch** or a **leap** (each a half of the time). Each winds up first in a pose of its own; for a stomp and a swing an
-  **orange ring** on the ground shows where it will land, filling from its middle out as it comes (`golemMarks` in
-  `ground-marks.ts`), and a launch and a leap show nothing there (only the pose gives them away); a red ring shows what
-  a stomp, a swing or a leap covered when it lands. Nothing stops an attack once it has started, and it is
-  never knocked back.
-  - **Stomp**: quick (`windup` 0.3 s), a foot raised and stamped down: everyone within `radius` of it is hurt and knocked away.
-  - **Swing**: its fist raised up over its shoulder, then slammed into the ground in front of it twice, lunging forward the
-    way it swings each time (`lunge`), the fist coming down `reach` in front of where that takes it; the first aimed at
-    you as it winds up, the second (`between` after) aimed afresh as the first lands. Each has its own ring.
+  **launch** or a **leap** (each a half of the time). Each winds up first in a pose of its own, and nothing on the ground
+  shows where any of them will land (only its pose and its sounds give them away); as each lands it throws up dust over
+  all the ground it covered, so its shape shows: round the golem for a stomp and a swing's sweep, in clumps along the strip each
+  straight blow of a swing hits, round where it comes down from a leap, and a clump where each boulder comes down (`golemHeard` in
+  `game/monsters.ts`, `Shots.draw`). Nothing stops an
+  attack once it has started, and it is never knocked back.
+  - **Stomp**: quick (`windup`), a foot raised high in front (`GOLEM_STOMP_LIFT` in `three-view.ts`, leaning back to do it) and stamped down: everyone within `radius` of it is hurt and knocked away.
+  - **Swing**: 2 or 3 blows (`blows`, `min` to `max`, at random), `between` apart: a straight one, a sweep, and
+    (if there are 3) another straight one; the first aimed at you as it winds up, each after aimed afresh as the one
+    before lands (`nextBlow` in the server's `golem.ts`).
+    - Straight: its fist raised up over its shoulder and slammed into the ground in front of it, lunging forward the way
+      it swings (`lunge`, over the last `LUNGE_TICKS` of the blow's windup, so it slides in smoothly as the fist comes
+      down), hurting along a strip straight out in front of it, from its middle to `reach` past its edge and `width`
+      (2 tiles) across (`hurtAlong`).
+    - Sweep: its right arm drawn out to its side and back, the body turned away with it, then swept round low across
+      its front: everyone within `sweep.radius` (2.4 tiles) of it is hurt (`sweep.damage`) and knocked away
+      (`sweep.knockback`). It does not lunge.
   - **Launch**: a boulder drawn back in its fist (`windup`), then thrown at you, and another, and another (`count`, 3,
     `between` apart: its arm thrust out and drawn back with the next): each aimed straight at you as it is thrown, then
     off by up to `miss` (10°) either way, at random (`width` across, at `speed` for up to `range`), tumbling as it flies.
@@ -526,9 +538,10 @@ their own beside the crypt's, `dungeonSlotsOf`; a friend going in joins the copy
     comes in between two, as soon as it is due and the golem is not in the middle of one (it never cuts one short), and
     the golem's wait for its next attack runs on through it, so it only holds that attack up if it comes due before the
     pounding is done (`windup`, 0.6 s: quick). It raises both fists and pounds the ground,
-    and rocks fall from the ceiling in `waves` (4) waves, `between` apart: in each, one where each player stands and
-    `rocks` (14) more anywhere on its hall's floor. Each rock's shadow darkens on the ground as it falls, as far as it hurts
-    (`warning`, 1.1 s), and it lands in a burst of dust. It fights on as they fall.
+    and rocks fall from the ceiling in `waves` (3 to 5, at random: `min` to `max`) waves, `between` apart: in each, one where each player stands and
+    `rocks` (14) more anywhere on its hall's floor. Each rock shows only its shadow, the rock's own size, growing and
+    darkening as it falls (`warning`; `rockShadow` in `ground-marks.ts`: nothing marks how far round it hurts), and it
+    lands in a small clump of dust. It fights on as they fall.
   Every number is the golem's `attack` in `data/monsters.json` (see the comment over `MonsterAttack` in
   `packages/shared/src/monsters.ts`). Its boulders and its rocks are the projectile items `boulder` and `falling-rock`.
 
@@ -591,12 +604,13 @@ The keys are the defaults; every key can be changed in **Esc → Settings → Co
 - **On the meadow and in the desert**: **copper rocks** and **tin rocks** (by the goblins' camps and the mummies' tombs, as `camps.json` says:
   rocks with chunks of the metal showing in them) and **clay** (grey lumps, the grey of its icon) break only to a pickaxe, for copper chunks, tin chunks and clay (shaped into bricks at a pottery station: see "The workshop"); a **pocket of sand**
   breaks to anything, fists too, for sand; a **cactus** (solid, a ribbed green column with arms and spines) breaks to
-  anything for 2 to 3 cactus (`drops.json`), which is put down again (right click) only on sand: the desert, or a
-  beach ("A cactus only grows on sand"), as a **young cactus** that grows over `growTicks` random ticks (`young-cactus`
+  anything for 2 to 3 cactus (`drops.json`), which is put down again (right click) only on the desert's sand, not a
+  beach ("A cactus only grows on the desert's sand": `isDesertSandAt` in `terrain.ts`), as a **young cactus** that grows over `growTicks` random ticks (`young-cactus`
   in `data/plants.json`: 8, about a minute and a half) into a cactus, looking a little bigger as it goes (a round nub, a short fat column, then a taller
   one with an arm budding); punched before that, it comes back up as one cactus (`dug`); a **sunflower** (as tall as a player, its head turned to the camera) breaks at a hit for its seeds
-  (1 to 3); a **sunflower seed** is sown in farmland, as any seed ("Seeds are sown in farmland" anywhere else), and
-  grows there into a sunflower (`sunflower` in `crops.json`: picked, its 1 to 3 seeds). (A **seedling**, from when they
+  (1 to 3) and a **sunflower** (an item, for the health potion); a **sunflower seed** is sown in
+  farmland, as any seed ("Seeds are sown in farmland" anywhere else), and grows there into a sunflower (`sunflower` in
+  `crops.json`: picked, a sunflower and 1 to 3 seeds). (A **seedling**, from when they
   were planted straight in the ground, still grows over `SEEDLING_STAGES` random ticks into a sunflower in an older
   world.) The sunflower is drawn as tall as a player on a ribbed stem, broad veined leaves on short stalks all the way
   up, and a head facing the camera: a green cup of sepals, two rings of petals and a disc of seeds in rings, lighter
@@ -607,7 +621,11 @@ The keys are the defaults; every key can be changed in **Esc → Settings → Co
   as a clump of one. A clump grows another bulb every `growTicksPerBulb` random ticks, up to `bulbs` (3) (`mushroom`
   in `data/plants.json`), and breaks at a hit for every mushroom on it. Drawn as red caps spotted white on pale stems,
   as their icon. A mushroom is a potion (see "Food and potions").
-- **Frostgrass** grows wild at the skeletons' camps, one patch by each (`frostgrass` in `data/camps.json`, on one of
+- **Frostgrass** grows wild only at the skeletons' camps in the snow, one patch by each (`frostgrass` in
+  `data/camps.json`; `campFrostgrass` in `world-gen.ts`, `campInSnow` in `terrain.ts`: snow on the camp's middle tile).
+  Half the skeletons' camps are in the snow (the odd one over too), as far as the mountains have room: each cell of
+  the camps' grid tries `CAMP_TRIES` (12) spots, keeping its first good one and its first good one in the snow, and as
+  many camps are made as before (`halfInSnow` in `terrain.ts`). The patch goes on one of
   the spots round the camp its rocks leave), a tuft of pale blue-white blades out of a drift of snow. It breaks at a hit
   for a frostgrass and 1 or 2 **frostgrass seeds** (`drops.json`), and does not come back. Its seeds are sown in
   farmland, and only where snow lies (`snow` in `crops.json`, `snowOnTile` in `terrain.ts`: the snow drawn on the
@@ -626,7 +644,8 @@ The keys are the defaults; every key can be changed in **Esc → Settings → Co
 - **Where plants take root**: grass, berry bushes and saplings, planted or spreading, only on ground with soil: not
   on sand (a beach: forest land right beside the sea, `isSandAt` in `terrain.ts`) and not in the mountains (rock and
   snow: their biome's `soil` is false). Planting there is refused ("Nothing grows there."); spreading skips it
-  (`canGrowAt`). Nor is anything grown on the beaches when the world is made (`plantAt` in `world-gen.ts`; a world
+  (`canGrowAt`). A beach is not the desert's sand: no cactus or palm goes on it either, nor farmland (`isBeachAt`), and
+  a spade does not dig it. Nor is anything grown on the beaches when the world is made (`plantAt` in `world-gen.ts`; a world
   made before that keeps the few it had, and its coast's chunks log that they grow differently now when it is loaded).
 - **Berry bushes** come back slowly too, so a world never runs out: now and then (`BERRY_SPREAD_TICKS`, a minute) a
   chunk near a player grows a berry sprout beside a bush in a patch of fewer than five, or, with none, somewhere in it.
@@ -660,9 +679,17 @@ The keys are the defaults; every key can be changed in **Esc → Settings → Co
 - **Alchemy table** (10 palm planks, at the workbench): a station like the anvil (right click it: four slots and a
   tool slot; pick a recipe and press **Craft**; it works while you stay at it). With a **glass blowpipe** in its tool
   slot (a tool of its own kind, `blowpipe`) it blows 1 **molten glass** into 2 **empty potions** (`"alchemy-table"` in
-  `stations.json`, 3 seconds). An alchemy table put down before it was a station loads as one. Its model follows `icons/buildings/station/alchemy-table.png`: a table of palm planks with a bundle of herbs, a
+  `stations.json`, 3 seconds). It also makes the **potions** (no tool): a **health potion** from an empty potion, a
+  bucket of honey, a sunflower and a mushroom, and a **defense potion** from an empty potion, a bowl of frostgrass soup,
+  a cactus and a bronze ingot (5 seconds each; see "Food and potions"). A full bucket a recipe takes (the honey) is
+  only emptied: the empty bucket is left in its slot (`stationMake` in `stations.ts`). An alchemy table put down before it was a station loads as one. Its model follows `icons/buildings/station/alchemy-table.png`: a table of palm planks with a bundle of herbs, a
   small green potion and a tall purple flask on it (`alchemyTable` in `models.ts`).
 - **Glass blowpipe** (2 copper rods, at the anvil): the alchemy table's tool.
+- **Fishing** (no fishing yet: only what it will take): a **bronze reel** (a bronze gear and a bronze plate) and a
+  **bronze hook** (a bronze rod) at the anvil, a **fishing line** (4 thread) at the loom, and the **fishing rod** (10
+  palm planks, a reel, a hook and a line) at the anvil.
+- **Bronze spade** (3 bronze ingots, 2 sticks and 2 string, at the anvil) and **bug net** (4 thread and 5 palm planks,
+  at the workbench): see "Spades and bugs".
 - **Carpenter’s bench** (10 planks, at the stump): a station like the stump and the workbench (pick a recipe, press
   **Craft**, it works while you stay at it), and the only place fences, gates, walls (wooden, stone and brick) and
   doors, wooden and stone floors, chests, target dummies, armour stands, beds and furniture are made. It includes no
@@ -688,7 +715,7 @@ The keys are the defaults; every key can be changed in **Esc → Settings → Co
 - **Stone and brick walls** (at the carpenter’s bench: a stone wall from 2 stone, a brick wall from 2 bricks) are walls
   like the wooden ones in all but their look and what takes them down: as thick, as tall and as much in the way
   (`wallBoxes`), and every wall (wooden, stone or brick: `isWallKind` in `fences.ts`) joins the walls and doors beside
-  it, whatever they are made of. Only a pickaxe takes them down (as a stone floor). They are drawn (`masonryWall` in
+  it, whatever they are made of. Only the building hammer takes them down, as anything built. They are drawn (`masonryWall` in
   `models.ts`) as a wooden wall is, a block in the middle of the tile and a stretch to each side it joins, but solid:
   on each face, courses of blocks in mortar, every other course set half a block along, each block a little different
   in colour and in how far it sits back into the mortar, laid as if over the whole world so walls side by side run on
@@ -738,7 +765,7 @@ The keys are the defaults; every key can be changed in **Esc → Settings → Co
 - **Armour stand** (5 planks and 2 sticks, at the carpenter’s bench): wears armour on show. Right click it for its
   panel: three slots, head, body and feet (marked faintly with a helmet, a tunic and a boot, as your own armour slots
   are), each taking only armour worn there, one piece (`slotsFor` in `sim/entity.ts`); it keeps it as a chest does
-  (broken with an axe, it comes back with what it wore). Its model follows `icons/buildings/furniture/armor-stand.png`:
+  (broken with the building hammer, it comes back with what it wore). Its model follows `icons/buildings/furniture/armor-stand.png`:
   a wooden post on three feet splayed a little out (well inside its tile), a crossbar at the shoulders with its ends turned up, and a round knob for a head, facing
   the camera; dressed in what is on it as a player is (`wear` in `models.ts`: a helmet on the knob, body armour on the
   post and crossbar, without sleeves, boots standing in front of its foot).
@@ -853,6 +880,19 @@ The keys are the defaults; every key can be changed in **Esc → Settings → Co
   says what is in it. In a kiln it melts, at `heat` (600°) in `seconds` (30): one metal alone melts into that metal, and metals together only in an alloy's
   proportions (`alloys`: bronze is 3 copper to 1 tin), so four things are four ingots' worth. A crucible whose mix is
   wrong still goes in the kiln, which says "Not melting" (and does nothing). Molten, it cannot be opened.
+- **Lunchbox** (3 bronze plates and 10 palm planks, at the anvil; `lunchbox.ts` in the shared code and the page's
+  `game/`; `"lunchbox"` in `data/stations.json`): it does not stack, and has `slots` (5) slots, each a stack of food
+  (anything that is eaten, potions too). Right click holding it to open it, as a crucible: its panel beside the
+  inventory; what goes in (onto the slot it is dropped on, or a click: onto its stacks of that, then its first empty
+  slots) and comes out goes by the `lunchbox` command. The attack button, holding it, eats everything in it, from its
+  left slot to its right, each stack all of it, as each would be eaten held (the `eat` command, `eatLunchbox` in the
+  server's `commands.ts`): what cannot be eaten now (a second potion, before the cooldown is over; one more truesight
+  flesh than your health takes) stays in it. A lunchbox with something in it is an item of its own, each with its own
+  number from `FIRST_LUNCHBOX_ID` (1,000,000) on and a key such as `lunchbox-3` (`LUNCHBOX_SETUP` in `items.ts`:
+  made when first asked for, not listed in `ITEMS`), so it is that one lunchbox in chests, on the ground and in saves;
+  what is in each is kept by the room (`Lunchboxes`), saved with the world (`lunchboxes`; a save keeps these numbers as
+  they are), and sent to the page with the player's inventory (`lunch` in `pinv`), for its panel and its tooltip.
+  Emptied, it is the empty lunchbox again.
 - **Ingot mold**: put down on the ground (right click; the `mold` building, one slot holding the mold, then the ingot
   cast in it). No panel, and nothing goes in or out of it but by a right click (`isClosed`; the `cast` command, `cast`
   in the server's `commands.ts`). Right click it with a crucible of molten metal, from within `reach` (2 tiles, to its
@@ -933,8 +973,9 @@ The keys are the defaults; every key can be changed in **Esc → Settings → Co
   steam piped into it (it holds 8 buckets of it). Pick one of its recipes at the side and press **Craft**: what it takes
   for one more goes in from your inventory (Shift: five more; Ctrl: all you have), as at a station, and from then on it
   makes it again and again whenever it has what it takes and the steam each one uses, whoever is there or not;
-  waiting for steam, it keeps how far it had got. It takes in only what its recipes work from. For now it has one
-  recipe: 4 string into a **sheet**, in 6 seconds, with a bucket of steam (`"loom"` in `data/stations.json`). Its
+  waiting for steam, it keeps how far it had got. It takes in only what its recipes work from. Its recipes: 4 string
+  into a **thread**, 4 thread into a **sheet**, and 4 thread into a **fishing line**, each in 6 seconds with a bucket
+  of steam (`"loom"` in `data/stations.json`). Its
   model follows `icons/buildings/station/mechanical-loom.png`: a wooden frame, tall at the back, the pale warp threads
   running from a beam low at the back up through two heddles and the reed into blue cloth wound on a roller at the
   front, a bronze gear wheel on its right side and a copper pipe stub at the back. While it weaves (its recipe picked,
@@ -945,7 +986,7 @@ The keys are the defaults; every key can be changed in **Esc → Settings → Co
   100° from a campfire beside it (`"rack"` in `data/stations.json`). It has no panel: it works like farmland.
   Right click it with a hide to hang the hide on it (only while nothing is on it), and hit the dried hide to get it
   back: it falls off, and the rack stays, unhurt (`rackRefusal` in `machines.ts`, `hit` in the server's
-  `commands.ts`). While the hide is still drying, a hit is as on anything put down (an axe takes it down, with the hide).
+  `commands.ts`). While the hide is still drying, a hit is as on anything put down (the building hammer takes it down, with the hide).
   A wet hide hangs dark on it while it dries, and the dried one pale and flat.
 - **Well** (workbench: 12 stone, 2 rope, a bucket and 6 planks, no tool): a source of fresh water you can build
   anywhere, like a pond: right click it with an empty bucket for a bucket of water. Pipes draw a bucket of water a
@@ -957,8 +998,10 @@ The keys are the defaults; every key can be changed in **Esc → Settings → Co
   over it, bobbing and spinning (drawn as its icon, a flat picture that turns: `item-pictures.ts`).
 - **Altar** (workbench: 20 stone, 10 essence, 8 bone and a lich core): after `icons/buildings/altar.png`: a slab of dark
   stone set with bone, an empty stone basin, and two great curved bone horns hooking in over it, streaked with blood. The
-  lich core is what the frost lich drops (one), besides the weapon it leaves each who fought it. It has one slot too,
-  floating over it like a pedestal's.
+  lich core is what the frost lich drops (one), besides the weapon it leaves each who fought it. It has two slots: what
+  a ritual makes (floating over it like a pedestal's), and its own slot (`ALTAR_CORE`) for what a ritual takes from the
+  altar itself: a ritual's `onAltar` in `stations.json` (every ritual that takes a lich core takes it from there, not
+  from the pedestals). Only that goes on the altar by hand, into its own slot; the ritual takes it when it starts.
   - **Rituals** (`packages/shared/src/altar.ts`; `"altar"` in `data/stations.json`: `inputs`, `liquids` by name and
     buckets, `output`, `count`, `seconds`). The altar draws on the pedestals and barrels in the 5 × 5 square on it
     (`ALTAR_REACH`): its panel lists its rituals, each ingredient counted on the pedestals round it and each liquid in
@@ -1005,7 +1048,7 @@ The keys are the defaults; every key can be changed in **Esc → Settings → Co
   `data/buildings.json`; an axe does nothing to it), so Ctrl + right click picks it back up (the `lift` command).
 - **Bee box** (workbench: 15 planks and 2 rope): after `icons/buildings/beebox.png`: a round hive of coiled
   golden straw, wider in the middle and drawn in to a knob on top, with three dark holes in its face for the bees. It stands empty until a queen moves in (see "Bees"), and is then a hive like a wild
-  one. Taken down with an axe, as anything put down (which angers its bees, and its queen leaves).
+  one. Taken down with the building hammer, as anything put down (which angers its bees, and its queen leaves).
 - **Worker skeleton** (an altar ritual): a skeleton bound to work, with a heart of essence glowing blue in its ribs and
   in its eyes, a leather apron and a pickaxe on its back, after `icons/monster/worker-skeleton.png`. For now it is
   only put down and stands there (the `worker` building); it will be a worker you program, running on essence.
@@ -1106,6 +1149,7 @@ you hold (it is for using things). Every attack puts every weapon on one cooldow
 | Flint spear | 26 | 5 | A thrust | Thrown: 36, 7 tiles; sticks in the ground |
 | Bow | 22 | 4 | An arrow, 24 tiles a second, 16 tiles at most, after drawing for 0.3 s | Drawn while held: 36, 38 tiles a second, 22 tiles, at once |
 | Sling | 14 | 2 | A stone, 18 tiles a second, 11 tiles at most, after a whirl of 0.4 s | Whirled while held: 24, 30 tiles a second, 15 tiles, at once |
+| Fist wraps (10 mummy bandages, at the workbench) | 48 | 1 | A jab, a little longer and wider than a fist's (1.35 tiles, 0.55 wide), stepping in 0.4 tiles | (keeps jabbing) |
 | Oar | 5 | 1 | A stroke pulled in towards you, which pushes the raft you are aboard the way you click (see Raft) | None |
 | Bronze sword | 30 | 4 | A swing | A rush to the spot aimed at (at most 4 tiles), and a swipe all round where it stops: 42, 1.6 tiles round |
 | Bronze crossbow | 34 | 4 | A bolt, 30 tiles a second, 20 tiles at most, after aiming for 0.5 s | Aimed while held: 40, 40 tiles a second, 24 tiles, at once, through everything in its way |
@@ -1134,9 +1178,9 @@ you hold (it is for using things). Every attack puts every weapon on one cooldow
   full speed. Each hits **everything** in its shape (creatures, plants, rocks and buildings), so lining things up
   clears them faster. Each thing hit shakes, with a spark and a sound.
 - A weapon has two numbers: its `damage` is what it does to a creature (before the creature's armour), and its
-  `harvest` what it does to the resources it is for: an axe to trees and what you put down, a pickaxe to rocks; a bush
-  takes anything's (`resourceDamage` in `weapons.ts`). Resource hp is in harvest (a tree 30, ten hits with an axe), and
-  each building's is in `data/buildings.json`.
+  `harvest` what it does to the resources it is for: an axe to trees, a pickaxe to rocks; a bush takes anything's
+  (`resourceDamage` in `weapons.ts`). Resource hp is in harvest (a tree 30, ten hits with an axe), and each building's
+  is in `data/buildings.json`. No weapon touches what was built, or a camp: see "Building hammer".
 - **The bow and sling**: a click (let go at once) draws the bow back or whirls the sling once round (its `windup`), and
   the arrow or stone flies the way you aimed, from where you are when it goes. With nothing to shoot, they are not drawn back at all. A shot is drawn flying until it reaches what it hit.
   Each flies at most its weapon's `range` (`weapons.json`: an arrow 16 tiles, 22 drawn; a stone 11, 15 whirled), and
@@ -1183,7 +1227,10 @@ you hold (it is for using things). Every attack puts every weapon on one cooldow
   it cannot stand (on something, in water) it lies on the ground, or sinks.
 - **Melee attacks step you forward** their weapon's `lunge` (tiles, in `weapons.json`: 0 for fists and the tools, which
   you use standing; 0.46 for the club and the spears, 0.84 for a club's charged slam) over `LUNGE_TICKS`, whatever
-  keys you hold, so backing off while swinging is cut short; a dash runs you its length over `DASH_TICKS`. A step
+  keys you hold, so backing off while swinging is cut short; a dash runs you its length over `DASH_TICKS`. A lunge does
+  not stop dead: for its `endLag` (seconds, in `weapons.json`, a charged attack's in its `charged`; 0.15 for every weapon
+  that lunges, 0 if not given) you slide on, braking from the lunge's speed to a stop, with no say in where you go (end
+  lag: the keys do nothing until it is over). A step
   forward stops short of walking you into the reach of anything that hits on contact with no windup (a mummy's blow,
   the bite of a wolf or scarab after you: `lungeRoom` in `game/attacks.ts`, 0.1 tiles short), so a lunge never puts you in
   the way of a free hit; an enemy winding up an attack you hit into is yours to dodge. A dash is not cut short.
@@ -1195,12 +1242,18 @@ you hold (it is for using things). Every attack puts every weapon on one cooldow
   go in the movement input itself (a "push", `withPush` in `movement.ts`), so the page and the server move you exactly
   the same; the server only lets a player push so far in a while (`PUSH_ALLOWANCE`, refilling at `PUSH_REFILL` a
   second, in `game-room.ts`), so a page cannot fly about.
-- **An attack comes before its step.** Movement inputs and commands travel separately (inputs numbered, a tick each,
-  played one a tick from a queue; commands sent reliably, run on the first tick after they arrive), so on their own an
-  attack could be made before, during or after the lunge it takes. An attack therefore carries `at`, the number of the
-  page's last input when it was made: the server makes it just after playing that input, and plays none of that
-  player's later inputs (the step forward) until it has (`inputReached` and `attackWaiting` in `game-room.ts`). So
-  a hit is always made from where you stood when you clicked, then you step. One whose input never comes is made
+- **An attack comes out of where its step takes you.** Movement inputs and commands travel separately (inputs numbered, a
+  tick each, played one a tick from a queue; commands sent reliably, run on the first tick after they arrive), so on
+  their own an attack could be made before, during or after the lunge it takes. An attack therefore carries `at`, the
+  number of an input: the server makes it just after playing that input, and plays none of that player's later inputs
+  until it has (`inputReached` and `attackWaiting` in `game-room.ts`). For an attack that steps you forward (not a dash,
+  a rush or a leap) `at` is the input `lungeHit` of the way through the lunge (in `weapons.json`: 0 as it starts, 1 at
+  its end, the default; in steps of a third, as a lunge is `LUNGE_TICKS`, 3, ticks), so the hit is made from where the
+  lunge has taken you by then (and judged
+  against the creatures as they are drawn then); for anything else, the last input made, from where you stood. Its cone
+  is drawn following you, sliding along as you lunge (a charged attack's too, when it steps you forward), and what it
+  hits on your page shows once the lunge is done (`attack` and `drawSwishes` in `game/attacks.ts`). Lunging, the point
+  aimed at is sent well out ahead the same way, so a step past the mouse never turns the attack round. One whose input never comes is made
   anyway, `ATTACK_INPUT_WAIT_TICKS` (10) late.
 - **A moment's grace after a hit**: once something hurts you, nothing hurts you again for `HURT_GRACE_TICKS` (half a
   second), so you cannot be hit over and over at once; you flicker while it lasts. The cold still bites through it.
@@ -1230,7 +1283,7 @@ you hold (it is for using things). Every attack puts every weapon on one cooldow
 - A **sleeping bag** (3 leather, at the stump) is put down like a building; right-click it to sleep in it, and you
   wake up beside it whenever you are knocked out, until it is taken away (then the spawn again). It is kept in the save.
   A **straw mat** (20 straw and 3 rope, by hand) and a **bed** (10 planks and 5 sheets, at the carpenter's bench) are slept
-  in just the same (any of the three: `isBedKind` in `buildings.ts`); neither stands in the way. Broken with an axe, a
+  in just the same (any of the three: `isBedKind` in `buildings.ts`); neither stands in the way. Broken with the building hammer, a
   bed (and a sleeping bag) is given back, but a straw mat comes apart: nothing comes back (`givesBack` in
   `buildings.ts`). The straw mat follows `icons/buildings/furniture/straw-mat.png`: a thick golden pad of straw in
   lighter and darker strands, bound across with two cords; the bed `icons/buildings/furniture/bed.png`: a dark wooden
@@ -1300,7 +1353,7 @@ you hold (it is for using things). Every attack puts every weapon on one cooldow
   put (`LightMap.fill` over a base) whenever a player carrying one has moved a sixteenth of a tile.
 - **Torch** (2 sticks and 2 fiber, by hand): put down like a building, a stick in the ground with charcoal bound on
   top and a flame, after `icons/buildings/torch.png` (drawn at `TORCH_SIZE`, 0.8 of how it is made); it always burns
-  and lights the night round it. An axe takes it up (a hit), and gives it back. Held in the hand, it lights the night
+  and lights the night round it. The building hammer takes it up, and gives it back. Held in the hand, it lights the night
   round whoever holds it.
 
 ### Monsters
@@ -1355,8 +1408,14 @@ Chasing and finding a way round walls is shared with the animals (`apps/server/s
   the time (0.3: 30% throws, 70% jabs) and sticks to it until done. A throw is from anywhere within `range` (7 tiles)
   where it can see you: it draws back (`windup`) and throws at where you were a moment before (14), keeping its own,
   then waits its throw's `cooldown` (1.5 s) before its next attack. They drop nothing yet.
-- **Mummies** hit with no windup (`windup` 0 in their `"melee"`: any monster's plain blow can have one), with no mark
-  drawn for it (a walk-up blow has none), but seen: its arms flick up and chop down as it lurches into it. Now and then they **slam** (`slam` in their attack): every `cooldown`
+- **Plain melee windups**: a mummy's plain blow, a bee's sting, and a wolf's or a scarab's bite each come after a small
+  windup (`windup`, 0.3 s: in the mummy's `"melee"` and the bee's `"sting"` in `monsters.json`, and in the wolf's and
+  scarab's `hunt` in `animals.json`; 0 for none). Unlike a weapon's or an ability's windup (a skeleton's swing, a
+  goblin's jab, a slam), it is not committed to: a hit during it stops the attack, and knocks the enemy back and stuns it
+  as any hit does (`damage` in the server's `monsters.ts` and `animals.ts`). Getting out of reach during it stops it too.
+  A mummy raises its arms a little as it winds up (`poseMummyArms`); a wolf or scarab draws back with its head up (an
+  animal's `windup` act, `poseBite`); a bee shows nothing.
+- **Mummies** hit with no mark drawn for it (a walk-up blow has none), but seen: its arms flick up and chop down as it lurches into it. Now and then they **slam** (`slam` in their attack): every `cooldown`
   (6 s; the first that long into a fight), with you within `ahead` + `radius` (0.9 + 1 tiles), a mummy raises both
   arms over its head (`windup`, 0.7 s, the way to you fixed as it starts; nothing stops it), then brings them down on
   the ground `ahead` in front of it: everyone within `radius` of there takes `damage` (65) and is knocked back
@@ -1369,13 +1428,15 @@ Chasing and finding a way round walls is shared with the animals (`apps/server/s
   health too. Raw meat, raw chicken and raw eggs are not eaten. A **bowl of frostgrass soup** gives 3 more armour for 5
   minutes (`armor`), one at a time (another starts it over), beside any food that heals. A **poisonous mushroom** poisons you (`poison`: 2 health a second, through any armour, for 10 s; it can knock
   you out). A **mushroom** is a **potion**: it heals 25 at once (`heals`), and goes in the **potion slot** (which takes
-  nothing else), drunk with F, or eaten held; potions share a cooldown (`POTION_COOLDOWN_TICKS`). A truesight flesh is
+  nothing else), drunk with F, or eaten held; potions share a cooldown (`POTION_COOLDOWN_TICKS`). A **health potion**
+  is one too (20 at once). A **defense potion** is eaten held, as food: 8 more armour for 5 minutes (`armor`; it and a
+  bowl of frostgrass soup take each other's place, being of one kind). A truesight flesh is
   eaten held. What you ate that is still working on you shows in the **buff bar** over the left end of the hotbar: the
   food's picture, greying out clockwise from 12 o'clock as it wears off (three quarters gone: grey from 12 round to 9;
   `cooldownPicture` in `ui/buff-bar-view.ts`), with what it does and how long is left in its tip. The server tells the
   page (`effects` in the log); none of it is saved, and a knock-out ends it all.
 - **Red marks**: an enemy's attack that lands shows in red what it covered, for a moment: a skeleton's swing and
-  dash, a goblin's jab, a mummy's slam, a scarab's roll, the golem's stomp, swing and leap (not a mummy's plain blow, or a scarab's bite) (`enemySwishes` in `game/effects.ts`; the server tells the pages of
+  dash, a goblin's jab, a mummy's slam, a scarab's roll (not a mummy's plain blow, a scarab's bite, or any of the golem's attacks) (`enemySwishes` in `game/effects.ts`; the server tells the pages of
   each blow, `struck` in `MonsterInfo`). A `lead` of 0 in any attack aims at where you are, not where you were; and any
   `windup`, `aim` or `recover` (a lob's `base`, a roll's `windup`) can be 0, for an attack made at once.
 - **Dust elementals** (70 hp, armour 2: `"dust-elemental"`) keep the mummies' tombs with them: a whirling column of
@@ -1417,6 +1478,49 @@ or in a chunk a player has built in: a bee box keeps working while you are away)
   wild hive is a heap of papery comb in tiers with a dark hole at its foot.
 - Saved: a colony with its hive (workers out when the world is saved are back in it on loading); a queen without a home
   with how many follow her (`swarms` in the save).
+
+### Building hammer
+
+The **building hammer** (5 sticks, 1 rope and 5 stone, at the stump; a tool of its own kind, `building-hammer`) is
+the only thing that takes down what was built (anything `breakable` in `buildings.ts`: walls, doors, floors, fences,
+stations, chests, beds, torches, farmland...) and the camps (`isHammered` in `weapons.ts`). No axe, pickaxe or
+other weapon touches them any more ("Only a building hammer takes down what was built."); trees, rocks and the
+pyramid's sandstone walls are as they were. Like the spade it works on one tile at a time: holding it, the tile under
+the mouse lights up when it is in reach and has something built on it, and the attack button swings at it (the
+`hammer` command, `hammerAt` in the server's `commands.ts`): what stands on the tile first, and once that is gone,
+the floor under it. Each swing takes one hit, so a building's `hp` in `data/buildings.json` is how many swings it
+takes (all 1 for now); one put down before keeps no more hits than that. What comes down gives back its item and what
+was in it, as before (`breakStructure`).
+
+### Spades and bugs
+
+`packages/shared/src/bugs.ts` (the rules and `data/bugs.json`), `apps/server/src/bugs.ts` (the bugs), the `dig` and
+`release` commands in the server's `commands.ts`, and the page's `game/bugs.ts`.
+
+- **Digging**: holding the **bronze spade** (a tool of the `spade` kind), the tile under the mouse lights up when it is
+  within `spadeReach` (3 tiles, to its middle) and can be dug: grass or the desert's sand (not a beach) with nothing
+  on it. The attack button digs it up (it does not attack): grass shows the dirt under it, sand a firmer, darker sand.
+  Digging it again puts it back as it was. A tile turned (dug or put back) is not turned again for
+  `spadeCooldownSeconds` (3: "That ground was only just turned"). It is only how the ground looks: nothing else about the tile changes, and putting it
+  back turns nothing up. The room keeps the tiles dug (`dug` in the save) and tells every page (`dug` in the log: all
+  of them on joining). The page paints them over each chunk's ground picture (`paintDug` in `render3d/ground-colors.ts`,
+  `Ground.paintDugOn` in `ground.ts`, from the picture as it was made, so a tile put back is as it was): dug all over
+  but a thin rim, its edge wandering in soft bumps and fading pixel by pixel into the ground round it, so there is no
+  hard line; tiles dug side by side run together, and the fade stops at the water.
+- **Bugs**: digging a tile up may turn up a bug, by its ground (`digs` in `bugs.json`, each bug's `chance` tried in
+  turn): **sand worms** in the desert's sand; **earthworms** and **beetles** on the starter island (the forest's grass); **earthworms**
+  on the meadow. A bug is a creature of its own (`Bugs`, a `CreatureSet`): it crawls a short way at a time where it can
+  (not into water or anything solid), and goes away `despawnSeconds` (2 minutes) after it turned up. Nothing hurts it:
+  every attack but a bug net's goes through it (`catchOnly`). Bugs are not saved. Each has a `bait` value (shown in its
+  tooltip), for fishing to come. Drawn small on the ground: an earthworm a pink worm of beads, a sand worm a thicker,
+  sandy one, a beetle a domed dark green shell on six legs (`bug` in `models.ts`).
+- **The bug net** swings in a small arc (1 tile, 90°), with no step in, and does no damage and breaks nothing
+  (`"bug-net"` in `weapons.json`, `"catches": true`). A bug or a bee (a worker or a queen) its swing covers is
+  **caught**: gone, and into your inventory as its item (on the ground, with no room); nothing else is touched. A bee
+  caught is gone from its colony as if killed (see "Bees").
+- **Letting go**: holding a bug, the attack button lets one go where the mouse is, within reach: a bug crawls off from
+  there (not onto water or anything solid), and goes away in time as any other. A bee let go flies again: a worker,
+  with no home, drifts there; a queen looks for a hive to move into, as one whose hive is gone does.
 
 ### Animals
 
@@ -1541,7 +1645,9 @@ inventory instead. A health bar shows over a plant that has been punched. You re
 The inventory is 27 slots and, under them, the 9 slots of the hotbar, with an **ammunition** slot beside the armour:
 it takes only arrows and sling stones (items tagged `ammo`), which go there first when picked up, and are shot from it
 first. Beside it is the **potion slot**, which takes only potions (a mushroom): F drinks from it (more of what is in it
-goes there by itself when picked up). Food an older save left there (from when it was the food slot) stays until it is
+goes there by itself when picked up). While the potion cooldown runs, the potion last taken (a health potion, a mushroom:
+from the slot, held, or out of a lunchbox) shows over the potion slot, greying out clockwise as the buff bar's pictures do
+until another can be taken, how long is left in its tip (`potionCooldown` in `game/use.ts` and `ui/hotbar-view.ts`). Food an older save left there (from when it was the food slot) stays until it is
 taken out. Then the **pet slot** (`PET_SLOT`), which takes only a pet: the pet in it is out, at your side (see "Pets").
 Last is the **trash** (`TRASH_SLOT`, with a red bin in it). There are no words on these slots: each
 has a faint picture of what goes in it while it is empty (a helmet, a tunic and a boot for the armour, an arrow, a
@@ -1601,8 +1707,11 @@ long as it is there (it is kept in the save with the rest of your things); take 
 `icons/pets/`: a **straw golem** (5 essence, 20 straw, at the stump), and at the altar a **mushroom guy** (50 mushrooms,
 10 compost, a lich core) and a **wolf** (10 fangs, 10 hide, a lich core).
 - **It keeps near you**: within its `wander` range of you (4 tiles) it is left be, standing where it is; once it is
-  further off (you having walked on), it picks a spot within that range, on its side of you, and runs back there
-  (`spotNear` in the server's `pets.ts`), walking round what is in its way (as a monster does) or, if it `flies` (none
+  further off (you having walked on), it picks a spot within that range, on its side of you, kept there beside you
+  as you go (`offsetNear` in the server's `pets.ts`), and goes to it until it is there and you have stopped: as fast
+  as you walk at its `catchUp` (1 tile) from the spot, slower nearer and faster further in proportion, up to
+  `fastest` (1.6) times as fast and never slower than a quarter (`followSpeed`), so when you run in a line it
+  catches up, then keeps pace beside you rather than stopping and starting. It walks round what is in its way (as a monster does) or, if it `flies` (none
   does now), straight over everything, hovering. Fallen more than its `teleport` (14
   tiles) behind, or stuck (no nearer for its `stuck`, 2 s), it jumps to you; and when you are knocked out, or go back to
   the spawn or your bed, it jumps to you where you wake. Nothing hurts it, and it is no body: it goes through creatures
@@ -1623,6 +1732,10 @@ long as it is there (it is kept in the save with the rest of your things); take 
   wolf **stalks**: it waits `stalk.distance` (2.5 tiles) off, crouched low, for `stalk.wait` (0.8 s), darts in at
   `stalk.dash` times its speed, bites once and backs off again. The mushroom guy's hits **poison** (`poison`: 4 health a
   second for 5 s, a new hit starting it over).
+- **Poison** (on creatures and on players) hurts twice a second (`POISON_EVERY` in the server's `effects.ts`), all
+  that has come due since at once, and its damage numbers rise in green (`POISON_NUMBER` in the page's
+  `game/effects.ts`; `pz` in `MonsterInfo` and `AnimalInfo`, `poison` on `hurt` and on a creature's going), with no
+  spark or cry.
 - **Creatures have effects too** (`afflict` and `stepEffects` in the server's `creatures.ts`, the same `effects.ts` as
   players'): poison hurts them through any armour (true damage), whoever's pet it came from being who they go for, and
   a poisoned one is drawn green (`fx` in `MonsterInfo` and `AnimalInfo`). Armour and healing effects work on them

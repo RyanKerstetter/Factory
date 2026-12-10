@@ -17,9 +17,13 @@ import { LIQUIDS } from './machines.ts'
 // burst at the end (see ritual-effects.ts in the client).
 //
 // The rituals are "altar" in data/stations.json: `inputs` (items, or "#tag" for any item with the tag), `liquids` (by
-// name, as a bucket item holds it, and how many buckets), what it makes (`output`, `count`), and `seconds`.
+// name, as a bucket item holds it, and how many buckets), what it makes (`output`, `count`), and `seconds`; and what
+// must be on the altar itself (`onAltar`: an item and how many, such as a lich core), in its own slot (ALTAR_CORE),
+// apart from the slot what it makes goes in (0). That is taken from there when the ritual starts.
 
 export const ALTAR_REACH = 2
+// The altar's own slot for what a ritual takes from the altar itself (a lich core); its slot 0 is what it makes.
+export const ALTAR_CORE = 1
 // How long the altar glows after a ritual (ticks), for the burst at its end.
 export const ALTAR_GLOW_TICKS = Math.round(1.5 * TPS)
 
@@ -32,6 +36,7 @@ export type AltarRecipe = {
   output: ItemId
   count: number
   ticks: number
+  onAltar?: { item: ItemId; count: number }
 }
 
 export const ALTAR_RECIPES: readonly AltarRecipe[] = (() => {
@@ -40,7 +45,11 @@ export const ALTAR_RECIPES: readonly AltarRecipe[] = (() => {
   return list.map((entry, index): AltarRecipe => {
     const fail = failIn(`data/stations.json, altar ritual ${index + 1}`)
     const raw = fieldsOf(entry, 'it', fail)
-    onlyFields(raw, ['inputs', 'liquids', 'output', 'count', 'seconds'], fail)
+    onlyFields(raw, ['onAltar', 'inputs', 'liquids', 'output', 'count', 'seconds'], fail)
+    const onAltarRaw = raw.onAltar === undefined ? undefined : fieldsOf(raw.onAltar, '"onAltar"', fail)
+    const onAltarKeys = onAltarRaw ? Object.keys(onAltarRaw) : []
+    if (onAltarRaw && onAltarKeys.length !== 1) fail('"onAltar" names one item, and how many')
+    const onAltar = onAltarRaw ? { item: itemFromKey(onAltarKeys[0], fail), count: wholeField(onAltarRaw, onAltarKeys[0], fail, 1) } : undefined
     const liquidsRaw = raw.liquids === undefined ? {} : fieldsOf(raw.liquids, '"liquids"', fail)
     const liquids = Object.keys(liquidsRaw).map((name) => {
       const liquid = LIQUIDS.indexOf(name)
@@ -56,9 +65,20 @@ export const ALTAR_RECIPES: readonly AltarRecipe[] = (() => {
       output: itemFromKey(raw.output, fail),
       count: wholeField(raw, 'count', fail, 1, 1),
       ticks: secondsField(raw, 'seconds', fail),
+      ...(onAltar ? { onAltar } : {}),
     }
   })
 })()
+
+// What goes in the altar's own slot (ALTAR_CORE): what some ritual takes from the altar itself.
+export const ALTAR_CORE_ITEMS: ReadonlySet<ItemId> = new Set(ALTAR_RECIPES.flatMap((recipe) => (recipe.onAltar ? [recipe.onAltar.item] : [])))
+
+// Whether the altar's own slot holds what a ritual takes from it (always, for one that takes nothing from it).
+export function altarHasCore(altar: Pick<Altar, 'inv'>, recipe: AltarRecipe): boolean {
+  if (!recipe.onAltar) return true
+  const slot = altar.inv.slots[ALTAR_CORE]
+  return slot !== undefined && slot.item === recipe.onAltar.item && slot.count >= recipe.onAltar.count
+}
 
 // ---- the offerings
 

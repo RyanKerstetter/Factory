@@ -1,4 +1,4 @@
-import { BODY_MAX, COLD_AT, DEADLY_COLD_AT, FREEZING_AT, getItem, HOTBAR_SLOTS, isFilled, type Slot } from '../../../../packages/shared/src/index.ts'
+import { BODY_MAX, COLD_AT, DEADLY_COLD_AT, FREEZING_AT, getItem, HOTBAR_SLOTS, isFilled, type ItemId, type Slot } from '../../../../packages/shared/src/index.ts'
 import { showIcon } from './icons.ts'
 import { itemTip } from './item-tip.ts'
 import { element, pixelImage } from './dom.ts'
@@ -19,6 +19,8 @@ export type HotbarState = {
   potion: Slot
   potionKey: string
   potionReady: number
+  // The potion last taken while the cooldown runs (see Use.potionCooldown): shown over the potion slot.
+  potionCooldown?: { item: ItemId; done: number; left: number }
   // What the player ate that is still working on them (the buff bar), and the time now (page time, ms).
   buffs: readonly BuffView[]
   now: number
@@ -60,13 +62,24 @@ export function createHotbarView(container: HTMLElement, onSelect: (slot: number
   const potionSlot = element('div', 'hotbar-slot potion-slot', potionKey, potionIcon.root, potionCount)
   bar.append(element('div', 'hotbar-gap'), potionSlot)
   const buffBar = createBuffBarView()
+  // Over the potion slot, while the cooldown runs: the potion last taken (a health potion, a mushroom), greying out
+  // clockwise as the buff bar's pictures do, until another can be taken.
+  const cooldownIcon = cooldownPicture('buff-icon')
+  const potionCooldown = element('div', 'buff potion-cooldown', cooldownIcon.root)
+  potionCooldown.hidden = true
   // The health bar is the top edge of the hotbar's own panel, so the two read as one; the buff bar sits over its left end.
-  container.append(element('div', 'hotbar-wrap', element('div', 'hotbar-over', buffBar.root, caption), element('div', 'hotbar-panel', vitals, bar)))
+  container.append(element('div', 'hotbar-wrap', element('div', 'hotbar-over', buffBar.root, caption, potionCooldown), element('div', 'hotbar-panel', vitals, bar)))
 
   let shown = ''
   return {
-    update({ slots, selected, keys, health, maxHealth, body, potion, potionKey: drinkKey, potionReady, buffs, now }) {
+    update({ slots, selected, keys, health, maxHealth, body, potion, potionKey: drinkKey, potionReady, potionCooldown: cooling, buffs, now }) {
       buffBar.update(buffs, now)
+      potionCooldown.hidden = !cooling
+      if (cooling) {
+        cooldownIcon.show(cooling.item, cooling.done)
+        const tip = `${getItem(cooling.item).name}\nAnother potion in ${Math.ceil(cooling.left / 1000)} s`
+        if (potionCooldown.dataset.tip !== tip) potionCooldown.dataset.tip = tip
+      }
       // The body's warmth, from deadly cold (empty) to as warm as it gets (full).
       const low = DEADLY_COLD_AT - 5
       bodyFill.style.transform = `scaleX(${Math.max(0.02, Math.min(1, (body - low) / (BODY_MAX - low)))})`

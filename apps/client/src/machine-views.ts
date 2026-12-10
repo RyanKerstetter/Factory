@@ -2,6 +2,7 @@ import {
   ALTAR_RECIPES,
   altarBusy,
   altarRoomFor,
+  ALTAR_CORE,
   altarHas,
   altarHasLiquid,
   ritualFraction,
@@ -69,8 +70,9 @@ export function machineView(entity: Entity, player: Inventory, inv: Inventory, a
     case 'altar': {
       const busy = altarBusy(entity)
       const making = ALTAR_RECIPES[entity.recipe - 1]
+      // Its own slot (for a lich core: see ALTAR_CORE), and what a ritual makes.
       return {
-        inputs: [],
+        inputs: [{ index: ALTAR_CORE }],
         outputs: [{ index: 0 }],
         gauges: [],
         buttons: [],
@@ -348,13 +350,19 @@ function fireBook(kind: FireKind, player: Inventory, inv: Inventory, heat: numbe
   }))
 }
 
-// An altar's rituals: each ingredient counted on the pedestals round it, each liquid in the barrels round it. One can
-// be started when everything is there, nothing else is under way, and there is room on the altar for what it makes.
+// An altar's rituals: what it takes from the altar itself (a lich core) counted in the altar's own slot, each ingredient
+// on the pedestals round it, each liquid in the barrels round it. One can be started when everything is there, nothing
+// else is under way, and there is room on the altar for what it makes.
 function altarBook(altar: Parameters<typeof altarRoomFor>[0] & { recipe: number }, around: AltarSurroundings | undefined): BookEntry[] {
   const nothing: AltarSurroundings = { pedestals: [], barrels: [] }
   const seen = around ?? nothing
   return ALTAR_RECIPES.map((recipe) => {
-    const inputs: Array<BookEntry['inputs'][number]> = recipe.inputs.map(([match, need]) => ingredient(match, need, altarHas(seen, match)))
+    const inputs: Array<BookEntry['inputs'][number]> = []
+    if (recipe.onAltar) {
+      const own = altar.inv.slots[ALTAR_CORE]
+      inputs.push({ ...ingredient(recipe.onAltar.item, recipe.onAltar.count, own && own.item === recipe.onAltar.item ? own.count : 0), label: `${getItem(recipe.onAltar.item).name} (on the altar)` })
+    }
+    inputs.push(...recipe.inputs.map(([match, need]) => ingredient(match, need, altarHas(seen, match))))
     for (const [liquid, need] of recipe.liquids) {
       inputs.push({ item: bucketFor(liquid), need, have: altarHasLiquid(seen, liquid), liquid: bookLiquid(liquid) })
     }
@@ -365,7 +373,7 @@ function altarBook(altar: Parameters<typeof altarRoomFor>[0] & { recipe: number 
       count: recipe.count,
       inputs,
       seconds: recipe.ticks / TPS,
-      how: 'From the pedestals and barrels round the altar',
+      how: recipe.onAltar ? 'From the altar, and the pedestals and barrels round it' : 'From the pedestals and barrels round the altar',
       ready: inputs.every((input) => input.have >= input.need) && !altarBusy(altar) && altarRoomFor(altar, recipe),
     }
   })

@@ -2,18 +2,18 @@
   "straw-golem": {
     "flies": false, "speed": 5.5, "size": 0.75, "style": "rush",
     "damage": 28, "cooldown": 0.8, "reach": 0.5, "knockback": 0.3,
-    "wander": 4, "range": 7, "leash": 12, "teleport": 14, "stuck": 2
+    "wander": 4, "catchUp": 1, "fastest": 1.6, "range": 7, "leash": 12, "teleport": 14, "stuck": 2
   },
   "mushroom-guy": {
     "flies": false, "speed": 5, "size": 0.7, "style": "rush",
     "damage": 18, "cooldown": 1, "reach": 0.5, "knockback": 0.2,
     "poison": { "perSecond": 4, "seconds": 5 },
-    "wander": 4, "range": 7, "leash": 12, "teleport": 14, "stuck": 2
+    "wander": 4, "catchUp": 1, "fastest": 1.6, "range": 7, "leash": 12, "teleport": 14, "stuck": 2
   },
   "pet-wolf": {
     "flies": false, "speed": 7, "size": 0.85, "style": "stalk",
     "damage": 45, "cooldown": 1.6, "reach": 0.4, "knockback": 0.4,
     "stalk": { "distance": 2.5, "wait": 0.8, "dash": 1.6 },
-    "wander": 4, "range": 7, "leash": 12, "teleport": 14, "stuck": 2
+    "wander": 4, "catchUp": 1, "fastest": 1.6, "range": 7, "leash": 12, "teleport": 14, "stuck": 2
   }
 }
