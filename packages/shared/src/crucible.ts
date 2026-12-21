@@ -1,19 +1,20 @@
 import stationsData from '../../../data/stations.json' with { type: 'json' }
 import type { CrucibleHolds } from './crucible-items.ts'
-import { failIn, fieldsOf, onlyFields, secondsField, tilesField, wholeField } from './data-check.ts'
+import { failIn, fieldsOf, onlyFields, secondsField, wholeField } from './data-check.ts'
 import type { Inventory } from './inventory.ts'
 import { CRUCIBLE_SETUP, getItem, ITEMS, NO_ITEM, type ItemId } from './items.ts'
 import type { FireRecipe } from './machines.ts'
 
 // The crucible and the ingot mold.
 //
-// A crucible holds up to CRUCIBLE_SETUP.slots things that melt (copper and tin, chunks or ingots: each one ingot's worth
-// of its metal), put in and taken out through its own panel (a right click holding it). Whatever it holds is part of
+// A crucible holds up to CRUCIBLE_SETUP.slots ingots' worth of things that melt (copper, tin and bronze: chunks and
+// ingots, one ingot's worth each, and what the anvil makes of them, rods, plates and gears, each worth the ingots that
+// went into it), put in and taken out through its own panel (a right click holding it). Whatever it holds is part of
 // the item it is (see crucible-items.ts). In a hot enough kiln (MELTING), it melts into molten metal: one metal alone
 // melts into that metal, and metals together only in an alloy's mix (3 copper to 1 tin is bronze); any other mix does
 // not melt at all. Molten, it cannot be opened: its metal is poured, one ingot's worth at a time, into an ingot mold put
-// down on the ground (CASTING), from within CASTING.reach of it. The metal fills the mold (CASTING.fillTicks, the player
-// held still), hardens (CASTING.hardenTicks), and a right click takes the ingot out, and the mold is gone.
+// down on the ground (CASTING), from anywhere in reach of it, at once. The metal hardens (CASTING.hardenTicks), and a
+// right click takes the ingot out, and the mold is gone.
 
 const stationLists = stationsData as Record<string, unknown>
 
@@ -48,7 +49,7 @@ export function crucibleWith(crucible: ItemId, item: ItemId): ItemId | 'noCrucib
   if (!holds) return 'noCrucible'
   if (holds.amount > 0) return 'molten'
   if (!CRUCIBLE_SETUP.melts.has(item)) return 'notMeltable'
-  if (holds.contents.length >= CRUCIBLE_SETUP.slots) return 'crucibleFull'
+  if (ingotsIn(holds.contents) + meltWorth(item) > CRUCIBLE_SETUP.slots) return 'crucibleFull'
   return crucibleOf({ contents: [...holds.contents, item].sort((a, b) => a - b), molten: NO_ITEM, amount: 0 })
 }
 
@@ -60,18 +61,28 @@ export function crucibleWithout(crucible: ItemId, index: number): { crucible: It
   return { crucible: crucibleOf({ contents: holds.contents.filter((_, i) => i !== index), molten: NO_ITEM, amount: 0 }), item: holds.contents[index] }
 }
 
+// How many ingots' worth something that melts is (a plate two, a gear four: `worth` in the data), and what a crucible's
+// contents come to.
+export function meltWorth(item: ItemId): number {
+  return CRUCIBLE_SETUP.worth.get(item) ?? 1
+}
+export function ingotsIn(contents: readonly ItemId[]): number {
+  return contents.reduce((sum, item) => sum + meltWorth(item), 0)
+}
+
 // What a crucible's contents melt into (the ingot it casts, and how many ingots' worth), or undefined if they do not:
-// one metal alone, or metals mixed as an alloy is (in the same proportions).
+// one metal alone (an alloy's own items, alone, melt back into it), or metals mixed as an alloy is (in the same
+// proportions), each counted by its worth in ingots.
 export function meltOf(contents: readonly ItemId[]): { molten: ItemId; amount: number } | undefined {
   if (contents.length === 0) return undefined
   const metals = new Map<ItemId, number>()
   for (const item of contents) {
     const metal = CRUCIBLE_SETUP.melts.get(item)
     if (metal === undefined) return undefined
-    metals.set(metal, (metals.get(metal) ?? 0) + 1)
+    metals.set(metal, (metals.get(metal) ?? 0) + meltWorth(item))
   }
-  if (metals.size === 1) return { molten: [...metals.keys()][0], amount: contents.length }
-  const total = contents.length
+  const total = ingotsIn(contents)
+  if (metals.size === 1) return { molten: [...metals.keys()][0], amount: total }
   for (const alloy of CRUCIBLE_SETUP.alloys) {
     if (alloy.of.size !== metals.size) continue
     const parts = [...alloy.of.values()].reduce((sum, part) => sum + part, 0)
@@ -111,7 +122,7 @@ export function meltRecipe(item: ItemId): FireRecipe | undefined {
   const holds = crucibleHolds(item)
   const melted = holds ? meltOf(holds.contents) : undefined
   const recipe = melted
-    ? { index: MELT_INDEX, input: item, into: crucibleOf({ contents: [], ...melted }), heat: MELTING.heat, ticks: MELTING.ticks, oven: false, smoke: false }
+    ? { index: MELT_INDEX, input: item, need: 1, into: crucibleOf({ contents: [], ...melted }), heat: MELTING.heat, ticks: MELTING.ticks, oven: false, smoke: false }
     : undefined
   meltRecipes.set(item, recipe)
   return recipe
@@ -119,19 +130,16 @@ export function meltRecipe(item: ItemId): FireRecipe | undefined {
 
 // ---- the ingot mold
 
-// From data/stations.json, "casting": how long the metal takes to fill a mold (`fillSeconds`, the player held still)
-// and then to harden (`hardenSeconds`), and how near the player has to be to pour (`reach`, in tiles, to the mold's
-// middle). The mold is the item that puts one down (`"places": "mold"` in items.json).
-export type Casting = { mold: ItemId; fillTicks: number; hardenTicks: number; reach: number }
+// From data/stations.json, "casting": how long the metal poured into a mold takes to harden (`hardenSeconds`). The mold
+// is the item that puts one down (`"places": "mold"` in items.json).
+export type Casting = { mold: ItemId; hardenTicks: number }
 export const CASTING: Casting = (() => {
   const fail = failIn('data/stations.json, casting')
   const raw = fieldsOf(stationLists.casting, 'it', fail)
-  onlyFields(raw, ['fillSeconds', 'hardenSeconds', 'reach'], fail)
+  onlyFields(raw, ['hardenSeconds'], fail)
   return {
     mold: ITEMS.find((item) => item.places === 'mold')?.id ?? fail('no item puts down a mold ("places": "mold" in items.json)'),
-    fillTicks: secondsField(raw, 'fillSeconds', fail),
     hardenTicks: secondsField(raw, 'hardenSeconds', fail),
-    reach: tilesField(raw, 'reach', fail),
   }
 })()
 
@@ -140,17 +148,14 @@ export const CASTING_SLOT = 0
 export const CASTING_SLOTS = 1
 export type Mold = { inv: Inventory; progress: number }
 
-// Where a mold is: empty, filling, hardening, or with an ingot ready to take. `fill` and `harden` go from 0 to 1
-// through each; `ingot` is what it is casting.
-export type CastingStage = { stage: 'empty' | 'filling' | 'hardening' | 'done'; ingot: ItemId; fill: number; harden: number }
+// Where a mold is: empty, hardening (full the moment it is poured), or with an ingot ready to take. `fill` is 1 once
+// metal is in it, and `harden` goes from 0 to 1 as it hardens; `ingot` is what it is casting.
+export type CastingStage = { stage: 'empty' | 'hardening' | 'done'; ingot: ItemId; fill: number; harden: number }
 export function castingStage(mold: Mold): CastingStage {
   const slot = mold.inv.slots[CASTING_SLOT]
   if (slot.count === 0 || slot.item === CASTING.mold) return { stage: 'empty', ingot: NO_ITEM, fill: 0, harden: 0 }
-  const ticks = Math.min(CASTING.fillTicks + CASTING.hardenTicks, mold.progress)
-  const fill = Math.min(1, ticks / CASTING.fillTicks)
-  const harden = Math.max(0, Math.min(1, (ticks - CASTING.fillTicks) / CASTING.hardenTicks))
-  const stage = ticks < CASTING.fillTicks ? 'filling' : ticks < CASTING.fillTicks + CASTING.hardenTicks ? 'hardening' : 'done'
-  return { stage, ingot: slot.item, fill, harden }
+  const ticks = Math.min(CASTING.hardenTicks, mold.progress)
+  return { stage: ticks < CASTING.hardenTicks ? 'hardening' : 'done', ingot: slot.item, fill: 1, harden: ticks / CASTING.hardenTicks }
 }
 
 export function stepMold(mold: Mold): void {
@@ -158,5 +163,5 @@ export function stepMold(mold: Mold): void {
     mold.progress = 0
     return
   }
-  if (mold.progress < CASTING.fillTicks + CASTING.hardenTicks) mold.progress++
+  if (mold.progress < CASTING.hardenTicks) mold.progress++
 }

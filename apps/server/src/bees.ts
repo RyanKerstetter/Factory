@@ -18,6 +18,7 @@ import {
   type PlayerPosition,
   type WorldEvent,
 } from '../../../packages/shared/src/index.ts'
+import { stepBlow } from './creatures.ts'
 import type { Monster, Monsters } from './monsters.ts'
 import { stepToward } from './steering.ts'
 
@@ -30,13 +31,16 @@ import { stepToward } from './steering.ts'
 //   BEES.forageRadius tiles (none there: none sets out), gathers at it for BEES.gather, and flies home: the hive's honey
 //   goes up by one (to at most BEES.honeyMost); a punch knocks one out as a honeycomb. Hives are only looked after where something is going on (as the animals are: near a player, or
 //   in a chunk a player has built in, so a bee box keeps working while its keeper is away).
-// - Anger: a hive hit, or punched for a honeycomb (see `onHive` in commands.ts) sends every worker it has
-//   after whoever did it: those out come back for them, and those in it come out. An angry bee flies straight at them
-//   (over anything) and stings them (its `attack` in monsters.json) until they are more than its `leash` from where it
-//   was angered, or gone, or it comes within BEES.smokeRadius of a smoking fire (one cooking leaves: `isSmoking`); then
-//   it calms down and flies home.
+// - Anger: a hive hit, or punched for a honeycomb (see `onHive` in commands.ts) sends its workers after whoever did
+//   it: those out come back for them, and BEES.comeOut more of those in it come out (each hit or punch, so they come out
+//   a few at a time). An angry bee flies straight at them (over anything) and stings them (its `attack` in
+//   monsters.json) until they are more than its `leash` from where it was angered, or gone, or it comes within
+//   BEES.smokeRadius tiles of a smoking fire (one cooking leaves: `isSmoking`); then it calms down and flies home.
+// - Smoke at a hive: with a smoking fire within BEES.smokeRadius tiles of it, a hive hit or punched is not angered (none
+//   come out); destroyed, its workers come out calm and follow their queen.
 // - A worker killed is one less in its hive. When the last of a hive's workers is killed, its queen leaves.
-// - A hive destroyed: its workers come out angry, and its queen leaves. Once they calm down, they follow her.
+// - A hive destroyed: its workers come out angry (all of them), and its queen leaves. Once they calm down, they follow
+//   her.
 // - A queen who has left looks for the nearest hive with no queen in it (a wild one left empty, or a bee box)
 //   within BEES.searchRadius tiles (not the one she left), every SEEK_EVERY ticks, drifting where she is meanwhile; she
 //   flies there and moves in, and her workers after her, each one more in that hive.
@@ -74,10 +78,8 @@ export type BeeState = {
   // A queen looking for a home: the hive she is going to (0: none found yet), and the one she left (never back to it).
   to: number
   left: number
-  // When it can sting again; until when it is winding up a sting (0: it is not; a hit stops it, see Monsters.damage);
-  // where it was angered (its leash is from there); where it drifts round.
-  stingAt: number
-  stingAfter: number
+  // Where it was angered (its leash is from there); where it drifts round. (Its sting goes by `stepBlow`, on the
+  // monster: a hit during its windup stops it, see Monsters.damage.)
   fromX: number
   fromY: number
   driftX: number
@@ -129,32 +131,37 @@ export class Bees {
 
   // ---- what players do to hives
 
-  onHive(hive: HiveEntity, what: 'hit' | 'destroyed' | 'punched', by: number): void {
-    if (what === 'destroyed') this.destroyed(hive, by)
-    else this.anger(hive, by)
+  onHive(world: FactoryWorld, hive: HiveEntity, what: 'hit' | 'destroyed' | 'punched', by: number): void {
+    const smoked = this.smokeNear(world, hive.x, hive.y)
+    if (what === 'destroyed') this.destroyed(hive, by, smoked)
+    else if (!smoked) this.anger(hive, by, BEES.comeOut)
   }
 
-  // Every worker of a hive goes for a player: those out come back for them, and those in it come out.
-  private anger(hive: HiveEntity, by: number): void {
+  // A hive's workers go for a player: those out come back for them, and up to `more` of those in it come out.
+  private anger(hive: HiveEntity, by: number, more: number): void {
     const from = middleOf(hive)
     const mine = this.workersOf(hive.id)
     for (const bee of mine) this.setOn(bee, by, from)
-    for (let n = mine.length; n < hive.bees; n++) {
+    for (let n = mine.length; n < Math.min(hive.bees, mine.length + more); n++) {
       const bee = this.spawn(false, from, { home: hive.id })
       this.setOn(bee, by, from)
     }
   }
 
-  // A hive is gone: its workers come out angry (those out too), and its queen leaves, her workers following her once
-  // they calm down.
-  private destroyed(hive: HiveEntity, by: number): void {
-    this.anger(hive, by)
+  // A hive is gone: its workers come out angry (all of them, those out too; in smoke, calm), and its queen leaves, her
+  // workers following her once they calm down.
+  private destroyed(hive: HiveEntity, by: number, smoked: boolean): void {
+    if (smoked) {
+      const from = middleOf(hive)
+      for (let n = this.workersOf(hive.id).length; n < hive.bees; n++) this.spawn(false, from, { home: hive.id, job: 'drift' })
+    } else this.anger(hive, by, hive.bees)
     const queen = hive.queen === 1 ? this.spawn(true, middleOf(hive), { job: 'seek', left: hive.id }) : undefined
     for (const bee of this.out.values()) {
       if (bee.bee.queen || bee.bee.home !== hive.id) continue
       bee.bee.home = 0
       bee.bee.joining = false
       bee.bee.swarm = queen?.id ?? 0
+      if (bee.bee.job !== 'chase') this.calm(bee)
     }
     this.colonies.delete(hive.id)
   }
@@ -247,7 +254,7 @@ export class Bees {
   private stepWorker(context: HiveContext, bee: Bee): void {
     const state = bee.bee
     const { world, tick } = context
-    if (bee.target !== 0 && (tick + bee.id) % SMOKE_EVERY === 0 && this.smokeNear(world, bee)) this.calm(bee)
+    if (bee.target !== 0 && (tick + bee.id) % SMOKE_EVERY === 0 && this.smokeNear(world, tileOfUnits(bee.x), tileOfUnits(bee.y))) this.calm(bee)
     switch (state.job) {
       case 'chase': {
         const attack = bee.def.attack
@@ -256,20 +263,12 @@ export class Bees {
           this.calm(bee)
           return
         }
-        // (Got away from it while it wound up: it has to start again.)
-        if (!this.fly(bee, target.position.x, target.position.y, bee.def.halfSize + PLAYER_HALF_SIZE)) {
-          state.stingAfter = 0
-          return
-        }
-        if (attack.kind !== 'sting' || tick < state.stingAt) return
-        // A small windup first (a hit during it stops the sting).
-        if (attack.windup > 0) {
-          if (state.stingAfter === 0) state.stingAfter = tick + attack.windup
-          if (tick < state.stingAfter) return
-          state.stingAfter = 0
-        }
-        state.stingAt = tick + attack.cooldown
-        context.hurtPlayer(target.id, attack.damage, { x: bee.x, y: bee.y }, 0)
+        const reach = bee.def.halfSize + PLAYER_HALF_SIZE
+        const near = this.fly(bee, target.position.x, target.position.y, reach)
+        if (attack.kind !== 'sting') return
+        // A sting: a plain walk-up blow, flying after them all the while.
+        const { x, y } = target.position
+        if (stepBlow(bee, tick, attack, near, Math.hypot(x - bee.x, y - bee.y), reach, Math.atan2(y - bee.y, x - bee.x)) === 'land') context.hurtPlayer(target.id, attack.damage, { x: bee.x, y: bee.y }, 0)
         return
       }
       case 'out': {
@@ -384,6 +383,7 @@ export class Bees {
   // An angry bee calms down: back home, or after its queen, or it drifts where it is.
   private calm(bee: Bee): void {
     bee.target = 0
+    bee.windup = undefined
     if (bee.bee.home !== 0) bee.bee.job = 'back'
     else if (bee.bee.swarm !== 0 && this.out.has(bee.bee.swarm)) bee.bee.job = 'follow'
     else this.drift(bee)
@@ -395,14 +395,11 @@ export class Bees {
     bee.bee.driftY = bee.y
   }
 
-  // Whether a bee is in smoke: within BEES.smokeRadius tiles of a fire cooking leaves.
-  private smokeNear(world: FactoryWorld, bee: Bee): boolean {
-    const tx = tileOfUnits(bee.x)
-    const ty = tileOfUnits(bee.y)
+  // Whether a tile is in smoke: within BEES.smokeRadius tiles (across or diagonally) of a fire cooking leaves.
+  private smokeNear(world: FactoryWorld, tx: number, ty: number): boolean {
     const radius = BEES.smokeRadius
     for (let y = ty - radius; y <= ty + radius; y++) {
       for (let x = tx - radius; x <= tx + radius; x++) {
-        if ((x - tx) ** 2 + (y - ty) ** 2 > radius * radius) continue
         const fire = world.entityAt(x, y)
         if (fire && isFireKind(fire.kind) && 'heat' in fire && 'inv' in fire && isSmoking({ kind: fire.kind, inv: fire.inv, heat: fire.heat })) return true
       }
@@ -439,8 +436,6 @@ export class Bees {
       gathered: false,
       to: 0,
       left: 0,
-      stingAt: 0,
-      stingAfter: 0,
       fromX: at.x,
       fromY: at.y,
       driftX: at.x,

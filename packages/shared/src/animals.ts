@@ -29,17 +29,25 @@ import { ITEMS, itemFromKey, type EffectKind, type ItemId } from './items.ts'
 //   has gone for them (only if they leave the game). With `flank`, the pack spreads out round its prey and darts in from different
 //   sides, falling back between bites, rather than all running straight at it. It only notices a player it can see.
 //   Packs keep apart: a wolf wanders where it likes, but with a wolf of another pack within half of `territory` tiles,
-//   it walks off away from it; and no new pack turns up within `territory` tiles of another's wolves. Hit, a hunter backs off and does not bite again for `recoil` seconds (1 if not given), so a
-//   player who lands a blow is not bitten straight back.
+//   it walks off away from it; and no new pack turns up within `territory` tiles of another's wolves. Hit, a hunter does not bite again for `recoil` seconds (1 if not given), so a
+//   player who lands a blow is not bitten straight back; one with `flank` backs off meanwhile, anything else keeps
+//   coming.
 //   With `roll` (a scarab), it chases and bites like any hunter for a while, `chaseMin` to `chaseMax` seconds (picked
 //   by chance afresh at the start of a chase and after each roll, so a pack does not all roll at once); then, from
 //   wherever it is, it curls up for `windup` seconds, the way to its prey fixed as it starts, and rolls that way in a
 //   straight line at `speed` tiles a second, on to where they were and `past` tiles beyond (never more than
 //   `distance` tiles in all; sooner if something stops it), hurting everyone within `width` tiles across of its line
 //   once each, for the roll's `damage`. Then it chases and bites again.
+// - `guard` (cows): its bulls (grown males) stand up for the herd. One of its kind hurt by a player angers every bull
+//   within `radius` tiles of it (the one hurt too, if it is a bull, which then does not run), and they go for that
+//   player: at `pace` times their speed for `fastSeconds`, then at `slowPace`, butting them for `damage` when within
+//   `reach` tiles (after a `windup` of seconds, which a hit stops), every `cooldown` seconds. Once the player is more
+//   than `leash` tiles from a bull, it calms down and walks back to where it was when it was angered.
 // - `grazes`: whether it eats grass (true unless false).
 // - `solitary`: it lives alone (a spider): it never goes back to others of its kind, and turns up one at a time (each
 //   one's sex by chance), whatever its `herd` says.
+// - `home`: it keeps to a home (a spider): the spot it turned up on, which it goes back to whenever it is not running
+//   or eating, and wanders only a little way from; led on a rope (or tied up) once, it has none from then on.
 // - `webs`: it spins cobwebs round itself (a spider): one every `everySeconds` or so, on a free tile within `radius`
 //   tiles of it, while fewer than `most` of the cobwebs it has spun still stand (wherever it has wandered since).
 // - `drops`: what an adult drops when killed: a fixed `min` to `max`, or about as many as its `stat` (meat).
@@ -86,6 +94,8 @@ export type Hunt = {
   recoil: number
   roll?: Roll
 }
+// A herd's bulls standing up for it (see `guard` above): units and ticks.
+export type Guard = { radius: number; pace: number; fast: number; slowPace: number; leash: number; damage: number; reach: number; windup: number; cooldown: number }
 // A roller's roll, now and then in place of a bite (see `roll` above): units, ticks, and units a tick.
 export type Roll = { chaseMin: number; chaseMax: number; windup: number; past: number; distance: number; speed: number; width: number; damage: number }
 
@@ -113,8 +123,10 @@ export type AnimalDef = {
   fleeRadius: number
   fleePace: number
   hunt?: Hunt
+  guard?: Guard
   grazes: boolean
   solitary: boolean
+  home: boolean
   // Ticks, tiles, and how many.
   webs?: { every: number; radius: number; most: number }
   drops: readonly AnimalDrop[]
@@ -124,7 +136,7 @@ export type AnimalDef = {
   stats: readonly StatDef[]
 }
 
-const ANIMAL_FIELDS = ['id', 'name', 'hp', 'armor', 'speed', 'size', 'halfSize', 'unclump', 'mass', 'foods', 'herd', 'population', 'biomes', 'temper', 'fleeRadius', 'fleePace', 'hunt', 'grazes', 'solitary', 'webs', 'drops', 'milk', 'lays', 'life', 'stats']
+const ANIMAL_FIELDS = ['id', 'name', 'hp', 'armor', 'speed', 'size', 'halfSize', 'unclump', 'mass', 'foods', 'herd', 'population', 'biomes', 'temper', 'fleeRadius', 'fleePace', 'hunt', 'guard', 'grazes', 'solitary', 'home', 'webs', 'drops', 'milk', 'lays', 'life', 'stats']
 const LIFE_FIELDS = ['hungerMinutes', 'hungryAt', 'grassFills', 'grassRadius', 'wellFedMinutes', 'breedCooldownMinutes', 'milkMinutes']
 const HUNT_FIELDS = ['aggroRadius', 'packRadius', 'pace', 'windup', 'damage', 'reach', 'cooldown', 'flank', 'territory', 'recoil', 'roll']
 
@@ -204,8 +216,10 @@ function parseAnimals(data: unknown): AnimalDef[] {
       fleeRadius: tilesField(raw, 'fleeRadius', fail, 0),
       fleePace: numberField(raw, 'fleePace', fail, 0, 1.8),
       ...(raw.hunt !== undefined ? { hunt: huntOf(fieldsOf(raw.hunt, '"hunt"', fail), fail) } : {}),
+      ...(raw.guard !== undefined ? { guard: guardOf(fieldsOf(raw.guard, '"guard"', fail), fail) } : {}),
       grazes: raw.grazes !== false,
       solitary: raw.solitary === true,
+      home: raw.home === true,
       ...(raw.webs !== undefined ? { webs: websOf(fieldsOf(raw.webs, '"webs"', fail), fail) } : {}),
       drops,
       ...(raw.milk !== undefined ? { milk: itemFromKey(raw.milk, fail) } : {}),
@@ -244,6 +258,21 @@ function huntOf(hunt: Fields, fail: Fail): Hunt {
     flank: hunt.flank === true,
     territory: tilesField(hunt, 'territory', fail),
     recoil: secondsField(hunt, 'recoil', fail, 1),
+  }
+}
+
+function guardOf(guard: Fields, fail: Fail): Guard {
+  onlyFields(guard, ['radius', 'pace', 'fastSeconds', 'slowPace', 'leash', 'damage', 'reach', 'windup', 'cooldown'], fail, '"guard": ')
+  return {
+    radius: tilesField(guard, 'radius', fail),
+    pace: numberField(guard, 'pace', fail),
+    fast: secondsField(guard, 'fastSeconds', fail),
+    slowPace: numberField(guard, 'slowPace', fail),
+    leash: tilesField(guard, 'leash', fail),
+    damage: numberField(guard, 'damage', fail, 1),
+    reach: tilesField(guard, 'reach', fail),
+    windup: ticksField(guard, 'windup', fail, 0),
+    cooldown: secondsField(guard, 'cooldown', fail),
   }
 }
 

@@ -13,13 +13,12 @@ import {
   dungeonBlocks,
   floorDiv,
   getItem,
+  graveyardBoxes,
   groundBlocks,
-  hashInts,
   inSwing,
   isInsideWorld,
   monsterDef,
   MONSTER_MASS,
-  JAB_WIDTH,
   moveBox,
   PLAYER_HALF_SIZE,
   Rng,
@@ -42,7 +41,7 @@ import {
 import type { BeeState } from './bees.ts'
 import type { Body } from './bodies.ts'
 import type { Dropped } from './commands.ts'
-import { CreatureSet, type HitEffects } from './creatures.ts'
+import { CreatureSet, stepBlow, type HitEffects, type Windup } from './creatures.ts'
 import { pursue, sightClear, stepToward, straightClear, type Path } from './steering.ts'
 
 // The monsters (see data/monsters.json): the skeletons that keep the mountains' camps (see `tendCamps`) and guard the
@@ -134,9 +133,12 @@ export type Monster = {
   // the golem's attacks (see golem.ts: `to` where a blow or a leap comes down, units).
   readyAt: number
   chargeReadyAt?: number
-  // A goblin's next attack, picked when it is ready (see `chance` in its spear's `throw`), kept until it has done it.
+  // A goblin's next attack, picked when it is ready (see `chance` in its `throw`), kept until it has done it.
   next?: 'jab' | 'throw'
-  act?: { k: 'swing' | 'charge' | 'dash' | 'recover' | 'aim' | 'jab' | 'throw' | 'slam' | GolemActKind; at: number; until: number; angle: number; hit?: Set<number>; to?: { x: number; y: number } }
+  // Winding up a plain walk-up blow (a mummy's, a goblin's, a bee's sting: see `stepBlow`); shown to the pages as a
+  // `jab`.
+  windup?: Windup
+  act?: { k: 'swing' | 'charge' | 'dash' | 'recover' | 'aim' | 'throw' | 'slam' | GolemActKind; at: number; until: number; angle: number; hit?: Set<number>; to?: { x: number; y: number } }
   // When a mummy can next slam (see `slam` in its attack).
   slamReadyAt?: number
   // A boss's spell being cast (shown on the pages; see frost-lich.ts).
@@ -202,7 +204,9 @@ type Camp = {
   y: number
   patrol: number
   respawn: number
-  places: Array<{ id: number; respawnAt: number; def: MonsterDef }>
+  // Each place round it and the monster in it (0 while it waits to come back); `extra`, one still standing from before
+  // the camp's numbers were rolled again, fewer, which nothing takes the place of once it is gone (see `rollPlaces`).
+  places: Array<{ id: number; respawnAt: number; def: MonsterDef; extra?: boolean }>
 }
 
 export class Monsters extends CreatureSet<Monster> {
@@ -243,6 +247,8 @@ export class Monsters extends CreatureSet<Monster> {
   }
 
   private actInfo(monster: Monster): MonsterAct | undefined {
+    const windup = monster.windup
+    if (!monster.act && windup && monster.def.attack.kind === 'melee') return { k: 'jab', angle: Math.round(windup.angle * 100) / 100, ticks: windup.until - windup.at, at: windup.at }
     const act = monster.act
     if (!act || act.k === 'recover') return undefined
     return { k: act.k, angle: Math.round(act.angle * 100) / 100, ticks: act.until - act.at, at: act.at, ...(act.to ? { to: [Math.round(act.to.x), Math.round(act.to.y)] as [number, number] } : {}) }
@@ -317,15 +323,14 @@ export class Monsters extends CreatureSet<Monster> {
   damage(id: number, amount: number, from: PlayerPosition, tick: number, effects: HitEffects = {}, by = 0): Dropped | undefined {
     const monster = this.all.get(id)
     if (!monster) return undefined
-    // Winding up a plain blow (a mummy's: see `melee`) is not an attack it is committed to, as a swing, a charge, a jab
-    // with a spear or a slam is: a hit stops it, and knocks it back as any hit does. So does a bee's sting wound up.
-    const plain = monster.act?.k === 'jab' && monster.def.attack.kind === 'melee'
-    const attacking = !plain && (monster.act?.k === 'swing' || monster.act?.k === 'charge' || monster.act?.k === 'dash' || monster.act?.k === 'jab' || monster.act?.k === 'slam')
+    // Winding up a plain blow (a mummy's or a goblin's, a bee's sting: see `stepBlow`) is not an attack it is committed
+    // to, as a swing, a charge or a slam is: a hit stops it, and knocks it back as any hit does.
+    const plain = monster.windup !== undefined
+    const attacking = monster.act?.k === 'swing' || monster.act?.k === 'charge' || monster.act?.k === 'dash' || monster.act?.k === 'slam'
     if (monster.def.boss && by !== 0) (monster.hurtBy ??= new Set()).add(by)
     this.takeBlow(monster, amount, from, tick, effects, monster.def.boss || attacking)
     if (!effects.quiet) {
-      if (plain) monster.act = undefined
-      if (monster.bee) monster.bee.stingAfter = 0
+      if (plain) monster.windup = undefined
     }
     if (monster.hp > 0) {
       if (by !== 0 && !monster.def.boss && monster.def.aggroRadius > 0) {
@@ -369,10 +374,10 @@ export class Monsters extends CreatureSet<Monster> {
       if (monster.def.attack.kind === 'spells' || monster.def.attack.kind === 'golem') continue
       if (monster.stunnedUntil > context.tick) continue
       if ((context.tick + monster.id) % WATCH_EVERY === 0) this.watch(context, monster)
-      const was = { act: monster.act, struck: monster.struckAt }
+      const was = { act: monster.act, windup: monster.windup, struck: monster.struckAt }
       this.act(context, monster, blocked)
-      // An attack begun on a player (anything but standing after one), or a blow struck straight off (a mummy's).
-      const began = monster.act !== undefined && monster.act !== was.act && monster.act.k !== 'recover'
+      // An attack begun on a player (anything but standing after one, a blow wound up too), or a blow struck straight off.
+      const began = (monster.act !== undefined && monster.act !== was.act && monster.act.k !== 'recover') || (monster.windup !== undefined && monster.windup !== was.windup)
       if (monster.target !== 0 && (began || monster.struckAt !== was.struck)) monster.attacked = { player: monster.target, at: context.tick }
     }
     this.spreadWisps()
@@ -466,6 +471,7 @@ export class Monsters extends CreatureSet<Monster> {
     monster.patrol = undefined
     monster.lostSince = undefined
     monster.act = undefined
+    monster.windup = undefined
     monster.calmUntil = tick + CALM_TICKS
   }
 
@@ -515,8 +521,8 @@ export class Monsters extends CreatureSet<Monster> {
         this.slam(context, monster, attack)
         return
       }
-      if ((attack.kind === 'spear' || attack.kind === 'melee') && (monster.act.k === 'jab' || monster.act.k === 'throw')) {
-        this.stab(context, monster, attack)
+      if (attack.kind === 'melee' && monster.act.k === 'throw') {
+        this.hurl(context, monster, attack)
         return
       }
       if (attack.kind === 'blade') {
@@ -528,6 +534,7 @@ export class Monsters extends CreatureSet<Monster> {
     }
     const target = context.players.find((player) => player.id === monster.target)
     if (!target) {
+      monster.windup = undefined
       // A camp's skeleton patrols round its camp; any other goes back to where it keeps.
       if (monster.post) this.patrol(context, monster, blocked)
       else pursue(monster, monster.def.halfSize, monster.homeX, monster.homeY, monster.def.speed * RETURN_PACE, SUB / 3, blocked, tick)
@@ -559,10 +566,27 @@ export class Monsters extends CreatureSet<Monster> {
       if (distance > within * 0.7) pursue(monster, monster.def.halfSize, prey.x, prey.y, monster.def.speed, within * 0.7, blocked, tick)
       return
     }
-    // A mummy: up to the player, and hits them once it is close enough (after its windup, if it has one: a hit during
-    // it stops the blow, see `damage`); now and then, with them in front of it near enough, it slams instead.
+    // A mummy or a goblin: up to the player, and hits them once it is close enough (after its windup, if it has one: a
+    // hit during it stops the blow, see `damage`); now and then, with them in front of it near enough, a mummy slams
+    // instead; and a goblin, ready, picks its next attack (a throw by its chance, else a blow) and keeps to it, a spear
+    // thrown from wherever it is within its range.
     if (attack.kind === 'melee') {
       const within = monster.def.halfSize + PLAYER_HALF_SIZE + attack.reach
+      // Winding up a blow: it stands, and the blow comes down at the end of it (see `stepBlow`).
+      if (monster.windup) {
+        const blow = stepBlow(monster, tick, attack, distance <= within, distance, within, angle)
+        if (blow === 'land' || blow === 'miss') this.strike(context, monster, attack, blow === 'land')
+        return
+      }
+      const thrown = attack.throw
+      if (thrown && tick >= monster.readyAt) {
+        monster.next ??= this.rng.next() < thrown.chance ? 'throw' : 'jab'
+        if (monster.next === 'throw' && distance <= thrown.range && this.canSee(context, monster, prey)) {
+          monster.act = { k: 'throw', at: tick, until: tick + thrown.windup, angle: this.aimBehind(context, monster, target.id, thrown.lead) }
+          monster.next = undefined
+          return
+        }
+      }
       const slam = attack.slam
       if (slam) {
         monster.slamReadyAt ??= tick + slam.cooldown
@@ -573,36 +597,10 @@ export class Monsters extends CreatureSet<Monster> {
         }
       }
       if (distance <= within) {
-        if (tick >= monster.readyAt && this.canSee(context, monster, prey)) {
-          if (attack.windup > 0) {
-            monster.act = { k: 'jab', at: tick, until: tick + attack.windup, angle }
-            return
-          }
-          monster.readyAt = tick + attack.cooldown
-          monster.struckAt = tick
-          context.hurtPlayer(target.id, attack.damage, { x: monster.x, y: monster.y }, attack.knockback)
-        }
-        return
-      }
-      pursue(monster, monster.def.halfSize, prey.x, prey.y, monster.def.speed, Math.max(1, within - 4), blocked, tick)
-      return
-    }
-    // A goblin: ready, it picks its next attack (a throw by its chance, else a jab) and keeps to it: a quick jab of its
-    // spear close in (lunging in), or a spear thrown from wherever it is within its range.
-    if (attack.kind === 'spear') {
-      const within = monster.def.halfSize + PLAYER_HALF_SIZE + attack.reach + attack.lunge
-      const ready = tick >= monster.readyAt
-      const thrown = attack.throw
-      if (ready) monster.next ??= this.rng.next() < thrown.chance ? 'throw' : 'jab'
-      if (ready && monster.next === 'throw' && distance <= thrown.range && this.canSee(context, monster, prey)) {
-        monster.act = { k: 'throw', at: tick, until: tick + thrown.windup, angle: this.aimBehind(context, monster, target.id, thrown.lead) }
-        monster.next = undefined
-        return
-      }
-      if (distance <= within) {
-        if (ready && monster.next === 'jab' && this.canSee(context, monster, prey)) {
-          monster.act = { k: 'jab', at: tick, until: tick + attack.windup, angle }
-          monster.next = undefined
+        if (monster.next !== 'throw' && this.canSee(context, monster, prey)) {
+          const blow = stepBlow(monster, tick, attack, true, distance, within, angle)
+          if (blow) monster.next = undefined
+          if (blow === 'land') this.strike(context, monster, attack, true)
         }
         return
       }
@@ -734,40 +732,34 @@ export class Monsters extends CreatureSet<Monster> {
     if (tick >= act.until || travelled < charge.speed / 3) recover()
   }
 
-  // A goblin's spear (or a mummy's blow): a jab, once its windup is over, lunging forward (up to its `lunge`, but not
-  // into the player it is after, nor through anything in the way) and hurting everyone in a narrow strip its reach out
-  // from there the way it faces (a mummy: everyone within its reach); or a spear thrown, once it is drawn back, at
-  // where the player was a moment before (it keeps its own).
-  private stab(context: MonsterContext, monster: Monster, attack: Extract<MonsterDef['attack'], { kind: 'spear' | 'melee' }>): void {
+  // A goblin's spear thrown, once it is drawn back, at where the player was a moment before (it keeps its own).
+  private hurl(context: MonsterContext, monster: Monster, attack: Extract<MonsterDef['attack'], { kind: 'melee' }>): void {
     const { tick } = context
     const act = monster.act!
-    if (act.k === 'throw' && attack.kind === 'spear') {
-      const thrown = attack.throw
-      if (monster.target !== 0) {
-        const target = context.players.find((player) => player.id === monster.target)
-        if (target && this.canSee(context, monster, target.position)) act.angle = this.aimBehind(context, monster, target.id, thrown.lead)
-      }
-      if (tick < act.until) return
-      context.shoot(thrown.item, monster.x, monster.y, act.angle, thrown.speed, thrown.damage, Math.ceil((thrown.range * ARROW_FLIGHT) / Math.max(1, thrown.speed)))
+    const thrown = attack.throw
+    if (!thrown) {
       monster.act = undefined
-      monster.readyAt = tick + thrown.cooldown
       return
     }
+    if (monster.target !== 0) {
+      const target = context.players.find((player) => player.id === monster.target)
+      if (target && this.canSee(context, monster, target.position)) act.angle = this.aimBehind(context, monster, target.id, thrown.lead)
+    }
     if (tick < act.until) return
-    if (attack.kind === 'spear' && attack.lunge > 0) {
-      const prey = context.players.find((player) => player.id === monster.target)?.position
-      const room = prey ? Math.max(0, (prey.x - monster.x) * Math.cos(act.angle) + (prey.y - monster.y) * Math.sin(act.angle) - monster.def.halfSize - PLAYER_HALF_SIZE) : attack.lunge
-      const lunge = Math.min(attack.lunge, room)
-      Object.assign(monster, moveBox(monster, Math.round(Math.cos(act.angle) * lunge), Math.round(Math.sin(act.angle) * lunge), monster.def.halfSize, this.blockedFor(context)))
-    }
-    monster.struckAt = tick
-    const reach = monster.def.halfSize + attack.reach
-    for (const player of context.players) {
-      const struck = attack.kind === 'spear' ? inSwing(monster, act.angle, reach, 0, player.position, PLAYER_HALF_SIZE, JAB_WIDTH) : Math.hypot(player.position.x - monster.x, player.position.y - monster.y) <= reach + PLAYER_HALF_SIZE
-      if (struck) context.hurtPlayer(player.id, attack.damage, { x: monster.x, y: monster.y }, attack.knockback)
-    }
+    context.shoot(thrown.item, monster.x, monster.y, act.angle, thrown.speed, thrown.damage, Math.ceil((thrown.range * ARROW_FLIGHT) / Math.max(1, thrown.speed)))
     monster.act = undefined
-    monster.readyAt = tick + attack.cooldown
+    monster.readyAt = tick + thrown.cooldown
+  }
+
+  // A mummy's or a goblin's plain blow coming down (see `stepBlow`): on the player it is after, if it `lands` on them
+  // (they have not got far enough away since it began), and on anyone else within its reach.
+  private strike(context: MonsterContext, monster: Monster, attack: Extract<MonsterDef['attack'], { kind: 'melee' }>, lands: boolean): void {
+    monster.struckAt = context.tick
+    const reach = monster.def.halfSize + attack.reach + PLAYER_HALF_SIZE
+    for (const player of context.players) {
+      const away = Math.hypot(player.position.x - monster.x, player.position.y - monster.y)
+      if (player.id === monster.target ? lands : away <= reach) context.hurtPlayer(player.id, attack.damage, { x: monster.x, y: monster.y }, attack.knockback)
+    }
   }
 
   // A mummy's slam, once its arms are up: brought down on the ground in front of it, hurting everyone within its radius
@@ -840,6 +832,8 @@ export class Monsters extends CreatureSet<Monster> {
   private blockedFor(context: MonsterContext): IsSolid {
     return (x, y) => {
       if (!isInsideWorld(x, y) || !context.isGrown(chunkOfTile(x, y)) || groundBlocks(context.terrain, x, y)) return true
+      const grave = graveyardBoxes(context.terrain, x, y)
+      if (grave) return grave
       const entity = context.world.entityAt(x, y)
       if (!entity) return false
       return BUILDINGS[entity.kind].solid || BUILDINGS[entity.kind].blocksAnimals
@@ -857,14 +851,16 @@ export class Monsters extends CreatureSet<Monster> {
     for (const kind of CAMP_KINDS) {
       for (const entity of context.world.ofKind(kind)) {
         standing.add(entity.id)
-        if (!this.camps.has(entity.id)) this.camps.set(entity.id, this.makeCamp(context.seed, entity))
+        if (!this.camps.has(entity.id)) this.camps.set(entity.id, this.makeCamp(entity))
       }
     }
     for (const id of [...this.camps.keys()]) if (!standing.has(id)) this.camps.delete(id)
     const blocked = this.blockedFor(context)
     for (const camp of [...this.camps.values()].sort((a, b) => a.id - b.id)) {
       const near = (radius: number): boolean => context.players.some((player) => Math.hypot(player.position.x - camp.x, player.position.y - camp.y) <= radius * SUB)
-      const due: number[] = []
+      // One gone that was left over from before the numbers were rolled again: nothing takes its place.
+      camp.places = camp.places.filter((place) => !place.extra || this.all.has(place.id))
+      let due: number[] = []
       for (const [slot, place] of camp.places.entries()) {
         if (place.id !== 0) {
           if (this.all.has(place.id)) continue
@@ -875,8 +871,14 @@ export class Monsters extends CreatureSet<Monster> {
         if (!context.isGrown(chunkOfTile(camp.tileX, camp.tileY))) continue
         due.push(slot)
       }
-      // The rocks first (on their own spots, clear of anyone), then the monsters (clear of the rocks).
-      if (due.length > 0) this.refillRocks(context, camp)
+      // Coming back: how many of each kind keep it is rolled again (see `rollPlaces`), those still standing kept on, and
+      // every place left empty filled now. The rocks first (on their own spots, clear of anyone), then the monsters
+      // (clear of the rocks).
+      if (due.length > 0) {
+        this.rollPlaces(camp, context.tick)
+        due = camp.places.flatMap((place, slot) => (place.id === 0 ? [slot] : []))
+        this.refillRocks(context, camp)
+      }
       for (const slot of due) {
         const place = camp.places[slot]
         // Its post on the ring round the camp (or a little round from it, where that is in the way).
@@ -897,19 +899,11 @@ export class Monsters extends CreatureSet<Monster> {
     }
   }
 
-  // A camp round what keeps it: how many of each kind keep it (see CAMPS), by a hash of the seed and where it is; the
-  // first kind's places round the ring, and the others' spread evenly between them.
-  private makeCamp(seed: number, keeper: Entity): Camp {
+  // A camp round what keeps it, its places as many as it rolls (see `campRoll`).
+  private makeCamp(keeper: Entity): Camp {
     const { x, y } = keeper
     const kind = keeper.kind as CampKind
     const def = CAMPS[kind]
-    const salt = 721 + CAMP_KINDS.indexOf(kind) * 20
-    const counts = def.monsters.map((monster, i) => ({ def: monsterDef(monster.kind), count: monster.min + (hashInts(seed, x, y, salt + i) % (monster.max - monster.min + 1)) }))
-    const [first, ...rest] = counts
-    const others = rest.flatMap(({ def: other, count }) => Array.from({ length: count }, () => other))
-    const total = first.count + others.length
-    const defs = Array.from({ length: total }, () => first.def)
-    others.forEach((other, i) => (defs[Math.floor(((i + 0.5) * total) / others.length)] = other))
     return {
       id: keeper.id,
       kind,
@@ -918,8 +912,35 @@ export class Monsters extends CreatureSet<Monster> {
       ...tileMiddle(x, y + CAMP_FRONT),
       patrol: def.patrolRadius,
       respawn: def.respawn,
-      places: defs.map((place) => ({ id: 0, respawnAt: 0, def: place })),
+      places: this.campRoll(kind).map((place) => ({ id: 0, respawnAt: 0, def: place })),
     }
+  }
+
+  // How many of each kind keep a camp, rolled afresh each time (each kind `min` to `max`, see CAMPS): the first
+  // kind's places round the ring, and the others' spread evenly between them.
+  private campRoll(kind: CampKind): MonsterDef[] {
+    const counts = CAMPS[kind].monsters.map((monster) => ({ def: monsterDef(monster.kind), count: monster.min + this.rng.nextInt(monster.max - monster.min + 1) }))
+    const [first, ...rest] = counts
+    const others = rest.flatMap(({ def: other, count }) => Array.from({ length: count }, () => other))
+    const total = first.count + others.length
+    const defs = Array.from({ length: total }, () => first.def)
+    others.forEach((other, i) => (defs[Math.floor(((i + 0.5) * total) / others.length)] = other))
+    return defs
+  }
+
+  // A camp's numbers rolled again as it comes back (see `campRoll`): each of those still standing keeps a place of its
+  // kind, the rest of the places are empty and filled at once; one still standing that the new numbers have no room
+  // for stays on (`extra`), but nothing takes its place once it is gone.
+  private rollPlaces(camp: Camp, tick: number): void {
+    const standing = camp.places.filter((place) => place.id !== 0 && this.all.has(place.id))
+    const places: Camp['places'] = this.campRoll(camp.kind).map((def) => {
+      const kept = standing.findIndex((place) => place.def === def)
+      if (kept < 0) return { id: 0, respawnAt: tick, def }
+      const [place] = standing.splice(kept, 1)
+      return { id: place.id, respawnAt: 0, def }
+    })
+    for (const place of standing) places.push({ id: place.id, respawnAt: 0, def: place.def, extra: true })
+    camp.places = places
   }
 
   // A camp's rocks (see CAMP_ROCKS and campRockSpots in world-gen.ts) and its frostgrass (see `frostgrass` in

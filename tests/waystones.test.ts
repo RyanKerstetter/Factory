@@ -162,12 +162,24 @@ function ritualStacks(recipe: AltarRecipe, lots: number): Array<{ item: ItemId; 
 }
 
 // A ritual in the data to try the altar with, `lots` times over: one that takes nothing liquid (so no barrels are
-// needed) and makes what stacks to `lots` of it, needing the fewest pedestals; none if no ritual will do.
-function plainRitual(lots: number): { recipe: AltarRecipe; stacks: Array<{ item: ItemId; count: number }> } | undefined {
-  return ALTAR_RECIPES.filter((recipe) => recipe.liquids.length === 0 && !recipe.onAltar && stackLimit(recipe.output, STACK_SIZE) >= recipe.count * lots)
+// needed) and makes what stacks to `lots` of it, needing the fewest pedestals (one that takes nothing from the altar
+// itself first); none if no ritual will do. `core`: what it takes from the altar itself, `lots` times over, if anything.
+function plainRitual(lots: number): { recipe: AltarRecipe; stacks: Array<{ item: ItemId; count: number }>; core?: { key: string; item: ItemId; count: number } } | undefined {
+  const ritual = ALTAR_RECIPES.filter((recipe) => recipe.liquids.length === 0 && stackLimit(recipe.output, STACK_SIZE) >= recipe.count * lots)
+    .filter((recipe) => !recipe.onAltar || stackLimit(recipe.onAltar.item, STACK_SIZE) >= recipe.onAltar.count * lots)
     .map((recipe) => ({ recipe, stacks: ritualStacks(recipe, lots) }))
-    .filter((ritual) => ritual.stacks.length <= PEDESTAL_SPOTS.length)
-    .sort((a, b) => a.stacks.length - b.stacks.length)[0]
+    .filter((found) => found.stacks.length <= PEDESTAL_SPOTS.length)
+    .sort((a, b) => Number(!!a.recipe.onAltar) - Number(!!b.recipe.onAltar) || a.stacks.length - b.stacks.length)[0]
+  if (!ritual) return undefined
+  const onAltar = ritual.recipe.onAltar
+  return onAltar ? { ...ritual, core: { key: getKey(onAltar.item), item: onAltar.item, count: onAltar.count * lots } } : ritual
+}
+
+// Puts what a ritual takes from the altar itself (`core`, from the player's slots) on the altar, if anything.
+function putCore(made: GameRoom, client: TestClient, altar: Entity, core: { item: ItemId; count: number } | undefined): void {
+  if (!core) return
+  client.command({ k: 'put', id: altar.id, item: core.item, max: core.count })
+  run(made, [client], 3)
 }
 
 // An altar three tiles from the player, and round it a pedestal for each of `stacks` with that stack on it. `extra` is
@@ -193,7 +205,8 @@ test('an altar performs a ritual from what is on the pedestals round it, and a w
   const ritual = plainRitual(1)
   if (!ritual) return t.skip('every ritual in data/stations.json takes a liquid')
   const { recipe } = ritual
-  const { room: made, client, altar } = altarWith('RITE', ritual.stacks, { 'worker-skeleton': 1 })
+  const { room: made, client, altar } = altarWith('RITE', ritual.stacks, { 'worker-skeleton': 1, ...(ritual.core ? { [ritual.core.key]: ritual.core.count } : {}) })
+  putCore(made, client, altar, ritual.core)
   client.command({ k: 'work', id: altar.id, recipe: recipe.index })
   run(made, [client], recipe.ticks + 5)
   const done = made.world.entity(altar.id)
@@ -250,7 +263,8 @@ test('an altar does its ritual again while the pedestals hold what it takes, sta
   const { recipe } = ritual
   // Something that is not what it makes, to put on the altar.
   const other = recipe.output === itemId('stick') ? 'stone' : 'stick'
-  const { room: made, client, altar } = altarWith('AGAIN', ritual.stacks, { [other]: 1 })
+  const { room: made, client, altar } = altarWith('AGAIN', ritual.stacks, { [other]: 1, ...(ritual.core ? { [ritual.core.key]: ritual.core.count } : {}) })
+  putCore(made, client, altar, ritual.core)
   // Nothing goes on the altar by hand but what a ritual takes from the altar itself (a lich core).
   client.command({ k: 'put', id: altar.id, item: itemId(other), max: 1 })
   run(made, [client], 3)
@@ -298,6 +312,43 @@ test('a ritual that takes a lich core takes it from the altar\'s own slot (not t
   const done = made.world.entity(altar.id) as Extract<Entity, { kind: 'altar' }>
   assert.deepEqual([done.inv.slots[0].item, done.inv.slots[0].count], [recipe.output, recipe.count])
   assert.equal(done.inv.slots[ALTAR_CORE].count, 0, 'the core was taken')
+  assert.deepEqual(differingChunks(made, client), [])
+})
+
+test('taking what a ritual takes from the altar itself back out in the middle of it stops it: the items go back on their pedestals, nothing is made, and it does not start again by itself', (t) => {
+  const recipe = ALTAR_RECIPES.filter((one) => one.onAltar && one.liquids.length === 0 && ritualStacks(one, 1).length <= PEDESTAL_SPOTS.length).sort(
+    (a, b) => ritualStacks(a, 1).length - ritualStacks(b, 1).length,
+  )[0]
+  if (!recipe) return t.skip('no ritual in data/stations.json takes something on the altar and nothing liquid')
+  const core = recipe.onAltar!
+  const stacks = ritualStacks(recipe, 1)
+  const { room: made, client, altar } = altarWith('STOP', stacks, { [getKey(core.item)]: core.count })
+  client.command({ k: 'put', id: altar.id, item: core.item, max: core.count })
+  run(made, [client], 3)
+  client.command({ k: 'work', id: altar.id, recipe: recipe.index })
+  run(made, [client], Math.floor(recipe.ticks / 2))
+  const going = made.world.entity(altar.id) as Extract<Entity, { kind: 'altar' }>
+  assert.notEqual(going.recipe, 0, 'going')
+  assert.deepEqual([going.inv.slots[ALTAR_CORE].item, going.inv.slots[ALTAR_CORE].count], [core.item, core.count], 'the core stays on the altar while it goes')
+  assert.ok(made.world.ofKind('pedestal').every((pedestal) => pedestal.inv.slots[0].count === 0), 'what it took is off the pedestals')
+  // Taken back out: it stops, and what it took is back where it was.
+  client.command({ k: 'take', id: altar.id, item: core.item, max: core.count })
+  run(made, [client], 3)
+  assert.equal(client.results.at(-1)?.ok, true)
+  assert.equal(countOf(client.player.inventory, core.item), core.count, 'the core back in the player\'s things')
+  const stopped = made.world.entity(altar.id) as Extract<Entity, { kind: 'altar' }>
+  assert.equal(stopped.recipe, 0, 'stopped')
+  const back = new Map<ItemId, number>()
+  for (const pedestal of made.world.ofKind('pedestal')) if (pedestal.inv.slots[0].count > 0) back.set(pedestal.inv.slots[0].item, (back.get(pedestal.inv.slots[0].item) ?? 0) + pedestal.inv.slots[0].count)
+  const took = new Map<ItemId, number>()
+  for (const stack of stacks) took.set(stack.item, (took.get(stack.item) ?? 0) + stack.count)
+  assert.deepEqual(back, took, 'back on the pedestals')
+  // Put back on the altar, it does not start again by itself, and nothing was made.
+  client.command({ k: 'put', id: altar.id, item: core.item, max: core.count })
+  run(made, [client], recipe.ticks + 10)
+  const after = made.world.entity(altar.id) as Extract<Entity, { kind: 'altar' }>
+  assert.equal(after.recipe, 0, 'not started again')
+  assert.equal(after.inv.slots[0].count, 0, 'nothing made')
   assert.deepEqual(differingChunks(made, client), [])
 })
 

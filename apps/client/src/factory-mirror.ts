@@ -53,7 +53,7 @@ export type MirrorCallbacks = {
   onAnimal?: (info: AnimalInfo) => void
   onAnimalGone?: (id: number, died?: number, poison?: boolean) => void
   onGear?: (gear: { id: number; held: number; armor: number[] }) => void
-  onSwung?: (swing: { id: number; item: number; angle: number; charged?: 1 }) => void
+  onSwung?: (swing: { id: number; item: number; angle: number; charged?: 1; step?: number }) => void
   // What a monster near the player is, whenever it changes; and one that is gone.
   onMonster?: (info: MonsterInfo) => void
   onMonsterGone?: (id: number, died?: number, poison?: boolean) => void
@@ -71,6 +71,7 @@ export type MirrorCallbacks = {
   onWaystones?: (list: WaystoneInfo[]) => void
   onWarp?: (warp: { id: number; from: { x: number; y: number }; to: { x: number; y: number }; ticks: number }) => void
   onWarpEnd?: (id: number, arrived: boolean) => void
+  onSleep?: (sleep: { id: number; x: number; y: number; ticks: number }) => void
   // What the network of the pipe the player has open holds (see `net` in protocol.ts).
   onPipeNet?: (id: number, net: PipeNetInfo) => void
   // One of this page's commands has run (or been turned down), on the tick just simulated.
@@ -269,6 +270,8 @@ export class FactoryMirror {
       this.callbacks.onWarp?.(event)
     } else if (event.k === 'warp-') {
       this.callbacks.onWarpEnd?.(event.id, event.arrived)
+    } else if (event.k === 'sleep') {
+      this.callbacks.onSleep?.(event)
     } else if (event.k === 'net') {
       this.callbacks.onPipeNet?.(event.id, event.net)
     } else if (event.k === 'animal-') {

@@ -520,8 +520,11 @@ const DEFS: Record<BuildingKind, Omit<BuildingDef, 'kind'>> = {
   },
   mold: {
     ...MACHINE,
-    // No panel: metal is poured into it, and the ingot taken out of it, with a right click.
+    // No panel: metal is poured into it, and the ingot taken out of it, with a right click. Low on the ground: nothing
+    // walks into it.
     acceptsDeposits: false,
+    solid: false,
+    blocksAnimals: false,
     code: 56,
     name: 'Ingot mold',
     description: 'An ingot mold.',
@@ -568,7 +571,7 @@ const DEFS: Record<BuildingKind, Omit<BuildingDef, 'kind'>> = {
     ...NATURAL,
     code: 49,
     name: 'Skeleton camp',
-    description: 'The tent the skeletons keep: they come back to it while it stands. Bring it down with an axe to end the camp, for leather.',
+    description: 'The statue of death the skeletons keep, in what is left of a graveyard: they come back to it while it stands. Break it with a pickaxe to end the camp.',
     solid: true,
     blocksAnimals: true,
   },
@@ -686,7 +689,7 @@ export function isCampKind(kind: string): kind is CampKind {
 // The kinds whose hits are in data/buildings.json: everything that is hit (natural or breakable) and keeps its hits,
 // which is all of them but saplings, berry sprouts, sunflower seedlings, young cacti, mushrooms, wild frostgrass, loose
 // flint, stacks of bricks and molds (one hit each, always) and the target dummy (which never breaks).
-const ONE_HIT: readonly BuildingKind[] = ['sapling', 'sprout', 'seedling', 'young-cactus', 'young-palm', 'mushroom', 'frostgrass', 'loose', 'bricks', 'mold']
+export const ONE_HIT: readonly BuildingKind[] = ['sapling', 'sprout', 'seedling', 'young-cactus', 'young-palm', 'sunflower', 'cobweb', 'mushroom', 'frostgrass', 'loose', 'bricks', 'mold']
 const UNBREAKABLE: readonly BuildingKind[] = ['dummy']
 export const HP_FROM_DATA: readonly BuildingKind[] = (Object.keys(BUILDING_DEFS) as BuildingKind[]).filter(
   (kind) => (BUILDING_DEFS[kind].natural || BUILDING_DEFS[kind].breakable) && !ONE_HIT.includes(kind) && !UNBREAKABLE.includes(kind),
@@ -740,6 +743,8 @@ export const FOOTPRINT = {
   frame: [0.07, 0.42, 0.93, 0.58],
   // A table, nearly all of the tile, as its top is.
   furniture: [0.04, 0.06, 0.96, 0.94],
+  // The skeletons' camp's statue, its plinth.
+  plinth: [0.19, 0.19, 0.81, 0.81],
 } as const satisfies Record<string, readonly [number, number, number, number]>
 
 // What part of its tile a solid building stands in the way with: its trunk, its body, its frame, rather than the whole
@@ -754,7 +759,6 @@ export const BUILDING_BOUNDS: Partial<Record<BuildingKind, ReadonlyArray<readonl
   pottery: [FOOTPRINT.block],
   kiln: [FOOTPRINT.block],
   bricks: [FOOTPRINT.small],
-  mold: [FOOTPRINT.small],
   table: [FOOTPRINT.furniture],
   chair: [FOOTPRINT.small],
   'low-table': [FOOTPRINT.furniture],
@@ -778,7 +782,7 @@ export const BUILDING_BOUNDS: Partial<Record<BuildingKind, ReadonlyArray<readonl
   barrel: [FOOTPRINT.small],
   rack: [FOOTPRINT.frame],
   feeder: [FOOTPRINT.block],
-  'skeleton-camp': [FOOTPRINT.block],
+  'skeleton-camp': [FOOTPRINT.plinth],
   'goblin-camp': [FOOTPRINT.block],
   tomb: [FOOTPRINT.block],
   anvil: [FOOTPRINT.block],

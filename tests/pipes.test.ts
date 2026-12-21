@@ -3,6 +3,7 @@ import test from 'node:test'
 import { GameRoom } from '../apps/server/src/game-room.ts'
 import type { WorldSave } from '../apps/server/src/save.ts'
 import {
+  BARREL_CAPACITY,
   BOILER,
   byFire,
   CAMPFIRE_FUEL,
@@ -18,6 +19,7 @@ import {
   getItem,
   HEATER_FUEL_LASTS,
   itemId,
+  LIQUIDS,
   LIQUID_NONE,
   LIQUID_STEAM,
   LIQUID_WATER,
@@ -341,6 +343,45 @@ test("pipes only put into a tank they fill and take out of one they drain: a boi
   assert.equal((room.world.entity(boiler.id) as Extract<Entity, { kind: 'boiler' }>).water, 3, 'its water stays in it')
   assert.equal((room.world.entity(loom.id) as Extract<Entity, { kind: 'loom' }>).steam, 0)
   assert.equal(room.pipes.info(room.world, pipeAt(room, 0, 3).id)?.amount, 0, 'the pipes hold nothing')
+  assert.deepEqual(differingChunks(room, client), [])
+})
+
+test('pipes fill an open barrel with any one liquid (not steam), and take it back out of it: from a well into a barrel, and from the barrel on into a boiler; a sealed barrel is shut to them', () => {
+  assert.deepEqual(endModesFor('barrel'), [END_EXPORT, END_INPUT])
+  const honey = LIQUIDS.indexOf('honey')
+  assert.equal(pipeTakes({ kind: 'barrel', liquid: LIQUID_NONE, amount: 0, sealed: 0 }, honey), true, 'an empty one takes anything')
+  assert.equal(pipeTakes({ kind: 'barrel', liquid: honey, amount: 2, sealed: 0 }, LIQUID_WATER), false, 'not another liquid')
+  assert.equal(pipeTakes({ kind: 'barrel', liquid: LIQUID_NONE, amount: 0, sealed: 0 }, LIQUID_STEAM), false, 'nor steam')
+  assert.equal(pipeTakes({ kind: 'barrel', liquid: honey, amount: BARREL_CAPACITY, sealed: 0 }, honey), false, 'nor when full')
+  assert.equal(pipeTakes({ kind: 'barrel', liquid: LIQUID_NONE, amount: 0, sealed: 1 }, honey), false, 'nor sealed')
+  assert.equal(pipeGives({ kind: 'barrel', liquid: honey, amount: 1, sealed: 0 }), honey)
+  assert.equal(pipeGives({ kind: 'barrel', liquid: honey, amount: 1, sealed: 1 }), LIQUID_NONE, 'sealed: nothing out')
+  const drawn = { kind: 'barrel' as const, liquid: honey, amount: 1, sealed: 0 }
+  pipeFlow(drawn, honey, -1)
+  assert.deepEqual([drawn.liquid, drawn.amount], [LIQUID_NONE, 0], 'emptied, it holds nothing')
+  // well (4) <- pipe (3) -> barrel (2) <- pipe (1) -> boiler (0)
+  const { room, client } = workshop('BARRELPIPE', { well: 1, 'copper-pipe': 2, barrel: 1, 'bronze-boiler': 1, wrench: 1 })
+  place(room, client, 'well', 4, 3)
+  place(room, client, 'copper-pipe', 3, 3)
+  const barrel = place(room, client, 'barrel', 2, 3)
+  place(room, client, 'copper-pipe', 1, 3)
+  const boiler = place(room, client, 'bronze-boiler', 0, 3)
+  assert.equal(end(room, 3, 3, WEST), END_EXPORT, 'the pipe by the well gives into the barrel')
+  // The other pipe set to take out of the barrel (into the boiler).
+  wrench(room, client, 1, 3, EAST)
+  assert.equal(end(room, 1, 3, EAST), END_INPUT)
+  assert.equal(end(room, 1, 3, WEST), END_EXPORT)
+  const barrelNow = (): Extract<Entity, { kind: 'barrel' }> => room.world.entity(barrel.id) as Extract<Entity, { kind: 'barrel' }>
+  const water = (): number => (room.world.entity(boiler.id) as Extract<Entity, { kind: 'boiler' }>).water
+  for (let i = 0; i < 40 * WELL_PIPE_TICKS && water() < 3; i++) run(room, [client], 1)
+  assert.ok(water() >= 3, 'water from the well, through the barrel, into the boiler')
+  // Sealed, the barrel is shut to the pipes: nothing more goes in or out.
+  client.command({ k: 'machine', id: barrel.id, action: 'seal' })
+  run(room, [client], 2)
+  const held = { barrel: barrelNow().amount, boiler: water() }
+  run(room, [client], 10 * WELL_PIPE_TICKS)
+  assert.equal(barrelNow().amount, held.barrel, 'nothing in or out of it sealed')
+  assert.equal(water(), held.boiler, 'and nothing through to the boiler')
   assert.deepEqual(differingChunks(room, client), [])
 })
 

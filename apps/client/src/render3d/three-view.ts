@@ -4,17 +4,15 @@ import {
   CHUNK_SIZE,
   chunkCoords,
   DUNGEON_SLOTS,
+  CAMP_GROUNDS,
+  PYRAMID_GROUNDS,
+  campSites,
+  CRYPT_GROUNDS,
   dungeonEntrance,
-  dungeonKindAt,
   dungeonLayoutOf,
   dungeonTile,
   pyramidSite,
-  gateRunsAcross,
   getItem,
-  PLANT_GROWTH,
-  SAPLING_STAGES,
-  SEEDLING_STAGES,
-  SPROUT_STAGES,
   type BuildingKind,
   type Direction,
   type ItemId,
@@ -22,15 +20,18 @@ import {
 } from '../../../../packages/shared/src/index.ts'
 import { cameraPitch, PX_PER_TILE, VIEW_HEIGHT, type TileBounds } from '../camera.ts'
 import type { GameView, ViewStats } from './game-view.ts'
-import { STRIKE_DOWN, type AnimalView, type BugView, type BuildingView, type GhostView, type MonsterView, type OverlayView, type PetView, type PlayerView, type Swish, type TrapView, type WorldFrame } from './frame.ts'
+import { STRIKE_DOWN, type AnimalView, type BugView, type GhostView, type MonsterView, type OverlayView, type PetView, type PlayerView, type Swish, type TrapView, type WorldFrame } from './frame.ts'
 import { bake, bakeMoving, flickerFlames, unbake } from './bake.ts'
 import { Fog } from './fog.ts'
 import { Lighting } from './lighting.ts'
 import { Ground, WALL_SPIKES } from './ground.ts'
-import { floatingAt, itemMaterial, itemPlane } from './item-pictures.ts'
+import { floatingAt, itemMaterial } from './item-pictures.ts'
 import * as models from './models.ts'
+import { buildingKey, buildingModel } from './building-looks.ts'
+import { ANIMAL_MODELS, MONSTER_MODELS } from './creature-looks.ts'
 import { Puffs } from './puffs.ts'
 import { RitualEffects } from './ritual-effects.ts'
+import { Snowfall } from './snowfall.ts'
 import { WaystoneEffects } from './waystone-effects.ts'
 import { GroundPaint, Label } from './paint.ts'
 import { KeptById, Pool, showObject } from './reuse.ts'
@@ -71,6 +72,10 @@ const STRIDE_PER_TILE = 2.3
 const LEG_SWING = 0.62
 const KNEE_BEND = 0.9
 const ARM_SWING = 0.55
+// Lying in a bed: how far (tiles) a player is moved along it from their feet, so they lie down the middle of it, and how
+// far their back is behind them (what they are lifted by, on top of the bed, flat on their back).
+const LIE_SHIFT = 0.5
+const LIE_BACK = 0.12
 const STRIDE_LEAN = 0.12
 const STRIDE_TWIST = 0.14
 const STRIDE_EASE = 0.15
@@ -357,6 +362,8 @@ class World {
   private readonly paint = new GroundPaint()
   private readonly rituals = new RitualEffects()
   private readonly puffs = new Puffs()
+  // The snow falling in the cold (see snowfall.ts).
+  private readonly snowfall = new Snowfall()
   private readonly waystoneEffects = new WaystoneEffects()
 
   // Each baked into as few meshes as it can be (see bake.ts), and its baked shapes freed when it goes.
@@ -467,7 +474,7 @@ class World {
     this.spikes.frustumCulled = false
     this.spikes.count = 0
     scene.add(this.ground.view, this.paint.mesh, this.buildings, this.animals, this.monsters, this.pets, this.bugs, this.spikes, this.players, this.drops, this.dropShadows, this.shots, this.ghosts, this.rafts)
-    scene.add(this.effects, this.labels, this.hoverRing, this.ropes, this.landmarks, this.rituals.group, this.waystoneEffects.group, this.puffs.points, this.fog.view)
+    scene.add(this.effects, this.labels, this.hoverRing, this.ropes, this.landmarks, this.rituals.group, this.waystoneEffects.group, this.puffs.points, this.snowfall.points, this.fog.view)
   }
 
   // The light at a point, for what the lights do not light (see Lighting.lightAt), for this frame.
@@ -479,6 +486,7 @@ class World {
     const here = frame.players.find((player) => player.local)
     ;(this.ropes.material as THREE.LineBasicMaterial).color.setHex(ROPE).multiply(here ? light(here.x, here.y) : WHITE)
     this.ground.update(frame.terrain, bounds, !frame.fogLifted, frame.dug)
+    this.snowfall.update(frame.terrain, bounds, frame.now, frame.hallAir)
     const you = frame.players.find((player) => player.local)
     this.fog.update(frame.terrain, bounds, !frame.fogLifted, you, camera)
     this.updateLandmarks(frame.terrain, frame.fogLifted)
@@ -519,10 +527,34 @@ class World {
       object.position.set(x + 0.5, 0, y + 0.5)
       this.landmarks.add(object)
     }
+    // The way into the ice crypt: a mausoleum, and round it what is left of a graveyard (see CRYPT_GROUNDS).
     const entrance = dungeonEntrance(terrain)
-    if (entrance) place(models.dungeonEntrance(), entrance.x, entrance.y)
+    if (entrance) {
+      place(models.mausoleum(), entrance.x, entrance.y)
+      for (const piece of CRYPT_GROUNDS) {
+        const made = piece.kind === 'statue' ? models.cryptStatue(piece.look) : piece.kind === 'coffin' ? models.coffin(piece.open) : models.brokenRailing(piece.look)
+        made.rotation.y = (-piece.turn * Math.PI) / 2
+        place(made, entrance.x + piece.dx, entrance.y + piece.dy)
+      }
+    }
+    // The coffins and broken railings round the skeletons' camps (see CAMP_GROUNDS).
+    for (const camp of campSites(terrain)) {
+      for (const piece of CAMP_GROUNDS) {
+        const made = piece.kind === 'statue' ? models.cryptStatue(piece.look) : piece.kind === 'coffin' ? models.coffin(piece.open) : models.brokenRailing(piece.look)
+        made.rotation.y = (-piece.turn * Math.PI) / 2
+        place(made, camp.x + piece.dx, camp.y + piece.dy)
+      }
+    }
     const pyramid = pyramidSite(terrain)
-    if (pyramid && fogLifted) place(models.pyramid(), pyramid.x, pyramid.y)
+    if (pyramid && fogLifted) {
+      place(models.pyramid(), pyramid.x, pyramid.y)
+      // The smaller pyramids and the sphinx round it (see PYRAMID_GROUNDS), each on the middle of its tiles.
+      for (const piece of PYRAMID_GROUNDS) {
+        const made = piece.kind === 'pyramid' ? models.smallPyramid(piece.w) : models.sphinx()
+        made.position.set(pyramid.x + piece.dx + piece.w / 2, 0, pyramid.y + piece.dy + piece.h / 2)
+        this.landmarks.add(made)
+      }
+    }
     for (let slot = 0; slot < DUNGEON_SLOTS; slot++) {
       const layout = dungeonLayoutOf(slot)
       const exit = dungeonTile(slot, layout.exit)
@@ -645,6 +677,12 @@ class World {
       if (nocked) nocked.visible = act?.k === 'aim'
       const spearArm = object.getObjectByName('spear-arm')
       if (spearArm) poseSpearArm(spearArm, act)
+      // A goblin's blow: a lurch forward into it, as a mummy's.
+      if (spearArm && act?.k === 'swipe') {
+        const lurch = Math.sin(Math.PI * Math.min(1, act.progress)) * MUMMY_LURCH * scale
+        object.position.x += Math.cos(kept.angle) * lurch
+        object.position.z += Math.sin(kept.angle) * lurch
+      }
       if (monster.kind === 'mummy') {
         poseMummyArms(object, act)
         // Its blow: a lurch forward into it.
@@ -793,8 +831,16 @@ class World {
       object.position.set(player.x, stride(object, kept.walk, kept.stride) + (player.lift ?? 0), player.y)
       // Flickering while they cannot be hurt again.
       object.visible = !player.blink
-      object.rotation.y = -kept.angle
+      object.rotation.set(0, -kept.angle, 0)
       poseArms(object, player, Math.sin(kept.walk) * ARM_SWING * kept.stride)
+      // Lying in a bed: tipped over backwards from the feet onto its back, its head to the bed's head, and moved along so
+      // it lies down the middle of the bed, on top of it (getting down and up again as `lie` goes from 0 to 1 and back).
+      const asleep = player.asleep
+      if (asleep) {
+        const feet = asleep.head + Math.PI
+        object.rotation.set(0, -feet, (asleep.lie * Math.PI) / 2)
+        object.position.set(player.x + Math.cos(feet) * LIE_SHIFT * asleep.lie, (asleep.height + LIE_BACK) * asleep.lie, player.y + Math.sin(feet) * LIE_SHIFT * asleep.lie)
+      }
       // Lit up red while it has just been hurt.
       const hurt = player.hurt === true
       if (kept.hurt !== hurt) {
@@ -1084,93 +1130,8 @@ class World {
   }
 }
 
-// ---- which model
+// ---- which model (see building-looks.ts)
 
-// How many random ticks a young cactus and a young palm take to grow (data/plants.json), for their looks on the way.
-const CACTUS_GROW = PLANT_GROWTH.cactus.growTicks
-const PALM_GROW = PLANT_GROWTH.palm.growTicks
-
-// What a building's model depends on: when this changes, the model is made again.
-function buildingKey(building: BuildingView): string {
-  switch (building.kind) {
-    case 'sapling':
-      return `sapling${models.growthLook(Math.min(building.stage ?? 0, SAPLING_STAGES) / SAPLING_STAGES)}`
-    case 'sprout':
-      return `sprout${models.growthLook(Math.min(building.stage ?? 0, SPROUT_STAGES) / SPROUT_STAGES)}`
-    case 'seedling':
-      return `seedling${models.growthLook(Math.min(building.stage ?? 0, SEEDLING_STAGES) / SEEDLING_STAGES)}`
-    case 'young-cactus':
-      return `young-cactus${models.growthLook(Math.min(building.stage ?? 0, CACTUS_GROW) / CACTUS_GROW)}`
-    case 'young-palm':
-      return `young-palm${models.growthLook(Math.min(building.stage ?? 0, PALM_GROW) / PALM_GROW)}`
-    case 'mushroom':
-      return `mushroom${building.bulbs ?? 1}`
-    case 'fence':
-      return `fence${building.connect ?? 0}${building.tied ? 't' : ''}`
-    case 'gate':
-      return `gate${gateRunsAcross(building.connect ?? 0)}${building.open ?? false}`
-    case 'wood-wall':
-    case 'stone-wall':
-    case 'brick-wall':
-      return `${building.kind}${building.connect ?? 0}`
-    case 'armor-stand':
-      return `armor-stand${building.armor?.join(',') ?? ''}`
-    case 'wood-door':
-      return `wood-door${gateRunsAcross(building.connect ?? 0)}${building.open ?? false}${building.frame?.join(',') ?? ''}`
-    case 'wood-floor':
-    case 'stone-floor':
-      return `${building.kind}${building.connect ?? 0}`
-    case 'campfire':
-    case 'oven':
-    case 'kiln':
-    case 'heater':
-      return `${building.kind}${building.lit ?? false}${building.smoking ? 's' : ''}`
-    case 'pipe':
-      return `pipe${building.ends ?? 0}|${building.pipeTo?.join(',') ?? ''}`
-    case 'bricks':
-      return `bricks${building.bricks?.count ?? 1}${building.bricks?.fired ? 'f' : ''}`
-    case 'mold': {
-      // The metal in steps: a tenth of its filling, a CAST_STEPS-th of its hardening (each a new model).
-      const cast = building.casting
-      return cast ? `mold|${cast.ingot}|${Math.round(cast.fill * 10)}|${Math.round(cast.harden * models.CAST_STEPS)}` : 'mold'
-    }
-    case 'plot':
-      // The water in steps of a fifth, so the model is not made again every time it dries a little.
-      return `plot${building.cropKind ?? ''}${building.cropStage ?? ''}|${Math.round((building.water ?? 0) / 20)}`
-    case 'barrel': {
-      const barrel = building.barrel
-      return barrel ? `barrel${barrel.sealed}|${barrel.liquid}|${Math.round(barrel.fill * 8)}|${barrel.composting}` : 'barrel'
-    }
-    case 'rack':
-      return `rack${building.rack ?? 'empty'}`
-    case 'door':
-      return `door${dungeonKindAt(building.x, building.y) ?? ''}`
-    case 'feeder':
-      // How full, in steps of an eighth (and empty apart), so it is not made again at every bite taken from it.
-      return `feeder${feedStep(building.feed ?? 0)}`
-    case 'loose':
-      return `loose${building.item ?? 0}`
-    case 'stump':
-    case 'workbench':
-    case 'carpenter':
-    case 'anvil':
-      return `${building.kind}${building.tool ?? ''}`
-    case 'pedestal':
-    case 'altar':
-      return `${building.kind}${building.shown ?? ''}`
-    default:
-      return building.kind
-  }
-}
-
-// How full a feed trough is drawn, in FEED_STEPS steps: 0 only when it is empty, at least 1 with anything in it.
-const FEED_STEPS = 8
-function feedStep(feed: number): number {
-  return feed <= 0 ? 0 : Math.max(1, Math.min(FEED_STEPS, Math.round(feed * FEED_STEPS)))
-}
-
-// A pedestal's or an altar's model, with what is on it floating over it at `height` (made to bob and spin in
-// updateBuildings).
 // A building's model taken away: its baked parts let go of (see bake.ts), and the picture of its own of what floats
 // over it, if any.
 const WHITE = new THREE.Color(1, 1, 1)
@@ -1179,190 +1140,6 @@ function forgetModel(object: THREE.Object3D): void {
   const floating = object.getObjectByName('floating')
   if (floating instanceof THREE.Mesh && floating.userData.ownMaterial) (floating.material as THREE.Material).dispose()
   unbake(object)
-}
-
-function withFloating(model: THREE.Group, item: ItemId | undefined, height: number): THREE.Group {
-  if (item === undefined) return model
-  const floating = itemPlane(item)
-  // Its picture its own, to tint (see updateBuildings), and let go of with the model (see `forgetModel`).
-  floating.material = (floating.material as THREE.MeshBasicMaterial).clone()
-  floating.userData.ownMaterial = true
-  floating.name = 'floating'
-  floating.position.y = height
-  floating.userData.baseY = height
-  model.add(floating)
-  return model
-}
-
-function buildingModel(building: BuildingView): THREE.Object3D {
-  const { x, y } = building
-  switch (building.kind) {
-    case 'tree':
-      return models.tree(x, y)
-    case 'bush':
-      return models.bush()
-    case 'rock':
-      return models.rock(x, y)
-    case 'grass':
-      return models.grass(x, y)
-    case 'loose':
-      return models.loose(building.item ? getItem(building.item).key : '', x, y)
-    case 'sapling':
-      return models.sapling(models.growthLook(Math.min(building.stage ?? 0, SAPLING_STAGES) / SAPLING_STAGES))
-    case 'sprout':
-      return models.sprout(models.growthLook(Math.min(building.stage ?? 0, SPROUT_STAGES) / SPROUT_STAGES))
-    case 'fence':
-      return models.fence(building.connect ?? 0, building.tied)
-    case 'gate':
-      return models.gate(gateRunsAcross(building.connect ?? 0), building.open ?? false)
-    case 'stump':
-      return models.stump(building.tool === undefined ? undefined : getItem(building.tool).key)
-    case 'workbench':
-      return models.workbench(building.tool === undefined ? undefined : getItem(building.tool).key)
-    case 'carpenter':
-      return models.carpentersBench()
-    case 'pottery':
-      return models.potteryStation()
-    case 'anvil':
-      return models.anvil(building.tool === undefined ? undefined : getItem(building.tool).key)
-    case 'heater':
-      return models.bronzeHeater(building.lit ?? false)
-    case 'boiler':
-      return models.bronzeBoiler()
-    case 'loom':
-      return models.mechanicalLoom()
-    case 'pipe':
-      return models.pipe(building.ends ?? 0, building.pipeTo)
-    case 'bricks':
-      return models.brickStack(building.bricks?.count ?? 1, building.bricks?.fired ?? false)
-    case 'mold': {
-      const mold = models.ingotMold()
-      const cast = building.casting
-      if (cast && cast.ingot !== 0) mold.add(models.castMetal(getItem(cast.ingot).color, Math.round(cast.fill * 10) / 10, cast.harden))
-      return mold
-    }
-    case 'table':
-      return models.table()
-    case 'chair':
-      return models.chair()
-    case 'low-table':
-      return models.lowTable()
-    case 'round-table':
-      return models.roundTable()
-    case 'alchemy-table':
-      return models.alchemyTable()
-    case 'skeleton-camp':
-      return models.camp()
-    case 'goblin-camp':
-      return models.goblinCamp()
-    case 'tomb':
-      return models.tomb()
-    case 'campfire':
-    case 'oven':
-    case 'kiln': {
-      const lit = building.lit ?? false
-      const fire = building.kind === 'campfire' ? models.campfire(lit) : building.kind === 'oven' ? models.oven(lit) : models.kiln(lit)
-      if (building.smoking) fire.add(models.smoke())
-      return fire
-    }
-    case 'sunflower':
-      return models.sunflower(x, y)
-    case 'seedling':
-      return models.seedling(models.growthLook(Math.min(building.stage ?? 0, SEEDLING_STAGES) / SEEDLING_STAGES))
-    case 'young-cactus':
-      return models.youngCactus(models.growthLook(Math.min(building.stage ?? 0, CACTUS_GROW) / CACTUS_GROW))
-    case 'young-palm':
-      return models.youngPalm(models.growthLook(Math.min(building.stage ?? 0, PALM_GROW) / PALM_GROW))
-    case 'palm-tree':
-      return models.palmTree(x, y)
-    case 'mushroom':
-      return models.mushrooms(building.bulbs ?? 1, x, y)
-    case 'frostgrass':
-      return models.frostgrass(x, y)
-    case 'sandstone-wall':
-      return models.sandstoneWall(x, y)
-    case 'clay':
-      return models.clay(x, y)
-    case 'copper-rock':
-      return models.oreRock(x, y, 'copper')
-    case 'tin-rock':
-      return models.oreRock(x, y, 'tin')
-    case 'cactus':
-      return models.cactus(x, y)
-    case 'sand':
-      return models.sandPile(x, y)
-    case 'cobweb':
-      return models.cobweb(x, y)
-    case 'hive':
-      return models.beehive()
-    case 'beebox':
-      return models.beeBox()
-    case 'barrel': {
-      const barrel = building.barrel
-      return barrel ? models.barrel(barrel.sealed, barrel.liquid, barrel.fill, barrel.composting) : models.barrel()
-    }
-    case 'rack':
-      return models.rack(building.rack)
-    case 'feeder':
-      return models.feeder(feedStep(building.feed ?? 0) / FEED_STEPS)
-    case 'wood-wall':
-      return models.woodWall(building.connect ?? 0, x, y)
-    case 'stone-wall':
-      return models.stoneWall(building.connect ?? 0, x, y)
-    case 'brick-wall':
-      return models.brickWall(building.connect ?? 0, x, y)
-    case 'armor-stand':
-      // Dressed in what is on it, each piece by its item (as a player is: see `wear`).
-      return models.armorStand(
-        (building.armor ?? []).map((item) => {
-          if (!item) return undefined
-          const def = getItem(item)
-          return { key: def.key, color: new THREE.Color(def.color).getHex() }
-        }),
-      )
-    case 'wood-door':
-      return models.woodDoor(gateRunsAcross(building.connect ?? 0), building.open ?? false, building.frame, x, y)
-    case 'wood-floor':
-      return models.woodFloor(x, y, building.connect ?? 0)
-    case 'stone-floor':
-      return models.stoneFloor(x, y, building.connect ?? 0)
-    case 'well':
-      return models.well()
-    case 'altar':
-      return withFloating(models.altar(), building.shown, models.ALTAR_HOLD_Y)
-    case 'waystone':
-      return models.waystone()
-    case 'worker':
-      return models.workerSkeleton()
-    case 'dummy':
-      return models.targetDummy()
-    case 'pedestal':
-      return withFloating(models.pedestal(), building.shown, models.PEDESTAL_HOLD_Y)
-    case 'chest':
-      return models.chest()
-    case 'bed':
-      return models.sleepingBag()
-    case 'straw-mat':
-      return models.strawMat()
-    case 'wood-bed':
-      return models.bed()
-    case 'torch':
-      return models.torch()
-    case 'door':
-      // The ice crypt's of ice, the pyramid's of sandstone.
-      return dungeonKindAt(building.x, building.y) === 'pyramid' ? models.sandstoneDoor() : models.iceDoor()
-    case 'plot': {
-      const made = models.plot(Math.round((building.water ?? 0) / 20) * 20)
-      if (building.cropStage !== undefined) made.add(models.crop(building.cropStage, building.cropKind))
-      return made
-    }
-    default: {
-      // The factory's machines (put away for now). (Turned to face their way as anything is: see `turnOf`.)
-      const made = models.machine(building.kind === 'belt' ? 0x3a3530 : 0x7a6a55)
-      if (building.kind === 'belt') made.scale.y = 0.15
-      return made
-    }
-  }
 }
 
 // How a building is turned about its middle, the way it faces (`dir`), if its kind turns (see `rotatable`): a quarter
@@ -1378,18 +1155,7 @@ function isBow(key: string): boolean {
 }
 
 function monsterModel(kind: string): THREE.Group {
-  if (kind === 'skeleton-archer') return models.skeletonArcher()
-  if (kind === 'frost-lich') return models.frostLich()
-  if (kind === 'frost-wisp') return models.frostWisp()
-  if (kind === 'goblin') return models.goblin()
-  if (kind === 'goblin-archer') return models.goblinArcher()
-  if (kind === 'goblin-shaman') return models.goblinShaman()
-  if (kind === 'dust-elemental') return models.dustElemental()
-  if (kind === 'mummy') return models.mummy()
-  if (kind === 'golem') return models.golem()
-  if (kind === 'bee') return models.bee()
-  if (kind === 'queen-bee') return models.queenBee()
-  return models.skeleton()
+  return (MONSTER_MODELS[kind] ?? models.skeleton)()
 }
 
 // The models of animals and monsters, made and baked (see bakeMoving: a few meshes each, where they are made of many
@@ -1405,13 +1171,8 @@ function creatureModel(key: string, make: () => THREE.Object3D): THREE.Object3D 
 }
 
 function animalModel(kind: string, male: boolean): THREE.Group {
-  if (kind === 'cow') return models.cow(male)
-  if (kind === 'chicken') return models.chicken(male)
-  if (kind === 'deer') return models.deer(male)
-  if (kind === 'wolf') return models.wolf(male)
-  if (kind === 'spider') return models.spider(male)
-  if (kind === 'scarab') return models.scarab(male)
-  return models.machine(0xb0a080)
+  const make = ANIMAL_MODELS[kind]
+  return make ? make(male) : models.machine(0xb0a080)
 }
 
 function projectileKind(item: number): 'arrow' | 'bolt' | 'spear' | 'stone' | 'shard' | 'icicle' | 'ice-spear' | 'hex' | 'twister' | 'boulder' | 'rock' {
@@ -1629,9 +1390,6 @@ function poseSpearArm(arm: THREE.Object3D, act: MonsterView['act']): void {
     case 'jab':
       arm.position.x = rest.x - 0.08 * ease(p)
       break
-    case 'thrust':
-      arm.position.x = rest.x - 0.08 + 0.3 * Math.sin(Math.PI * Math.min(1, p * 1.3))
-      break
     case 'throw': {
       const t = ease(p)
       arm.position.set(rest.x - 0.12 * t, rest.y + 0.16 * t, arm.position.z)
@@ -1642,6 +1400,14 @@ function poseSpearArm(arm: THREE.Object3D, act: MonsterView['act']): void {
       arm.position.set(rest.x - 0.12 + 0.32 * ease(p), rest.y + 0.16 * (1 - p), arm.position.z)
       arm.rotation.z = 0.55 * (1 - p) - 0.2 * Math.sin(Math.PI * p)
       break
+    // A goblin's blow landing: the spear swung across in front of it, from one side to the other.
+    case 'swipe': {
+      const t = ease(Math.min(1, p * 1.6))
+      arm.position.x = rest.x + 0.12 * Math.sin(Math.PI * Math.min(1, p * 1.6))
+      arm.rotation.y = 0.9 - 1.8 * t
+      arm.rotation.z = 0.25 * Math.sin(Math.PI * Math.min(1, p * 1.6))
+      break
+    }
   }
 }
 
@@ -1652,11 +1418,10 @@ const PET_MOVING_PACE = 1.5
 const PET_HOVER = 0.45
 
 // A pet, posed for what it is doing (see the pets' models in models.ts): walking, each its own way (a straw golem
-// waddles on its stubby legs, swinging its arms; a mushroom guy hops, squashing as it lands; a wolf pup trots, its tail
-// wagging); hitting what it is after (a lunge, and the golem's arms swung forward in a punch, the mushroom guy's
-// headbutt in a puff of spores, the pup's bite); the pup crouched low, waiting to dart in; being petted (squashing
-// happily: the golem's arms up, the cap wobbling, the pup sat down wagging hard); and jumping in beside its owner, in an
-// arc, growing as it comes.
+// waddles on its stubby legs, swinging its arms; a wolf pup trots, its tail wagging); hitting what it is after (a lunge,
+// and the golem's arms swung forward in a punch, the pup's bite); the pup crouched low, waiting to dart in; being petted
+// (squashing happily: the golem's arms up, the pup sat down wagging hard); and jumping in beside its owner, in an arc,
+// growing as it comes.
 function posePet(kept: KeptCreature, pet: PetView, scale: number, now: number): void {
   const object = kept.object
   const gait = (kept.gait ??= { x: pet.x, y: pet.y, at: now, pace: 0, phase: 0 })
@@ -1710,26 +1475,6 @@ function posePet(kept: KeptCreature, pet: PetView, scale: number, now: number): 
       if (petted !== undefined) arm.rotation.x = side * (0.7 + 0.25 * Math.sin(now * 0.015))
     }
     if (hit !== undefined) body.rotation.z = -0.25 * hit
-  } else if (pet.kind === 'mushroom-guy') {
-    const hop = Math.abs(Math.sin(phase))
-    body.position.y = 0.09 * hop * walk
-    body.scale.y *= 1 - 0.08 * (1 - hop) * walk
-    const [footL, footR, cap, spores] = ['foot-l', 'foot-r', 'cap', 'spores'].map(named)
-    if (footL) footL.rotation.z = 0.5 * Math.sin(phase) * walk
-    if (footR) footR.rotation.z = -0.5 * Math.sin(phase) * walk
-    if (cap) {
-      cap.rotation.set(0.08 * Math.sin(phase * 2) * walk, 0, 0)
-      if (petted !== undefined) cap.rotation.x = 0.22 * Math.sin(now * 0.018)
-    }
-    // A headbutt, in a puff of spores.
-    if (spores) {
-      spores.visible = act?.k === 'attack'
-      if (act?.k === 'attack') {
-        spores.scale.setScalar(0.6 + 1.6 * act.progress)
-        spores.position.set(0.1 * act.progress, 0, 0)
-      }
-    }
-    if (hit !== undefined) body.rotation.z = -0.55 * hit
   } else if (pet.kind === 'pet-wolf') {
     const step = Math.sin(phase) * 0.7 * walk
     const [legFL, legFR, legBL, legBR, tail, head] = ['leg-fl', 'leg-fr', 'leg-bl', 'leg-br', 'tail', 'head'].map(named)

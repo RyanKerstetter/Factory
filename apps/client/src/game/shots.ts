@@ -5,7 +5,7 @@ import { rockShadow } from '../ground-marks.ts'
 import { RemotePlayers } from '../remote-players.ts'
 import type { AttackView } from '../render3d/frame.ts'
 import { tilesOf } from './context.ts'
-import type { Effects } from './effects.ts'
+import { ROCK_WAVE_QUAKE, type Effects } from './effects.ts'
 
 // What a monster lobs (a goblin shaman's hex), by item: how far round where it lands it hurts (tiles), its poison
 // billowing out that far.
@@ -99,7 +99,12 @@ export class Shots {
       if (falling) {
         // Falling from above, over where it will land: cold mist gathering on the ground there, as far as it will hurt,
         // thicker as it comes down.
-        if (!this.seen.has(shot.id)) this.seen.set(shot.id, now)
+        if (!this.seen.has(shot.id)) {
+          this.seen.set(shot.id, now)
+          // Each wave of the golem's rocks shakes the screen a little as it starts to fall (its rocks all at once: the
+          // hardest shake going is what is felt).
+          if (item === ROCK) this.effects.quake(ROCK_WAVE_QUAKE, now)
+        }
         const fall = Math.min(1, (now - this.seen.get(shot.id)!) / falling.ms)
         const { x: landX, y: landY } = tilesOf(shot)
         if (item === ROCK) view.marks.push(...rockShadow(landX, landY, ROCK_SIZE, fall))

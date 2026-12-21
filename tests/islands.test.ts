@@ -31,7 +31,9 @@ import {
   getItem,
   isSandAt,
   isSeaAt,
+  isBurning,
   isSmoking,
+  lightSourceOf,
   itemId,
   LIQUIDS,
   monsterDef,
@@ -318,7 +320,7 @@ test('the fog is drawn as deep on each side of the edge between two chunks (the 
   assert.equal(depthAt(meadow.x, coast + way * (FOG_REACH + FOG_BELOW + 5)), -FOG_BELOW)
 })
 
-test('what the meadow and the desert are broken for: copper, tin and clay only to a pickaxe; sand, cacti, sunflowers and cobwebs to anything', () => {
+test('what the meadow and the desert are broken for: copper, tin, clay and sand only to a pickaxe; cacti, sunflowers and cobwebs to anything', () => {
   const things = [
     createEntity(900_011, 'copper-rock', 1, 0, 0, 0),
     createEntity(900_012, 'tin-rock', 1, 1, 0, 0),
@@ -335,12 +337,12 @@ test('what the meadow and the desert are broken for: copper, tin and clay only t
     client.command({ k: 'punch', id, slot })
     run(room, [client], PUNCH_COOLDOWN_TICKS + 1)
   }
-  for (const id of [900_011, 900_012, 900_013]) {
+  for (const id of [900_011, 900_012, 900_013, 900_014]) {
     punch(id, 5)
     assert.equal(client.results.at(-1)?.why, 'needsPickaxe')
   }
-  for (const id of [900_011, 900_012, 900_013]) for (let i = 0; i < 12 && room.world.entity(id); i++) punch(id, 0)
-  for (const id of [900_014, 900_015, 900_016, 900_017]) for (let i = 0; i < 12 && room.world.entity(id); i++) punch(id, 5)
+  for (const id of [900_011, 900_012, 900_013, 900_014]) for (let i = 0; i < 12 && room.world.entity(id); i++) punch(id, 0)
+  for (const id of [900_015, 900_016, 900_017]) for (let i = 0; i < 12 && room.world.entity(id); i++) punch(id, 5)
   for (const thing of things) assert.equal(room.world.entity(thing.id), undefined, `${thing.kind} broken`)
   for (const [key, least, most] of [
     ['copper-chunk', 1, 3],
@@ -349,7 +351,7 @@ test('what the meadow and the desert are broken for: copper, tin and clay only t
     ['sand', 1, 2],
     ['cactus', DROP_TABLES.cactus.broken[0].min, DROP_TABLES.cactus.broken[0].max],
     ['sunflower-seed', 1, 3],
-    ['string', 1, 1],
+    ['string', DROP_TABLES.cobweb.broken[0].min, DROP_TABLES.cobweb.broken[0].max],
   ] as const) {
     const have = countOf(client.player.inventory, itemId(key))
     assert.ok(have >= least && have <= most, `${have} ${key}`)
@@ -429,6 +431,38 @@ test('a sunflower seed is only sown in farmland, and grows into a sunflower ther
   assert.deepEqual(differingChunks(room, client), [])
 })
 
+test('a fire put out burns on what it has caught, hot and alight, to the end, and then goes cold; lit again meanwhile, it takes no more fuel until that is done', () => {
+  const fire = createEntity(900_025, 'campfire', 2, 0, 0, 0) as CampfireEntity
+  const { room, client } = bare('BURNOUT', [fire])
+  give(client, { 'oak-log': 3 })
+  client.command({ k: 'put', id: fire.id, item: itemId('oak-log'), max: 3 })
+  client.command({ k: 'machine', id: fire.id, action: 'light' })
+  run(room, [client], 5 * TPS)
+  const now = (): CampfireEntity => room.world.entity(fire.id) as CampfireEntity
+  const logs = (): number => now().inv.slots[CAMPFIRE_FUEL].count
+  assert.equal(logs(), 2, 'one log caught')
+  const heat = now().heat
+  client.command({ k: 'machine', id: fire.id, action: 'douse' })
+  run(room, [client], 3 * TPS)
+  assert.equal(now().lit, 0, 'put out')
+  assert.ok(now().burn > 0 && isBurning(now()), 'but still burning its log')
+  assert.ok(now().heat >= heat, 'and as hot')
+  assert.ok(lightSourceOf(now()), 'and alight')
+  // Lit again before it has burnt out: no new log until this one is done.
+  client.command({ k: 'machine', id: fire.id, action: 'light' })
+  run(room, [client], 3 * TPS)
+  assert.equal(logs(), 2, 'no new log yet')
+  // Out again, it burns on to the end of the log, takes no other, and cools.
+  client.command({ k: 'machine', id: fire.id, action: 'douse' })
+  for (let i = 0; i < 30 * TPS && now().burn > 0; i++) run(room, [client], 1)
+  assert.equal(now().burn, 0, 'the log burnt out')
+  assert.equal(logs(), 2, 'and no other caught')
+  const burntOut = now().heat
+  run(room, [client], 2 * TPS)
+  assert.ok(now().heat < burntOut && !isBurning(now()) && !lightSourceOf(now()), 'cooling, dark')
+  assert.deepEqual(differingChunks(room, client), [])
+})
+
 test('leaves put in a fire are cooked into smoke: they burn away and make nothing, and the fire smokes while it cooks them', () => {
   const fire = createEntity(900_021, 'campfire', 2, 0, 0, 0) as CampfireEntity
   const { room, client } = bare('SMOKE', [fire])
@@ -450,14 +484,14 @@ test('leaves put in a fire are cooked into smoke: they burn away and make nothin
   assert.deepEqual(differingChunks(room, client), [])
 })
 
-test('bees gather from sunflowers near their hive for honey (none without them); a punch knocks out a honeycomb and sends them after you; a bucket does nothing; a honeycomb cooks into honey in a barrel', () => {
+test('bees gather from sunflowers near their hive for honey (none without them); a punch knocks out a honeycomb and sends them after you, two more each punch; a bucket does nothing; a honeycomb cooks into honey in a barrel', () => {
   const sunflowers = [createEntity(900_031, 'sunflower', 6, 0, 0, 0), createEntity(900_032, 'sunflower', 7, 1, 0, 0)]
   const barrel = createEntity(900_034, 'barrel', -2, 0, 0, 0)
   const fire = createEntity(900_035, 'campfire', -2, 1, 0, 0) as CampfireEntity
   fire.lit = 1
   fire.inv.slots[CAMPFIRE_FUEL] = { item: itemId('oak-log'), count: 10 }
   const { room, client } = bare('HONEY', [hive(900_030, 3, 0, { queen: 1, bees: 3 }), hive(900_033, 0, 22, { queen: 1, bees: 3 }), ...sunflowers, barrel, fire])
-  for (let i = 0; i < 120 && hiveIn(room, 900_030)!.honey < 2; i++) run(room, [client], TPS)
+  for (let i = 0; i < 180 && hiveIn(room, 900_030)!.honey < 2; i++) run(room, [client], TPS)
   assert.ok(hiveIn(room, 900_030)!.honey >= 2, `honey (${hiveIn(room, 900_030)!.honey})`)
   assert.equal(hiveIn(room, 900_033)!.honey, 0, 'no honey without sunflowers near')
   // A bucket on a hive does nothing.
@@ -475,12 +509,19 @@ test('bees gather from sunflowers near their hive for honey (none without them);
   run(room, [client], 3)
   assert.equal(countOf(client.player.inventory, itemId('honeycomb')), 1)
   assert.equal(hiveIn(room, 900_030)!.honey, honey - 1)
+  assert.equal(BEES.honeyMost, 5)
   assert.equal(hiveIn(room, 900_030)!.hp, before.hp, 'punching does not hurt it')
-  assert.equal(room.bees!.list().filter((bee) => !bee.bee.queen && bee.target === client.player.id).length, 3, 'every worker of that hive comes after them')
+  const after = (): number => room.bees!.list().filter((bee) => !bee.bee.queen && bee.target === client.player.id).length
+  assert.equal(after(), BEES.comeOut, 'two of its workers come after them')
+  run(room, [client], TPS)
+  client.command({ k: 'punch', id: 900_030, slot: 5 })
+  run(room, [client], 3)
+  assert.equal(after(), 3, 'and the rest with the next punch (it has three)')
+  assert.equal(countOf(client.player.inventory, itemId('honeycomb')), 2)
   for (let i = 0; i < 10 * TPS && client.player.health === 1_000; i++) run(room, [client], 1)
   assert.ok(client.player.health < 1_000, 'and stings')
   // Cooked in a barrel by a fire: honey, drawn off with the bucket.
-  client.command({ k: 'put', id: barrel.id, item: itemId('honeycomb'), max: 1 })
+  client.command({ k: 'put', id: barrel.id, item: itemId('honeycomb'), max: 2 })
   run(room, [client], 3)
   for (let i = 0; i < 60 && (room.world.entity(barrel.id) as { amount: number }).amount === 0; i++) run(room, [client], TPS)
   assert.equal((room.world.entity(barrel.id) as { amount: number; liquid: number }).liquid, LIQUIDS.indexOf('honey'))
@@ -489,7 +530,7 @@ test('bees gather from sunflowers near their hive for honey (none without them);
   assert.equal(countOf(client.player.inventory, itemId('honey-bucket')), 1)
 })
 
-test('angry bees calm down in the smoke of a fire cooking leaves, and go home', () => {
+test('angry bees calm down in the smoke of a fire cooking leaves (a tile from it), and go home; a hive with such a fire beside it is not angered at all', () => {
   const fire = createEntity(900_041, 'campfire', 1, 1, 0, 0) as CampfireEntity
   fire.lit = 1
   fire.inv.slots[CAMPFIRE_FUEL] = { item: itemId('oak-log'), count: 5 }
@@ -497,13 +538,38 @@ test('angry bees calm down in the smoke of a fire cooking leaves, and go home', 
   const { room, client } = bare('CALM', [hive(900_040, 6, 0, { queen: 1, bees: 3 }), fire])
   for (let i = 0; i < 100 && !isSmoking(room.world.entity(fire.id) as CampfireEntity); i++) run(room, [client], 5)
   client.player.health = 1_000
+  client.player.position = { x: 2 * SUB + PLAYER_HALF_SIZE + 2, y: tileMiddle(1, 1).y }
   client.command({ k: 'punch', id: 900_040, slot: 5 })
   run(room, [client], 3)
   const out = (): number => room.bees!.list().length
-  assert.equal(out(), 3, 'out, after the player by the fire')
+  assert.equal(out(), BEES.comeOut, 'out, after the player by the fire')
   for (let i = 0; i < 30 * TPS && out() > 0; i++) run(room, [client], 1)
   assert.equal(out(), 0, 'calmed, and back in their hive')
   assert.equal(hiveIn(room, 900_040)!.bees, 3)
+
+  // A smoking fire right beside a hive: punched, none come out (the honeycomb all the same); broken, its workers come
+  // out calm and go after their queen.
+  const smoky = createEntity(900_043, 'campfire', 6, 5, 0, 0) as CampfireEntity
+  Object.assign(smoky, { lit: 1, heat: (room.world.entity(fire.id) as CampfireEntity).heat })
+  smoky.inv.slots[CAMPFIRE_FUEL] = { item: itemId('oak-log'), count: 5 }
+  smoky.inv.slots[CAMPFIRE_COOK] = { item: itemId('leaves'), count: 20 }
+  room.world.addEntity(smoky)
+  room.world.addEntity(hive(900_042, 7, 4, { queen: 1, bees: 3, honey: 2 }, 'hive'))
+  client.player.position = tileMiddle(7, 2)
+  run(room, [client], 2)
+  assert.ok(isSmoking(room.world.entity(smoky.id) as CampfireEntity), 'smoking')
+  client.command({ k: 'punch', id: 900_042, slot: 5 })
+  run(room, [client], 3)
+  assert.equal(hiveIn(room, 900_042)!.honey, 1, 'a honeycomb out of it')
+  assert.equal(out(), 0, 'and no bees')
+  give(client, { axe: 1 })
+  for (let i = 0; i < 20 && hiveIn(room, 900_042); i++) {
+    client.command({ k: 'punch', id: 900_042, slot: 0 })
+    run(room, [client], 12)
+  }
+  assert.equal(hiveIn(room, 900_042), undefined, 'broken')
+  assert.equal(room.bees!.list().filter((bee) => !bee.bee.queen).length, 3, 'its workers out')
+  assert.equal(room.bees!.list().filter((bee) => bee.target !== 0).length, 0, 'none angry')
 })
 
 test('with every worker killed the queen leaves, and moves into the nearest hive with no queen; a hive destroyed, its workers follow her into one', () => {
@@ -560,9 +626,10 @@ test('spiders live alone, spin cobwebs round themselves (no more than `most` eac
   assert.equal(cobwebs().length, most, 'as many as it may spin')
   const near = (web: Entity): boolean => Math.abs(web.x - Math.floor(spinner.x / SUB)) <= radius + 1 && Math.abs(web.y - Math.floor(spinner.y / SUB)) <= radius + 1
   assert.ok(cobwebs().every(near), 'round it')
-  // Gone somewhere else, it spins no more there while those still stand.
+  // Gone somewhere else (its home with it), it spins no more there while those still stand.
   spinner.x = tileMiddle(4, -10).x
   spinner.y = tileMiddle(4, -10).y
+  spinner.home = { x: spinner.x, y: spinner.y }
   spinAWhile()
   assert.equal(cobwebs().length, most, 'none more, however far it wanders')
   assert.equal(room.animals!.toSave().animals.find((animal) => animal.id === spinner.id)?.webs?.length, most, 'saved, with what it has spun')
@@ -574,15 +641,40 @@ test('spiders live alone, spin cobwebs round themselves (no more than `most` eac
   assert.ok(BUILDINGS.cobweb.natural)
   room.animals!.remove(spinner.id)
   for (const web of cobwebs()) room.world.removeEntity(web.id)
-  // Fed meat from a box, a pair breeds.
-  const pair = [room.animals!.spawn(def, tileMiddle(3, 0).x, tileMiddle(3, 0).y, { sex: 'f' }), room.animals!.spawn(def, tileMiddle(3, 2).x, tileMiddle(3, 2).y, { sex: 'm' })]
-  for (const spider of pair) spider.hunger = 900
+  // Brought to a feed trough on a rope (so no longer keeping to its home) and fed meat from it, a pair breeds. (The
+  // player off out of the way first: a spider runs from anyone near.)
   give(client, { meat: 10 })
   client.command({ k: 'put', id: 900_061, item: itemId('meat'), max: 10 })
   run(room, [client], 3)
+  client.player.position = tileMiddle(0, -40)
+  const pair = [room.animals!.spawn(def, tileMiddle(3, 0).x, tileMiddle(3, 0).y, { sex: 'f' }), room.animals!.spawn(def, tileMiddle(3, 2).x, tileMiddle(3, 2).y, { sex: 'm' })]
+  for (const spider of pair) {
+    spider.hunger = 900
+    spider.home = undefined
+  }
   for (let i = 0; i < 180 && room.animals!.list().length < 3; i++) run(room, [client], TPS)
   assert.ok(pair.every((spider) => !spider.wild), 'fed: no longer wild')
   assert.equal(room.animals!.list().length, 3, 'a baby')
+})
+
+test('a spider keeps to its home: carried off, it goes back there; led on a rope once, it has none from then on', () => {
+  const { room, client } = bare('SPIDERHOME')
+  client.player.position = tileMiddle(0, -40)
+  const def = animalDef('spider')
+  assert.equal(def.temper, 'skittish', 'it runs from players, as a deer does')
+  const spider = room.animals!.spawn(def, tileMiddle(8, 8).x, tileMiddle(8, 8).y)
+  assert.deepEqual(spider.home, { x: tileMiddle(8, 8).x, y: tileMiddle(8, 8).y }, 'its home where it turned up')
+  spider.x = tileMiddle(14, 8).x
+  for (let i = 0; i < 30 && Math.hypot(spider.x - spider.home!.x, spider.y - spider.home!.y) > 1.5 * SUB; i++) run(room, [client], TPS)
+  assert.ok(Math.hypot(spider.x - spider.home!.x, spider.y - spider.home!.y) <= 1.6 * SUB, 'back home')
+  // Led on a rope: no home any more.
+  client.player.position = { x: spider.x - SUB, y: spider.y }
+  give(client, { rope: 1 })
+  client.command({ k: 'interact', animal: spider.id, slot: 0 })
+  run(room, [client], 3)
+  assert.equal(spider.leader, client.player.id, 'on the rope')
+  assert.equal(spider.home, undefined, 'no home')
+  assert.equal(room.animals!.toSave().animals.find((animal) => animal.id === spider.id)?.home, undefined, 'nor saved')
 })
 
 test('scarabs live in packs in the desert, go for a player who comes near all together, bite, and after a while roll at them in a line after a short windup; fed cactus from a feed trough, they are bred', () => {
@@ -593,7 +685,8 @@ test('scarabs live in packs in the desert, go for a player who comes near all to
   assert.deepEqual([...def.foods], [itemId('cactus')])
   const roll = def.hunt!.roll!
   assert.ok(roll && roll.windup <= TPS / 2, 'a roll, with little windup')
-  const { room, client } = bare('SCARABS', [createEntity(900_071, 'feeder', 6, 0, 0, 0)])
+  // (The feed trough off to the side, out of the way of the roll below.)
+  const { room, client } = bare('SCARABS', [createEntity(900_071, 'feeder', 6, -3, 0, 0)])
   // A pack, a way off: left alone.
   const pack = [room.animals!.spawn(def, tileMiddle(14, 0).x, tileMiddle(14, 0).y)]
   pack.push(room.animals!.spawn(def, tileMiddle(17, 3).x, tileMiddle(17, 3).y))
@@ -706,7 +799,7 @@ test('mummies keep tombs in the desert: slower than a player, tougher than a gob
   const goblin = monsterDef('goblin')
   assert.ok(mummy.speed < PLAYER_SPEED, 'slower than a player')
   assert.ok(mummy.hp > goblin.hp && mummy.armor > goblin.armor, 'tougher than a goblin')
-  assert.ok(mummy.attack.kind === 'melee' && goblin.attack.kind === 'spear')
+  assert.ok(mummy.attack.kind === 'melee' && goblin.attack.kind === 'melee')
   assert.deepEqual(mummy.drops.map((drop) => getItem(drop.item).key), ['mummy-bandages'], 'drops its bandages')
   const { room: arena, client: visitor } = bare('MUMMY')
   const at = visitor.player.position
@@ -752,10 +845,11 @@ test('a mummy now and then raises its arms and slams the ground in front of it, 
   assert.ok(struck !== undefined && arena.tick - struck <= 1, 'the pages are told')
 })
 
-test('a goblin jabs with its spear close in, quickly, or throws one (keeping its own), a throw its chance of the time', () => {
+test('a goblin runs up and hits a player close in, quickly, or throws its spear (keeping its own), a throw its chance of the time', () => {
   const attack = monsterDef('goblin').attack
-  assert.ok(attack.kind === 'spear')
-  assert.ok(attack.windup <= Math.round(0.2 * TPS), 'a quick jab, with little to warn of it')
+  assert.ok(attack.kind === 'melee' && attack.throw)
+  const thrown = attack.throw
+  assert.ok(attack.windup <= Math.round(0.2 * TPS), 'a quick blow, with little to warn of it')
   const { room: arena, client: visitor } = bare('GOBLIN')
   const at = visitor.player.position
   visitor.player.health = 1_000_000
@@ -770,18 +864,20 @@ test('a goblin jabs with its spear close in, quickly, or throws one (keeping its
     visitor.player.position = { ...at }
     const before = visitor.player.health
     run(arena, [visitor], 1)
-    if (goblin.act && goblin.act.at !== last) {
-      last = goblin.act.at
-      if (goblin.act.k === 'jab') jabs++
-      if (goblin.act.k === 'throw') throws++
+    // (A blow's windup, or a throw drawn back.)
+    const began = goblin.windup?.at ?? goblin.act?.at
+    if (began !== undefined && began !== last) {
+      last = began
+      if (goblin.windup) jabs++
+      else if (goblin.act?.k === 'throw') throws++
     }
-    if (before > visitor.player.health && goblin.act === undefined && arena.combat.inChunks(visitor.player.chunks, arena.tick).length === 0) jabHurt = Math.max(jabHurt, before - visitor.player.health)
+    if (before > visitor.player.health && goblin.act === undefined && goblin.windup === undefined && arena.combat.inChunks(visitor.player.chunks, arena.tick).length === 0) jabHurt = Math.max(jabHurt, before - visitor.player.health)
   }
   assert.ok(jabs > 0 && throws > 0, `both: ${jabs} jabs, ${throws} throws`)
   const share = throws / (jabs + throws)
-  assert.ok(Math.abs(share - attack.throw.chance) < 0.12, `a throw ${attack.throw.chance} of the time (${throws} of ${jabs + throws})`)
-  assert.ok(jabHurt > 0 && jabHurt <= attack.damage, 'a jab hurts, once, for its damage')
-  // Further off, out of reach of a jab, one picking a throw throws from there.
+  assert.ok(Math.abs(share - thrown.chance) < 0.12, `a throw ${thrown.chance} of the time (${throws} of ${jabs + throws})`)
+  assert.ok(jabHurt > 0 && jabHurt <= attack.damage, 'a blow hurts, once, for its damage')
+  // Further off, out of reach of a blow, one picking a throw throws from there.
   const thrower = arena.monsters!.spawn(monsterDef('goblin'), at.x + 5 * SUB, at.y + 3 * SUB)
   arena.monsters!.remove(goblin.id)
   let threw = false
@@ -792,43 +888,37 @@ test('a goblin jabs with its spear close in, quickly, or throws one (keeping its
     thrower.y = at.y + 3 * SUB
     thrower.next = 'throw'
     run(arena, [visitor], 1)
-    threw = arena.combat.inChunks(visitor.player.chunks, arena.tick).some(([, item]) => item === attack.throw.item)
+    threw = arena.combat.inChunks(visitor.player.chunks, arena.tick).some(([, item]) => item === thrown.item)
   }
   assert.ok(threw, 'a spear thrown')
 })
 
-test('a goblin\'s jab lunges in, out of reach of its spear alone; once it has started, a hit does not stop it or knock it back; and the pages are told where it struck', () => {
+test("a goblin closes right in to hit, as a mummy does (no stab, no lunge): a hit while it winds up stops the blow", () => {
   const def = monsterDef('goblin')
   const attack = def.attack
-  assert.ok(attack.kind === 'spear' && attack.lunge > 0)
-  const { room: arena, client: visitor } = bare('LUNGE')
+  assert.ok(attack.kind === 'melee')
+  const { room: arena, client: visitor } = bare('GOBBLOW')
   visitor.player.health = 100_000
   const at = visitor.player.position
-  // Further than its spear reaches from where it stands, but within its lunge.
-  const gap = def.halfSize + PLAYER_HALF_SIZE + attack.reach + Math.round(attack.lunge * 0.7)
-  const goblin = arena.monsters!.spawn(def, at.x + gap, at.y)
+  const goblin = arena.monsters!.spawn(def, at.x + 4 * SUB, at.y)
   arena.monsters!.provoke(goblin.id, visitor.player.id, arena.tick)
-  for (let i = 0; i < 20 * TPS && goblin.act?.k !== 'jab'; i++) {
-    goblin.x = at.x + gap
-    goblin.y = at.y
-    run(arena, [visitor], 1)
-  }
-  assert.equal(goblin.act?.k, 'jab', 'it jabs from there')
-  // Hit as it draws back: it neither stops nor budges.
-  const drawnAt = { x: goblin.x, y: goblin.y }
-  arena.monsters!.damage(goblin.id, 1, { x: goblin.x + SUB, y: goblin.y }, arena.tick, { knockback: SUB, stun: TPS }, visitor.player.id)
-  assert.equal(goblin.act?.k, 'jab', 'still jabbing')
-  assert.ok(goblin.stunnedUntil <= arena.tick, 'not stunned')
-  const before = visitor.player.health
-  for (let i = 0; i <= attack.windup + 1 && visitor.player.health === before; i++) {
+  // It runs up (picking a blow each time, here).
+  for (let i = 0; i < 5 * TPS && !goblin.windup; i++) {
+    goblin.next = 'jab'
     visitor.player.position = { ...at }
     run(arena, [visitor], 1)
   }
-  assert.equal(before - visitor.player.health, attack.damage, 'the jab lands')
-  assert.ok(drawnAt.x - goblin.x > 0, 'it lunged in')
-  assert.ok(goblin.x - at.x >= def.halfSize + PLAYER_HALF_SIZE, 'but not into them')
-  const struck = arena.monsters!.info(goblin).struck
-  assert.ok(struck !== undefined && arena.tick - struck <= 1, 'the pages are told')
+  assert.ok(goblin.windup, 'winding up a blow')
+  assert.ok(Math.hypot(goblin.x - at.x, goblin.y - at.y) <= def.halfSize + PLAYER_HALF_SIZE + attack.reach + 1, 'from right beside them')
+  // Hit as it winds up: stopped, and no blow comes.
+  const before = visitor.player.health
+  arena.monsters!.damage(goblin.id, 1, { x: goblin.x + SUB, y: goblin.y }, arena.tick, { knockback: SUB, stun: TPS }, visitor.player.id)
+  assert.equal(goblin.windup, undefined, 'stopped')
+  for (let i = 0; i < attack.windup + 2; i++) {
+    visitor.player.position = { ...at }
+    run(arena, [visitor], 1)
+  }
+  assert.equal(visitor.player.health, before, 'no blow')
 })
 
 test('creatures of a kind heaped together push each other apart a little (by their unclump)', () => {

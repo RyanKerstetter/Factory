@@ -42,10 +42,11 @@ export function heldLightOf(key: string, x: number, y: number): LightSource | un
   return light ? { x: Math.floor(x), y: Math.floor(y), ...light, at: { x, y } } : undefined
 }
 
-// The light a building gives, if any: a torch always; a campfire, an oven or a kiln while it is lit.
+// The light a building gives, if any: a torch always; a campfire, an oven or a kiln while it burns (lit, or put out but
+// still burning what it caught).
 export function lightSourceOf(entity: Entity): LightSource | undefined {
   if (entity.kind === 'torch') return { x: entity.x, y: entity.y, ...LIGHTS.torch }
-  if ((entity.kind === 'campfire' || entity.kind === 'oven' || entity.kind === 'kiln') && entity.lit !== 0) return { x: entity.x, y: entity.y, ...LIGHTS[entity.kind] }
+  if ((entity.kind === 'campfire' || entity.kind === 'oven' || entity.kind === 'kiln') && (entity.lit !== 0 || entity.burn > 0)) return { x: entity.x, y: entity.y, ...LIGHTS[entity.kind] }
   return undefined
 }
 

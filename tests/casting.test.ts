@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { GameRoom } from '../apps/server/src/game-room.ts'
 import {
+  BUILDINGS,
   CAMPFIRE_COOK,
   CAMPFIRE_COOKED,
   CASTING,
@@ -17,6 +18,7 @@ import {
   itemByKey,
   itemId,
   meltOf,
+  pourOut,
   STATION_RECIPES,
   SUB,
   TPS,
@@ -81,6 +83,32 @@ test('copper and tin melt alone, or together only 3 to 1, into bronze; every chu
   assert.equal(CRUCIBLE_SETUP.slots, 4)
 })
 
+test('what the anvil makes melts down again: a rod is an ingot\'s worth, a plate two, a gear four; bronze parts melt back into bronze by themselves', () => {
+  const copper = itemId('copper-ingot')
+  const bronze = itemId('bronze-ingot')
+  assert.deepEqual(meltOf([itemId('copper-gear')]), { molten: copper, amount: 4 }, 'a gear: four ingots of copper')
+  assert.deepEqual(meltOf(['copper-plate', 'copper-rod', 'copper-ingot'].map(itemId)), { molten: copper, amount: 4 })
+  assert.deepEqual(meltOf(['tin-rod', 'tin-plate'].map(itemId)), { molten: itemId('tin-ingot'), amount: 3 })
+  assert.deepEqual(meltOf(['bronze-plate', 'bronze-rod', 'bronze-ingot'].map(itemId)), { molten: bronze, amount: 4 }, 'bronze back into bronze')
+  assert.deepEqual(meltOf(['copper-plate', 'copper-ingot', 'tin-rod'].map(itemId)), { molten: bronze, amount: 4 }, '3 to 1 by worth: bronze')
+  assert.equal(meltOf(['bronze-rod', 'copper-rod'].map(itemId)), undefined, 'bronze mixed with copper does not melt')
+  // A crucible holds four ingots' worth: a gear fills it.
+  const withGear = crucibleWith(CRUCIBLE, itemId('tin-gear'))
+  assert.ok(typeof withGear === 'number', 'a gear goes in')
+  assert.equal(crucibleWith(withGear, itemId('tin-rod')), 'crucibleFull', 'and nothing after it')
+  const twoPlates = crucibleWith(crucibleWith(CRUCIBLE, itemId('copper-plate')) as number, itemId('copper-plate'))
+  assert.ok(typeof twoPlates === 'number')
+  assert.equal(crucibleWith(twoPlates, itemId('copper-chunk')), 'crucibleFull', 'two plates fill it')
+  // Melted and poured: as many ingots as it was worth.
+  let molten = cookingOf(withGear, 'kiln')!.into
+  let ingots = 0
+  for (let poured = pourOut(molten); poured; poured = pourOut(molten)) {
+    ingots++
+    molten = poured.crucible
+  }
+  assert.equal(ingots, 4, 'four tin ingots from the gear')
+})
+
 test('a crucible opened in hand takes copper and tin, one to a slot, up to four, and gives them back', () => {
   const { room, client } = smith('CRUCIBLE', { crucible: 1, 'copper-chunk': 5, 'tin-ingot': 1, 'oak-log': 1 })
   const crucible = slotOf(client, 'crucible')
@@ -128,7 +156,7 @@ test('in a kiln hot enough (on charcoal), 3 copper to 1 tin melts into bronze; a
   assert.deepEqual(differingChunks(room, client), [])
 })
 
-test('a molten crucible cannot be opened; poured into an ingot mold put down, the metal fills, hardens, and comes out as an ingot, the mold gone', () => {
+test('a molten crucible cannot be opened; poured into an ingot mold put down, the metal is in at once, hardens, and comes out as an ingot, the mold gone', () => {
   const molten = filled(['copper-chunk', 'copper-chunk', 'copper-chunk', 'tin-chunk'])
   const { room, client } = smith('CAST', { 'ingot-mold': 2, crucible: 1, 'copper-chunk': 1 })
   const crucible = slotOf(client, 'crucible')
@@ -153,9 +181,7 @@ test('a molten crucible cannot be opened; poured into an ingot mold put down, th
   run(room, [client], 2)
   assert.deepEqual(crucibleHolds(client.player.inventory.slots[crucible].item), { contents: [], molten: itemId('bronze-ingot'), amount: 3 }, 'one ingot’s worth poured')
   const stage = (): string => castingStage(room.world.entity(mold.id) as Entity & { kind: 'mold' }).stage
-  assert.equal(stage(), 'filling')
-  run(room, [client], CASTING.fillTicks)
-  assert.equal(stage(), 'hardening')
+  assert.equal(stage(), 'hardening', 'full at once, and hardening')
   client.command({ k: 'cast', id: mold.id, slot: crucible })
   client.command({ k: 'attack', slot: -1, ...middleOf(me.x + 1, me.y) })
   run(room, [client], 3)
@@ -194,7 +220,7 @@ test('what is in a mold put down cannot be moved or dropped out of it by its slo
   assert.deepEqual(differingChunks(room, client), [])
 })
 
-test('an empty mold comes back up at a punch; pouring is only from within reach; the last pour leaves the crucible empty', () => {
+test('an empty mold comes back up at a punch; pouring is from anywhere in reach, and a mold stands in nobody\'s way; the last pour leaves the crucible empty', () => {
   const { room, client } = smith('POUR', { 'ingot-mold': 2, crucible: 1 })
   const crucible = slotOf(client, 'crucible')
   client.player.inventory.slots[crucible] = { item: cookingOf(filled(['tin-chunk']), 'kiln')!.into, count: 1 }
@@ -205,16 +231,12 @@ test('an empty mold comes back up at a punch; pouring is only from within reach;
   assert.equal(room.world.entity(near.id), undefined)
   assert.equal(countOf(client.player.inventory, CASTING.mold), 2, 'the mold, back')
 
-  const reach = Math.floor(CASTING.reach / SUB)
-  const far = place(room, client, 'ingot-mold', me.x + reach + 2, me.y)
+  const far = place(room, client, 'ingot-mold', me.x + 4, me.y)
+  assert.equal(BUILDINGS.mold.solid, false, 'not solid')
+  assert.equal(BUILDINGS.mold.blocksAnimals, false)
   client.command({ k: 'cast', id: far.id, slot: crucible })
   run(room, [client], 2)
-  assert.equal(lastWhy(client), 'pourReach')
-  client.player.position.x += (reach + 1) * SUB
-  run(room, [client], 2)
-  client.command({ k: 'cast', id: far.id, slot: crucible })
-  run(room, [client], 2)
-  assert.equal(client.results.at(-1)?.ok, true, 'from close by it pours')
+  assert.equal(client.results.at(-1)?.ok, true, 'from 4 tiles off it pours')
   assert.equal(client.player.inventory.slots[crucible].item, CRUCIBLE, 'and the crucible is empty again')
   assert.equal(slotsOf(room, far.id)[CASTING_SLOT].item, itemId('tin-ingot'))
 })

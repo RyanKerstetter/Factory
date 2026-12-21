@@ -12,7 +12,7 @@
     "leash": 36,
     "attack": {
       "kind": "blade",
-      "swing": { "reach": 1.5, "arc": 150, "windup": 0.7, "damage": 23, "knockback": 1 },
+      "swing": { "reach": 1.5, "arc": 150, "windup": 0.7, "damage": 28, "knockback": 1 },
       "charge": { "from": 5, "near": 2.5, "windup": 1, "lead": 0.2, "distance": 5.5, "speed": 18, "width": 0.7, "damage": 30, "knockback": 1.4, "cooldown": 4, "chance": 0.5 },
       "recover": 0.7,
       "cooldown": 0.5
@@ -33,7 +33,7 @@
     "unclump": 3,
     "aggroRadius": 8,
     "leash": 36,
-    "attack": { "kind": "bow", "range": 7.5, "aim": 0.7, "lead": 0.2, "cooldown": 1.15, "speed": 14, "damage": 25, "item": "arrow" },
+    "attack": { "kind": "bow", "range": 7.5, "aim": 0.7, "lead": 0.2, "cooldown": 1.15, "speed": 14, "damage": 26, "item": "arrow" },
     "drops": [
       { "item": "bone", "min": 1, "max": 2 },
       { "item": "arrow", "min": 2, "max": 4 },
@@ -88,14 +88,14 @@
     "name": "Goblin",
     "hp": 100,
     "armor": 24,
-    "speed": 4.2,
+    "speed": 4.8,
     "size": 0.85,
     "halfSize": 0.28,
     "unclump": 4,
     "aggroRadius": 6,
     "leash": 30,
     "attack": {
-      "kind": "spear", "reach": 0.9, "lunge": 0.6, "windup": 0.12, "damage": 44, "cooldown": 0.9, "knockback": 0.5,
+      "kind": "melee", "reach": 0.4, "windup": 0.12, "damage": 44, "cooldown": 0.9, "knockback": 0.5,
       "throw": { "range": 7, "windup": 0.45, "lead": 0.15, "speed": 50, "damage": 14, "cooldown": 1.5, "chance": 0.3, "item": "wood-spear" }
     },
     "drops": []
@@ -132,7 +132,7 @@
     "id": 8,
     "name": "Mummy",
     "hp": 160,
-    "armor": 26,
+    "armor": 34,
     "speed": 3.2,
     "size": 1.0,
     "halfSize": 0.3,
@@ -156,7 +156,7 @@
     "unclump": 3,
     "aggroRadius": 7,
     "leash": 30,
-    "attack": { "kind": "twister", "range": 8, "aim": 0.7, "lead": 0.1, "cooldown": 1.4, "speed": 11, "damage": 49, "width": 0.8, "past": 1.5, "linger": 6, "item": "twister" },
+    "attack": { "kind": "twister", "range": 8, "aim": 0.7, "lead": 0, "cooldown": 1.1, "speed": 11, "damage": 49, "width": 0.8, "past": 1.5, "linger": 7, "item": "twister" },
     "drops": [{ "item": "essence", "min": 1, "max": 2 }]
   },
   "golem": {

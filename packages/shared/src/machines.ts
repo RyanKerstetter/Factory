@@ -38,10 +38,11 @@ export function heatFrom(fireHeat: number, distance: number): number {
 // kiln is one too, "kiln", which includes "bricks" (the firing of bricks). As with the work stations (see stations.ts),
 // a fire's own recipes take their own `seconds`, and those it includes take theirs ÷ its `speed` (the campfire and a
 // stack of bricks are speed 1). One `input` at a time in its cook slot becomes `into`, once the fire is at least
-// `heat`, taking `ticks` at that heat (quicker the hotter it is). `oven`: an oven's own (only an oven cooks it). `smoke`: it makes nothing, but
+// `heat`, taking `ticks` at that heat (quicker the hotter it is); `inputCount` (`need`) of the input at a time, if more
+// than one (two logs for a charcoal), waiting until that many are in. `oven`: an oven's own (only an oven cooks it). `smoke`: it makes nothing, but
 // burns away into smoke (leaves), and the fire smokes while it cooks (see `isSmoking`: it calms angry bees). What
 // needs more heat than logs give (the kiln's firing) needs charcoal.
-export type FireRecipe = { index: number; input: ItemId; into: ItemId; heat: number; ticks: number; oven: boolean; smoke: boolean }
+export type FireRecipe = { index: number; input: ItemId; need: number; into: ItemId; heat: number; ticks: number; oven: boolean; smoke: boolean }
 
 // What a fire of a kind cooks (an oven its own recipes first, then the campfire's; a kiln its own; a bronze heater
 // nothing: it only heats).
@@ -105,40 +106,50 @@ export function burnFraction(fire: Pick<Campfire, 'kind' | 'burn' | 'target'>): 
   return ticks ? Math.min(1, fire.burn / Math.round(ticks * fuelLasts(fire.kind))) : 1
 }
 
+// Whether a fire is burning: alight, or put out with what it had already caught still burning away. Putting a fire out
+// only stops it taking more fuel: what it is burning burns on to the end (keeping it hot), and lit again meanwhile, it
+// takes no more until that is done.
+export function isBurning(fire: Pick<Campfire, 'lit' | 'burn'>): boolean {
+  return fire.lit !== 0 || fire.burn > 0
+}
+
 export function stepCampfire(fire: Campfire): void {
-  if (fire.lit) {
-    if (fire.burn <= 0) {
-      const fuel = fire.inv.slots[CAMPFIRE_FUEL]
-      const def = fuel.count > 0 ? getItem(fuel.item) : undefined
-      if (def?.fuel) {
-        takeFromSlot(fire.inv, CAMPFIRE_FUEL, 1)
-        fire.burn = Math.round(def.fuel.ticks * fuelLasts(fire.kind))
-        fire.target = def.fuel.heat
-        if (def.id === LOG) {
-          fire.burnt++
-          if (hashInts(fire.id, fire.burnt, 77) % CHARCOAL_ODDS === 0) putIn(fire.inv, CAMPFIRE_CHARCOAL, CHARCOAL, 1)
-        }
-      } else {
-        fire.lit = 0
-        fire.target = 0
+  if (fire.lit && fire.burn <= 0) {
+    const fuel = fire.inv.slots[CAMPFIRE_FUEL]
+    const def = fuel.count > 0 ? getItem(fuel.item) : undefined
+    if (def?.fuel) {
+      takeFromSlot(fire.inv, CAMPFIRE_FUEL, 1)
+      fire.burn = Math.round(def.fuel.ticks * fuelLasts(fire.kind))
+      fire.target = def.fuel.heat
+      if (def.id === LOG) {
+        fire.burnt++
+        if (hashInts(fire.id, fire.burnt, 77) % CHARCOAL_ODDS === 0) putIn(fire.inv, CAMPFIRE_CHARCOAL, CHARCOAL, 1)
       }
+    } else {
+      fire.lit = 0
+      fire.target = 0
     }
-    if (fire.lit) fire.burn--
   }
-  if (fire.lit && fire.heat < fire.target) fire.heat = Math.min(fire.target, fire.heat + HEAT_RISE)
-  else if (fire.heat > (fire.lit ? fire.target : 0)) fire.heat = Math.max(fire.lit ? fire.target : 0, fire.heat - HEAT_FALL)
+  // What it caught burns on, put out or not; burnt out while put out, it has nothing to keep it hot.
+  if (fire.burn > 0) {
+    fire.burn--
+    if (fire.burn === 0 && !fire.lit) fire.target = 0
+  }
+  const burning = isBurning(fire)
+  if (burning && fire.heat < fire.target) fire.heat = Math.min(fire.target, fire.heat + HEAT_RISE)
+  else if (fire.heat > (burning ? fire.target : 0)) fire.heat = Math.max(burning ? fire.target : 0, fire.heat - HEAT_FALL)
 
   // Cooking: the fire has to be hot enough, and the hotter it is the quicker it goes.
   const raw = fire.inv.slots[CAMPFIRE_COOK]
   const cooks = raw.count > 0 ? cookingOf(raw.item, fire.kind) : undefined
-  if (!cooks || fire.heat < cooks.heat || (!cooks.smoke && !fitsIn(fire.inv, CAMPFIRE_COOKED, cooks.into))) {
+  if (!cooks || raw.count < cooks.need || fire.heat < cooks.heat || (!cooks.smoke && !fitsIn(fire.inv, CAMPFIRE_COOKED, cooks.into))) {
     if (!cooks) fire.cook = 0
     return
   }
   fire.cook += fire.heat
   if (fire.cook < cooks.heat * cooks.ticks) return
   fire.cook = 0
-  takeFromSlot(fire.inv, CAMPFIRE_COOK, 1)
+  takeFromSlot(fire.inv, CAMPFIRE_COOK, cooks.need)
   if (!cooks.smoke) putIn(fire.inv, CAMPFIRE_COOKED, cooks.into, 1)
 }
 
@@ -226,12 +237,13 @@ function fireList(list: unknown[], station: string, first: number, oven: boolean
   return list.map((entry, i) => {
     const fail = failIn(`data/stations.json, ${station} recipe ${i + 1}`)
     const raw = fieldsOf(entry, 'it', fail)
-    onlyFields(raw, ['input', 'output', 'smoke', 'heat', 'seconds'], fail)
+    onlyFields(raw, ['input', 'inputCount', 'output', 'smoke', 'heat', 'seconds'], fail)
     const smoke = raw.smoke === true
     if (smoke && raw.output !== undefined) fail('a "smoke" recipe makes nothing: no "output"')
     return {
       index: first + i,
       input: itemFromKey(raw.input, fail),
+      need: wholeField(raw, 'inputCount', fail, 1, 1),
       into: smoke ? 0 : itemFromKey(raw.output, fail),
       heat: wholeField(raw, 'heat', fail),
       ticks: secondsField(raw, 'seconds', fail),
@@ -336,7 +348,7 @@ export const BRICK_FIRING: BrickFiring = (() => {
 export type Bricks = { inv: Inventory; progress: number; speed: number }
 
 // The firing of bricks as a fire's recipe, for a fire that includes "bricks" (the kiln): numbered after every fire's own.
-const BRICKS_RECIPE: FireRecipe = { index: 1_000, input: BRICK_FIRING.input, into: BRICK_FIRING.output, heat: BRICK_FIRING.heat, ticks: BRICK_FIRING.ticks, oven: false, smoke: false }
+const BRICKS_RECIPE: FireRecipe = { index: 1_000, input: BRICK_FIRING.input, need: 1, into: BRICK_FIRING.output, heat: BRICK_FIRING.heat, ticks: BRICK_FIRING.ticks, oven: false, smoke: false }
 const OVEN = fireStation('oven', CAMPFIRE_RECIPES.length)
 const OVEN_RECIPES: readonly FireRecipe[] = OVEN.all
 const KILN_RECIPES: readonly FireRecipe[] = fireStation('kiln', CAMPFIRE_RECIPES.length + OVEN.own.length).all

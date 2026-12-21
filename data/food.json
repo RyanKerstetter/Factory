@@ -8,6 +8,7 @@
   "bowl-frostgrass-soup": { "armor": 3, "seconds": 300 },
   "mushroom": { "heals": 12 },
   "health-potion": { "heals": 20 },
+  "mummy-bandages": { "heals": 15 },
   "defense-potion": { "armor": 8, "seconds": 300 },
   "poisonous-mushroom": { "poison": 2, "seconds": 10 },
   "truesight-flesh": { "hurts": 99, "truesight": true, "maxHealth": 25 }

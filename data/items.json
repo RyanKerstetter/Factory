@@ -170,7 +170,6 @@
   { "id": 185, "key": "copper-nail", "name": "Copper nail", "category": "material", "color": "#c96f3e", "icon": "icons/materials/metals/nail.png", "metal": "copper" },
   { "id": 186, "key": "bronze-nail", "name": "Bronze nail", "category": "material", "color": "#c36648", "icon": "icons/materials/metals/nail.png", "metal": "bronze" },
   { "id": 187, "key": "straw-golem", "name": "Straw golem", "category": "pet", "color": "#d1a248", "stack": 1, "icon": "icons/pets/straw-golem.png" },
-  { "id": 188, "key": "mushroom-guy", "name": "Mushroom guy", "category": "pet", "color": "#c8383c", "stack": 1, "icon": "icons/pets/mushroom-guy.png" },
   { "id": 189, "key": "pet-wolf", "name": "Wolf", "category": "pet", "color": "#4a4a6a", "stack": 1, "icon": "icons/pets/wolf.png" },
   { "id": 190, "key": "scarab-shell", "name": "Scarab shell", "category": "animal", "color": "#3c5a4a", "icon": "icons/materials/scarab-shell.png" },
   { "id": 191, "key": "hot-scarab-shell", "name": "Hot scarab shell", "category": "material", "color": "#d0602a", "icon": "icons/materials/hot-scarab-shell.png" },

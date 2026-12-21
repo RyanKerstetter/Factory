@@ -3,5 +3,5 @@
   "sprout": { "growTicks": 9 },
   "young-cactus": { "growTicks": 8 },
   "young-palm": { "growTicks": 12 },
-  "mushroom": { "growTicksPerBulb": 6, "bulbs": 3 }
+  "mushroom": { "growTicksPerBulb": 15, "bulbs": 3 }
 }

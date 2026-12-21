@@ -53,17 +53,17 @@ export function createHotbarView(container: HTMLElement, onSelect: (slot: number
     return { slot, key, icon, count }
   })
   const bar = element('div', 'hotbar', ...cells.map((cell) => cell.slot))
-  // The potion slot, at the right end: what F drinks. While the player cannot take another potion yet, its picture greys
-  // out clockwise from the top as the cooldown runs down, as the buff bar's pictures do as they wear off; in full colour
-  // again (and its border gold) once they can.
+  // The potion slot, at the right end: what F drinks. While the player cannot take another potion yet, its picture is
+  // grey, its colour coming back clockwise from the top as the cooldown runs (brighter and brighter); in full colour
+  // (and its border gold) once they can.
   const potionKey = element('span', 'slot-key')
   const potionIcon = cooldownPicture('hotbar-icon')
   const potionCount = element('span', 'slot-count')
   const potionSlot = element('div', 'hotbar-slot potion-slot', potionKey, potionIcon.root, potionCount)
   bar.append(element('div', 'hotbar-gap'), potionSlot)
   const buffBar = createBuffBarView()
-  // Over the potion slot, while the cooldown runs: the potion last taken (a health potion, a mushroom), greying out
-  // clockwise as the buff bar's pictures do, until another can be taken.
+  // Over the potion slot, while the cooldown runs: the potion last taken (a health potion, a mushroom), grey when it is
+  // taken and its colour coming back clockwise from the top, brighter as the cooldown runs, until another can be taken.
   const cooldownIcon = cooldownPicture('buff-icon')
   const potionCooldown = element('div', 'buff potion-cooldown', cooldownIcon.root)
   potionCooldown.hidden = true
@@ -76,7 +76,7 @@ export function createHotbarView(container: HTMLElement, onSelect: (slot: number
       buffBar.update(buffs, now)
       potionCooldown.hidden = !cooling
       if (cooling) {
-        cooldownIcon.show(cooling.item, cooling.done)
+        cooldownIcon.show(cooling.item, cooling.done, true)
         const tip = `${getItem(cooling.item).name}\nAnother potion in ${Math.ceil(cooling.left / 1000)} s`
         if (potionCooldown.dataset.tip !== tip) potionCooldown.dataset.tip = tip
       }
@@ -91,9 +91,9 @@ export function createHotbarView(container: HTMLElement, onSelect: (slot: number
       potionSlot.classList.toggle('is-empty', !hasPotion)
       potionKey.textContent = drinkKey
       const ready = Math.max(0, Math.min(1, potionReady))
-      if (hasPotion) potionIcon.show(potion.item, ready >= 1 ? 0 : ready)
+      if (hasPotion) potionIcon.show(potion.item, ready, true)
       else potionIcon.hide()
-      potionSlot.dataset.tip = hasPotion ? itemTip(potion.item) : `Potion slot: put a potion (a mushroom) here to drink it with ${drinkKey}`
+      potionSlot.dataset.tip = hasPotion ? itemTip(potion.item) : 'Potion'
       potionCount.textContent = hasPotion && potion.count > 1 ? String(potion.count) : ''
       potionSlot.classList.toggle('is-ready', ready >= 1 && hasPotion)
       healthFill.style.transform = `scaleX(${Math.max(0, Math.min(1, health / Math.max(1, maxHealth)))})`

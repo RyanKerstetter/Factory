@@ -697,6 +697,12 @@ kbd {
   margin-top: 0.6rem;
 }
 
+.panel-actions-end {
+  display: flex;
+  gap: 0.4rem;
+  margin-left: auto;
+}
+
 .progress {
   height: 6px;
   margin-bottom: 0.7rem;
@@ -1674,6 +1680,11 @@ kbd {
   gap: 3px;
 }
 
+/* Between the ammunition, potion and pet slots and the trash. */
+.gear-gap {
+  width: 22px;
+}
+
 .slot-grid.is-ammo {
   grid-template-columns: 48px;
 }
@@ -2028,17 +2039,11 @@ select.field-input {
   cursor: grabbing;
 }
 
-.map-note {
-  margin: 0;
-  color: var(--muted);
-  font-size: 0.8rem;
-}
-
-/* Under the map: the note, and the zoom buttons at the right. */
+/* Under the map: the zoom buttons, at the right. */
 .map-foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 1rem;
   width: 100%;
 }

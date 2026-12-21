@@ -3,6 +3,7 @@ import { isNight, lightFromAt, SUNRISE_LIGHT, type LightMap } from '../../../../
 import { setFogLight } from './fog.ts'
 import type { WorldFrame } from './frame.ts'
 import { setSurfLight } from './ground.ts'
+import { setSnowLight } from './snowfall.ts'
 import { setPictureLight } from './item-pictures.ts'
 import { TILE_LIGHT, uploadLightMap } from './tile-light.ts'
 
@@ -12,7 +13,7 @@ import { TILE_LIGHT, uploadLightMap } from './tile-light.ts'
 // and the shadows going round with it, warm when it is low. Over dusk they fade away to nothing: the night is pitch
 // black but for the light of fires and torches (those put down, and those players carry), which is the light map's
 // (see light.ts and tile-light.ts: every one lights its tiles, none of it through a wall), drawn in the shaders. What
-// the lights do not light (the pictures of items, the surf's foam, the fog over the far islands) is given just the
+// the lights do not light (the pictures of items, the surf's foam, the falling snow, the fog over the far islands) is given just the
 // light the ground has where it is (`lightAt`): the sky's and the sun's, and the fires'. The shadows are drawn afresh
 // every frame anyway, so the sun moving costs nothing more.
 //
@@ -28,6 +29,13 @@ const DUSK_MIX = 0.55
 const STILL_SUN = new THREE.Vector3(-0.6, 1.6, 0.9).normalize()
 // How strongly the fires' light (the light map: 1 on a fire's own tile) is drawn at night.
 const FIRE_STRENGTH = 1.3
+
+// The light on open ground from the sky and the sun as last worked out (0 in the depth of the night to 1 by day), for
+// what the page draws over the view (the snow's haze).
+let skyLevel = 1
+export function skyLightLevel(): number {
+  return skyLevel
+}
 
 export class Lighting {
   // Where the sun is, from what it lights: the view puts the sun out this way from the middle of it.
@@ -80,9 +88,12 @@ export class Lighting {
     // sun's as high as it is; the light falling on a surface is π times what it gives back).
     this.open.copy(this.sky.color).multiplyScalar(this.sky.intensity / Math.PI)
     this.open.add(this.color.copy(this.sun.color).multiplyScalar((this.sun.intensity * Math.max(0, this.from.y)) / Math.PI))
-    // The unlit: the surf and the fog by the light of the sky, and what the players hold by the light where this one is.
+    // The unlit: the surf, the snow and the fog by the light of the sky, and what the players hold by the light where
+    // this one is.
     const level = Math.min(1, Math.max(this.open.r, this.open.g, this.open.b))
+    skyLevel = level
     setSurfLight(level)
+    setSnowLight(level)
     setFogLight(level)
     const you = frame.players.find((player) => player.local)
     const held = you ? this.lightAt(you.x, you.y) : this.open

@@ -490,33 +490,92 @@ function sunflowerCrop(stage: number): THREE.Group {
   return group(made)
 }
 
-// Frostgrass sown in farmland, at one of the CROP_GROWTH_STAGES: three rows of tufts along the plot's furrows, pale
-// blue-white blades fanning out from each foot, taller and fuller each stage, frost white at their tips once grown.
+// Frostgrass sown in farmland, at one of the CROP_GROWTH_STAGES, after its icon (icons/food/crops/frostgrass.png): three
+// plants along each of the plot's furrows, tidy and all bowing the same way. Each is a few short blue leaves fanning out
+// at its foot and a pale stalk rising from them; as it grows the stalk gets taller and curls over at the top, and grown
+// it ends in a big, frosty white head drooping from the curl, as in the icon. (Sprouting, just the leaves; then the
+// stalk, straight; then curling, with a bud of frost; then the head swelling.)
 function frostgrassCrop(stage: number): THREE.Mesh[] {
   return merged(`frostgrass-crop${stage}`, () => {
     const pieces: Piece[] = []
-    const perRow = [3, 4, 4, 5, 5, 5][stage]
-    const blades = [2, 3, 4, 4, 5, 6][stage]
-    const tall = [0.08, 0.14, 0.2, 0.26, 0.31, 0.36][stage]
-    const grown = stage >= CROP_GROWTH_STAGES - 1
+    const up = new THREE.Vector3(0, 1, 0)
+    const turn = new THREE.Euler()
+    const spin = new THREE.Quaternion()
+    // A piece of a stalk from one point to another (a thin cylinder between them).
+    const segment = (from: THREE.Vector3, to: THREE.Vector3, thick: number, color: number): void => {
+      const along = to.clone().sub(from)
+      spin.setFromUnitVectors(up, along.clone().normalize())
+      turn.setFromQuaternion(spin)
+      const middle = from.clone().add(to).multiplyScalar(0.5)
+      pieces.push({ shape: cylinder(5), color, at: [middle.x, middle.y, middle.z], scale: [thick, along.length(), thick], turn: [turn.x, turn.y, turn.z] })
+    }
+    // How many leaves at its foot and how long; how tall its stalk; how far over it curls (radians); how big its head.
+    const leaves = [3, 4, 5, 5, 5, 5][stage]
+    const leaf = [0.07, 0.1, 0.12, 0.13, 0.14, 0.14][stage]
+    const stalk = [0, 0.1, 0.17, 0.22, 0.26, 0.28][stage]
+    const curl = [0, 0, 0.3, 1.3, 2.0, 2.4][stage]
+    const head = [0, 0, 0, 0.5, 0.8, 1][stage]
+    const foot = 0.1
     PLOT_RIDGES.forEach((z, row) => {
-      for (let i = 0; i < perRow; i++) {
-        const x = -0.34 + ((i + 0.5) / perRow) * 0.68 + (row % 2 ? 0.03 : -0.03)
-        for (let b = 0; b < blades; b++) {
-          const spread = blades > 1 ? b / (blades - 1) - 0.5 : 0
-          const high = tall * (0.75 + 0.25 * shade(row * 31 + i * 7 + b, 77))
-          const lean = spread * 0.9
-          const turn = (b * 2.3 + i) % Math.PI
-          const blade = FROSTGRASS.blades[(b + i + row) % FROSTGRASS.blades.length]
-          pieces.push({ shape: cone(3), color: blade, at: [x + Math.sin(lean) * high * 0.25 * Math.cos(turn), 0.11 + high / 2, z + Math.sin(lean) * high * 0.25 * Math.sin(turn)], scale: [0.03, high, 0.02], turn: [Math.sin(turn) * lean, turn, Math.cos(turn) * lean] })
-          if (grown && b % 2 === 0) pieces.push({ shape: cone(3), color: FROSTGRASS.frost, at: [x + Math.sin(lean) * high * 0.48 * Math.cos(turn), 0.11 + high * 0.92, z + Math.sin(lean) * high * 0.48 * Math.sin(turn)], scale: [0.018, high * 0.22, 0.014], turn: [Math.sin(turn) * lean, turn, Math.cos(turn) * lean] })
+      for (let i = 0; i < 3; i++) {
+        const seed = row * 3 + i
+        const x = -0.24 + i * 0.24 + (shade(seed, 61) - 0.5) * 0.04
+        const pz = z + (shade(seed, 62) - 0.5) * 0.03
+        // Which way it bows: all towards -x, a little this way or that.
+        const facing = Math.PI + (shade(seed, 63) - 0.5) * 0.6
+        const fx = Math.cos(facing)
+        const fz = Math.sin(facing)
+        const size = 0.9 + 0.2 * shade(seed, 64)
+        // The leaves: short, fanning out round its foot, leaning out.
+        for (let l = 0; l < leaves; l++) {
+          const around = facing + Math.PI / leaves + (l / leaves) * Math.PI * 2
+          const lean = 0.75
+          const long = leaf * size * (0.8 + 0.3 * ((l * 3) % 4) / 3)
+          const tip = new THREE.Vector3(x + Math.cos(around) * Math.sin(lean) * long, foot + Math.cos(lean) * long, pz + Math.sin(around) * Math.sin(lean) * long)
+          spin.setFromUnitVectors(up, tip.clone().sub(new THREE.Vector3(x, foot, pz)).normalize())
+          turn.setFromQuaternion(spin)
+          const middle = new THREE.Vector3(x, foot, pz).add(tip).multiplyScalar(0.5)
+          pieces.push({ shape: cone(4), color: l % 2 ? FROSTGRASS.leafDark : FROSTGRASS.leaf, at: [middle.x, middle.y, middle.z], scale: [0.04, long, 0.018], turn: [turn.x, turn.y, turn.z] })
         }
+        if (stalk === 0) continue
+        // The stalk: straight up, then bending over along an arc the way it bows, in short pieces.
+        const rise = stalk * size
+        const bend = 0.07 * size
+        const points: THREE.Vector3[] = []
+        const steps = 6
+        for (let k = 0; k <= steps; k++) {
+          const t = k / steps
+          // Up the first half straight; the rest round the curl.
+          if (t <= 0.5 || curl === 0) points.push(new THREE.Vector3(x, foot + rise * Math.min(1, t * (curl === 0 ? 1 : 2)), pz))
+          else {
+            const a = ((t - 0.5) / 0.5) * curl
+            points.push(new THREE.Vector3(x + fx * bend * (1 - Math.cos(a)), foot + rise + bend * Math.sin(a), pz + fz * bend * (1 - Math.cos(a))))
+          }
+        }
+        for (let k = 0; k < steps; k++) segment(points[k], points[k + 1], 0.019 - k * 0.0012, k < 3 ? FROSTGRASS.stem : FROSTGRASS.stemPale)
+        if (head === 0) continue
+        // The head: frost hanging from the end of the curl, round blobs, biggest nearest it and drooping away, white
+        // over pale ice.
+        const a = curl
+        const tipAt = points[steps]
+        // On past the tip, the way the curl goes (down and on round).
+        const dx = fx * Math.sin(a)
+        const dy = Math.cos(a)
+        const dz = fz * Math.sin(a)
+        for (let k = 0; k < 4; k++) {
+          const r = (0.062 - k * 0.009) * head * size
+          const on = k * 0.024 * head * size
+          const at = tipAt.clone().add(new THREE.Vector3(dx * on, dy * on - k * 0.026 * head * size, dz * on))
+          pieces.push({ shape: ball(), color: k === 0 ? FROSTGRASS.frost : k % 2 ? FROSTGRASS.ice : FROSTGRASS.snow, at: [at.x, at.y, at.z], scale: [r * 1.6, r * 1.3, r * 1.6] })
+        }
+        // A glint of ice under it, grown.
+        if (head >= 1) pieces.push({ shape: ball(), color: FROSTGRASS.ice, at: [tipAt.x + dx * 0.03, tipAt.y - 0.035, tipAt.z + dz * 0.03], scale: [0.07, 0.05, 0.07] })
       }
     })
     return pieces
   })
 }
-const FROSTGRASS = { blades: [0xc9e4f0, 0xa9d0e4, 0xe2f2f8, 0x8fbcd4], frost: 0xffffff, snow: 0xeef4f8, stem: 0x5d7f92 }
+const FROSTGRASS = { blades: [0xc9e4f0, 0xa9d0e4, 0xe2f2f8, 0x8fbcd4], frost: 0xffffff, snow: 0xeef4f8, stem: 0x6f9db2, stemPale: 0xa9d0e4, leaf: 0x8fbcd4, leafDark: 0x5d8aa2, ice: 0xc6e6f2 }
 
 const cropMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9, metalness: 0 })
 const cropGeometries = new Map<number, THREE.BufferGeometry>()
@@ -1447,16 +1506,17 @@ const shade = (i: number, salt: number): number => (hashInts(i, salt, 91) % 1000
 // A pottery station, after its icon (icons/buildings/station/pottery-station.png): a shallow, straight-sided wooden tub
 // of staves bound by two dark hoops, on three splayed legs braced by rails, with a spindle down its middle to a foot. On
 // top, inside a thick wooden rim, the wheel: a bevelled grey stone disc, paler at its edge, with throwing rings worn
-// into it and a dark hub.
+// into it and a dark hub. Its wood in the same oak browns as the stump's, the workbench's and the other stations'
+// (PALETTE.wood, woodLight, bark and barkDark), the staves a shade apart.
 const POTTERY = {
-  staves: [0xab5f32, 0xb86434, 0x9e5530, 0xa4582f],
-  core: 0x391213,
-  hoop: 0x2a1018,
-  rim: 0x51221a,
-  rimTop: 0x6c3b22,
-  leg: 0x5f3124,
-  legDark: 0x4a2418,
-  spindle: 0x2a1018,
+  staves: [PALETTE.wood, 0xa47b4d, 0x936d43, 0xab8455],
+  core: 0x2e1f14,
+  hoop: 0x2e2117,
+  rim: PALETTE.bark,
+  rimTop: PALETTE.wood,
+  leg: PALETTE.bark,
+  legDark: PALETTE.barkDark,
+  spindle: 0x2e2117,
   wheel: 0xabb3d2,
   wheelEdge: 0xb6c7e9,
   wheelSide: 0x8088a7,
@@ -1946,31 +2006,91 @@ export function roundTable(): THREE.Group {
   return made
 }
 
-// An alchemy table, after its icon (icons/buildings/station/alchemy-table.png): a table of palm planks (a lighter
-// wood), and on it a bundle of green herbs tied with twine, a small round bottle of green potion, and a tall round
-// flask of purple potion with a glass neck and a cork.
-const ALCHEMY = { top: 0xc99a64, edge: 0xa77a48, leg: 0x8a5f36, herb: 0x4d9a45, herbDark: 0x356b36, twine: 0x6e4b25, green: 0x5bbe50, purple: 0x764c99, glass: 0xd3e9e9, cork: 0xad8e61 }
-export function alchemyTable(): THREE.Group {
-  const made = group(
-    wood(roundedSlab(0.94, 0.06, 0.86, 0.02), ALCHEMY.top, [0, 0.565, 0]),
-    wood(roundedSlab(0.8, 0.08, 0.72, 0.02), ALCHEMY.edge, [0, 0.49, 0]),
-  )
-  for (const [x, z] of [[-0.4, -0.36], [0.4, -0.36], [-0.4, 0.36], [0.4, 0.36]] as const) made.add(wood(roundedSlab(0.08, 0.535, 0.08, 0.02), ALCHEMY.leg, [x, 0.2675, z]))
-  const top = 0.595
-  // The herbs: a few long leaves lying together, tied in the middle.
-  for (let i = 0; i < 4; i++) {
-    made.add(wood(roundedSlab(0.3, 0.035, 0.07, 0.015), i % 2 ? ALCHEMY.herbDark : ALCHEMY.herb, [-0.25, top + 0.02 + (i === 3 ? 0.02 : 0), -0.18 + (i - 1.5) * 0.04], [1, 1, 1], [0, (i - 1.5) * 0.18, 0]))
-  }
-  made.add(wood(cylinder(10), ALCHEMY.twine, [-0.25, top + 0.03, -0.18], [0.04, 0.07, 0.18], [Math.PI / 2, 0, 0]))
-  // The small green bottle.
-  made.add(soft(roundBall(), ALCHEMY.green, [-0.12, top + 0.07, 0.18], [0.15, 0.14, 0.15]))
-  made.add(soft(cylinder(10), ALCHEMY.glass, [-0.12, top + 0.16, 0.18], [0.05, 0.06, 0.05]))
-  made.add(soft(cylinder(10), ALCHEMY.cork, [-0.12, top + 0.205, 0.18], [0.055, 0.03, 0.055]))
+// An alchemy table, after its icon (icons/buildings/station/alchemy-table.png), built as the other stations are (the
+// workbench's way): a top of three palm planks (a lighter wood than oak) with seams between, rails under it all round,
+// four square legs braced by stretchers low down and a shelf on them with a jar and a stoppered bottle; and on top, a
+// small round bottle of green potion, a tall flask of purple with a glass neck and a cork, a rack of three vials, a
+// mortar and pestle, and at the back its tank: a copper basin on three stubby feet that holds a bucket of liquid
+// (`liquid`, by name; `fill` 0 to 1), its surface showing in the liquid's colour.
+const ALCHEMY = {
+  plank: 0xc99a64,
+  plankLight: 0xd8ad78,
+  seam: 0x6e4b25,
+  rail: 0x9a6c3e,
+  leg: 0x8a5f36,
+  legDark: 0x6e4a2a,
+  green: 0x5bbe50,
+  purple: 0x764c99,
+  glass: 0xd3e9e9,
+  cork: 0xad8e61,
+  rack: 0x7a5230,
+  stone: 0x8c8a86,
+  stoneDark: 0x6a6864,
+}
+export function alchemyTable(liquid = '', fill = 0): THREE.Group {
+  const made = group()
+  const top = 0.585
+  // The top: three planks, seams between them, the middle one a shade lighter.
+  for (const z of [-0.23, 0, 0.23]) made.add(part(box(), z === 0 ? ALCHEMY.plankLight : ALCHEMY.plank, [0, 0.545, z], [0.96, 0.08, 0.225]))
+  for (const z of [-0.115, 0.115]) made.add(part(box(), ALCHEMY.seam, [0, 0.587, z], [0.96, 0.004, 0.012]))
+  // Rails under the top, all round.
+  made.add(part(box(), ALCHEMY.rail, [0, 0.465, 0.27], [0.78, 0.08, 0.04]))
+  made.add(part(box(), ALCHEMY.rail, [0, 0.465, -0.27], [0.78, 0.08, 0.04]))
+  made.add(part(box(), ALCHEMY.rail, [-0.38, 0.465, 0], [0.04, 0.08, 0.5]))
+  made.add(part(box(), ALCHEMY.rail, [0.38, 0.465, 0], [0.04, 0.08, 0.5]))
+  // The legs, stretchers low down between them, and a shelf on those.
+  for (const [lx, lz] of [[-0.38, -0.27], [0.38, -0.27], [-0.38, 0.27], [0.38, 0.27]]) made.add(part(box(), ALCHEMY.leg, [lx, 0.25, lz], [0.09, 0.5, 0.09]))
+  for (const lx of [-0.38, 0.38]) made.add(part(box(), ALCHEMY.legDark, [lx, 0.12, 0], [0.05, 0.05, 0.56]))
+  made.add(part(box(), ALCHEMY.plank, [0, 0.15, 0], [0.74, 0.03, 0.44]))
+  // On the shelf: a squat jar of something green, and a stoppered bottle.
+  made.add(soft(cylinder(10), ALCHEMY.glass, [-0.18, 0.225, -0.05], [0.13, 0.12, 0.13]))
+  made.add(soft(cylinder(10), ALCHEMY.green, [-0.18, 0.205, -0.05], [0.11, 0.07, 0.11]))
+  made.add(soft(cylinder(10), ALCHEMY.cork, [-0.18, 0.29, -0.05], [0.11, 0.02, 0.11]))
+  made.add(soft(roundBall(), ALCHEMY.purple, [0.14, 0.215, 0.06], [0.12, 0.12, 0.12]))
+  made.add(soft(cylinder(8), ALCHEMY.glass, [0.14, 0.29, 0.06], [0.04, 0.06, 0.04]))
+  made.add(soft(cylinder(8), ALCHEMY.cork, [0.14, 0.325, 0.06], [0.045, 0.02, 0.045]))
+  // The small green bottle, at the front.
+  made.add(soft(roundBall(), ALCHEMY.green, [-0.28, top + 0.07, 0.16], [0.15, 0.14, 0.15]))
+  made.add(soft(cylinder(10), ALCHEMY.glass, [-0.28, top + 0.16, 0.16], [0.05, 0.06, 0.05]))
+  made.add(soft(cylinder(10), ALCHEMY.cork, [-0.28, top + 0.205, 0.16], [0.055, 0.03, 0.055]))
   // The tall flask: a round belly of purple, a long glass neck, a cork.
-  made.add(soft(roundBall(), ALCHEMY.purple, [0.18, top + 0.12, -0.04], [0.26, 0.24, 0.26]))
-  made.add(soft(cylinder(12), ALCHEMY.glass, [0.18, top + 0.3, -0.04], [0.07, 0.18, 0.07]))
-  made.add(soft(cylinder(12), ALCHEMY.glass, [0.18, top + 0.39, -0.04], [0.09, 0.02, 0.09]))
-  made.add(soft(cylinder(10), ALCHEMY.cork, [0.18, top + 0.42, -0.04], [0.065, 0.05, 0.065]))
+  made.add(soft(roundBall(), ALCHEMY.purple, [0.02, top + 0.12, 0.02], [0.24, 0.22, 0.24]))
+  made.add(soft(cylinder(12), ALCHEMY.glass, [0.02, top + 0.29, 0.02], [0.07, 0.16, 0.07]))
+  made.add(soft(cylinder(12), ALCHEMY.glass, [0.02, top + 0.375, 0.02], [0.09, 0.02, 0.09]))
+  made.add(soft(cylinder(10), ALCHEMY.cork, [0.02, top + 0.405, 0.02], [0.065, 0.05, 0.065]))
+  // A rack of three vials, at the front on the right.
+  made.add(part(box(), ALCHEMY.rack, [0.27, top + 0.015, 0.19], [0.28, 0.03, 0.09]))
+  made.add(part(box(), ALCHEMY.rack, [0.27, top + 0.09, 0.19], [0.28, 0.02, 0.09]))
+  for (const sx of [-0.13, 0.13]) made.add(part(box(), ALCHEMY.rack, [0.27 + sx, top + 0.05, 0.19], [0.02, 0.1, 0.09]))
+  for (const [i, color] of [ALCHEMY.green, ALCHEMY.purple, 0xd8a03c].entries()) {
+    const vx = 0.27 + (i - 1) * 0.08
+    made.add(soft(cylinder(8), ALCHEMY.glass, [vx, top + 0.1, 0.19], [0.04, 0.16, 0.04]))
+    made.add(soft(cylinder(8), color, [vx, top + 0.06, 0.19], [0.042, 0.08, 0.042]))
+  }
+  // A mortar and pestle, at the back on the left.
+  made.add(part(turned('alchemyMortar', [[0, 0], [0.07, 0], [0.085, 0.04], [0.08, 0.08], [0.06, 0.08], [0.05, 0.035], [0, 0.03]]), ALCHEMY.stone, [-0.3, top, -0.15]))
+  made.add(part(cylinder(7), ALCHEMY.stoneDark, [-0.27, top + 0.1, -0.15], [0.025, 0.16, 0.025], [0, 0, -0.5]))
+  // The tank: a copper basin on three feet, at the back on the right, and what is in it.
+  const basin: [number, number, number] = [0.24, top, -0.12]
+  for (let i = 0; i < 3; i++) {
+    const angle = (i / 3) * Math.PI * 2 + 0.4
+    made.add(metalPart(cylinder(6), COPPER.dark, [basin[0] + Math.cos(angle) * 0.1, top + 0.02, basin[2] + Math.sin(angle) * 0.1], [0.03, 0.04, 0.03]))
+  }
+  const bowl = (r: number, inset: number): THREE.BufferGeometry =>
+    turned(`alchemyBasin${inset}`, [[0, 0.04], [r * 0.55 - inset, 0.04], [r * 0.85 - inset, 0.08], [r - inset, 0.15], [r - inset, 0.17]])
+  const outside = metalPart(bowl(0.17, 0), COPPER.main, basin)
+  const inside = new THREE.Mesh(bowl(0.17, 0.012), bothSides(COPPER.deep))
+  inside.position.set(basin[0], basin[1] + 0.004, basin[2])
+  made.add(outside, inside)
+  made.add(metalPart(geometry('alchemyBasinRim', () => new THREE.TorusGeometry(0.168, 0.01, 6, 20)), COPPER.light, [basin[0], top + 0.17, basin[2]], [1, 1, 1], [Math.PI / 2, 0, 0]))
+  if (liquid && fill > 0) {
+    const y = 0.05 + 0.1 * Math.min(1, fill)
+    const surface = new THREE.Mesh(cylinder(16), material(liquidLook(liquid).color))
+    surface.position.set(basin[0], top + y, basin[2])
+    const r = 0.17 * (y < 0.08 ? 0.55 + ((0.85 - 0.55) * (y - 0.04)) / 0.04 : 0.85 + (0.15 * (y - 0.08)) / 0.07) - 0.014
+    surface.scale.set(r * 2, 0.012, r * 2)
+    made.add(surface)
+  }
   return made
 }
 
@@ -2543,8 +2663,6 @@ export function altar(): THREE.Group {
 // A pedestal, after its icon: dark slate-grey stone, a broad flared foot on a step, a slim waisted column, and a wide
 // square top slab over a collar, its top face catching the light.
 const PEDESTAL = { stone: 0x4a4a5e, light: 0x7c7e98, dark: 0x2e2e3e }
-// The top of a pedestal (tiles up), where what is drawn off it to an altar leaves from.
-export const PEDESTAL_TOP = 0.725
 export function pedestal(): THREE.Group {
   const made = group()
   made.add(part(box(), PEDESTAL.dark, [0, 0.04, 0], [0.56, 0.08, 0.56]))
@@ -2556,6 +2674,67 @@ export function pedestal(): THREE.Group {
   made.add(part(box(), PEDESTAL.stone, [0, 0.67, 0], [0.6, 0.1, 0.6]))
   made.add(part(box(), PEDESTAL.light, [0, 0.722, 0], [0.54, 0.006, 0.54]))
   made.add(part(box(), PEDESTAL.dark, [0, 0.617, 0], [0.62, 0.012, 0.62]))
+  return made
+}
+
+// A smaller pyramid by the great one (see PYRAMID_GROUNDS): `size` tiles each way, stepped courses of sandstone as
+// the great one's are, in the same shades, to a gilded capstone; no way in.
+export function smallPyramid(size: number): THREE.Group {
+  const made = group()
+  const courses = Math.max(4, Math.round(PYRAMID_COURSES * (size / 3)) + 2)
+  const height = PYRAMID_HEIGHT * (size / 3) * 1.05
+  const course = height / courses
+  for (let i = 0; i < courses; i++) {
+    const half = size / 2 - (i * (size / 2) * 0.9) / courses
+    const y = i * course + course / 2
+    const shade = i % 3 === 0 ? SANDSTONE.main : i % 3 === 1 ? SANDSTONE.light : 0xcaab70
+    made.add(part(box(), shade, [0, y, 0], [half * 2, course, half * 2]))
+    made.add(part(box(), SANDSTONE.dark, [0, i * course + 0.01, 0], [half * 2 + 0.02, 0.02, half * 2 + 0.02]))
+  }
+  made.add(part(cone(4), 0xe8c050, [0, height + 0.1 * size, 0], [0.14 * size, 0.13 * size, 0.14 * size], [0, Math.PI / 4, 0]))
+  return made
+}
+
+// A sphinx by the great pyramid (see PYRAMID_GROUNDS): a lion of sandstone lying on a low plinth, a tile across and two
+// long, its forepaws stretched out before it and its head raised over them in a striped headdress, facing south (+z,
+// towards the camera, as the pyramid's doorway does), its tail curled along its side.
+export function sphinx(): THREE.Group {
+  const stone = SANDSTONE.main
+  const light = SANDSTONE.light
+  const dark = SANDSTONE.dark
+  const made = group(
+    // The plinth.
+    part(box(), dark, [0, 0.06, 0], [0.96, 0.12, 1.96]),
+    part(box(), SANDSTONE.deep, [0, 0.125, 0], [0.98, 0.01, 1.98]),
+    // Its body, lying down, its haunches higher at the back.
+    part(box(), stone, [0, 0.36, -0.25], [0.56, 0.42, 1.1]),
+    part(box(), light, [0, 0.5, -0.62], [0.6, 0.36, 0.42]),
+    part(box(), dark, [0, 0.58, -0.25], [0.5, 0.02, 1.0]),
+    // Its forepaws, stretched out before it.
+    part(box(), stone, [-0.17, 0.2, 0.52], [0.16, 0.14, 0.62]),
+    part(box(), stone, [0.17, 0.2, 0.52], [0.16, 0.14, 0.62]),
+    part(box(), light, [-0.17, 0.2, 0.84], [0.18, 0.14, 0.08]),
+    part(box(), light, [0.17, 0.2, 0.84], [0.18, 0.14, 0.08]),
+    // Its chest, rising to the head.
+    part(box(), stone, [0, 0.5, 0.25], [0.46, 0.5, 0.3]),
+    // Its head: the face, the headdress over it and hanging either side, striped, and the beard under the chin.
+    part(box(), light, [0, 0.92, 0.33], [0.3, 0.32, 0.26]),
+    part(box(), stone, [0, 1.1, 0.26], [0.38, 0.14, 0.34]),
+    part(box(), dark, [0, 1.1, 0.26], [0.39, 0.02, 0.35]),
+    part(box(), stone, [-0.2, 0.86, 0.3], [0.08, 0.4, 0.22]),
+    part(box(), stone, [0.2, 0.86, 0.3], [0.08, 0.4, 0.22]),
+    part(box(), dark, [-0.2, 0.8, 0.3], [0.085, 0.02, 0.225]),
+    part(box(), dark, [0.2, 0.8, 0.3], [0.085, 0.02, 0.225]),
+    part(box(), dark, [-0.2, 0.94, 0.3], [0.085, 0.02, 0.225]),
+    part(box(), dark, [0.2, 0.94, 0.3], [0.085, 0.02, 0.225]),
+    part(box(), dark, [0, 0.72, 0.42], [0.07, 0.14, 0.06]),
+    // Its eyes and nose.
+    part(box(), SANDSTONE.deep, [-0.07, 0.97, 0.465], [0.06, 0.025, 0.01]),
+    part(box(), SANDSTONE.deep, [0.07, 0.97, 0.465], [0.06, 0.025, 0.01]),
+    part(box(), dark, [0, 0.9, 0.47], [0.04, 0.06, 0.02]),
+    // Its tail, curled along its right side.
+    part(box(), dark, [0.3, 0.2, -0.55], [0.05, 0.05, 0.5]),
+  )
   return made
 }
 
@@ -2854,16 +3033,71 @@ function soft(shape: THREE.BufferGeometry, color: number, at: [number, number, n
   return mesh
 }
 
-// A straw mat, after its icon (icons/buildings/furniture/straw-mat.png): a thick, soft pad of golden straw lying on the
-// ground along z (as a sleeping bag does), the straw along it in lighter and darker strands, bound across with two
-// dark cords.
-const MAT = { straw: 0xbf8a3c, light: 0xcc9a4a, dark: 0xa7742e, cord: 0x6e4818 }
+// A straw mat, after its icon (icons/buildings/furniture/straw-mat.png): a thick pad of golden straw lying on the
+// ground along z (as a sleeping bag does), bound across with two twisted cords that pinch it in, so it bulges into three
+// soft bundles between them (the middle one the longest). Loose strands of straw lie along each bundle's top in
+// lighter and darker shades, a few stray ones across them, and the straw's ends stick out ragged at the head and the
+// foot. (Its many strands are merged: see `merged`.)
+const MAT = { straw: 0xc4903f, light: 0xd4a352, pale: 0xe0b866, dark: 0xb3803a, cord: 0x6e4818, cordDark: 0x4e3010 }
+// The bundles, from the head to the foot (z from, z to), and the cords between them (z).
+const MAT_BUNDLES: ReadonlyArray<readonly [number, number]> = [[-0.44, -0.235], [-0.205, 0.205], [0.235, 0.44]]
+const MAT_CORDS = [-0.22, 0.22]
+const MAT_TOP = 0.1
 export function strawMat(): THREE.Group {
-  const made = group(soft(roundedSlab(0.62, 0.08, 0.88, 0.035), MAT.straw, [0, 0.04, 0]))
-  // The strands along its top, a little proud of it, light and dark in turn.
-  for (const [i, x] of [-0.21, -0.105, 0, 0.105, 0.21].entries()) made.add(part(box(), i % 2 === 0 ? MAT.light : MAT.dark, [x, 0.081, 0], [0.06, 0.006, 0.78]))
-  // The cords bound round it, across.
-  for (const z of [-0.22, 0.22]) made.add(part(box(), MAT.cord, [0, 0.042, z], [0.636, 0.09, 0.035]))
+  const made = group()
+  // The bundles: soft, round-edged pads, all the straw under the strands.
+  for (const [from, to] of MAT_BUNDLES) made.add(soft(roundedSlab(0.6, MAT_TOP, to - from, 0.045), MAT.straw, [0, MAT_TOP / 2, (from + to) / 2]))
+  // The cords: lower than the bundles' tops and a little wider, so the straw bulges up either side of them.
+  for (const z of MAT_CORDS) made.add(soft(roundedSlab(0.63, 0.078, 0.042, 0.018), MAT.cord, [0, 0.039, z]))
+  made.add(
+    ...merged('strawMat', () => {
+      const pieces: Piece[] = []
+      // The same mat every time: its straws from a fixed sequence.
+      let seed = 7
+      const random = (): number => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646
+      const shades = [MAT.light, MAT.pale, MAT.dark, MAT.light, MAT.straw]
+      const shade = (): number => shades[Math.floor(random() * shades.length)]
+      // Along each bundle's top: strands side by side, each a little askew, shorter towards the bundle's round edges.
+      for (const [from, to] of MAT_BUNDLES) {
+        const middle = (from + to) / 2
+        const length = to - from
+        for (let i = 0; i < 22; i++) {
+          const x = -0.26 + (i / 21) * 0.52 + (random() - 0.5) * 0.02
+          const long = length * (0.55 + random() * 0.3)
+          pieces.push({ shape: box(), color: shade(), at: [x, MAT_TOP + 0.003, middle + (random() - 0.5) * 0.05], scale: [0.012, 0.007, long], turn: [0, (random() - 0.5) * 0.1, 0] })
+        }
+      }
+      // A few stray straws lying across the strands, at odd angles.
+      for (const [x, z, angle] of [[-0.08, -0.06, 0.9], [0.12, 0.1, -0.7], [-0.13, 0.33, 1.2], [0.1, -0.33, -1.1]]) {
+        pieces.push({ shape: box(), color: MAT.pale, at: [x, MAT_TOP + 0.012, z], scale: [0.01, 0.006, 0.16], turn: [0, angle, 0] })
+      }
+      // The ragged ends at the head and the foot: straws sticking out of the bundle, splayed, drooping to the ground.
+      for (const end of [-1, 1]) {
+        for (let i = 0; i < 22; i++) {
+          const x = -0.26 + (i / 21) * 0.52 + (random() - 0.5) * 0.03
+          const long = 0.05 + random() * 0.06
+          const y = 0.02 + random() * 0.06
+          const splay = (x / 0.26) * 0.35 + (random() - 0.5) * 0.3
+          pieces.push({ shape: box(), color: shade(), at: [x + Math.sin(splay) * long * 0.5 * end, y, end * (0.44 + long * 0.4)], scale: [0.011, 0.008, long], turn: [end * (0.15 + random() * 0.2), splay * end, 0] })
+        }
+      }
+      // The cords' twist: short dark slants across each, over its top and down its sides.
+      for (const z of MAT_CORDS) {
+        for (let i = 0; i < 9; i++) {
+          const x = -0.28 + (i / 8) * 0.56
+          pieces.push({ shape: box(), color: MAT.cordDark, at: [x, 0.079, z], scale: [0.01, 0.006, 0.05], turn: [0, 0.6, 0] })
+        }
+        for (const side of [-1, 1]) pieces.push({ shape: box(), color: MAT.cordDark, at: [side * 0.316, 0.04, z], scale: [0.006, 0.07, 0.01], turn: [0.6, 0, 0] })
+      }
+      // A knot on the side of each cord, its ends hanging down.
+      for (const z of MAT_CORDS) {
+        pieces.push({ shape: lump(), color: MAT.cord, at: [0.32, 0.055, z], scale: [0.045, 0.04, 0.05] })
+        pieces.push({ shape: box(), color: MAT.cord, at: [0.335, 0.025, z - 0.018], scale: [0.014, 0.05, 0.014], turn: [0.3, 0, -0.2] })
+        pieces.push({ shape: box(), color: MAT.cord, at: [0.338, 0.022, z + 0.016], scale: [0.014, 0.045, 0.014], turn: [-0.35, 0, -0.25] })
+      }
+      return pieces
+    }),
+  )
   return made
 }
 
@@ -3832,60 +4066,6 @@ export function petStrawGolem(): THREE.Group {
   return made
 }
 
-// A mushroom guy: a round red cap with cream spots (`cap`, which wobbles), over a stubby cream face with dark eyes and
-// pink cheeks, on two little feet (`foot-l`, `foot-r`); and a puff of green spores (`spores`, hidden but while it hits).
-export function petMushroomGuy(): THREE.Group {
-  const red = 0xcf3b3f
-  const redDark = 0x8e2433
-  const spot = 0xf6ecd9
-  const face = 0xf4dcb8
-  const cheek = 0xf2949a
-  const eye = 0x2a1a1a
-  const foot = 0xe4c49a
-  // Its face: a round, stubby stem, a little wider at the bottom, its eyes and cheeks under the cap's rim.
-  const body = group(
-    part(cylinder(14), face, [0, 0.32, 0], [0.52, 0.5, 0.52]),
-    part(ball(), face, [0, 0.11, 0], [0.54, 0.18, 0.54]),
-    part(box(), eye, [0.255, 0.33, -0.085], [0.03, 0.11, 0.06]),
-    part(box(), eye, [0.255, 0.33, 0.085], [0.03, 0.11, 0.06]),
-    part(box(), 0xffffff, [0.268, 0.358, -0.073], [0.01, 0.03, 0.024]),
-    part(box(), 0xffffff, [0.268, 0.358, 0.097], [0.01, 0.03, 0.024]),
-    part(box(), cheek, [0.245, 0.255, -0.165], [0.025, 0.05, 0.075]),
-    part(box(), cheek, [0.245, 0.255, 0.165], [0.025, 0.05, 0.075]),
-  )
-  const DOME_Y = 0.74
-  const cap = pivot([0, 0.56, 0], part(cylinder(16), redDark, [0, 0.57, 0], [0.78, 0.04, 0.78]), part(ball(), red, [0, DOME_Y, 0], [0.82, 0.44, 0.82]))
-  // Its spots, round the dome (at the cap's own height: its pivot is at the rim).
-  const spots: Array<[number, number, number]> = [[0, 1.3, 0.11], [0.9, 0.55, 0.1], [-0.9, 0.55, 0.1], [2.2, 0.6, 0.09], [-2.2, 0.6, 0.09], [Math.PI, 0.5, 0.1], [0.4, 0.2, 0.08], [-0.4, 0.2, 0.08], [1.6, 0.15, 0.08], [-1.6, 0.15, 0.08]]
-  for (const [around, up, size] of spots) {
-    const lat = Math.min(1.45, up)
-    const x = Math.cos(lat) * Math.cos(around) * 0.415
-    const z = Math.cos(lat) * Math.sin(around) * 0.415
-    const y = DOME_Y - 0.56 + Math.sin(lat) * 0.225
-    cap.add(part(ball(), spot, [x, y, z], [size * 1.25, size * 0.55, size * 1.25], [Math.sin(around) * Math.cos(lat) * 0.9, 0, -Math.cos(around) * Math.cos(lat) * 0.9]))
-  }
-  cap.name = 'cap'
-  body.add(cap)
-  const spores = group()
-  for (let i = 0; i < 7; i++) {
-    const mote = new THREE.Mesh(ball(), glowing(i % 2 ? 0x9be05a : 0xc8f08a))
-    mote.position.set(0.3 + (i % 3) * 0.08, 0.45 + ((i * 37) % 5) * 0.06, -0.2 + ((i * 53) % 7) * 0.065)
-    mote.scale.setScalar(0.05 + (i % 3) * 0.015)
-    spores.add(mote)
-  }
-  spores.name = 'spores'
-  spores.visible = false
-  body.add(spores)
-  body.name = 'body'
-  const made = group(body)
-  for (const [name, side] of [['foot-l', -1], ['foot-r', 1]] as const) {
-    const made2 = pivot([0.03, 0.05, 0.11 * side], part(ball(), foot, [0.05, 0.045, 0.11 * side], [0.17, 0.1, 0.13]))
-    made2.name = name
-    made.add(made2)
-  }
-  return made
-}
-
 // A wolf pup: a dark, soft coat with a pale chest and muzzle, a big head (`head`, from the neck) with pointed ears and
 // bright eyes, a fluffy tail with a pale tip (`tail`, from its root, which wags), and four short legs (`leg-fl`,
 // `leg-fr`, `leg-bl`, `leg-br`, from the shoulder and hip).
@@ -3932,7 +4112,6 @@ export function petWolf(): THREE.Group {
 // A pet's model by its kind (a little box for one with none).
 export function pet(kind: string): THREE.Group {
   if (kind === 'straw-golem') return petStrawGolem()
-  if (kind === 'mushroom-guy') return petMushroomGuy()
   if (kind === 'pet-wolf') return petWolf()
   return group(part(box(), 0xd0a060, [0, 0.3, 0], [0.5, 0.6, 0.5]))
 }
@@ -4119,23 +4298,19 @@ function campFire(x: number, z: number): THREE.Group {
   return made
 }
 
-// A skeletons' camp: a ragged hide tent (what keeps it), a cold, blackened fire in front of it, bones lying about, and a
-// skull on a stake.
+// A skeletons' camp, in line with the ice crypt's graveyard: in the snow, a statue (what keeps it, and what a pickaxe
+// breaks to end the camp): the hooded mourner that stands before the mausoleum (`cryptStatue`); and round it, flat or
+// low enough to walk over, a cold, blackened fire in front of it and bones lying about. (Its rocks, two tiles out to the
+// sides and back, are left room: see campRockSpots. The coffins and broken railings round it are the world's, not the
+// camp's, and stand in the way: see CAMP_GROUNDS in terrain.ts.)
 export function camp(): THREE.Group {
-  const made = group(
-    campBuilding(
-      part(cone(4), PALETTE.hide, [0, 0.62, 0], [1.15, 1.24, 1.15], [0, Math.PI / 4, 0]),
-      part(box(), PALETTE.barkDark, [0, 1.3, 0], [0.06, 0.26, 0.06]),
-      part(box(), PALETTE.soilDark, [0, 0.3, 0.38], [0.36, 0.56, 0.04]),
-    ),
-  )
+  const statue = cryptStatue(0)
+  statue.name = 'shaken'
+  const made = group(statue)
   made.add(campFire(0, 1.9))
-  for (const [bx, bz, turn] of [[0.9, 1.4, 0.4], [-0.8, 1.6, 1.7], [-0.7, 0.9, 2.6], [1.1, 2.4, 0.9]]) {
+  for (const [bx, bz, turn] of [[0.9, 1.4, 0.4], [-0.8, 1.2, 1.7], [-2.6, 2.3, 2.6]]) {
     made.add(part(box(), PALETTE.bone, [bx, 0.04, bz], [0.36, 0.05, 0.06], [0, turn, 0]))
   }
-  made.add(part(box(), PALETTE.barkDark, [-1.0, 0.55, 2.3], [0.07, 1.1, 0.07]))
-  made.add(part(box(), PALETTE.bone, [-1.0, 1.18, 2.3], [0.2, 0.2, 0.2]))
-  made.add(part(box(), PALETTE.eye, [-0.89, 1.2, 2.3], [0.02, 0.06, 0.12]))
   return made
 }
 
@@ -4187,19 +4362,184 @@ export function tomb(): THREE.Group {
   return made
 }
 
-// The way into the dungeon: dark steps going down into the snow between two standing stones, under a lintel, with
-// skulls either side.
-export function dungeonEntrance(): THREE.Group {
+// The way into the ice crypt: a mausoleum of grey stone, 3 tiles across and 3 deep (see MAUSOLEUM_HALF in terrain.ts),
+// its doorway the middle of its front (south) side, on the entrance's own tile (the model's middle): a dark doorway
+// under a portico of four columns and a pediment with a skull carved in it, steps up to it, a pitched roof, urns at the corners of its base, and an iron gate standing open at either side of the doorway.
+const MAUSOLEUM = { stone: 0x9a9ea6, light: 0xb3b7be, dark: 0x6c7078, deep: 0x4a4e56, roof: 0x5e626b, iron: 0x34343a }
+export function mausoleum(): THREE.Group {
+  const made = group()
+  // The base it stands on, the whole of it, and two steps up to the doorway.
+  made.add(part(box(), MAUSOLEUM.dark, [0, 0.1, -1], [3, 0.2, 3]))
+  made.add(part(box(), MAUSOLEUM.light, [0, 0.21, -1], [2.9, 0.02, 2.9]))
+  made.add(part(box(), MAUSOLEUM.stone, [0, 0.05, 0.46], [1.3, 0.1, 0.16]))
+  // The walls: from just behind the portico to the back.
+  made.add(part(box(), MAUSOLEUM.stone, [0, 1.0, -1.35], [2.5, 1.6, 2.2]))
+  // Courses of stone along the side walls (darker lines).
+  for (const y of [0.55, 0.95, 1.35]) made.add(part(box(), MAUSOLEUM.dark, [0, y, -1.35], [2.52, 0.025, 2.22]))
+  // The doorway: a dark opening in the front wall, framed, and steps going down into it.
+  made.add(part(box(), MAUSOLEUM.dark, [0, 0.86, -0.24], [1.0, 1.32, 0.04]))
+  made.add(part(box(), PALETTE.void, [0, 0.78, -0.21], [0.78, 1.14, 0.04]))
+  for (let i = 0; i < 3; i++) made.add(part(box(), i % 2 ? MAUSOLEUM.dark : MAUSOLEUM.deep, [0, 0.215 - i * 0.004, -0.12 - i * 0.05], [0.74, 0.02, 0.06]))
+  // An iron gate either side of the doorway, swung open against the wall.
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 4; i++) {
+      made.add(part(cylinder(4), MAUSOLEUM.iron, [side * (0.46 + i * 0.07), 0.7, -0.18], [0.02, 1.0, 0.02]))
+      made.add(part(cone(4), MAUSOLEUM.iron, [side * (0.46 + i * 0.07), 1.24, -0.18], [0.035, 0.08, 0.035]))
+    }
+    for (const y of [0.32, 1.08]) made.add(part(box(), MAUSOLEUM.iron, [side * 0.565, y, -0.18], [0.26, 0.025, 0.02]))
+  }
+  // The portico: four columns before the front wall, on bases, under capitals.
+  for (const x of [-1.1, -0.62, 0.62, 1.1]) {
+    made.add(part(box(), MAUSOLEUM.light, [x, 0.27, 0.22], [0.24, 0.1, 0.24]))
+    made.add(part(cylinder(10), MAUSOLEUM.stone, [x, 0.98, 0.22], [0.16, 1.32, 0.16]))
+    made.add(part(box(), MAUSOLEUM.light, [x, 1.68, 0.22], [0.24, 0.08, 0.24]))
+  }
+  // Over the columns, the entablature right across the front, and on it the pediment, a skull carved in it.
+  made.add(part(box(), MAUSOLEUM.stone, [0, 1.8, -0.05], [2.7, 0.18, 0.62]))
+  made.add(part(box(), MAUSOLEUM.dark, [0, 1.71, 0.27], [2.7, 0.03, 0.02]))
+  const pediment = geometry('mausoleumPediment', () => {
+    const shape = new THREE.Shape()
+    shape.moveTo(-1.38, 0)
+    shape.lineTo(1.38, 0)
+    shape.lineTo(0, 0.62)
+    shape.closePath()
+    return new THREE.ExtrudeGeometry(shape, { depth: 0.12, bevelEnabled: false })
+  })
+  made.add(part(pediment, MAUSOLEUM.light, [0, 1.89, 0.14]))
+  made.add(part(ball(), PALETTE.bone, [0, 2.1, 0.27], [0.15, 0.15, 0.06]))
+  for (const x of [-0.035, 0.035]) made.add(part(box(), PALETTE.void, [x, 2.11, 0.3], [0.035, 0.04, 0.01]))
+  // The roof: two slabs pitched along its length, from the pediment to the back.
+  for (const side of [-1, 1]) {
+    made.add(part(box(), MAUSOLEUM.roof, [side * 0.68, 2.2, -1.1], [1.56, 0.1, 2.7], [0, 0, -side * 0.42]))
+  }
+  made.add(part(box(), MAUSOLEUM.dark, [0, 2.5, -1.1], [0.1, 0.08, 2.72]))
+  // The back wall's gable, closing the roof.
+  made.add(part(pediment, MAUSOLEUM.stone, [0, 1.89, -2.45], [0.95, 1, 1]))
+  // Urns at the corners of the base, and a stone cross on the roof's ridge at the back.
+  for (const [x, z] of [[-1.35, 0.35], [1.35, 0.35], [-1.35, -2.35], [1.35, -2.35]] as const) {
+    made.add(part(cylinder(8), MAUSOLEUM.dark, [x, 0.3, z], [0.16, 0.18, 0.16]))
+    made.add(part(ball(), MAUSOLEUM.stone, [x, 0.44, z], [0.22, 0.2, 0.22]))
+    made.add(part(cylinder(8), MAUSOLEUM.dark, [x, 0.56, z], [0.14, 0.05, 0.14]))
+  }
+  made.add(part(box(), MAUSOLEUM.stone, [0, 2.72, -2.3], [0.07, 0.4, 0.07]))
+  made.add(part(box(), MAUSOLEUM.stone, [0, 2.8, -2.3], [0.24, 0.07, 0.07]))
+  return made
+}
+
+// A statue in the ice crypt's graveyard, on a plinth, weathered grey: a hooded mourner with its head bowed and its hands
+// together (`look` 0), or an angel with folded wings, one of them broken off short (1).
+const STATUE = { stone: 0x8e9298, light: 0xa9adb3, dark: 0x6a6e75, moss: 0x5d6b52 }
+export function cryptStatue(look: number): THREE.Group {
   const made = group(
-    part(box(), PALETTE.void, [0, 0.01, 0], [1.4, 0.02, 1.4]),
-    part(box(), PALETTE.stoneDark, [-0.85, 0.85, 0], [0.4, 1.7, 0.5]),
-    part(box(), PALETTE.stoneDark, [0.85, 0.85, 0], [0.4, 1.7, 0.5]),
-    part(box(), PALETTE.stone, [0, 1.85, 0], [2.3, 0.35, 0.6]),
-    part(box(), PALETTE.bone, [-0.85, 1.85, 0.32], [0.24, 0.24, 0.1]),
-    part(box(), PALETTE.bone, [0.85, 1.85, 0.32], [0.24, 0.24, 0.1]),
+    part(box(), STATUE.dark, [0, 0.12, 0], [0.62, 0.24, 0.62]),
+    part(box(), STATUE.stone, [0, 0.32, 0], [0.5, 0.16, 0.5]),
+    part(box(), STATUE.light, [0, 0.41, 0], [0.54, 0.03, 0.54]),
+    // Moss in the cracks of its plinth.
+    part(box(), STATUE.moss, [0.18, 0.2, 0.31], [0.16, 0.05, 0.01]),
   )
-  // The steps, going down towards the back.
-  for (let i = 0; i < 4; i++) made.add(part(box(), i % 2 ? PALETTE.stoneDark : PALETTE.stone, [0, 0.03 - i * 0.002, 0.45 - i * 0.3], [1.2, 0.04, 0.26]))
+  // The robe, wide at its foot, and its body.
+  made.add(part(cylinder(10), STATUE.stone, [0, 0.72, 0], [0.34, 0.6, 0.3]))
+  made.add(part(cone(10), STATUE.stone, [0, 0.62, 0], [0.42, 0.42, 0.36]))
+  made.add(part(box(), STATUE.dark, [0, 0.68, 0.15], [0.025, 0.5, 0.02]))
+  if (look === 0) {
+    // Hooded, its head bowed, its hands together before it.
+    made.add(part(ball(), STATUE.stone, [0, 1.1, 0.04], [0.26, 0.28, 0.26]))
+    made.add(part(ball(), STATUE.dark, [0, 1.06, 0.14], [0.14, 0.16, 0.06]))
+    made.add(part(cone(10), STATUE.light, [0, 1.22, -0.02], [0.28, 0.22, 0.28]))
+    made.add(part(box(), STATUE.light, [0, 0.86, 0.17], [0.12, 0.14, 0.08]))
+    for (const side of [-1, 1]) made.add(part(box(), STATUE.stone, [side * 0.11, 0.9, 0.12], [0.08, 0.26, 0.08], [0.6, 0, side * 0.3]))
+    return made
+  }
+  // An angel: a head bowed a little, hands together, and its wings folded behind it, the right one broken off short.
+  made.add(part(ball(), STATUE.light, [0, 1.12, 0.03], [0.2, 0.22, 0.2]))
+  made.add(part(box(), STATUE.light, [0, 0.88, 0.17], [0.1, 0.14, 0.08]))
+  for (const side of [-1, 1]) made.add(part(box(), STATUE.stone, [side * 0.1, 0.92, 0.12], [0.07, 0.24, 0.07], [0.6, 0, side * 0.3]))
+  made.add(part(box(), STATUE.light, [-0.2, 1.0, -0.16], [0.06, 0.62, 0.3], [0.25, 0, 0.18]))
+  made.add(part(box(), STATUE.light, [-0.25, 0.7, -0.22], [0.05, 0.3, 0.22], [0.1, 0, 0.1]))
+  made.add(part(box(), STATUE.light, [0.19, 0.98, -0.12], [0.06, 0.26, 0.2], [0.25, 0, -0.18]))
+  made.add(part(lump(), STATUE.dark, [0.23, 1.12, -0.13], [0.07, 0.06, 0.16]))
+  // The broken-off piece, lying at its foot.
+  made.add(part(box(), STATUE.light, [0.22, 0.45, 0.2], [0.05, 0.26, 0.16], [Math.PI / 2, 0.6, 0]))
+  return made
+}
+
+// A coffin lying in the ice crypt's graveyard, along z (its head north), of dark old wood, wider at the shoulders: shut,
+// its lid on with a cross on it; or `open`, the lid slid half off across it and down on one side, the dark inside
+// showing, and a skull in it.
+const COFFIN = { wood: 0x4a3222, dark: 0x2e1f15, light: 0x6b4a32, inside: 0x150e0a, brass: 0x9c8450 }
+function coffinShape(key: string, height: number, scale = 1): THREE.BufferGeometry {
+  return geometry(`coffin${key}`, () => {
+    const shape = new THREE.Shape()
+    // From its foot (south, +z) round to its head: narrow at the foot, widest at the shoulders, narrower at the head.
+    const points: Array<[number, number]> = [[-0.13, 0.42], [0.13, 0.42], [0.21, -0.18], [0.15, -0.44], [-0.15, -0.44], [-0.21, -0.18]]
+    shape.moveTo(points[0][0] * scale, points[0][1] * scale)
+    for (const [x, z] of points.slice(1)) shape.lineTo(x * scale, z * scale)
+    shape.closePath()
+    // Drawn in x, y and stood up so y is up: its outline in the ground's plane.
+    return new THREE.ExtrudeGeometry(shape, { depth: height, bevelEnabled: false }).rotateX(Math.PI / 2).translate(0, height, 0)
+  })
+}
+export function coffin(open: boolean): THREE.Group {
+  const made = group(part(coffinShape('box', 0.22), COFFIN.wood, [0, 0, 0]))
+  // A darker band round its middle and brass handles on its sides.
+  made.add(part(coffinShape('band', 0.03, 1.02), COFFIN.dark, [0, 0.08, 0]))
+  for (const side of [-1, 1]) for (const z of [-0.12, 0.16]) made.add(part(box(), COFFIN.brass, [side * 0.2, 0.13, z], [0.025, 0.03, 0.1]))
+  if (!open) {
+    made.add(part(coffinShape('lid', 0.05, 1.04), COFFIN.light, [0, 0.22, 0]))
+    made.add(part(box(), COFFIN.brass, [0, 0.28, -0.05], [0.04, 0.01, 0.34]))
+    made.add(part(box(), COFFIN.brass, [0, 0.28, -0.14], [0.2, 0.01, 0.04]))
+    return made
+  }
+  // Open: the dark inside, a skull lying in it, and the lid slid off to one side, its edge down on the ground.
+  made.add(part(coffinShape('inside', 0.01, 0.82), COFFIN.inside, [0, 0.215, 0]))
+  made.add(part(ball(), PALETTE.bone, [0.02, 0.25, -0.26], [0.11, 0.09, 0.12]))
+  made.add(part(ball(), PALETTE.void, [-0.01, 0.26, -0.2], [0.03, 0.025, 0.02]))
+  made.add(part(ball(), PALETTE.void, [0.05, 0.26, -0.2], [0.03, 0.025, 0.02]))
+  made.add(part(box(), PALETTE.bone, [0.04, 0.23, 0.06], [0.03, 0.02, 0.2], [0, 0.3, 0]))
+  const lid = part(coffinShape('lid', 0.05, 1.04), COFFIN.light, [0, 0, 0])
+  const slid = group(lid, part(box(), COFFIN.brass, [0, 0.06, -0.05], [0.04, 0.01, 0.34]), part(box(), COFFIN.brass, [0, 0.06, -0.14], [0.2, 0.01, 0.04]))
+  slid.position.set(0.3, 0.13, 0.08)
+  slid.rotation.set(0, 0.35, -0.5)
+  made.add(slid)
+  return made
+}
+
+// Broken iron railings round the ice crypt's graveyard, along x across a tile: still standing but bent and missing
+// bars (`look` 0), a length of it fallen flat (1), or just a post, a stub of rail hanging off it (2). Not in anyone's way.
+const RAILING = { iron: 0x2f3036, rust: 0x6b4a32 }
+export function brokenRailing(look: number): THREE.Group {
+  const made = group()
+  const bar = (x: number, tall: number, lean: number, rusty = false): void => {
+    made.add(part(cylinder(4), rusty ? RAILING.rust : RAILING.iron, [x + Math.sin(lean) * tall * 0.5, (Math.cos(lean) * tall) / 2, 0], [0.025, tall, 0.025], [0, 0, -lean]))
+    made.add(part(cone(4), RAILING.iron, [x + Math.sin(lean) * tall, Math.cos(lean) * tall + 0.04, 0], [0.045, 0.09, 0.045], [0, 0, -lean]))
+  }
+  if (look === 0) {
+    // Its posts, and bars between them, some missing, one bent over.
+    made.add(part(box(), RAILING.iron, [-0.46, 0.36, 0], [0.06, 0.72, 0.06]))
+    made.add(part(box(), RAILING.iron, [0.46, 0.36, 0], [0.06, 0.72, 0.06]))
+    for (const y of [0.16, 0.56]) made.add(part(box(), RAILING.iron, [0, y, 0], [0.9, 0.03, 0.03]))
+    bar(-0.3, 0.64, 0)
+    bar(-0.15, 0.64, 0, true)
+    bar(0.15, 0.6, 0.5)
+    bar(0.3, 0.64, 0)
+    return made
+  }
+  if (look === 1) {
+    // Fallen flat: its bars and rails lying on the ground, a little askew.
+    const lying = group()
+    for (const y of [0.16, 0.56]) lying.add(part(box(), RAILING.rust, [0, y, 0], [0.9, 0.03, 0.03]))
+    for (const x of [-0.3, -0.15, 0, 0.15, 0.3]) lying.add(part(cylinder(4), RAILING.iron, [x, 0.34, 0], [0.025, 0.64, 0.025]))
+    lying.rotation.set(-Math.PI / 2 + 0.06, 0.2, 0)
+    lying.position.set(0, 0.03, 0.3)
+    made.add(lying)
+    made.add(part(box(), RAILING.iron, [-0.46, 0.3, 0], [0.06, 0.6, 0.06]))
+    return made
+  }
+  // A post on its own, a stub of rail hanging down from it, and a bar lying in the snow.
+  made.add(part(box(), RAILING.iron, [0, 0.36, 0], [0.06, 0.72, 0.06]))
+  made.add(part(cone(4), RAILING.iron, [0, 0.76, 0], [0.08, 0.1, 0.08]))
+  made.add(part(box(), RAILING.rust, [0.14, 0.44, 0], [0.3, 0.03, 0.03], [0, 0, -0.7]))
+  made.add(part(cylinder(4), RAILING.iron, [0.25, 0.02, 0.18], [0.025, 0.6, 0.025], [Math.PI / 2, 0.8, 0]))
   return made
 }
 

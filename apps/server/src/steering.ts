@@ -78,19 +78,21 @@ export function findPath(from: { x: number; y: number }, toX: number, toY: numbe
 // Something that walks: where its middle is (units), how far it reaches each way, and the way round it is following.
 export type Walker = { x: number; y: number; path?: Path }
 
-// A step straight towards a point, at `speed` units a tick, kept out of what blocks. Gives whether it was already
-// within `near` of it (and so did not move).
+// A step straight towards a point, at `speed` units a tick, kept out of what blocks, stopping `near` of it (not past:
+// so one after something on the move keeps pace with it, a little each tick, rather than darting past where it means to
+// be and standing till that has got away again). Gives whether it is within `near` of it, already (and so did not
+// move) or with this step (a unit over, as its step is rounded, is near enough).
 export function stepToward(walker: Walker, halfSize: number, x: number, y: number, speed: number, near: number, blocked: IsSolid): boolean {
   const dx = x - walker.x
   const dy = y - walker.y
   const distance = Math.hypot(dx, dy)
-  if (distance <= near) return true
-  const step = Math.min(speed, distance)
+  if (distance <= near + (near > 0 ? 1 : 0)) return true
+  const step = Math.min(speed, distance - near)
   const from = pushOut(walker, blocked, halfSize)
   const to = moveBox(from, Math.round((dx / distance) * step), Math.round((dy / distance) * step), halfSize, blocked)
   walker.x = to.x
   walker.y = to.y
-  return false
+  return near > 0 && Math.hypot(x - walker.x, y - walker.y) <= near + 1
 }
 
 // Goes towards a point, round what is in the way, a step at `speed` units a tick (see `followTo`). Gives whether it is

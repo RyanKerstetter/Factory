@@ -23,10 +23,15 @@ import {
   getItem,
   growthNeeded,
   isFilled,
+  isBurning,
   isSmoking,
   isWallKind,
   itemByKey,
   LIQUIDS,
+  isStation,
+  tankAmount,
+  tankLiquid,
+  tanksOf,
   loomState,
   mineTicksOf,
   offeringsOf,
@@ -66,6 +71,9 @@ export class BuildingViews {
   private readonly doorsOpen = new Map<number, boolean>()
   // How far each mold in view was when it was last drawn, by ID, to see the moment its ingot has hardened.
   private readonly moldStages = new Map<number, string>()
+  // The drops still new enough to be held back while a creature falls (see `drops`) that have been shown already: by
+  // ID, when each was made (sim tick). Once shown, one is not hidden again by another creature falling near it.
+  private readonly freshShown = new Map<number, number>()
 
   constructor(
     private readonly game: Game,
@@ -110,7 +118,8 @@ export class BuildingViews {
         }
         return { ...entity, connect, open, ...(tied.has(entity.id) ? { tied: true } : {}) }
       }
-      if ('lit' in entity) return { ...entity, lit: entity.lit === 1, ...(isSmoking(entity) ? { smoking: true } : {}) }
+      // (Put out, a fire still burns what it caught: see isBurning.)
+      if ('lit' in entity) return { ...entity, lit: isBurning(entity), ...(isSmoking(entity) ? { smoking: true } : {}) }
       // A torch is always alight.
       if (entity.kind === 'torch') return { ...entity, lit: true }
       if (entity.kind === 'barrel') {
@@ -144,9 +153,16 @@ export class BuildingViews {
         else this.moldStages.set(entity.id, cast.stage)
         return { ...entity, casting: { ingot: cast.ingot, fill: cast.fill, harden: cast.harden } }
       }
-      if (entity.kind === 'stump' || entity.kind === 'workbench' || entity.kind === 'carpenter' || entity.kind === 'anvil') {
+      // A station: the tool in its tool slot (some show it: see building-looks.ts), and what is in its tank, if it has one
+      // (the alchemy table).
+      if (isStation(entity)) {
         const tool = entity.inv.slots[STATION_LAYOUT[entity.kind].tool]
-        return isFilled(tool) ? { ...entity, tool: tool.item } : entity
+        const tank = tanksOf(entity.kind)[0]
+        return {
+          ...entity,
+          ...(isFilled(tool) ? { tool: tool.item } : {}),
+          ...(tank ? { tank: { liquid: LIQUIDS[tankLiquid(entity, tank)] ?? '', fill: tankAmount(entity, tank) / tank.holds } } : {}),
+        }
       }
       // A floor: which sides have a floor beside them (it reaches out a little on the others: see `woodFloor`).
       if (entity.kind === 'wood-floor' || entity.kind === 'stone-floor') {
@@ -227,12 +243,17 @@ export class BuildingViews {
       if ((cy + 1) * CHUNK_SIZE <= bounds.top || cy * CHUNK_SIZE > bounds.bottom + 1) continue
       for (const drop of mirror.world.dropsInChunk(chunkId)) {
         if (this.game.inFog(drop.x / SUB, drop.y / SUB)) continue
-        // What a creature just killed drops shows once it has fallen.
+        // What a creature just killed drops shows once it has fallen (but what already shows, say what one killed a
+        // moment before dropped, stays: it does not blink out as the next falls by it).
         const fresh = mirror.simTick - drop.born < 2 * TPS
-        if (fresh && (animalTracks.fellNear(drop.x / SUB, drop.y / SUB, now) || monsterTracks.fellNear(drop.x / SUB, drop.y / SUB, now))) continue
+        if (fresh && !this.freshShown.has(drop.id)) {
+          if (animalTracks.fellNear(drop.x / SUB, drop.y / SUB, now) || monsterTracks.fellNear(drop.x / SUB, drop.y / SUB, now)) continue
+          this.freshShown.set(drop.id, drop.born)
+        }
         found.push({ id: drop.id, item: drop.item, x: drop.x / SUB, y: drop.y / SUB, age: mirror.simTick + alpha - drop.born })
       }
     }
+    for (const [id, born] of this.freshShown) if (mirror.simTick - born >= 2 * TPS) this.freshShown.delete(id)
     return found
   }
 

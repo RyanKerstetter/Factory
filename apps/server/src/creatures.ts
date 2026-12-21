@@ -23,6 +23,39 @@ import { addEffect, armorFromEffects, stepEffects, type ActiveEffect } from './e
 // get here, so by the time it runs they have moved on. A page with a slower connection than this is judged against
 // where they were this long ago.
 export const MAX_REWIND_TICKS = 15
+// A plain walk-up blow (a mummy's blow, a bee's sting, a wolf's or a scarab's bite) is begun once its target is in
+// reach, and goes through at the end of its windup even if they have got out of reach since (only a hit during the
+// windup stops it): it lands on them if they are within this much more than its reach (units), so not on one who
+// has been taken far off meanwhile (gone into a dungeon, knocked out and back at their bed).
+export const BLOW_GOES_THROUGH = 3 * SUB
+// A plain walk-up blow's windup: when it began and ends, and the way it faces (for the pages to draw it).
+export type Windup = { at: number; until: number; angle: number }
+// What makes plain walk-up blows: when it can begin the next, and the windup it is in, if it is.
+export type Blows = { readyAt: number; windup?: Windup }
+
+// A tick of a plain walk-up blow (a wolf's or a scarab's bite, a bee's sting, a mummy's or a goblin's blow), at a
+// target `distance` away, which it reaches within `reach` (`inReach`: whether it is, as its walking judges it, a
+// unit's rounding either way). Ready (its `cooldown` after the last) and in reach, it begins its
+// `windup` (`begin`; with none, it `land`s at once). Its windup over, it `land`s on them if they are still within its
+// reach and BLOW_GOES_THROUGH (stepping out of reach does not save them: only a hit during the windup does, which calls
+// it off, see each kind's `damage`), else it `miss`es; either way it is ready again `cooldown` after. Otherwise
+// nothing. Whether it keeps after them while it winds up is the caller's to say.
+export function stepBlow(blows: Blows, tick: number, attack: { windup: number; cooldown: number }, inReach: boolean, distance: number, reach: number, angle: number): 'begin' | 'land' | 'miss' | undefined {
+  if (blows.windup) {
+    if (tick < blows.windup.until) return undefined
+    blows.windup = undefined
+    blows.readyAt = tick + attack.cooldown
+    return distance <= reach + BLOW_GOES_THROUGH ? 'land' : 'miss'
+  }
+  if (!inReach || tick < blows.readyAt) return undefined
+  if (attack.windup > 0) {
+    blows.windup = { at: tick, until: tick + attack.windup, angle }
+    return 'begin'
+  }
+  blows.readyAt = tick + attack.cooldown
+  return 'land'
+}
+
 // A knocked back creature slides, slowing by this many percent a tick (so a knockback adds up to about what it says).
 const KNOCK_SLOWING = 25
 // The squares (units across) creatures are sorted into to find which are near each other to unclump (see `unclump`), at
@@ -84,7 +117,7 @@ export type Creature = {
   vy: number
   stunnedUntil: number
   def: { halfSize: number; armor: number; size: number; unclump: number }
-  // What is working on it (poison from a mushroom guy's bite): see `afflict`.
+  // What is working on it (poison from a pet's hit: see `poison` in pets.ts): see `afflict`.
   effects?: ActiveEffect[]
   // Whether the health it last lost was to poison (the pages draw that number in its own colour).
   poisoned?: boolean

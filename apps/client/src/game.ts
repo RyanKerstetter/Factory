@@ -16,7 +16,6 @@ import {
   PLAYER_MASS,
   REFUSALS,
   slowIn,
-  snowAt,
   solidIn,
   SUB,
   TICK_MS,
@@ -59,12 +58,15 @@ import { Use } from './game/use.ts'
 import { Travel } from './game/waystones.ts'
 import { HeldKeys } from './input.ts'
 import { LightTracker } from './light-tracker.ts'
+import { ritualLights } from './ritual-timeline.ts'
 import { LocalPlayer } from './local-player.ts'
 import { Prediction } from './prediction.ts'
 import { RaftTracks } from './raft-tracks.ts'
 import { REMOTE_DELAY_TICKS, RemotePlayers } from './remote-players.ts'
 import type { AttackView, WorldFrame } from './render3d/frame.ts'
 import { createThreeView } from './render3d/three-view.ts'
+import { skyLightLevel } from './render3d/lighting.ts'
+import { hallSnowIntensity, snowIntensity } from './render3d/snowfall.ts'
 import { Settings } from './settings.ts'
 import { createBossBar } from './ui/boss-bar-view.ts'
 import { createDebugOverlay } from './ui/debug-overlay.ts'
@@ -101,8 +103,6 @@ const CONNECT_TIMEOUT_MS = 12_000
 const QUIET_REFUSALS: ReadonlySet<string> = new Set(['busy', 'noWork', 'needsTool', 'noRecipe', 'notFood', 'fullHealth', 'eatTooSoon'])
 // How long a command can go unanswered before the player is told something is wrong.
 const STALL_WARN_MS = 6_000
-// How heavy the snow is inside the ice crypt: a few flakes drifting down, out of the wind.
-const DUNGEON_FLURRY = 0.12
 
 // Runs one game: the connection, the page's copy of the world, the player's input, and each frame. It makes the parts
 // of a game (game/; see context.ts for what they share) and ties them to the server's messages, to the page's elements
@@ -298,6 +298,7 @@ export async function startGame({ container, code, name, onLeave, local: solo }:
     },
     onWarp: (warp) => travel.started(warp),
     onWarpEnd: (id, arrived) => travel.ended(id, arrived),
+    onSleep: (sleep) => playerViews.sleep(sleep, performance.now()),
     onResult: (result) => {
       prediction.settle(result.seq)
       travel.answered(result)
@@ -345,6 +346,7 @@ export async function startGame({ container, code, name, onLeave, local: solo }:
       shots.update(state.t, state.j ?? [])
       if (state.h !== undefined) session.health = state.h
       if (state.b !== undefined) session.bodyTenths = state.b
+      session.hallAir = state.w
     },
     onError: (message) => {
       if (!session.welcomed) leave(message, true)
@@ -573,7 +575,7 @@ export async function startGame({ container, code, name, onLeave, local: solo }:
         localClock -= TICK_MS
         const at = performance.now()
         const push = attacks.nextPush()
-        const still = pause.isOpen || attacks.holdsStill(at) || travel.holds(at) || use.pouring(at)
+        const still = pause.isOpen || attacks.holdsStill(at) || travel.holds(at) || playerViews.sleeping(mirror.playerId, at)
         connection.sendInputs(local.step(push ? withPush(0, push.angle, push.speed) : still ? 0 : keys.movement() | attacks.keyFlags(at)))
         footsteps.step()
       }
@@ -617,18 +619,21 @@ export async function startGame({ container, code, name, onLeave, local: solo }:
     // Sounds are heard from where the player is; the other players' footsteps from where they walk.
     sounds.listen(playerX / SUB, playerY / SUB)
     footsteps.othersAt(remoteTick)
-    view.look({ x: playerX / SUB, y: playerY / SUB }, zoom.ease(performance.now()))
+    // (Thrown about while the screen shakes: see Effects.quake.)
+    const quake = effects.quakeOffset(now)
+    view.look({ x: playerX / SUB + quake.x, y: playerY / SUB + quake.y }, zoom.ease(performance.now()))
 
     const rituals = buildingViews.rituals(alpha)
     const buildings = buildingViews.buildings(remoteTick, rituals)
     const removing = prediction.removals()
-    // The cold: frost creeping over the view as the body cools, and snow blowing in cold air (only a few flakes
-    // drifting down in the ice crypt, out of the wind; none in the pyramid).
+    // The cold: frost creeping over the view as the body cools, and the white haze of the snow in cold air, as heavy as
+    // the snow (see snowIntensity): none in the dungeons, but for the frost lich's rooms as it is fought, colder and
+    // colder. The snow itself falls in the world (see render3d/snowfall.ts).
     if (mirror.terrain) {
       const position = { x: Math.round(playerX), y: Math.round(playerY) }
       const inside = dungeonKindAt(tileOfUnits(position.x), tileOfUnits(position.y))
       frost.update(frostOf(session.bodyTenths / 10), elapsed)
-      snow.update(inside === 'crypt' ? DUNGEON_FLURRY : inside ? 0 : snowAt(airTemperatureAt(mirror.terrain, position.x / SUB, position.y / SUB)), elapsed)
+      snow.update(session.hallAir !== undefined ? hallSnowIntensity(session.hallAir) : inside ? 0 : snowIntensity(airTemperatureAt(mirror.terrain, position.x / SUB, position.y / SUB)), elapsed, skyLightLevel())
     }
     const players = playerViews.views(playerX, playerY, remoteTick, now)
     // The pets; and each player petting theirs, so posed.
@@ -661,9 +666,10 @@ export async function startGame({ container, code, name, onLeave, local: solo }:
       warps: travel.views(now, playerX / SUB, playerY / SUB, remoteTick),
       warpFlashes: travel.flashViews(now),
       ...daylightNow(now),
+      ...(session.hallAir !== undefined ? { hallAir: session.hallAir } : {}),
       // The light round the player, with the players where they are (who open the doors they come to) and what each
       // holds (a torch).
-      light: lights.update(mirror.world, playerX, playerY, [local.position, ...remotes.positionsAt(remoteTick)], players),
+      light: lights.update(mirror.world, playerX, playerY, [local.position, ...remotes.positionsAt(remoteTick)], players, ritualLights(rituals, now)),
       ...(debug.on ? { debug: debug.view() } : {}),
     }
     timer.lap('scene')

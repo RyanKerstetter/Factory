@@ -6,7 +6,6 @@ import {
   crucibleWith,
   crucibleWithout,
   isMolten,
-  distanceToTileSquared,
   pourOut,
   altarBusy,
   altarRoomFor,
@@ -22,6 +21,7 @@ import {
   plainLimit,
   slotLimitIn,
   type SlotLimit,
+  BREAK_RULES,
   BUILDINGS,
   checkBuild,
   checkPlace,
@@ -45,6 +45,7 @@ import {
   isSeaAt,
   isInDungeons,
   stationCan,
+  stationTankOf,
   stationHasTool,
   STATION_LAYOUT,
   GATE_OPEN,
@@ -89,6 +90,7 @@ import {
   toolIn,
   fitsTool,
   type BuildingKind,
+  type ComboState,
   type Command,
   type Entity,
   type FactoryWorld,
@@ -111,7 +113,7 @@ import {
   WEAPONS,
   altarHasCore,
   ALTAR_CORE,
-  takeFromSlot as takeOutOf,
+  fitsIn,
   BUGS,
   bugOfItem,
   CATCHABLE_BEES,
@@ -127,9 +129,11 @@ import {
   nearWaystone,
   LOOM_RECIPES,
   loomState,
-  pipeFlow,
-  pourRefusal,
+  drawFrom,
+  fillTank,
+  pourInto,
   takesBuckets,
+  tankLiquid,
   type HiveEntity,
 } from '../../../packages/shared/src/index.ts'
 import type { Animals } from './animals.ts'
@@ -158,6 +162,8 @@ export type CommandContext = {
     attackReadyAt: number
     // When they started holding the attack button down to charge an attack (see `charge`).
     chargeFrom?: number
+    // Where they are in their weapon's attack sequence (see `combo` in weapons.ts).
+    combo?: ComboState
     health?: number
     potionReadyAt?: number
     effects?: ActiveEffect[]
@@ -200,7 +206,7 @@ export type CommandContext = {
   // What the player ate is doing to them changed (see effects.ts): the room tells their page.
   onEffects?: () => void
   // The player slept in a bed: at night, the room brings the morning.
-  onSlept?: () => void
+  onSlept?: (bed: { x: number; y: number }) => void
   emit: (event: WorldEvent) => void
   nextEntityId: () => number
   nextLinkId: () => number
@@ -308,77 +314,23 @@ export function hit(context: CommandContext, target: Entity, tool: ToolKind | un
     // A target dummy takes every hit and never breaks (the hit is shown: see Combat's strike).
     case 'dummy':
       return { drops: [] }
-    case 'sapling':
-      fell()
-      return { drops: from(DROP_TABLES.sapling.dug, 100) }
-    case 'sprout':
-      fell()
-      return { drops: from(DROP_TABLES.sprout.dug, 120) }
-    case 'seedling':
-      fell()
-      return { drops: from(DROP_TABLES.sunflower.dug, 600) }
-    case 'young-cactus':
-      fell()
-      return { drops: from(DROP_TABLES.cactus.dug, 650) }
-    case 'young-palm':
-      fell()
-      return { drops: from(DROP_TABLES['palm-tree'].dug, 655) }
-    // A palm tree only comes down to a bronze axe, worn down a hit at a time; nothing else does anything to it (no
-    // sticks, no leaves).
-    case 'palm-tree':
-      if (damage === 0) return { refused: 'needsBronzeAxe' }
-      return wearDown(() => from(DROP_TABLES['palm-tree'].broken, 660))
-    case 'sunflower':
-      fell()
-      return { drops: from(DROP_TABLES.sunflower.broken, 610) }
-    case 'cobweb':
-      fell()
-      return { drops: from(DROP_TABLES.cobweb.broken, 620) }
-    case 'frostgrass':
-      fell()
-      return { drops: from(DROP_TABLES.frostgrass.broken, 625) }
     // A clump of mushrooms gives every mushroom on it.
     case 'mushroom':
       fell()
       return { drops: [['mushroom', Math.max(1, target.bulbs)]] }
-    // Worn down a hit at a time by a bronze pickaxe, and gone with nothing left of it.
-    case 'sandstone-wall':
-      if (damage === 0) return { refused: 'needsBronzePickaxe' }
-      return wearDown(() => [])
-    case 'clay':
-    case 'copper-rock':
-    case 'tin-rock':
-    case 'sand':
-    case 'cactus': {
-      if (damage === 0) return { refused: 'needsPickaxe' }
-      const kind = target.kind
-      return wearDown(() => from(DROP_TABLES[kind].broken, 630))
-    }
     case 'hive':
     case 'beebox':
       return hitHive(context, target, damage, weapon)
-    case 'skeleton-camp':
-    case 'goblin-camp':
-    case 'tomb': {
-      if (damage === 0) return { refused: 'needsHammer' }
-      const kind = target.kind
-      return wearDown(() => from(DROP_TABLES[kind].broken, 640))
-    }
-    case 'tree': {
+    // A tree hit with anything but an axe: every STICK_EVERY punches give a stick (or bark), without end. (An axe fells
+    // it, by its rule.)
+    case 'tree':
       if (damage === 0) {
-        // Every STICK_EVERY punches give a stick (or bark), without end.
         const punches = (target.punches + 1) % STICK_EVERY
         context.emit({ t: 'punches', id: target.id, punches })
         if (punches !== 0) return { drops: [] }
         return { drops: tool === 'knife' ? from(DROP_TABLES.tree.branchWithKnife, 160) : from(DROP_TABLES.tree.branch, 140) }
       }
-      return wearDown(() => from(DROP_TABLES.tree.felled, 180))
-    }
-    case 'bush':
-      return wearDown(() => from(DROP_TABLES.bush.broken, 200))
-    case 'rock':
-      if (damage === 0) return { refused: 'needsPickaxe' }
-      return wearDown(() => from(DROP_TABLES.rock.broken, 220))
+      break
     case 'loose':
       // Knocked loose by any hit.
       fell()
@@ -405,11 +357,12 @@ export function hit(context: CommandContext, target: Entity, tool: ToolKind | un
     case 'bricks': {
       const { item, count } = target.inv.slots[BRICKS_SLOT]
       fell()
-      return { drops: count > 0 ? [[getItem(item).key, count, 'stack']] : [] }
+      // Each brick pops out by itself.
+      return { drops: count > 0 ? [[getItem(item).key, count]] : [] }
     }
     case 'mold': {
       const { stage, ingot } = castingStage(target)
-      if (stage === 'filling' || stage === 'hardening') return { refused: 'hardening' }
+      if (stage === 'hardening') return { refused: 'hardening' }
       fell()
       return { drops: [[getItem(stage === 'done' ? ingot : CASTING.mold).key, 1, 'stack']] }
     }
@@ -420,10 +373,23 @@ export function hit(context: CommandContext, target: Entity, tool: ToolKind | un
       context.emit({ t: 'inv', id: target.id, item, delta: -count })
       return { drops: [[getItem(item).key, count]] }
     }
-    default:
-      // Anything a player put down (see `breakable` in buildings.ts): fences, gates, the stations, chests...
-      return BUILDINGS[target.kind].breakable ? breakStructure(context, target, damage) : { refused: 'notPlant' }
   }
+  // The plants, rocks and camps that only come apart (see BREAK_RULES): gone at once, or worn down a hit at a time by
+  // what wears them down, and anything else turned away (or doing nothing).
+  const rule = BREAK_RULES[target.kind]
+  if (rule) {
+    // (Each kind its own rolls.)
+    const salt = 600 + Object.keys(BREAK_RULES).indexOf(target.kind) * 8
+    const broken = (): Dropped => (rule.drops ? from(rule.drops(DROP_TABLES), salt) : [])
+    if (rule.pops) {
+      fell()
+      return { drops: broken() }
+    }
+    if (damage === 0) return rule.refuse ? { refused: rule.refuse } : { drops: [] }
+    return wearDown(broken)
+  }
+  // Anything a player put down (see `breakable` in buildings.ts): fences, gates, the stations, chests...
+  return BUILDINGS[target.kind].breakable ? breakStructure(context, target, damage) : { refused: 'notPlant' }
 }
 
 // A hit on a beehive (see `hit`): a punch for a honeycomb, anything else to break it; its bees are angered either way.
@@ -514,11 +480,39 @@ export function drawRitual(
     context.emit({ t: 'set', e: withMachine(barrel, { amount, liquid: amount === 0 ? LIQUID_NONE : barrel.liquid }) })
   }
   const offerings = flatOfferings(plan.map(({ id: _id, ...offering }) => offering))
-  // What it takes from the altar itself (a lich core), out of its own slot.
-  const inv = cloneInventory(altar.inv)
-  if (recipe.onAltar) takeOutOf(inv, ALTAR_CORE, recipe.onAltar.count)
-  context.emit({ t: 'set', e: entityToState({ ...altar, inv, recipe: recipe.index + 1, progress: 0, glow: 0, offerings }) })
+  // (What it takes from the altar itself, a lich core, stays in its own slot till the end: see stepAltar.)
+  context.emit({ t: 'set', e: entityToState({ ...altar, recipe: recipe.index + 1, progress: 0, glow: 0, offerings }) })
   return true
+}
+
+// Stops an altar's ritual before its end, as what it takes from the altar itself is taken out: it makes nothing, and
+// what it took goes back where it came from, each item onto its pedestal and each liquid into its barrel (an item with
+// no room there, or no pedestal, onto the ground there; a liquid with no barrel to take it is spilt).
+function stopRitual(context: CommandContext, altar: Extract<Entity, { kind: 'altar' }>): void {
+  const { world } = context
+  for (const offering of offeringsOf(altar.offerings)) {
+    const x = altar.x + offering.dx
+    const y = altar.y + offering.dy
+    const there = world.entityAt(x, y)
+    if (offering.item) {
+      if (there?.kind === 'pedestal' && fitsIn(there.inv, 0, offering.item, offering.count)) context.emit({ t: 'inv', id: there.id, item: offering.item, delta: offering.count })
+      else if (context.drops) context.emit({ t: 'drop+', d: dropToState({ id: context.drops.nextId(), item: offering.item, count: offering.count, x: x * SUB + SUB / 2, y: y * SUB + SUB / 2, born: context.tick }) })
+      continue
+    }
+    if (there?.kind !== 'barrel' || (there.liquid !== LIQUID_NONE && there.liquid !== offering.liquid)) continue
+    context.emit({ t: 'set', e: withMachine(there, { amount: Math.min(BARREL_CAPACITY, there.amount + offering.count), liquid: offering.liquid }) })
+  }
+  context.emit({ t: 'set', e: entityToState({ ...altar, recipe: 0, progress: 0, glow: 0, offerings: [] }) })
+}
+
+// An altar in the middle of a ritual, if `entity` is one and taking `item` out of it (what the ritual takes from the
+// altar itself) would stop it: stopped, and the altar as it is now. Otherwise `entity` as it is.
+function stoppedFor<E extends Entity>(context: CommandContext, entity: E, item: number | undefined): E {
+  if (entity.kind !== 'altar' || !altarBusy(entity)) return entity
+  const core = entity.inv.slots[ALTAR_CORE]
+  if (!core || core.count === 0 || (item !== undefined && core.item !== item)) return entity
+  stopRitual(context, entity)
+  return (context.world.entity(entity.id) as E | undefined) ?? entity
 }
 
 // How far from the middle of a plant's tile what it drops lands, in tiles.
@@ -723,7 +717,7 @@ function eatLunchbox(context: CommandContext, held: Slot): CommandOutcome {
 
 // A right click on an ingot mold put down, holding slot `slot` (see crucible.ts): the ingot taken out once it has
 // hardened (and the mold is gone); else, into an empty mold, one ingot's worth of a crucible's molten metal poured in,
-// from within CASTING.reach of the mold's middle.
+// at once.
 function cast(context: CommandContext, id: number, slot: number): CommandOutcome {
   const { player, world } = context
   const mold = world.entity(id)
@@ -735,11 +729,10 @@ function cast(context: CommandContext, id: number, slot: number): CommandOutcome
     context.emit({ t: 'remove', id: mold.id })
     return { ok: true, moved: 1 }
   }
-  if (stage === 'filling' || stage === 'hardening') return { ok: false, why: 'hardening' }
+  if (stage === 'hardening') return { ok: false, why: 'hardening' }
   const held = player.inventory.slots[slot]
   const poured = held && held.count > 0 ? pourOut(held.item) : undefined
   if (!poured) return { ok: false, why: 'notMolten' }
-  if (distanceToTileSquared(player.position.x, player.position.y, mold.x, mold.y) > CASTING.reach * CASTING.reach) return { ok: false, why: 'pourReach' }
   held.item = poured.crucible
   const inv = cloneInventory(mold.inv)
   inv.slots[CASTING_SLOT] = { item: poured.ingot, count: 1 }
@@ -757,13 +750,16 @@ function closedRefusal(entity: Entity): Refusal | undefined {
 // One side of a move between slots: the player's inventory (`id` 0), or a copy of a building's, handed back to the
 // world as a `set` when the move is done (`commit`). A building has to be in reach and open (see `closedRefusal`).
 type SlotSide = { inv: Inventory; limit: SlotLimit; commit: () => void }
-function slotSide(context: CommandContext, id: number): SlotSide | { why: Refusal } {
+// `from`: the slot it is to give from, if it gives (what a ritual takes from an altar itself, taken out of it in the
+// middle of the ritual, stops the ritual).
+function slotSide(context: CommandContext, id: number, from?: number): SlotSide | { why: Refusal } {
   const { player, world } = context
   if (id === 0) return { inv: player.inventory, limit: plainLimit(player.inventory), commit: () => {} }
-  const entity = world.entity(id)
+  let entity = world.entity(id)
   if (!entity) return { why: 'missing' }
   if (!hasInventory(entity)) return { why: 'noInventory' }
   if (!isWithinReach(player.position, entity.x, entity.y)) return { why: 'reach' }
+  if (from === ALTAR_CORE) entity = stoppedFor(context, entity, undefined)
   const closed = closedRefusal(entity)
   if (closed) return { why: closed }
   const inv = cloneInventory(entity.inv)
@@ -839,11 +835,13 @@ export function runCommand(context: CommandContext, command: Command): CommandOu
     }
     case 'take':
     case 'put': {
-      const entity = world.entity(command.id)
+      let entity = world.entity(command.id)
       if (!entity) return { ok: false, why: 'missing' }
       if (!hasInventory(entity)) return { ok: false, why: 'noInventory' }
       if (!isWithinReach(player.position, entity.x, entity.y)) return { ok: false, why: 'reach' }
       if (command.k === 'put' && !BUILDINGS[entity.kind].acceptsDeposits) return { ok: false, why: 'noDeposit' }
+      // What a ritual takes from the altar itself, taken out of it in the middle of the ritual, stops the ritual.
+      if (command.k === 'take') entity = stoppedFor(context, entity, command.item)
       // A drying rack takes one hide, hung on it with a right click while nothing is on it.
       if (command.k === 'put' && entity.kind === 'rack') {
         const refused = rackRefusal(entity, command.item)
@@ -892,7 +890,7 @@ export function runCommand(context: CommandContext, command: Command): CommandOu
       if (!bed || !isBedKind(bed.kind)) return { ok: false, why: 'notBed' }
       if (!isWithinReach(player.position, bed.x, bed.y)) return { ok: false, why: 'reach' }
       player.bed = { x: bed.x, y: bed.y }
-      context.onSlept?.()
+      context.onSlept?.({ x: bed.x, y: bed.y })
       return { ok: true }
     }
     case 'chest': {
@@ -1032,7 +1030,7 @@ export function runCommand(context: CommandContext, command: Command): CommandOu
       // The room runs it (see GameRoom.run): it moves the player.
       return { ok: false, why: 'nothing' }
     case 'slot': {
-      const from = slotSide(context, command.from.id)
+      const from = slotSide(context, command.from.id, command.from.i)
       if ('why' in from) return { ok: false, why: from.why }
       const to = command.to.id === command.from.id ? from : slotSide(context, command.to.id)
       if ('why' in to) return { ok: false, why: to.why }
@@ -1043,7 +1041,7 @@ export function runCommand(context: CommandContext, command: Command): CommandOu
     }
     case 'drop': {
       if (!context.drops) return { ok: false, why: 'nothing' }
-      const from = slotSide(context, command.from.id)
+      const from = slotSide(context, command.from.id, command.from.i)
       if ('why' in from) return { ok: false, why: from.why }
       const slot = from.inv.slots[command.from.i]
       if (!slot || slot.count === 0) return { ok: false, why: 'nothing' }
@@ -1107,7 +1105,7 @@ export function runCommand(context: CommandContext, command: Command): CommandOu
         lent = mine.slots[from].item
         takeFromSlot(mine, from, 1)
       }
-      if (!stationCan(entity.kind, inv, recipe)) return { ok: false, why: 'noWork' }
+      if (!stationCan(entity.kind, inv, recipe, stationTankOf(entity))) return { ok: false, why: 'noWork' }
       player.inventory.slots = mine.slots
       // The same recipe again keeps how far it had got; another starts afresh.
       const same = entity.recipe === recipe.index + 1
@@ -1126,8 +1124,8 @@ export function runCommand(context: CommandContext, command: Command): CommandOu
       if ((entity.kind === 'campfire' || entity.kind === 'oven' || entity.kind === 'kiln' || entity.kind === 'heater') && (command.action === 'light' || command.action === 'douse')) {
         const fuel = entity.inv.slots[CAMPFIRE_FUEL]
         if (command.action === 'light' && (fuel.count === 0 || !getItem(fuel.item).fuel) && entity.burn <= 0) return { ok: false, why: 'noFuel' }
-        const lit = command.action === 'light' ? 1 : 0
-        context.emit({ t: 'set', e: withMachine(entity, { lit, burn: lit ? entity.burn : 0, target: lit ? entity.target : 0 }) })
+        // Put out, it takes no more fuel, but what it has caught burns on to the end (see `isBurning`).
+        context.emit({ t: 'set', e: withMachine(entity, { lit: command.action === 'light' ? 1 : 0 }) })
         return { ok: true }
       }
       if (entity.kind === 'barrel' && (command.action === 'seal' || command.action === 'unseal')) {
@@ -1261,10 +1259,10 @@ export function handCraft(player: CommandContext['player']): 'lacking' | 'full' 
 }
 
 // Using what is in a slot on a tile (a right click with it):
-// - an empty bucket at a pond or a well fills with water; at a barrel, with a bucket of what the barrel holds;
-// - a full bucket empties into a barrel (of the same liquid, or empty, with room); a bucket of water waters a plot;
-// - a full bucket pours into a building that takes buckets of its liquid (a boiler: fresh water), with room.
-// A sealed barrel can be neither filled nor emptied.
+// - on a building with a tank (see tanks.ts: a barrel, the alchemy table, a boiler, a well): a full bucket is poured
+//   into it, where it takes that liquid and has room; an empty one is filled from it, with what it holds;
+// - a bucket of water waters a plot;
+// - an empty bucket fills at a pond with fresh water, at the sea with salt water; a full one is emptied on bare ground.
 function apply(context: CommandContext, x: number, y: number, slot: number): CommandOutcome {
   const { world, player } = context
   const held = player.inventory.slots[slot]
@@ -1281,36 +1279,30 @@ function apply(context: CommandContext, x: number, y: number, slot: number): Com
     if (item.category === 'tool') swap('bucket')
     else takeFromSlot(player.inventory, slot, 1)
   }
-  if (target?.kind === 'barrel') {
+  if (target && takesBuckets(target.kind)) {
     if (!item.bucket) return { ok: false, why: 'cannotApply' }
-    if (target.sealed) return { ok: false, why: 'sealed' }
-    const set = (liquid: number, amount: number): void =>
-      context.emit({ t: 'set', e: withMachine(target, { liquid: amount === 0 ? LIQUID_NONE : liquid, amount }) })
+    // (Worked out on a copy, sent as the building now; a well's water never runs out, so a well is left as it is.)
+    const changed = { ...target }
     if (item.bucket === 'empty') {
-      if (target.amount === 0) return { ok: false, why: 'barrelEmpty' }
-      const filled = bucketFor(target.liquid)
+      const from = drawFrom(target)
+      if (typeof from === 'string') return { ok: false, why: from }
+      const liquid = tankLiquid(target, from)
+      const filled = bucketFor(liquid)
       // A liquid kept in a bucket fills it; one that is its own item comes out as that, leaving the bucket.
       if (getItem(filled).category === 'tool') swap(getItem(filled).key)
       else if (addItems(player.inventory, filled, 1) === 0) return { ok: false, why: 'inventoryFull' }
-      set(target.liquid, target.amount - 1)
+      if (from.field) {
+        fillTank(changed, from, liquid, -1)
+        context.emit({ t: 'set', e: entityToState(changed) })
+      }
       return { ok: true }
     }
     const liquid = liquidIn(held.item)
-    if ((target.liquid !== LIQUID_NONE && target.liquid !== liquid) || target.amount >= BARREL_CAPACITY) return { ok: false, why: 'barrelFull' }
+    const into = pourInto(target, liquid)
+    if (typeof into === 'string') return { ok: false, why: into }
+    fillTank(changed, into, liquid, 1)
     emptied()
-    set(liquid, target.amount + 1)
-    return { ok: true }
-  }
-  // A boiler is filled by the bucket (only with fresh water, the way its pipes fill it; none comes back out).
-  if (target && takesBuckets(target.kind)) {
-    if (!item.bucket || item.bucket === 'empty') return { ok: false, why: 'cannotApply' }
-    const liquid = liquidIn(held.item)
-    const refused = pourRefusal(target, liquid)
-    if (refused) return { ok: false, why: refused }
-    const filled = { ...target }
-    pipeFlow(filled, liquid, 1)
-    emptied()
-    context.emit({ t: 'set', e: entityToState(filled) })
+    context.emit({ t: 'set', e: entityToState(changed) })
     return { ok: true }
   }
   if (target?.kind === 'plot' && item.bucket === 'water') {
@@ -1318,12 +1310,6 @@ function apply(context: CommandContext, x: number, y: number, slot: number): Com
     if (state.kind !== 'plot') return { ok: false, why: 'cannotApply' }
     swap('bucket')
     context.emit({ t: 'set', e: { ...state, water: 100 } })
-    return { ok: true }
-  }
-  // An empty bucket fills at a well with fresh water, as at a pond.
-  if (target?.kind === 'well') {
-    if (item.bucket !== 'empty') return { ok: false, why: 'cannotApply' }
-    swap('water-bucket')
     return { ok: true }
   }
   // An empty bucket fills at a pond with fresh water, and at the sea with salt water.

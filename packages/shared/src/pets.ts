@@ -14,13 +14,13 @@ import { getItem, itemByKey, NO_ITEM, type ItemId } from './items.ts'
 //   `stalk.dash` times its speed) to bite once, and backing off again;
 // - `damage`: what each hit does (before the armour of what it hits), every `cooldown` seconds at most, from `reach`
 //   tiles away (past the two bodies' edges), knocking what it hits `knockback` tiles back;
-// - `poison` (the mushroom guy): every hit also poisons what it hits, `perSecond` health a second (through any armour)
+// - `poison` (none has it now): every hit also poisons what it hits, `perSecond` health a second (through any armour)
 //   for `seconds` (a new hit starts it over);
-// - `wander`: how far from its owner it may go (tiles) when it is after nothing: within it, it is left be; outside it,
-//   it picks a spot within it, kept beside its owner wherever they go (so it keeps pace with them, not stopping and
-//   starting), and goes there until it is there and they have stopped; `catchUp`: how far from that spot (tiles) it
-//   goes as fast as a player walks: nearer it goes slower, further faster (as much faster as it is further), up to
-//   `fastest` times as fast (and never slower than a quarter as fast), so it drifts along beside them; `range`: how far round its owner it
+// - `wander`: how far from its owner it may go (tiles) when it is after nothing: within it, it is left be; further off,
+//   it comes back towards them until it is within its `settle` of them (tiles), and stops there; `catchUp`: how far
+//   past its `settle` (tiles) it goes as fast as a player walks: nearer it goes slower, further faster (as much faster
+//   as it is further), up to `fastest` times as fast (and never slower than a quarter as fast), so it keeps pace behind
+//   an owner who walks on; `range`: how far round its owner it
 //   looks for something to fight (as its mode has it, see PET_MODES); `leash`: how far from its owner it chases
 //   something before it gives it up; `teleport`: how far it can fall behind its owner before it jumps to them; `stuck`:
 //   how long (seconds) it can go without getting any nearer to its owner, while it is behind, before it jumps to them.
@@ -46,6 +46,7 @@ export type PetDef = {
   stalk?: { distance: number; wait: number; dash: number }
   // Units.
   wander: number
+  settle: number
   // Units, and times a player's speed.
   catchUp: number
   fastest: number
@@ -77,7 +78,7 @@ export type PetInfo = {
 // Where a pet is: [ID, x, y] in units.
 export type PetPosition = [number, number, number]
 
-const PET_FIELDS = ['flies', 'speed', 'size', 'style', 'damage', 'cooldown', 'reach', 'knockback', 'poison', 'stalk', 'wander', 'catchUp', 'fastest', 'range', 'leash', 'teleport', 'stuck']
+const PET_FIELDS = ['flies', 'speed', 'size', 'style', 'damage', 'cooldown', 'reach', 'knockback', 'poison', 'stalk', 'wander', 'settle', 'catchUp', 'fastest', 'range', 'leash', 'teleport', 'stuck']
 
 export const PETS: ReadonlyMap<string, PetDef> = parsePets(petsData)
 
@@ -122,6 +123,7 @@ function parsePets(data: unknown): Map<string, PetDef> {
       ...(poison ? { poison } : {}),
       ...(stalk ? { stalk } : {}),
       wander: tilesField(raw, 'wander', fail),
+      settle: tilesField(raw, 'settle', fail),
       catchUp: tilesField(raw, 'catchUp', fail),
       fastest: numberField(raw, 'fastest', fail, 1),
       range: tilesField(raw, 'range', fail),

@@ -27,7 +27,7 @@ import {
 } from '../machines.ts'
 import { ALTAR_CORE, ALTAR_CORE_ITEMS, stepAltar } from '../altar.ts'
 import { CASTING_SLOTS, holdsMetal, stepMold } from '../crucible.ts'
-import { isStationKind, STATION_LAYOUT, STATION_RECIPES, stationCan, stationMake, stationSlotsFor, type StationKind } from '../stations.ts'
+import { isStationKind, STATION_LAYOUT, STATION_RECIPES, STATION_TANKS, stationCan, stationMake, stationSlotsFor, type StationKind, type StationTank } from '../stations.ts'
 import { LOOM_INPUTS, LOOM_SLOTS, loomTakes, stepBoiler, stepLoom } from '../steam.ts'
 import { stepLane, type BeltShape, type LaneItem } from './belt.ts'
 import type { Hasher } from './hash.ts'
@@ -82,7 +82,9 @@ export type PlotEntity = EntityBase & { kind: 'plot'; hp: number; crop: number; 
 // A work station, the stump or the workbench (see stations.ts): its tool, input and output slots (STATION_LAYOUT), the
 // recipe picked (its index in its station's list, plus one; 0 for none), how many ticks into it it is, and whether it
 // is working (1) or waiting for Craft to be pressed (0).
-export type StationEntity = EntityBase & { kind: StationKind; hp: number; inv: Inventory; recipe: number; progress: number; active: number }
+// One with a tank (the alchemy table: see STATION_TANKS) also has the liquid in it (its number in LIQUIDS) and how many
+// buckets.
+export type StationEntity = EntityBase & { kind: StationKind; hp: number; inv: Inventory; recipe: number; progress: number; active: number; liquid?: number; amount?: number }
 // A feed trough: what is in it for the animals.
 export type FeederEntity = EntityBase & { kind: 'feeder'; hp: number; inv: Inventory }
 // A campfire, an oven, a kiln or a bronze heater (see machines.ts).
@@ -150,7 +152,7 @@ const MACHINE_FIELDS = {
   carpenter: STATION_FIELDS,
   pottery: STATION_FIELDS,
   anvil: STATION_FIELDS,
-  'alchemy-table': STATION_FIELDS,
+  'alchemy-table': [...STATION_FIELDS, 'liquid', 'amount'],
   campfire: FIRE_FIELDS,
   oven: FIRE_FIELDS,
   kiln: FIRE_FIELDS,
@@ -706,7 +708,8 @@ function stepStation(entity: StationEntity): void {
   if (entity.active === 0) return
   const kind: StationKind = entity.kind
   const recipe = STATION_RECIPES[kind][entity.recipe - 1]
-  if (!recipe || !stationCan(kind, entity.inv, recipe)) {
+  const tank = stationTankOf(entity)
+  if (!recipe || !stationCan(kind, entity.inv, recipe, tank)) {
     entity.active = 0
     entity.progress = 0
     return
@@ -714,5 +717,11 @@ function stepStation(entity: StationEntity): void {
   entity.progress++
   if (entity.progress < recipe.ticks) return
   entity.progress = 0
-  stationMake(kind, entity.inv, recipe)
+  stationMake(kind, entity.inv, recipe, tank)
+}
+
+// A station's tank, as the station's own numbers (so what a recipe takes out of it is taken out of the station), if it
+// has one (see STATION_TANKS).
+export function stationTankOf(entity: StationEntity): StationTank | undefined {
+  return STATION_TANKS[entity.kind] ? (entity as StationEntity & StationTank) : undefined
 }

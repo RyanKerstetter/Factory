@@ -1,3 +1,5 @@
+import { TPS } from './constants.ts'
+
 // The dungeons: an ice crypt deep in the mountains' snow (its way in is a landmark of the terrain, see `dungeonEntrance`
 // in terrain.ts), fought through room by room to the frost lich's hall; and a pyramid in the desert (`pyramidSite` in
 // terrain.ts), fought through to the golem's square hall. They are instanced: whoever goes in gets a copy of their own
@@ -418,6 +420,10 @@ export const DUNGEON_SLOTS = DUNGEON_SLOTS_PER_KIND * DUNGEON_KINDS.length
 // The air inside the ice crypt, in °C: a crypt of ice, colder even than the mountains' heart outside. (The pyramid's is
 // the desert's: see airTemperatureAt in terrain.ts.)
 export const DUNGEON_AIR = -40
+// The air in the frost lich's rooms while it is fought: BOSS_AIR (°C) as the fight starts, a degree colder every
+// BOSS_COLD_EVERY ticks (see the server's Dungeons.airAt).
+export const BOSS_AIR = -40
+export const BOSS_COLD_EVERY = 6 * TPS
 
 // The kind of dungeon a slot is a copy of; and the slots of a kind.
 export function dungeonKindOf(slot: number): DungeonKind {

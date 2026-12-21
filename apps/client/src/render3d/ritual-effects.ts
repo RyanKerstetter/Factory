@@ -7,7 +7,9 @@ import { ALTAR_BOWL, ALTAR_HOLD_Y, BARREL_TOP, PEDESTAL_HOLD_Y } from './models.
 import { Pool, showObject } from './reuse.ts'
 
 // An altar's ritual, drawn (see ritual-timeline.ts for when each part comes):
-// - a faint ring on the ground round the reach the altar draws from, while it goes on;
+// - the altar and its pedestals giving light round them as torches do, the altar's red and stronger, brighter and
+//   brighter to the end, the pedestals' a torch's colour, more while each one's item is drawn from it (that is the
+//   light map's, not drawn here: see `ritualLights` in ritual-timeline.ts);
 // - each pedestal's item in turn, still floating over its pedestal until its turn (the server has already taken it), then
 //   a white beam from it to the altar, sparks running along it, the item lifted and drawn along the beam, and held
 //   circling over the altar, spinning;
@@ -40,6 +42,7 @@ const BOWL = new THREE.CylinderGeometry(1, 1, 1, 16)
 const UP = new THREE.Vector3(0, 1, 0)
 
 type Glow = { mesh: THREE.Mesh; material: THREE.MeshBasicMaterial }
+
 type Liquid = { mesh: THREE.Mesh; material: THREE.MeshStandardMaterial }
 
 export class RitualEffects {
@@ -116,8 +119,6 @@ export class RitualEffects {
     const end = Math.min(1, Math.max(0, (t - LIQUID_END) / (1 - LIQUID_END)))
     const easedEnd = end * end
 
-    // The ring round the altar's reach, fading in, breathing.
-    this.ring(x, z, ALTAR_REACH + 0.5, WHITE, Math.min(1, t * 12) * (0.25 + 0.1 * Math.sin(seconds * 3)))
     this.ring(x, z, 0.55 + 0.05 * Math.sin(seconds * 5), RED, Math.min(1, t * 12) * 0.5)
 
     const windows = offeringWindows(ritual.offerings)

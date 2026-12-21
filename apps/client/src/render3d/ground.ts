@@ -10,7 +10,7 @@ import {
 } from './ground-colors.ts'
 import type { TileBounds } from '../camera.ts'
 import type { DugTiles } from './frame.ts'
-import { withTileLight } from './tile-light.ts'
+import { TILE_LIGHT, TILE_LIGHT_GLSL, withTileLight } from './tile-light.ts'
 import { FOG_DEPTH_GLSL, FOG_RAMP, FOG_REACH, fogDepth, fogDepthAt, fogDepthTexture } from './fog-depth.ts'
 
 // How high the ice crypt's walls stand, in tiles; and the colour of the holes spikes come out of.
@@ -99,8 +99,10 @@ const surfUniforms = {
   time: { value: 0 },
   foam: { value: new THREE.Color(0xf4fbff) },
   froth: { value: new THREE.Color(0xc4e2f2) },
-  // How bright it is (dimmed at night: see lighting.ts).
+  // How bright it is by the light of the sky and the sun (dimmed at night: see lighting.ts); the fires' and torches'
+  // light is added in the shader, as it is on the water under it (see tile-light.ts).
   light: { value: 1 },
+  ...TILE_LIGHT,
 }
 export function setSurfLight(level: number): void {
   surfUniforms.light.value = level
@@ -113,10 +115,12 @@ const surfMaterial = new THREE.ShaderMaterial({
     varying vec4 vCorners;
     varying vec2 vLocal;
     varying vec2 vWorld;
+    varying vec3 vTileWorld;
     void main() {
       vCorners = corners;
       vLocal = local;
       vWorld = position.xz;
+      vTileWorld = position;
       gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
     }
   `,
@@ -128,6 +132,7 @@ const surfMaterial = new THREE.ShaderMaterial({
     varying vec4 vCorners;
     varying vec2 vLocal;
     varying vec2 vWorld;
+    ${TILE_LIGHT_GLSL}
     float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     void main() {
       // One pixel of the ground's picture: its middle, and how far that is from the land (tiles).
@@ -161,7 +166,10 @@ const surfMaterial = new THREE.ShaderMaterial({
         dense = white && d < wash * 0.5;
       }
       if (!white || d > reach + 0.6) discard;
-      gl_FragColor = vec4((dense ? foam : froth) * light, 1.0);
+      // Lit as the water under it is: by the sky and the sun, and by fires and torches (so at night it is not black
+      // on water a torch lights).
+      vec3 lit = min(vec3(1.0), vec3(light) + tileFireOnGround(vWorld));
+      gl_FragColor = vec4((dense ? foam : froth) * lit, 1.0);
       #include <colorspace_fragment>
     }
   `,

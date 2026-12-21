@@ -6,15 +6,14 @@ import {
   dugGroundAt,
   tileMiddle,
   bricksRefusal,
-  CASTING,
   castingStage,
   checkPlace,
   crucibleHolds,
-  distanceToTileSquared,
   floorDiv,
   getItem,
   hasInventory,
   isBedKind,
+  isGateKind,
   isFood,
   isLunchbox,
   isMolten,
@@ -66,8 +65,6 @@ export class Use {
   // Tying something to a fence: the fence right clicked first, kept until the next right click (on an animal or a raft
   // to tie it to the fence, or anywhere else to give up).
   private tyingTo: number | undefined
-  // Until when (page time) this player is held still, pouring metal from a crucible into a mold (see `castAt`).
-  private pouringUntil = 0
   // When the player can take a potion again (page time), and the potion they took last (shown over the potion slot as
   // its cooldown runs down).
   private potionReadyAt = 0
@@ -122,11 +119,6 @@ export class Use {
     const others = raftTracks.posesAt(this.game.remoteTick).map((raft) => raft.pose)
     const pose = raftAt(point.x * SUB, point.y * SUB)
     return terrain && raftFits(pose, (tx, ty) => waterAt(terrain, tx, ty), others) ? { pose } : { why: 'raftWater' }
-  }
-
-  // Whether the player is held still, pouring metal.
-  pouring(now: number): boolean {
-    return now < this.pouringUntil
   }
 
   // F: drinks the potion in the potion slot.
@@ -309,7 +301,7 @@ export class Use {
     const slot = this.game.selection.slot
     const there = mirror.world.entityAt(x, y)
     // A gate or a wooden door: kept open, or shut.
-    if (there?.kind === 'gate' || there?.kind === 'wood-door') {
+    if (there && isGateKind(there.kind)) {
       if (!quiet) send({ k: 'toggle', id: there.id })
       return
     }
@@ -325,11 +317,11 @@ export class Use {
     // A bucket or compost is used on what it is pointed at: a pond, a barrel, farmland.
     const using = this.game.predictedInventory().slots[slot]
     const tool = using && using.count > 0 ? getItem(using.item) : undefined
-    // A bucket fills at a pond or a well (fresh water) or the sea (salt water), empties into a barrel or onto a plot, or is
-    // emptied out on bare ground; a full one is poured into a boiler (which takes only fresh water).
+    // A bucket is poured into or filled from a building with a tank (see tanks.ts: a barrel, the alchemy table, a
+    // boiler, a well), fills at a pond (fresh water) or the sea (salt water), waters a plot, or is emptied out on bare
+    // ground.
     const dumps = tool?.bucket !== undefined && tool.bucket !== 'empty' && !there
-    const pours = tool?.bucket !== undefined && tool.bucket !== 'empty' && takesBuckets(there?.kind)
-    if (tool && tool.bucket && (there?.kind === 'barrel' || there?.kind === 'plot' || (there?.kind === 'well' && tool.bucket === 'empty') || (!there && mirror.terrain !== undefined && waterAt(mirror.terrain, x, y)) || dumps || pours)) {
+    if (tool && tool.bucket && (takesBuckets(there?.kind) || there?.kind === 'plot' || (!there && mirror.terrain !== undefined && waterAt(mirror.terrain, x, y)) || dumps)) {
       if (!quiet) send({ k: 'apply', x, y, slot })
       return
     }
@@ -471,25 +463,23 @@ export class Use {
   }
 
   // A right click on an ingot mold put down (see the server's `cast`): the ingot taken out once it has hardened; or a
-  // crucible's molten metal poured into it, from within CASTING.reach, the player held still while it fills.
+  // crucible's molten metal poured into it, at once.
   private castAt(mold: Extract<Entity, { kind: 'mold' }>): void {
-    const { hud, local, sounds } = this.game
+    const { hud, sounds } = this.game
     const slot = this.game.selection.slot
     const held = this.game.predictedInventory().slots[slot]
     const holding = held && held.count > 0 ? held.item : NO_ITEM
     const { stage } = castingStage(mold)
     const refuse = (why: Refusal): void => hud.toast(REFUSALS[why], 'error')
     const cast = (): void => void this.game.send({ k: 'cast', id: mold.id, slot: Math.max(0, slot) })
-    if (stage === 'filling' || stage === 'hardening') return refuse('hardening')
+    if (stage === 'hardening') return refuse('hardening')
     if (stage === 'done') {
       cast()
       return void sounds.play('pickup')
     }
     // Holding anything but molten metal, nothing happens.
     if (!pourOut(holding)) return
-    if (distanceToTileSquared(local.position.x, local.position.y, mold.x, mold.y) > CASTING.reach * CASTING.reach) return refuse('pourReach')
     cast()
-    this.pouringUntil = performance.now() + CASTING.fillTicks * TICK_MS
     sounds.play('move')
   }
 

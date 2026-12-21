@@ -13,7 +13,8 @@ import { failIn, fieldsOf, numberField, onlyFields, wholeField, type Fail, type 
 //   `maxRadius` across; none within `spawnClearing` of the spawn, nor within `shore` of the sea.
 // - `camps`: the skeletons' camps, one in each `cell` square of the mountains, `chance` percent of the time, where the
 //   air is from `warmest` down to `coldest` °C, at least `apartFromDungeon` from the way into the dungeon, with nothing
-//   growing within `clearing` of the fire. (What keeps each kind of camp, how fast they come back, and its rocks are
+//   growing within `clearing` of the fire; and at least `least` of them on an island the size of a small world's
+//   mountains, more on a bigger one by its area (see `spreadCamps` in terrain.ts). (What keeps each kind of camp, how fast they come back, and its rocks are
 //   in data/camps.json.)
 // - `dungeon`: the way into the dungeon, `share` of the way into the mountains, nothing growing within `clearing`.
 // - `pyramid`: the pyramid (the desert's dungeon), `share` of the way into the desert from where it meets the meadow,
@@ -33,7 +34,7 @@ import { failIn, fieldsOf, numberField, onlyFields, wholeField, type Fail, type 
 //   break (patches, as on the meadow), and palm trees near its shore (`palmScatter` per 1000 tiles within `palmShore`
 //   tiles of the sea, never two side by side). (Its metal is only at the mummies' tombs: see data/camps.json.)
 // - `goblinCamps`: the goblins' camps on the meadow (clear of its rivers): one in each `cell` square, `chance` percent
-//   of the time, nothing growing within `clearing` of the lean-to.
+//   of the time, nothing growing within `clearing` of the lean-to; at least `least` of them, as for the skeletons'.
 // - `tombs`: the mummies' tombs in the desert, found the same way.
 
 export type WorldGenData = {
@@ -62,6 +63,7 @@ export type WorldGenData = {
     coldest: number
     apartFromDungeon: number
     clearing: number
+    least: number
   }
   dungeon: { share: number; clearing: number }
   pyramid: { share: number; clearing: number }
@@ -83,8 +85,8 @@ export type WorldGenData = {
   }
   forest: { mushroomScatter: number }
   desert: { cactusScatter: number; sandCell: number; sandChance: number; sandMin: number; sandMax: number; palmScatter: number; palmShore: number }
-  goblinCamps: { cell: number; chance: number; clearing: number }
-  tombs: { cell: number; chance: number; clearing: number }
+  goblinCamps: { cell: number; chance: number; clearing: number; least: number }
+  tombs: { cell: number; chance: number; clearing: number; least: number }
 }
 
 const PLANT_FIELDS = [
@@ -146,7 +148,7 @@ function parseWorldGen(data: unknown): WorldGenData {
   }
   between(ponds.minRadius, ponds.maxRadius, '"ponds" radius')
   if (ponds.cell <= ponds.maxRadius * 2) fail('"ponds": "cell" must be more than twice "maxRadius"')
-  const campFields = ['cell', 'chance', 'warmest', 'coldest', 'apartFromDungeon', 'clearing']
+  const campFields = ['cell', 'chance', 'warmest', 'coldest', 'apartFromDungeon', 'clearing', 'least']
   const campsRaw = part('camps', campFields)
   const camps = {
     cell: whole(campsRaw, 'cell', 13),
@@ -155,6 +157,7 @@ function parseWorldGen(data: unknown): WorldGenData {
     coldest: numberField(campsRaw, 'coldest', fail, -Infinity),
     apartFromDungeon: numberField(campsRaw, 'apartFromDungeon', fail),
     clearing: numberField(campsRaw, 'clearing', fail),
+    least: whole(campsRaw, 'least'),
   }
   const dungeonRaw = part('dungeon', ['share', 'clearing'])
   const dungeon = { share: numberField(dungeonRaw, 'share', fail), clearing: numberField(dungeonRaw, 'clearing', fail) }
@@ -188,9 +191,9 @@ function parseWorldGen(data: unknown): WorldGenData {
   between(desert.sandMin, desert.sandMax, '"desert" sand')
   if (desert.sandMax > 9) fail('"desert": a patch is at most 9 (a 3x3 cluster)')
   // Where the goblins' camps and the mummies' tombs grow.
-  const haunt = (name: string): { cell: number; chance: number; clearing: number } => {
-    const haunts = part(name, ['cell', 'chance', 'clearing'])
-    return { cell: whole(haunts, 'cell', 13), chance: whole(haunts, 'chance'), clearing: numberField(haunts, 'clearing', fail) }
+  const haunt = (name: string): { cell: number; chance: number; clearing: number; least: number } => {
+    const haunts = part(name, ['cell', 'chance', 'clearing', 'least'])
+    return { cell: whole(haunts, 'cell', 13), chance: whole(haunts, 'chance'), clearing: numberField(haunts, 'clearing', fail), least: whole(haunts, 'least') }
   }
   const goblinCamps = haunt('goblinCamps')
   const tombs = haunt('tombs')

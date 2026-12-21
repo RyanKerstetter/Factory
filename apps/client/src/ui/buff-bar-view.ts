@@ -5,7 +5,7 @@ import { showIcon } from './icons.ts'
 // A picture that greys out as something runs down, winding clockwise from the top like a clock's hand: `done` of it
 // (0 to 1) grey, from 12 o'clock round (three quarters done: grey from 12 round to 9), the rest in colour. Used for
 // what the player ate that is still working on them (the buff bar) and for the potion slot's cooldown.
-export type CooldownPicture = { root: HTMLElement; show(item: ItemId, done: number): void; hide(): void }
+export type CooldownPicture = { root: HTMLElement; show(item: ItemId, done: number, filling?: boolean): void; hide(): void }
 
 export function cooldownPicture(className: string): CooldownPicture {
   const colour = pixelImage(`${className} cooldown-colour`)
@@ -14,15 +14,16 @@ export function cooldownPicture(className: string): CooldownPicture {
   let shown = ''
   return {
     root,
-    show(item, done) {
+    show(item, done, filling = false) {
       showIcon(colour, item)
       showIcon(grey, item)
       root.hidden = false
       // To a tenth of a percent, so it winds smoothly but is not set anew every frame for nothing.
       const percent = (Math.max(0, Math.min(1, done)) * 100).toFixed(1)
-      if (percent === shown) return
-      shown = percent
-      const mask = `conic-gradient(#000 0 ${percent}%, transparent ${percent}% 100%)`
+      if (`${percent}${filling}` === shown) return
+      shown = `${percent}${filling}`
+      // Greying out clockwise from the top; or, `filling`, grey to start with and the colour coming back clockwise.
+      const mask = filling ? `conic-gradient(transparent 0 ${percent}%, #000 ${percent}% 100%)` : `conic-gradient(#000 0 ${percent}%, transparent ${percent}% 100%)`
       grey.style.maskImage = mask
       grey.style.setProperty('-webkit-mask-image', mask)
     },

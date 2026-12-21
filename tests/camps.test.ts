@@ -3,6 +3,7 @@ import test from 'node:test'
 import { GameRoom } from '../apps/server/src/game-room.ts'
 import type { Monster } from '../apps/server/src/monsters.ts'
 import {
+  PUNCH_COOLDOWN_TICKS,
   ALTAR_RECIPES,
   ARMOR_SLOT,
   CAMP_ROCKS,
@@ -11,6 +12,9 @@ import {
   campInSnow,
   campRockSpots,
   campSites,
+  leastCamps,
+  WORLD_GEN,
+  WORLD_SIZES,
   countOf,
   goblinCampSites,
   itemId,
@@ -65,7 +69,7 @@ const kill = (room: GameRoom, client: TestClient, which: (monster: Monster) => b
   for (const monster of room.monsters!.list().filter(which)) room.monsters!.damage(monster.id, 1_000_000, client.player.position, room.tick)
 }
 
-test('each camp is kept by a building in the world, with its rocks by it: broken (for leather), the camp is gone and nothing comes back to it; its rocks (and frostgrass) come back as its monsters do', () => {
+test('each camp is kept by a building in the world, with its rocks by it: broken (for nothing), the camp is gone and nothing comes back to it; its rocks (and frostgrass) come back as its monsters do', () => {
   const room = new GameRoom('CAMPS', 7, { terrain: { radius: 70 }, dropsOnGround: false })
   const client = new TestClient(room, 'Raider')
   // A camp in the snow (only there does frostgrass grow by it), and another.
@@ -101,14 +105,17 @@ test('each camp is kept by a building in the world, with its rocks by it: broken
   assert.equal(room.world.entityAt(spots[0].x, spots[0].y)?.kind, 'rock', 'and the rock with them')
   for (const spot of grass) assert.equal(room.world.entityAt(spot.x, spot.y)?.kind, 'frostgrass', 'and the frostgrass')
 
-  // Brought down with the building hammer: leather, and the camp is gone for good.
+  // Its statue broken with a pickaxe (nothing else touches it): nothing dropped, and the camp is gone for good.
   kill(room, client, (monster) => monster.post?.camp === tent.id)
-  client.player.inventory.slots[0] = { item: itemId('building-hammer'), count: 1 }
+  client.player.inventory.slots[0] = { item: itemId('pickaxe'), count: 1 }
   client.player.position = center(camp.x, camp.y - 1)
-  client.hammerDown(tent.id, 0)
+  for (let i = 0; i < 40 && room.world.entity(tent.id); i++) {
+    client.command({ k: 'punch', id: tent.id, slot: 0 })
+    run(room, [client], PUNCH_COOLDOWN_TICKS)
+  }
+  run(room, [client], 5)
   assert.equal(room.world.entity(tent.id), undefined, 'broken')
-  const leather = countOf(client.player.inventory, itemId('leather'))
-  assert.ok(leather >= 2 && leather <= 4, `${leather} leather`)
+  assert.equal(countOf(client.player.inventory, itemId('leather')), 0, 'nothing dropped')
   kill(room, client, (monster) => monster.post?.camp === tent.id)
   client.player.position = center(camp.x + 24, camp.y)
   run(room, [client], CAMPS['skeleton-camp'].respawn + 4 * TPS)
@@ -356,7 +363,7 @@ test('the new weapons: a bone longbow, a skewer that dashes through what it hits
   }
 })
 
-test('armour sets: leather armour, boots and a wolf helmet hit 3 harder with everything; the bone armour gives 25 more health and heals 2 for every hurt done; each piece is made at an altar', () => {
+test('armour sets: leather armour, boots and a wolf helmet hit 3 harder with everything; the bone armour gives 25 more health; each piece is made at an altar', () => {
   const worn = (...keys: string[]): ReturnType<typeof playerInventory> => {
     const inventory = playerInventory()
     keys.forEach((key, i) => (inventory.slots[ARMOR_SLOT + i] = { item: itemId(key), count: 1 }))
@@ -365,7 +372,7 @@ test('armour sets: leather armour, boots and a wolf helmet hit 3 harder with eve
   assert.equal(setBonus(worn('wolf-helmet', 'leather-armor', 'leather-boots')).attack, 3)
   assert.equal(setBonus(worn('wolf-helmet', 'leather-armor')).attack, 0, 'only the whole set')
   const bone = worn('bone-helmet', 'bone-chestplate', 'bone-greaves')
-  assert.deepEqual(setBonus(bone), { attack: 0, health: 25, healOnHit: 2, armor: 0 })
+  assert.deepEqual(setBonus(bone), { attack: 0, health: 25, healOnHit: 0, armor: 0 })
   const bronze = worn('bronze-helmet', 'bronze-plate-armor', 'bronze-boots')
   assert.ok(setBonus(bronze).armor > 0, 'the bronze set gives armour')
   assert.equal(setBonus(worn('bronze-helmet', 'bronze-plate-armor')).armor, 0, 'only the whole set')
@@ -392,13 +399,13 @@ test('armour sets: leather armour, boots and a wolf helmet hit 3 harder with eve
   client.player.inventory.slots[ARMOR_SLOT + 1] = { item: itemId('leather-armor'), count: 1 }
   client.player.inventory.slots[ARMOR_SLOT + 2] = { item: itemId('leather-boots'), count: 1 }
   assert.equal(swing(), plain + 3)
-  // Healed by every hurt done in the bone set.
+  // The bone set heals nothing (no `healOnHit` any more).
   client.player.inventory.slots[ARMOR_SLOT] = { item: itemId('bone-helmet'), count: 1 }
   client.player.inventory.slots[ARMOR_SLOT + 1] = { item: itemId('bone-chestplate'), count: 1 }
   client.player.inventory.slots[ARMOR_SLOT + 2] = { item: itemId('bone-greaves'), count: 1 }
   client.player.health = 50
   swing()
-  assert.equal(client.player.health, 52)
+  assert.equal(client.player.health, 50)
   // Taken off, no more health than without it.
   client.player.health = PLAYER_MAX_HEALTH + 25
   run(room, [client], 2)
@@ -440,4 +447,23 @@ test('item spawning: only the host turns it on; then anyone can take any item, a
   assert.equal(countOf(guest.player.inventory, itemId('skewer')), 1)
   // Kept with the world.
   assert.equal(GameRoom.fromSave(room.exportSave()).exportSave().itemSpawning, true)
+})
+
+test('every island has at least its share of camps (3 on a small world, more by area on a bigger one), spread out with none clumped together', () => {
+  assert.equal(leastCamps(terrainOf(1, { radius: WORLD_SIZES.small.radius }), WORLD_GEN.camps.least), 3)
+  for (const size of ['small', 'medium'] as const) {
+    for (let seed = 1; seed <= 4; seed++) {
+      const terrain = terrainOf(seed, { radius: WORLD_SIZES[size].radius })
+      for (const [kind, sites, least] of [
+        ['skeletons', campSites(terrain), WORLD_GEN.camps.least],
+        ['goblins', goblinCampSites(terrain), WORLD_GEN.goblinCamps.least],
+        ['tombs', tombSites(terrain), WORLD_GEN.tombs.least],
+      ] as const) {
+        assert.ok(sites.length >= leastCamps(terrain, least), `${size} world ${seed}: ${sites.length} ${kind}' camps`)
+        for (let i = 0; i < sites.length; i++) {
+          for (let j = i + 1; j < sites.length; j++) assert.ok(Math.hypot(sites[i].x - sites[j].x, sites[i].y - sites[j].y) >= 14, `${size} world ${seed}: two ${kind}' camps clumped`)
+        }
+      }
+    }
+  }
 })

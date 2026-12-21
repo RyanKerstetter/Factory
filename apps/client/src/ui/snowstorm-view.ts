@@ -1,65 +1,48 @@
 import { createOverlayCanvas, easeToward } from './overlay-canvas.ts'
 
-// The snowstorm: snow blowing across the view in the cold, over whichever view draws the world, on a canvas of its
-// own. How heavy it is (0 to 1, see snowAt in terrain.ts) sets how many flakes there are, how hard the wind drives
-// them, and how white the edges of the view go, so the deep cold is a near whiteout. It eases from one strength to
-// the next, so walking into the cold the snow thickens rather than switching on.
+// The snowstorm's haze: in the cold, a white haze over whichever view draws the world, on a canvas of its own,
+// thickest at the edges of the view, so the deep cold is a near whiteout. How heavy the snow is (0 to 1, see snowAt in
+// terrain.ts) sets how white it goes. It eases from one strength to the next, so walking into the cold it thickens
+// rather than switching on. (The snow itself falls in the world: see render3d/snowfall.ts.)
 
-const MAX_FLAKES = 900
 // How fast the strength follows where the player is, per second.
 const EASE_PER_SECOND = 0.6
 
-type Flake = { x: number; y: number; size: number; speed: number; drift: number; phase: number; alpha: number }
-
 export type Snowstorm = {
-  // How heavy the snow should be now, and the ms since the last frame.
-  update(target: number, elapsedMs: number): void
+  // How heavy the snow should be now, the ms since the last frame, and the sky's light (0 to 1: see lighting.ts), which
+  // the haze is as bright as, as the snow on the ground is.
+  update(target: number, elapsedMs: number, light?: number): void
   dispose(): void
 }
 
 export function createSnowstorm(container: HTMLElement): Snowstorm {
   const { canvas, context, size, dispose } = createOverlayCanvas(container, 'snowstorm')
-  const flakes: Flake[] = []
   let strength = 0
-  let time = 0
-
-  const newFlake = (anywhere: boolean): Flake => ({
-    x: Math.random() * (size.width + 200) - 100,
-    y: anywhere ? Math.random() * size.height : -10 - Math.random() * 40,
-    size: 1 + Math.random() * Math.random() * 3.2,
-    speed: 0.6 + Math.random() * 0.8,
-    drift: Math.random() * 2 - 1,
-    phase: Math.random() * Math.PI * 2,
-    alpha: 0.55 + Math.random() * 0.45,
-  })
+  // The strength the haze was last drawn at (it is drawn again only when that changes, or the view's size does).
+  let drawn = { strength: -1, width: 0, height: 0, light: -1 }
 
   return {
-    update(target, elapsedMs) {
+    update(target, elapsedMs, light = 1) {
       if (!context) return
-      const seconds = elapsedMs / 1000
-      time += seconds
-      strength = easeToward(strength, target, EASE_PER_SECOND, seconds)
+      strength = easeToward(strength, target, EASE_PER_SECOND, elapsedMs / 1000)
       const { width, height, ratio } = size
-      // Drawn in the view's own pixels (sizing the canvas to the view starts it afresh).
-      context.setTransform(ratio, 0, 0, ratio, 0, 0)
       if (strength < 0.002) {
-        if (flakes.length > 0 || canvas.style.opacity !== '0') {
-          flakes.length = 0
+        if (canvas.style.opacity !== '0') {
+          context.setTransform(ratio, 0, 0, ratio, 0, 0)
           context.clearRect(0, 0, width, height)
           canvas.style.opacity = '0'
         }
+        drawn = { strength: -1, width: 0, height: 0, light: -1 }
         return
       }
       canvas.style.opacity = '1'
-      // More flakes the heavier it snows; new ones start anywhere so a storm does not arrive in a single sheet.
-      const wanted = Math.round(MAX_FLAKES * strength * strength + 60 * strength)
-      while (flakes.length < wanted) flakes.push(newFlake(true))
-      if (flakes.length > wanted) flakes.length = wanted
-      // The wind blows to the right and gusts; harder in a heavier storm.
-      const gust = 0.6 + 0.4 * Math.sin(time * 0.7) * Math.sin(time * 1.9 + 1)
-      const wind = (60 + 520 * strength) * gust
-      const fall = 70 + 260 * strength
-
+      if (Math.abs(strength - drawn.strength) < 0.002 && Math.abs(light - drawn.light) < 0.004 && width === drawn.width && height === drawn.height) return
+      drawn = { strength, width, height, light }
+      // Its white in that light, as the screen shows a lit surface's (the light made the screen's colour).
+      const shade = light >= 0.0031308 ? 1.055 * Math.pow(Math.min(1, light), 1 / 2.4) - 0.055 : 12.92 * Math.max(0, light)
+      const [r, g, b] = [235, 242, 250].map((value) => Math.round(value * shade))
+      // Drawn in the view's own pixels (sizing the canvas to the view starts it afresh).
+      context.setTransform(ratio, 0, 0, ratio, 0, 0)
       context.clearRect(0, 0, width, height)
       // A white haze over everything, thickest at the edges.
       const haze = context.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.2, width / 2, height / 2, Math.max(width, height) * 0.75)
@@ -68,46 +51,10 @@ export function createSnowstorm(container: HTMLElement): Snowstorm {
       const outer = 0.7 * strength * strength + 0.12 * strength
       for (let i = 0; i <= 8; i++) {
         const t = i / 8
-        haze.addColorStop(t, `rgba(235, 242, 250, ${(inner + (outer - inner) * t * t * (3 - 2 * t)).toFixed(4)})`)
+        haze.addColorStop(t, `rgba(${r}, ${g}, ${b}, ${(inner + (outer - inner) * t * t * (3 - 2 * t)).toFixed(4)})`)
       }
       context.fillStyle = haze
       context.fillRect(0, 0, width, height)
-
-      context.fillStyle = '#ffffff'
-      context.strokeStyle = '#ffffff'
-      context.lineCap = 'round'
-      for (let i = 0; i < flakes.length; i++) {
-        const flake = flakes[i]
-        const dx = (wind * flake.speed + Math.sin(time * 2 + flake.phase) * 25 * (1 + flake.drift)) * seconds
-        const dy = fall * flake.speed * seconds
-        flake.x += dx
-        flake.y += dy
-        if (flake.y > height + 10 || flake.x > width + 100 || flake.x < -100) {
-          const fresh = newFlake(false)
-          // In a strong wind, flakes come in from the left side as well as the top.
-          if (Math.random() < Math.min(0.6, wind / 900)) {
-            fresh.x = -20
-            fresh.y = Math.random() * height
-          }
-          flakes[i] = fresh
-          continue
-        }
-        context.globalAlpha = flake.alpha * Math.min(1, 0.4 + strength)
-        // In a strong wind the flakes streak.
-        const streak = Math.min(18, Math.hypot(dx, dy) * 0.9)
-        if (streak > 3 && strength > 0.45) {
-          context.lineWidth = flake.size
-          context.beginPath()
-          context.moveTo(flake.x, flake.y)
-          context.lineTo(flake.x - dx * (streak / Math.max(1, Math.hypot(dx, dy))), flake.y - dy * (streak / Math.max(1, Math.hypot(dx, dy))))
-          context.stroke()
-        } else {
-          context.beginPath()
-          context.arc(flake.x, flake.y, flake.size, 0, Math.PI * 2)
-          context.fill()
-        }
-      }
-      context.globalAlpha = 1
     },
     dispose,
   }

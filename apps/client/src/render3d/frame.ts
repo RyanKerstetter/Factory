@@ -41,6 +41,8 @@ export type BuildingView = {
   // A barrel: whether it is sealed, the liquid in it (by name, '' for none) and how full it is (0 to 1), and whether it
   // is making compost.
   barrel?: { sealed: boolean; liquid: string; fill: number; composting: boolean }
+  // A station's tank (the alchemy table's basin): the liquid in it (by name, '' for none), and how full it is (0 to 1).
+  tank?: { liquid: string; fill: number }
   // A drying rack: nothing on it, a hide drying, or a dried hide waiting to be taken.
   rack?: 'empty' | 'drying' | 'done'
   // A stack of bricks: how many are in it, and whether they have fired.
@@ -118,7 +120,7 @@ export type AnimalView = {
   act?: { k: 'curl' | 'roll' | 'windup'; progress: number }
   // A hunter biting (a wolf, a scarab), 0 to 1 of the way through its lunge.
   bite?: number
-  // Poisoned (a mushroom guy bit it): drawn green.
+  // Poisoned (by a pet whose hits poison: see `poison` in pets.ts): drawn green.
   poisoned?: boolean
 }
 
@@ -164,8 +166,8 @@ export type MonsterView = {
   // in its slam, or the golem's both fists pounding the ground for a rockfall; `swipe`: a mummy's plain blow. The
   // golem's own (see GolemActKind), and just after them `stamp` (its foot coming down in a stomp), `pounded` (its fist
   // slammed into the ground in a swing) and `landed` (crashing down from a leap).)
-  act?: { k: 'swing' | 'charge' | 'dash' | 'aim' | 'cast' | 'jab' | 'throw' | 'slam' | 'thrust' | 'hurl' | 'smash' | 'swipe' | GolemActKind | 'stamp' | 'pounded' | 'swept' | 'landed'; progress: number; spell?: LichSpell }
-  // Poisoned (a mushroom guy bit it): drawn green.
+  act?: { k: 'swing' | 'charge' | 'dash' | 'aim' | 'cast' | 'jab' | 'throw' | 'slam' | 'hurl' | 'smash' | 'swipe' | GolemActKind | 'stamp' | 'pounded' | 'swept' | 'landed'; progress: number; spell?: LichSpell }
+  // Poisoned (by a pet whose hits poison: see `poison` in pets.ts): drawn green.
   poisoned?: boolean
 }
 
@@ -197,6 +199,9 @@ export type PlayerView = {
   pose?: PlayerPose
   // How high off the ground they are (tiles): leaping (see `liftOf` in game/attacks.ts).
   lift?: number
+  // Lying in a bed (see PlayerViews' `sleep`): its head the way `head` points (radians, as `facing`), how far down they
+  // are (`lie`, 0 standing to 1 flat on their back), and how high its top is (tiles).
+  asleep?: { head: number; lie: number; height: number }
 }
 
 // How a player's arms are posed as they attack, `progress` 0 to 1 of the way through:
@@ -307,6 +312,8 @@ export type WorldFrame = {
   // How much daylight there is, 1 at noon down to 0 in the depth of the night (see daylight.ts and lighting.ts), and
   // the time of day (ticks into it; none with day and night off: the sun stands still, in the afternoon).
   daylight: number
+  // How cold the air is in the frost lich's rooms where the player is, while it is fought (°C), for it to snow there.
+  hallAir?: number
   time?: number
   // The light of fires and torches round the player, tile by tile (see light.ts), and which version of it (a new one
   // whenever it is worked out again).

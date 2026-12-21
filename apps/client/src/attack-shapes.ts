@@ -1,14 +1,10 @@
-import { basicArea, DASH_TICKS, SPIN_TICKS, SUB, SWING_SECONDS, TICK_MS, travelTicks, type AttackArea, type ChargedKind, type Weapon } from '../../../packages/shared/src/index.ts'
+import { basicArea, chargedIs, DASH_TICKS, SPIN_TICKS, SUB, TICK_MS, travelTicks, type AttackArea, type ChargedKind, type Weapon } from '../../../packages/shared/src/index.ts'
 import { STRIKE_DOWN, type PlayerPose, type Swish } from './render3d/frame.ts'
 
 // How an attack looks, in tiles from where the player stands, pointing the way it is aimed: the arms' pose as it is
 // made, and the swish in the air that traces exactly what it covers (the same numbers the server judges hits by, see
 // weapons.ts and the server's combat.ts), so what is inside it is what gets hit. A charged attack (the button held
 // down: see `charged` in weapons.ts) has its own: a spin all round, a bigger strike, a dash, a slam, a throw.
-
-// How long a swing is drawn for, in milliseconds, once the attack has come out: each weapon's own (its `swing` in
-// weapons.json, see weapons.ts), and this for what has none of its own (a throw's streak of air).
-export const SWING_MS = SWING_SECONDS * 1000
 
 // Whether a weapon is a crossbow: held level in both hands, aimed (see the `aim` pose), not drawn like a bow.
 export function isCrossbow(weapon: Weapon): boolean {
@@ -37,7 +33,7 @@ export function windupMs(weapon: Weapon, charged = false): number {
 // is free to move from then on, the rest of the swing following them.
 export function comesOutMs(weapon: Weapon, charged = false): number {
   const kind = charged ? weapon.charged?.kind : undefined
-  return windupMs(weapon, charged) + (kind === 'rush' || kind === 'leap' ? travelMs(weapon) : 0)
+  return windupMs(weapon, charged) + (chargedIs(kind, 'travels') ? travelMs(weapon) : 0)
 }
 
 // How long a swing takes to finish once it has come out (its `swing`), at least a millisecond.
@@ -50,7 +46,7 @@ function swingMs(weapon: Weapon, charged: boolean): number {
 function motionMs(weapon: Weapon, kind: ChargedKind | undefined): number {
   if (kind === 'spin') return weapon.charged!.hits * SPIN_TICKS * TICK_MS
   if (kind === 'dash') return DASH_TICKS * TICK_MS + swingMs(weapon, true)
-  if (kind === 'rush' || kind === 'leap') return travelMs(weapon) + swingMs(weapon, true)
+  if (chargedIs(kind, 'travels')) return travelMs(weapon) + swingMs(weapon, true)
   return swingMs(weapon, kind !== undefined)
 }
 
@@ -73,7 +69,7 @@ export function attackPose(weapon: Weapon, elapsed: number, charged = false): Pl
     if (elapsed < wait) return chargePose(weapon, 1, 1)
     // A rush: dashing there, leaning in, then a swipe all the way round where it stops. A leap: up in the air, the
     // weapon raised high, then brought down hard as it lands.
-    if (kind === 'rush' || kind === 'leap') {
+    if (chargedIs(kind, 'travels')) {
       const there = elapsed - wait - travelMs(weapon)
       if (there < 0) return { kind: kind === 'rush' ? 'lunge' : 'leap', progress: Math.min(1, (elapsed - wait) / Math.max(1, travelMs(weapon))) }
       // (The leap's own pose brings the weapon down as it lands: from there it is held down, following through.)
@@ -142,7 +138,7 @@ export function attackSwish(weapon: Weapon, x: number, y: number, angle: number,
   if (kind === 'blast') return undefined
   // A rush's swipe all the way round, or a leap's slam (a ring all round), once the player is there (x, y is where they
   // are, as they go).
-  if (kind === 'rush' || kind === 'leap') {
+  if (chargedIs(kind, 'travels')) {
     const there = elapsed - windupMs(weapon, true) - travelMs(weapon)
     const reach = weapon.charged!.area?.kind === 'circle' ? weapon.charged!.area.radius / SUB : 1
     const ms = swingMs(weapon, true)

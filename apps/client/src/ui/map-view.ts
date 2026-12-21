@@ -192,7 +192,6 @@ export type MapView = {
 
 export function createMapView(container: HTMLElement): MapView {
   const canvas = element('canvas', 'map-canvas')
-  const note = element('p', 'map-note')
   const zoomOut = element('button', 'map-zoom-button', '−')
   const zoomIn = element('button', 'map-zoom-button', '+')
   const zoomText = element('span', 'map-zoom-text')
@@ -200,7 +199,7 @@ export function createMapView(container: HTMLElement): MapView {
   zoomOut.title = 'Zoom out'
   zoomIn.title = 'Zoom in'
   const zoomBar = element('div', 'map-zoom', zoomOut, zoomText, zoomIn)
-  const root = element('div', 'map-overlay', element('div', 'map-card', element('h2', 'map-title', 'Map'), canvas, element('div', 'map-foot', note, zoomBar)))
+  const root = element('div', 'map-overlay', element('div', 'map-card', element('h2', 'map-title', 'Map'), canvas, element('div', 'map-foot', zoomBar)))
   root.hidden = true
   container.append(root)
   const context = canvas.getContext('2d')!
@@ -508,7 +507,6 @@ export function createMapView(container: HTMLElement): MapView {
       context.stroke()
       context.restore()
     }
-    note.textContent = frame.away ? 'You are in the ice crypt, off the map.' : 'Explore to fill in the map. Drag to look around, scroll to zoom. M to close.'
   }
 
   // Dragging the map with the left button looks around it.

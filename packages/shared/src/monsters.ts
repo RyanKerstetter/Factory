@@ -1,6 +1,5 @@
 import monstersData from '../../../data/monsters.json' with { type: 'json' }
 import { failIn, fieldsOf, numberField, onlyFields, rangeFields, secondsField, speedField, textField, ticksField, tilesField, wholeField, type Fail, type Fields } from './data-check.ts'
-import { SUB } from './constants.ts'
 import { itemFromKey, type EffectKind, type ItemId } from './items.ts'
 
 // The monsters, from data/monsters.json: the skeletons that keep the mountains' camps and guard the dungeon, the
@@ -32,22 +31,18 @@ import { itemFromKey, type EffectKind, type ItemId } from './items.ts'
 //     an arrow (`item`) at `speed` tiles a second for `damage`, which flies through other monsters; then it waits
 //     `cooldown` seconds. It aims where the player was `lead` seconds before, so one who keeps moving is missed.
 //   - "touch": it drifts after the nearest player and bursts against them for `damage`; it lasts `lifetime` seconds.
-//   - "melee" (a mummy): it walks up to the player and hits them for `damage` once it is within `reach` tiles of them
+//   - "melee" (a mummy, a goblin): it walks up to the player and hits them for `damage` once it is within `reach` tiles of them
 //     (its size and theirs between), `windup` seconds after it starts (0: at once), every `cooldown` seconds,
 //     knocking them back `knockback` tiles. With `slam`, now and then (every `cooldown` seconds of the slam's, the
 //     first that long into a fight) it slams instead, once the player is within `ahead` and `radius` tiles of it:
 //     its arms raised for `windup` seconds, the way to them fixed as it starts (nothing stops it), then brought down on
 //     the ground `ahead` tiles in front of it, hurting everyone within `radius` tiles of there for `damage` and
-//     knocking them back `knockback` tiles.
-//   - "spear" (a goblin): close in (within `reach` and `lunge` tiles, its size and theirs between) it jabs, quick,
-//     with little to warn of it, and nothing stopping it once it starts (no knockback or stun while it winds up):
-//     `windup` seconds, then it lunges up to `lunge` tiles forward (not into the player) and everyone in a narrow
-//     strip (JAB_WIDTH) `reach` tiles out from there the way it faces takes `damage` and is knocked back `knockback`
-//     tiles; then `cooldown` seconds. Or it throws its spear (`throw`): each time it is ready to attack it picks
-//     which, a throw `chance` of the time (0.3: three throws in ten) and a jab the rest, and sticks to it until it has
-//     done it. A throw is from anywhere within `range` tiles where it can see the player: it draws back for `windup`
-//     seconds, aiming where the player was `lead` seconds before, and throws a spear (`item`, drawn only: it keeps its
-//     own) at `speed` tiles a second for `damage`; then `cooldown` seconds before its next attack.
+//     knocking them back `knockback` tiles. With `throw` (a goblin), it throws its spear now and then instead: each
+//     time it is ready to attack it picks which, a throw `chance` of the time (0.3: three throws in ten) and a blow the
+//     rest, and sticks to it until it has done it. A throw is from anywhere within `range` tiles where it can see the
+//     player: it draws back for `windup` seconds, aiming where the player was `lead` seconds before, and throws a spear
+//     (`item`, drawn only: it keeps its own) at `speed` tiles a second for `damage`; then `cooldown` seconds before its
+//     next attack.
 //   - "twister" (a dust elemental): it comes within `range` of the player where it can see them, gathers itself for
 //     `aim` seconds and looses a twister (`item`) at where they were `lead` seconds before, at `speed` tiles a second:
 //     `width` tiles across, it goes through everything (it is wind), on to `past` tiles beyond where it was aimed, and
@@ -150,8 +145,7 @@ export type MonsterAttack =
   | { kind: 'blade'; swing: BladeSwing; charge: BladeCharge; recover: number; cooldown: number }
   | { kind: 'bow'; range: number; aim: number; lead: number; cooldown: number; speed: number; damage: number; item: ItemId }
   | { kind: 'touch'; damage: number; lifetime: number }
-  | { kind: 'melee'; reach: number; windup: number; damage: number; cooldown: number; knockback: number; slam?: MeleeSlam }
-  | { kind: 'spear'; reach: number; lunge: number; windup: number; damage: number; cooldown: number; knockback: number; throw: SpearThrow }
+  | { kind: 'melee'; reach: number; windup: number; damage: number; cooldown: number; knockback: number; slam?: MeleeSlam; throw?: SpearThrow }
   | { kind: 'twister'; range: number; aim: number; lead: number; cooldown: number; speed: number; damage: number; width: number; past: number; linger: number; item: ItemId }
   | { kind: 'lob'; range: number; aim: number; lead: number; cooldown: number; base: number; speed: number; peak: number; radius: number; damage: number; item: ItemId }
   | { kind: 'sting'; windup: number; damage: number; cooldown: number }
@@ -220,8 +214,6 @@ export type LichSpell = 'icicles' | 'shards' | 'blizzard' | 'wisps' | 'summon'
 // health it last lost was to poison.)
 export type MonsterInfo = { id: number; kind: string; hp: number; maxHp: number; angry?: boolean; act?: MonsterAct; struck?: number; fx?: EffectKind[]; pz?: boolean }
 
-// How wide a goblin's jab reaches across, in units (a spear's point: a narrow strip).
-export const JAB_WIDTH = Math.round(0.5 * SUB)
 
 // Where a monster is, in units, as it is sent with the players' positions: [id, x, y].
 export type MonsterPosition = [number, number, number]
@@ -232,8 +224,7 @@ const ATTACK_FIELDS: Readonly<Record<MonsterAttack['kind'], readonly string[]>> 
   blade: ['swing', 'charge', 'recover', 'cooldown'],
   bow: ['range', 'aim', 'lead', 'cooldown', 'speed', 'damage', 'item'],
   touch: ['damage', 'lifetime'],
-  melee: ['reach', 'windup', 'damage', 'cooldown', 'knockback', 'slam'],
-  spear: ['reach', 'lunge', 'windup', 'damage', 'cooldown', 'knockback', 'throw'],
+  melee: ['reach', 'windup', 'damage', 'cooldown', 'knockback', 'slam', 'throw'],
   lob: ['range', 'aim', 'lead', 'cooldown', 'base', 'speed', 'peak', 'radius', 'damage', 'item'],
   twister: ['range', 'aim', 'lead', 'cooldown', 'speed', 'damage', 'width', 'past', 'linger', 'item'],
   sting: ['windup', 'damage', 'cooldown'],
@@ -357,30 +348,8 @@ function attackOf(a: Fields, fail: Fail): MonsterAttack {
         cooldown: secondsField(a, 'cooldown', fail),
         knockback: tilesField(a, 'knockback', fail, 0),
         ...(a.slam !== undefined ? { slam: slamOf(fieldsOf(a.slam, '"attack.slam"', fail), fail) } : {}),
+        ...(a.throw !== undefined ? { throw: throwOf(a.throw, fail) } : {}),
       }
-    case 'spear': {
-      const thrown = fieldsOf(a.throw, '"attack.throw"', fail)
-      onlyFields(thrown, ['range', 'windup', 'lead', 'speed', 'damage', 'cooldown', 'chance', 'item'], fail, '"attack.throw": ')
-      return {
-        kind,
-        reach: tilesField(a, 'reach', fail),
-        lunge: tilesField(a, 'lunge', fail, 0),
-        windup: ticksField(a, 'windup', fail, 0),
-        damage: numberField(a, 'damage', fail, 1),
-        cooldown: secondsField(a, 'cooldown', fail),
-        knockback: tilesField(a, 'knockback', fail, 0),
-        throw: {
-          range: tilesField(thrown, 'range', fail),
-          windup: ticksField(thrown, 'windup', fail),
-          lead: ticksField(thrown, 'lead', fail),
-          speed: speedField(thrown, 'speed', fail),
-          damage: numberField(thrown, 'damage', fail, 1),
-          cooldown: secondsField(thrown, 'cooldown', fail),
-          chance: Math.min(1, numberField(thrown, 'chance', fail, 0, 1)),
-          item: itemFromKey(thrown.item, fail),
-        },
-      }
-    }
     case 'twister':
       return {
         kind,
@@ -550,6 +519,22 @@ function spellsOf(a: Fields, fail: Fail): LichSpells {
       base: wholeField(summon, 'base', fail),
       perExtraPlayer: wholeField(summon, 'perExtraPlayer', fail),
     },
+  }
+}
+
+// A spear thrown now and then (see `throw` under "melee" above).
+function throwOf(value: unknown, fail: Fail): SpearThrow {
+  const thrown = fieldsOf(value, '"attack.throw"', fail)
+  onlyFields(thrown, ['range', 'windup', 'lead', 'speed', 'damage', 'cooldown', 'chance', 'item'], fail, '"attack.throw": ')
+  return {
+    range: tilesField(thrown, 'range', fail),
+    windup: ticksField(thrown, 'windup', fail),
+    lead: ticksField(thrown, 'lead', fail),
+    speed: speedField(thrown, 'speed', fail),
+    damage: numberField(thrown, 'damage', fail, 1),
+    cooldown: secondsField(thrown, 'cooldown', fail),
+    chance: Math.min(1, numberField(thrown, 'chance', fail, 0, 1)),
+    item: itemFromKey(thrown.item, fail),
   }
 }
 

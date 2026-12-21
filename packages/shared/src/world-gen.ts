@@ -3,7 +3,7 @@ import { floorDiv } from './geometry.ts'
 import { NO_ITEM, type ItemId } from './items.ts'
 import { hashInts, valueNoise } from './rng.ts'
 import { dungeonBlocks, isInDungeons } from './dungeon.ts'
-import { biomeSiteAt, campInSnow, campSites, inLandmarkClearing, inPyramidClearing, isSandAt, PYRAMID_CLEARING, pyramidBlocks, pyramidSite, seaWithin, type BiomeKey, type BiomeSite, type Terrain } from './terrain.ts'
+import { biomeSiteAt, campInSnow, campSites, graveyardBlocks, spreadCamps, inLandmarkClearing, inPyramidClearing, isSandAt, PYRAMID_CLEARING, pyramidBlocks, pyramidSite, seaWithin, type BiomeKey, type BiomeSite, type Terrain } from './terrain.ts'
 import { CAMP_KINDS, type CampKind } from './buildings.ts'
 import { CAMPS, type CampRock } from './camps.ts'
 import { TileFacts } from './tile-facts.ts'
@@ -384,10 +384,11 @@ function campTilesOf(terrain: Terrain): Map<number, CampClaim[]> {
 // The goblins' camps on the meadow and the mummies' tombs in the desert (see `goblinCamps` and `tombs` in
 // data/world-gen.json), found the same way: one in each `cell` square of the island, `chance` percent of the time, on
 // a tile of it well clear of the sea and with no water (a river, the sea) within `clearing` + 1 of it, nothing growing
-// within `clearing` of the middle; and a tomb none so near the pyramid that their clearings meet. Worked out once per
+// within `clearing` of the middle; and a tomb none so near the pyramid that their clearings meet. Then spread out, and at
+// least `least` of them (by the island's size: see `spreadCamps` in terrain.ts). Worked out once per
 // world, from its terrain alone, so every page has them where the server does. (`salt`: so each kind falls in its own
 // places.)
-type Haunts = { biome: BiomeKey; cell: number; chance: number; clearing: number; salt: number; made: WeakMap<Terrain, ReadonlyArray<{ x: number; y: number }>> }
+type Haunts = { biome: BiomeKey; cell: number; chance: number; clearing: number; least: number; salt: number; made: WeakMap<Terrain, ReadonlyArray<{ x: number; y: number }>> }
 const GOBLIN_CAMPS: Haunts = { biome: 'meadow', ...WORLD_GEN.goblinCamps, salt: 731, made: new WeakMap() }
 const TOMBS: Haunts = { biome: 'desert', ...WORLD_GEN.tombs, salt: 751, made: new WeakMap() }
 export const GOBLIN_CLEARING = GOBLIN_CAMPS.clearing
@@ -433,17 +434,16 @@ function findHaunts(terrain: Terrain, haunts: Haunts): Array<{ x: number; y: num
     for (let dy = -clear; dy <= clear; dy++) for (let dx = -clear; dx <= clear; dx++) if (waterAt(terrain, x + dx, y + dy)) return true
     return false
   }
+  const ok = (x: number, y: number): boolean => biomeSiteAt(terrain, x, y) === site && !(haunts === TOMBS && nearPyramid(x, y)) && !seaWithin(terrain, x, y, 6) && !waterNear(x, y)
   for (let gy = middleY - cells; gy <= middleY + cells; gy++) {
     for (let gx = middleX - cells; gx <= middleX + cells; gx++) {
       if (hashInts(terrain.seed, gx, gy, salt) % 100 >= haunts.chance) continue
       const x = gx * cell + 6 + (hashInts(terrain.seed, gx, gy, salt + 1) % (cell - 12))
       const y = gy * cell + 6 + (hashInts(terrain.seed, gx, gy, salt + 2) % (cell - 12))
-      if (biomeSiteAt(terrain, x, y) !== site || seaWithin(terrain, x, y, 6) || waterNear(x, y)) continue
-      if (haunts === TOMBS && nearPyramid(x, y)) continue
-      found.push({ x, y })
+      if (ok(x, y)) found.push({ x, y })
     }
   }
-  return found
+  return spreadCamps(terrain, site, found, haunts.least, ok, salt + 3)
 }
 
 // ---- rivers
@@ -550,9 +550,10 @@ function pondClearOfSea(terrain: Terrain, cx: number, cy: number, pond: { x: num
   return clear
 }
 
-// Whether the ground itself stops anyone walking onto a tile: water, a dungeon's walls, or the pyramid.
+// Whether the ground itself stops anyone walking onto a tile: water, a dungeon's walls, the pyramid, or the ice crypt's
+// mausoleum and the statues, coffins and standing railings round it and round the skeletons' camps.
 export function groundBlocks(terrain: Terrain, x: number, y: number): boolean {
-  return dungeonBlocks(x, y) || waterAt(terrain, x, y) || pyramidBlocks(terrain, x, y)
+  return dungeonBlocks(x, y) || waterAt(terrain, x, y) || pyramidBlocks(terrain, x, y) || graveyardBlocks(terrain, x, y)
 }
 
 // The flint lying on the ground in the forest in a chunk when the world is made, as positions in units (anywhere in a tile, kept a

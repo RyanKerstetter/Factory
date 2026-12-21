@@ -2,9 +2,10 @@ import { hashInts, valueNoise } from './rng.ts'
 import { organicNoise } from './noise.ts'
 import { DUNGEON_AIR, dungeonKindAt } from './dungeon.ts'
 import { WORLD_GEN } from './world-gen-data.ts'
-import { CHUNK_SIZE } from './constants.ts'
+import { CHUNK_SIZE, SUB } from './constants.ts'
 import { chunkId } from './geometry.ts'
 import { TileFacts } from './tile-facts.ts'
+import type { Box } from './movement.ts'
 
 // The land: a chain of biomes, one per step of progression, each an island of its own (a rough, bumpy disc) in a sea
 // that goes on for ever. Each lies a short way over the sea from the one before it in the chain (`islands` in
@@ -558,15 +559,34 @@ export function pyramidDoorway(terrain: Terrain): { x: number; y: number } | und
   return pyramid ? { x: pyramid.x, y: pyramid.y + PYRAMID_HALF } : undefined
 }
 
-// Whether a tile is under the pyramid (its 3 by 3, the doorway too: nothing is built there); and whether the pyramid
-// stands on it (all of that but the doorway: nobody walks there).
+// Round the pyramid in its clearing, as round the great pyramid in the old desert: two smaller pyramids in a line off
+// behind it to the north-east (`size` tiles each way, one smaller than the other), and a sphinx lying before it to the
+// south-west, facing south as its doorway does. Each from its top left tile, in tiles from the pyramid's middle tile,
+// across (`w`) and down (`h`): nobody walks onto any of it, and nothing is built there.
+export type PyramidPiece = { kind: 'pyramid' | 'sphinx'; dx: number; dy: number; w: number; h: number }
+export const PYRAMID_GROUNDS: readonly PyramidPiece[] = [
+  { kind: 'pyramid', dx: 2, dy: -4, w: 2, h: 2 },
+  { kind: 'pyramid', dx: 5, dy: -4, w: 1, h: 1 },
+  { kind: 'sphinx', dx: -3, dy: 2, w: 1, h: 2 },
+]
+function onPyramidGrounds(pyramid: { x: number; y: number }, x: number, y: number): boolean {
+  const dx = x - pyramid.x
+  const dy = y - pyramid.y
+  return PYRAMID_GROUNDS.some((piece) => dx >= piece.dx && dx < piece.dx + piece.w && dy >= piece.dy && dy < piece.dy + piece.h)
+}
+
+// Whether a tile is under the pyramid (its 3 by 3, the doorway too) or the smaller pyramids and the sphinx round it
+// (nothing is built there); and whether any of it stands on it (all of that but the doorway: nobody walks there).
 export function onPyramid(terrain: Terrain, x: number, y: number): boolean {
   const pyramid = landmarksOf(terrain).pyramid
-  return pyramid !== undefined && Math.abs(x - pyramid.x) <= PYRAMID_HALF && Math.abs(y - pyramid.y) <= PYRAMID_HALF
+  if (!pyramid) return false
+  return (Math.abs(x - pyramid.x) <= PYRAMID_HALF && Math.abs(y - pyramid.y) <= PYRAMID_HALF) || onPyramidGrounds(pyramid, x, y)
 }
 export function pyramidBlocks(terrain: Terrain, x: number, y: number): boolean {
   const pyramid = landmarksOf(terrain).pyramid
-  if (!pyramid || Math.abs(x - pyramid.x) > PYRAMID_HALF || Math.abs(y - pyramid.y) > PYRAMID_HALF) return false
+  if (!pyramid) return false
+  if (onPyramidGrounds(pyramid, x, y)) return true
+  if (Math.abs(x - pyramid.x) > PYRAMID_HALF || Math.abs(y - pyramid.y) > PYRAMID_HALF) return false
   return x !== pyramid.x || y !== pyramid.y + PYRAMID_HALF
 }
 
@@ -574,6 +594,131 @@ export function pyramidBlocks(terrain: Terrain, x: number, y: number): boolean {
 export function inPyramidClearing(terrain: Terrain, x: number, y: number): boolean {
   const pyramid = landmarksOf(terrain).pyramid
   return pyramid !== undefined && Math.abs(x - pyramid.x) <= PYRAMID_CLEARING && Math.abs(y - pyramid.y) <= PYRAMID_CLEARING
+}
+
+// The way into the ice crypt is a mausoleum (MAUSOLEUM_HALF tiles each way across, MAUSOLEUM_DEEP tiles from its front
+// to its back), its doorway the middle tile of its front (south) side, which is the entrance's own tile: so it is gone
+// into from the front only, and nobody walks onto the rest of it. Round it in its clearing (within ENTRANCE_CLEARING),
+// what is left of a graveyard: statues either side of the way up to it, coffins lying about, and broken iron railings:
+// a length still standing (`look` 0), one fallen flat (1) or just a post (2). The statues, the coffins and the railings
+// still standing are in the way, each by a box as tight as it is drawn (`graveyardBoxes`); the fallen railings and the
+// posts are walked over. Each where it lies, from the doorway's tile (dx across, dy down: its middle there, in tiles,
+// halfway into a tile being a tile's middle), turned (quarter turns), and its look (`open`: a coffin with its lid slid
+// off; a railing's `look`, see the page's models). The skeletons' camps out in the snow have railings and coffins round
+// them too (CAMP_GROUNDS, from each camp's middle tile), the same.
+export const MAUSOLEUM_HALF = 1
+export const MAUSOLEUM_DEEP = 3
+export type CryptPiece =
+  | { kind: 'statue'; dx: number; dy: number; turn: number; look: number }
+  | { kind: 'coffin'; dx: number; dy: number; turn: number; open: boolean }
+  | { kind: 'railing'; dx: number; dy: number; turn: number; look: number }
+export const CRYPT_GROUNDS: readonly CryptPiece[] = [
+  { kind: 'statue', dx: -2, dy: 1, turn: 0, look: 0 },
+  { kind: 'statue', dx: 2, dy: 1, turn: 0, look: 1 },
+  { kind: 'coffin', dx: -3, dy: 2, turn: 0, open: true },
+  { kind: 'coffin', dx: 3, dy: 2, turn: 0, open: false },
+  { kind: 'coffin', dx: 2, dy: -2, turn: 1, open: true },
+  { kind: 'coffin', dx: -3, dy: -1, turn: 1, open: false },
+  { kind: 'coffin', dx: -2, dy: 3, turn: 1, open: true },
+  { kind: 'railing', dx: -1, dy: 3, turn: 0, look: 0 },
+  { kind: 'railing', dx: 1, dy: 3, turn: 0, look: 1 },
+  { kind: 'railing', dx: 2, dy: 3, turn: 0, look: 2 },
+  { kind: 'railing', dx: 3, dy: 3, turn: 0, look: 0 },
+  { kind: 'railing', dx: 3, dy: 0, turn: 1, look: 2 },
+  { kind: 'railing', dx: 3, dy: -2, turn: 1, look: 1 },
+  { kind: 'railing', dx: -3, dy: 1, turn: 1, look: 1 },
+  { kind: 'railing', dx: -3, dy: -3, turn: 1, look: 0 },
+]
+// Within each skeletons' camp's clearing (CAMP_CLEARING round), clear of the rocks by it (see campRockSpots in
+// world-gen.ts), its fire two tiles in front and the way in at the front: coffins round the fire, and railings round the
+// edge.
+export const CAMP_GROUNDS: readonly CryptPiece[] = [
+  { kind: 'coffin', dx: -1.25, dy: 2.05, turn: 0, open: true },
+  { kind: 'coffin', dx: 1.3, dy: 2, turn: 0, open: false },
+  { kind: 'coffin', dx: 3, dy: 2, turn: 1, open: true },
+  { kind: 'railing', dx: -3, dy: -1, turn: 1, look: 0 },
+  { kind: 'railing', dx: -3, dy: 1, turn: 1, look: 1 },
+  { kind: 'railing', dx: -3, dy: -2, turn: 1, look: 2 },
+  { kind: 'railing', dx: -1, dy: -3, turn: 0, look: 0 },
+  { kind: 'railing', dx: 1, dy: -3, turn: 0, look: 1 },
+  { kind: 'railing', dx: 3, dy: -2, turn: 1, look: 2 },
+  { kind: 'railing', dx: 3, dy: -1, turn: 1, look: 0 },
+  { kind: 'railing', dx: -2, dy: 3, turn: 0, look: 1 },
+  { kind: 'railing', dx: 2, dy: 3, turn: 0, look: 0 },
+]
+// How much of the ground each piece in the way covers, from its middle, before it is turned (tiles: half across, x;
+// half along, z; the coffin's head reaching a little further than its foot): a statue's plinth, a coffin's box (an open
+// one's lid lies low on the ground beside it, walked over), a standing railing's posts and rails along it.
+function pieceBox(piece: CryptPiece): { left: number; right: number; back: number; front: number } | undefined {
+  if (piece.kind === 'statue') return { left: -0.31, right: 0.31, back: -0.31, front: 0.31 }
+  if (piece.kind === 'coffin') return { left: -0.21, right: 0.21, back: -0.44, front: 0.42 }
+  return piece.look === 0 ? { left: -0.49, right: 0.49, back: -0.04, front: 0.04 } : undefined
+}
+// What of the graveyards stands in anyone's way, by tile ("x,y"): the boxes of the pieces in the way over it (units
+// from the tile's top left corner, as a Solid's are); and the tiles any piece lies on at all (nothing is built there).
+// Worked out once for a world.
+type Graveyards = { boxes: Map<string, Box[]>; taken: Set<string> }
+const graveyardsMade = new WeakMap<Terrain, Graveyards>()
+function graveyards(terrain: Terrain): Graveyards {
+  let found = graveyardsMade.get(terrain)
+  if (!found) {
+    const made: Graveyards = { boxes: new Map(), taken: new Set() }
+    const landmarks = landmarksOf(terrain)
+    const lay = (at: { x: number; y: number }, pieces: readonly CryptPiece[]): void => {
+      for (const piece of pieces) {
+        const mx = at.x + 0.5 + piece.dx
+        const my = at.y + 0.5 + piece.dy
+        made.taken.add(`${Math.floor(mx)},${Math.floor(my)}`)
+        const box = pieceBox(piece)
+        if (!box) continue
+        // Turned a quarter (or three), its width runs along y and its length along x (as the page turns its model).
+        const turned = piece.turn % 2 !== 0
+        const left = mx + (turned ? -box.front : box.left)
+        const right = mx + (turned ? -box.back : box.right)
+        const top = my + (turned ? box.left : box.back)
+        const bottom = my + (turned ? box.right : box.front)
+        for (let ty = Math.floor(top); ty < bottom; ty++) {
+          for (let tx = Math.floor(left); tx < right; tx++) {
+            const key = `${tx},${ty}`
+            const list = made.boxes.get(key) ?? []
+            list.push([
+              Math.round(Math.max(0, left - tx) * SUB),
+              Math.round(Math.max(0, top - ty) * SUB),
+              Math.round(Math.min(1, right - tx) * SUB),
+              Math.round(Math.min(1, bottom - ty) * SUB),
+            ])
+            made.boxes.set(key, list)
+          }
+        }
+      }
+    }
+    if (landmarks.entrance) lay(landmarks.entrance, CRYPT_GROUNDS)
+    for (const camp of landmarks.camps) lay(camp, CAMP_GROUNDS)
+    found = made
+    graveyardsMade.set(terrain, found)
+  }
+  return found
+}
+function onMausoleum(terrain: Terrain, x: number, y: number): { doorway: boolean } | undefined {
+  const entrance = landmarksOf(terrain).entrance
+  if (!entrance) return undefined
+  const dx = x - entrance.x
+  const dy = y - entrance.y
+  return Math.abs(dx) <= MAUSOLEUM_HALF && dy <= 0 && dy > -MAUSOLEUM_DEEP ? { doorway: dx === 0 && dy === 0 } : undefined
+}
+
+// Whether a tile is under the mausoleum (its doorway too) or a piece of a graveyard (nothing is built there); whether
+// the mausoleum stands on it (all of it but its doorway: nobody walks there); and the boxes of the graveyards' pieces in
+// the way on it, if any (a statue, a coffin, a railing still standing: see `graveyards`).
+export function onGraveyard(terrain: Terrain, x: number, y: number): boolean {
+  return onMausoleum(terrain, x, y) !== undefined || graveyards(terrain).taken.has(`${x},${y}`) || graveyards(terrain).boxes.has(`${x},${y}`)
+}
+export function graveyardBlocks(terrain: Terrain, x: number, y: number): boolean {
+  const mausoleum = onMausoleum(terrain, x, y)
+  return mausoleum !== undefined && !mausoleum.doorway
+}
+export function graveyardBoxes(terrain: Terrain, x: number, y: number): readonly Box[] | undefined {
+  return graveyards(terrain).boxes.get(`${x},${y}`)
 }
 
 // Whether a tile is in the clearing round a camp or the way into the dungeon, where nothing grows.
@@ -625,7 +770,89 @@ function findLandmarks(terrain: Terrain): Landmarks {
       if (first) cellSpots.push({ first, snowy, picked: counts && hashInts(terrain.seed, gx, gy, 711) % 100 < CAMP_CHANCE, order: hashInts(terrain.seed, gx, gy, 714) })
     }
   }
-  return { entrance, camps: halfInSnow(terrain, cellSpots), pyramid }
+  const campOk = (x: number, y: number): boolean => {
+    if (biomeSiteAt(terrain, x, y) !== site) return false
+    const air = airTemperatureAt(terrain, x, y)
+    if (air > CAMP_WARMEST || air < CAMP_COLDEST) return false
+    if (entrance && Math.hypot(x - entrance.x, y - entrance.y) < CAMP_APART) return false
+    return goodSpot(x, y, 6)
+  }
+  // Half of any added in the snow too, where frostgrass grows by them (as `halfInSnow` keeps the cells' camps).
+  const snowyHalf = (kept: ReadonlyArray<{ x: number; y: number }>, want: number) => {
+    const snowy = kept.filter((camp) => snowOnTile(terrain, camp.x, camp.y)).length
+    const wantSnow = snowy < Math.ceil(want / 2)
+    return (x: number, y: number): boolean => snowOnTile(terrain, x, y) === wantSnow
+  }
+  const camps = spreadCamps(terrain, site, halfInSnow(terrain, cellSpots), WORLD_GEN.camps.least, campOk, 717, snowyHalf)
+  return { entrance, camps, pyramid }
+}
+
+// ---- spreading camps out (the skeletons', the goblins' and the mummies' tombs)
+
+// How far apart (as a share of the room each camp has on its island, were they spread out evenly) the camps the cells
+// come up with have to be: one nearer an earlier one than that is left out (there are more elsewhere instead). Camps
+// are never put closer than CAMPS_NEAREST tiles (their clearings would meet); spots for more are looked for every
+// CAMP_SPOT_STEP tiles across the island (a tile more for every CAMP_STEP_PER tiles of its radius, on a big one).
+const CAMP_SPREAD = 0.55
+const CAMPS_NEAREST = 14
+const CAMP_SPOT_STEP = 3
+const CAMP_STEP_PER = 60
+
+// How many camps an island has at least: `least` on one as big as it would be in a small world, more on a bigger one by
+// its area (each island is the same share of its world's radius whatever the size: so 3 in a small world is about 7
+// in a medium one, 18 in a large one, 38 in an extra large one).
+export function leastCamps(terrain: Terrain, least: number): number {
+  return Math.round(least * (terrain.settings.radius / WORLD_SIZES.small.radius) ** 2)
+}
+
+// The camps of a kind on an island: those its cells came up with (`found`, in order), less any that clump with one
+// kept before them; then, while there are fewer than the island's least (see `leastCamps`) or than the cells came up
+// with, one more at a time where a camp can go (`ok`), as far as can be from every camp there already (a camp needs
+// a spot no nearer than CAMPS_NEAREST to another), the first of them by a seeded pick. `prefer`, given the camps so far
+// and how many there are to be, says which spots to look at first (falling back to any). Worked out from the terrain
+// alone, so every page has them where the server does.
+export function spreadCamps(
+  terrain: Terrain,
+  site: BiomeSite,
+  found: ReadonlyArray<{ x: number; y: number }>,
+  least: number,
+  ok: (x: number, y: number) => boolean,
+  salt: number,
+  prefer?: (kept: ReadonlyArray<{ x: number; y: number }>, want: number) => (x: number, y: number) => boolean,
+): Array<{ x: number; y: number }> {
+  const want = Math.max(found.length, leastCamps(terrain, least))
+  if (want === 0) return []
+  const spacing = Math.max(CAMPS_NEAREST, Math.sqrt((Math.PI * site.radius * site.radius) / want) * CAMP_SPREAD)
+  const apart = (a: { x: number; y: number }, b: { x: number; y: number }): number => Math.hypot(a.x - b.x, a.y - b.y)
+  const kept: Array<{ x: number; y: number }> = []
+  for (const camp of found) if (kept.every((other) => apart(other, camp) >= spacing)) kept.push(camp)
+  if (kept.length >= want) return kept
+  const reach = site.radius + site.bump
+  const step = CAMP_SPOT_STEP + Math.floor(site.radius / CAMP_STEP_PER)
+  const spots: Array<{ x: number; y: number; far: number; pick: number }> = []
+  for (let y = site.y - reach; y <= site.y + reach; y += step) {
+    for (let x = site.x - reach; x <= site.x + reach; x += step) {
+      if (!ok(x, y)) continue
+      const far = kept.reduce((least, camp) => Math.min(least, apart(camp, { x, y })), Number.POSITIVE_INFINITY)
+      spots.push({ x, y, far, pick: hashInts(terrain.seed, x, y, salt) })
+    }
+  }
+  while (kept.length < want) {
+    const first = prefer?.(kept, want)
+    let best: (typeof spots)[number] | undefined
+    for (const pass of first ? [first, undefined] : [undefined]) {
+      for (const spot of spots) {
+        if (spot.far < CAMPS_NEAREST || (pass && !pass(spot.x, spot.y))) continue
+        if (!best || spot.far > best.far || (spot.far === best.far && spot.pick < best.pick)) best = spot
+      }
+      if (best) break
+    }
+    if (!best) break
+    const added = { x: best.x, y: best.y }
+    kept.push(added)
+    for (const spot of spots) spot.far = Math.min(spot.far, apart(spot, added))
+  }
+  return kept
 }
 
 // How many spots in each cell are tried for a skeletons' camp (see findLandmarks).

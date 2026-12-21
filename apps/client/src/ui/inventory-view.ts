@@ -546,9 +546,11 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
         element(
           'div',
           'gear-side',
-          marked(ammoGrid, ['ammo'], ['Ammo: arrows for a bow, stones for a sling']),
-          marked(potionGrid, ['potion'], ['Potion: F drinks from here (a mushroom heals at once)']),
+          marked(ammoGrid, ['ammo'], ['Ammo']),
+          marked(potionGrid, ['potion'], ['Potion']),
           marked(petGrid, ['pet'], ['Pet: the one here follows you and fights for you (hold right click on it for its menu)']),
+          // (Kept apart from the trash, so nothing meant for them goes in it by mistake.)
+          element('div', 'gear-gap'),
           trashBox,
         ),
       ),
@@ -662,12 +664,14 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
         grid.root.classList.add('armour-row')
         body.push(marked(grid, ['head', 'body', 'feet'], ['Armour on show: head, body and feet']))
       } else body.push(grid.root)
-      const actions = element('div', 'panel-actions', takeAll())
-      if (building.acceptsDeposits) actions.append(button('btn btn-small', 'Store all', forBuilding((id) => handlers.put(id, NO_ITEM, EVERYTHING))))
+      // Sorting and topping up (a chest's) on the left; taking and storing everything on the right.
+      const moves = element('div', 'panel-actions-end', takeAll())
+      if (building.acceptsDeposits) moves.append(button('btn btn-small', 'Store all', forBuilding((id) => handlers.put(id, NO_ITEM, EVERYTHING))))
+      const actions = element('div', 'panel-actions')
       if (building.kind === 'chest') {
         actions.append(
-          button('btn btn-small', 'Top up', forBuilding((id) => handlers.chest(id, 'stash'))),
           button('btn btn-small', 'Sort', forBuilding((id) => handlers.chest(id, 'sort'))),
+          button('btn btn-small', 'Top up', forBuilding((id) => handlers.chest(id, 'stash'))),
         )
         // Its name: typed in, and kept when the box is left (or Enter is pressed).
         const name = element('input', 'field-input chest-name')
@@ -684,6 +688,7 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
         })
         body.unshift(name)
       }
+      actions.append(moves)
       body.push(actions)
       panels.push(panel(building.name || building.title, ...body))
     }
@@ -752,6 +757,7 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
           const disabled = spec.disabled || !building!.inReach
           if (made && made.disabled !== disabled) made.disabled = disabled
           if (made && made.textContent !== spec.label) made.textContent = spec.label
+          made?.classList.toggle('btn-primary', spec.primary === true)
         }
         if (statusLine) {
           statusLine.hidden = !machine.status

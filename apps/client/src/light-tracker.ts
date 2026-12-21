@@ -33,13 +33,15 @@ export class LightTracker {
   private carriedVersion = 0
 
   // The light round the player, at `playerX`, `playerY` (units), with the players where they are (units: `walkers`, who
-  // open the doors they come to) and what each holds, where it is drawn (`carriers`: tiles).
+  // open the doors they come to) and what each holds, where it is drawn (`carriers`: tiles); and lights that come and
+  // go (`passing`: a ritual's pedestals glowing), over the rest as the torches carried are.
   update(
     world: FactoryWorld,
     playerX: number,
     playerY: number,
     walkers: ReadonlyArray<{ x: number; y: number }>,
     carriers: ReadonlyArray<{ held?: number; x: number; y: number }>,
+    passing: readonly LightSource[] = [],
   ): { map: LightMap; version: number } {
     const left = Math.round((playerX / SUB - LIGHT_WINDOW / 2) / LIGHT_STEP) * LIGHT_STEP
     const top = Math.round((playerY / SUB - LIGHT_WINDOW / 2) / LIGHT_STEP) * LIGHT_STEP
@@ -59,15 +61,18 @@ export class LightTracker {
       this.fixed.fill(left, top, sources, stops)
       this.fixedVersion++
     }
-    // The torches players carry.
-    const carried: LightSource[] = []
+    // The torches players carry, and the lights that come and go.
+    const carried: LightSource[] = [...passing]
     for (const carrier of carriers) {
       const light = carrier.held ? heldLightOf(getItem(carrier.held as ItemId).key, carrier.x, carrier.y) : undefined
       if (light) carried.push(light)
     }
     if (carried.length === 0) return { map: this.fixed, version: this.fixedVersion }
     let moved = hashInts(this.fixedVersion, carried.length)
-    for (const light of carried) moved = hashInts(moved, Math.round(light.at!.x * 16), Math.round(light.at!.y * 16))
+    for (const light of carried) {
+      const at = light.at ?? light
+      moved = hashInts(moved, Math.round(at.x * 16), Math.round(at.y * 16), Math.round(light.color[0] * 64), Math.round(light.color[1] * 64))
+    }
     if (moved !== this.carriedKey) {
       this.carriedKey = moved
       this.carried.fill(left, top, carried, stops, this.fixed)

@@ -2,6 +2,7 @@ import stationsData from '../../../data/stations.json' with { type: 'json' }
 import { failIn, fieldsOf, onlyFields, secondsField, textField, wholeField, type Fail, type Fields } from './data-check.ts'
 import { countIn, fitsIn, inventoryTotals, putIn, takeIn, type Inventory } from './inventory.ts'
 import { getItem, itemFromKey, ITEMS, matches, matchesOf, TOOL_KINDS, type ItemId, type Match, type ToolKind } from './items.ts'
+import { LIQUID_NONE, LIQUID_STEAM, LIQUIDS } from './machines.ts'
 import { PLAYER_CRAFT_SPEED, RECIPES } from './recipes.ts'
 
 // Work stations, from data/stations.json: the stump and the workbench, which work the same way (and are the same kind
@@ -31,6 +32,8 @@ export type StationRecipe = {
   tier?: number
   // What it takes: items, or "#tag" for any item with the tag ("#cooked meat").
   inputs: ReadonlyArray<readonly [Match, number]>
+  // A bucket of a liquid it takes besides (its number in LIQUIDS), out of the station's own tank (see STATION_TANKS).
+  liquid?: number
   output: ItemId
   count: number
   // How long one takes, in ticks.
@@ -54,6 +57,20 @@ export const STATION_LAYOUT: Readonly<Record<StationKind, StationLayout>> = {
   'alchemy-table': { tool: 0, inputs: [1, 2, 3, 4], output: 5, slots: 6 },
 }
 
+// The stations that keep a liquid (the alchemy table), and how many buckets of it each holds (a station's `tank` in
+// data/stations.json): one liquid at a time, any a bucket holds, poured in (and drawn back out) with a bucket (see
+// tanks.ts). What it holds is the station's `liquid` (its number in LIQUIDS) and `amount`.
+export const STATION_TANKS: Readonly<Partial<Record<StationKind, number>>> = (() => {
+  const tanks: Partial<Record<StationKind, number>> = {}
+  for (const [station, entry] of Object.entries(stationsData as Record<string, unknown>)) {
+    if (!isStationKind(station)) continue
+    const raw = fieldsOf(entry, 'it', failIn(`data/stations.json, ${station}`))
+    if (raw.tank !== undefined) tanks[station] = wholeField(raw, 'tank', failIn(`data/stations.json, ${station}`), 1)
+  }
+  return tanks
+})()
+export type StationTank = { liquid: number; amount: number }
+
 export const STATION_RECIPES: Readonly<Record<StationKind, readonly StationRecipe[]>> = parseStations(stationsData)
 
 // A station in data/stations.json is `{ "speed": n, "includes": [other stations], "recipes": [...] }`. It makes its own
@@ -65,7 +82,8 @@ export const STATION_RECIPES: Readonly<Record<StationKind, readonly StationRecip
 // nothing either: it shapes clay (unfired bricks, fire clay, unfired crucibles); nor does the anvil, which works metal.
 //
 // `tool` (a station's own, beside its recipes) is a tool every one of its recipes needs, besides any a recipe names
-// itself: the anvil's hammer.
+// itself: the anvil's hammer. A recipe with `"tool": false` needs none, the station's own or any other (the hammer
+// itself, made at the anvil).
 //
 // `speed` is how quick a station is at what it gets from others: a recipe it declares itself takes its own `seconds`,
 // but one it includes takes `seconds` × the speed of the station that declared it ÷ its own speed. The player is 1, the
@@ -87,7 +105,7 @@ function parseStations(data: unknown): Record<StationKind, StationRecipe[]> {
     if (!isStationKind(station)) fail('there is no station of that name')
     const kind = station as StationKind
     const shaped = fieldsOf(entry, 'it', fail)
-    onlyFields(shaped, ['speed', 'includes', 'recipes', 'tool'], fail)
+    onlyFields(shaped, ['speed', 'includes', 'recipes', 'tool', 'tank'], fail)
     if (!Array.isArray(shaped.recipes)) fail('"recipes" must be a list of recipes')
     speed[kind] = wholeField(shaped, 'speed', fail, 1)
     const always = shaped.tool === undefined ? undefined : toolOf(shaped.tool, fail)
@@ -137,12 +155,16 @@ export function fitsTool(recipe: StationRecipe, item: ItemId): boolean {
 function parseRecipe(station: StationKind, entry: unknown, index: number, always?: ToolKind): StationRecipe {
   const fail: Fail = failIn(`data/stations.json, ${station} recipe ${index + 1}`)
   const raw: Fields = fieldsOf(entry, 'it', fail)
-  onlyFields(raw, ['category', 'tool', 'tier', 'inputs', 'output', 'count', 'seconds'], fail)
-  const named = raw.tool === undefined ? undefined : toolOf(raw.tool, fail)
+  onlyFields(raw, ['category', 'tool', 'tier', 'inputs', 'liquid', 'output', 'count', 'seconds'], fail)
+  const liquid = raw.liquid === undefined ? LIQUID_NONE : LIQUIDS.indexOf(String(raw.liquid))
+  if (raw.liquid !== undefined && (liquid <= LIQUID_NONE || liquid === LIQUID_STEAM)) fail(`"liquid" must be one a bucket holds (${LIQUIDS.slice(1, LIQUID_STEAM).join(', ')})`)
+  if (liquid !== LIQUID_NONE && !STATION_TANKS[station]) fail(`a ${station} has no tank for a "liquid"`)
+  const noTool = raw.tool === false
+  const named = raw.tool === undefined || noTool ? undefined : toolOf(raw.tool, fail)
   if (raw.tier !== undefined && named === undefined) fail('only a recipe that needs a "tool" has a "tier"')
   const tier = raw.tier === undefined ? undefined : wholeField(raw, 'tier', fail, 1)
   if (named && always && named !== always) fail(`every ${station} recipe needs a ${always}: it cannot need a ${named} as well`)
-  const tool = named ?? always
+  const tool = noTool ? undefined : (named ?? always)
   const inputs = matchesOf(raw.inputs, fail)
   if (inputs.length === 0) fail('"inputs" must name at least one thing')
   const room = STATION_LAYOUT[station].inputs.length
@@ -153,6 +175,7 @@ function parseRecipe(station: StationKind, entry: unknown, index: number, always
     ...(tool !== undefined ? { tool } : {}),
     ...(tier !== undefined && tier > 1 ? { tier } : {}),
     inputs,
+    ...(liquid !== LIQUID_NONE ? { liquid } : {}),
     output: itemFromKey(raw.output, fail),
     count: wholeField(raw, 'count', fail, 1, 1),
     ticks: secondsField(raw, 'seconds', fail),
@@ -200,10 +223,9 @@ function ordinary(inv: Inventory): Inventory {
   return { ...inv, slots: inv.slots.filter((slot) => slot.only === undefined) }
 }
 
-// The kind of tool in a station's tool slot, if any.
-export function stationTool(kind: StationKind, inv: Inventory): ToolKind | undefined {
-  const slot = inv.slots[STATION_LAYOUT[kind].tool]
-  return slot && slot.count > 0 ? getItem(slot.item).tool : undefined
+// Whether a station's tank has the bucket of liquid a recipe takes (or it takes none).
+export function tankHolds(tank: StationTank | undefined, recipe: Pick<StationRecipe, 'liquid'>): boolean {
+  return !recipe.liquid || (tank !== undefined && tank.liquid === recipe.liquid && tank.amount >= 1)
 }
 
 // Whether a station has the tool a recipe needs (if it needs one) in its tool slot.
@@ -214,18 +236,23 @@ export function stationHasTool(kind: StationKind, inv: Inventory, recipe: Statio
 }
 
 // Whether a station can make one of a recipe now: its tool, enough of each input, and room for what it makes.
-export function stationCan(kind: StationKind, inv: Inventory, recipe: StationRecipe): boolean {
+export function stationCan(kind: StationKind, inv: Inventory, recipe: StationRecipe, tank?: StationTank): boolean {
   return (
     stationHasTool(kind, inv, recipe) &&
+    tankHolds(tank, recipe) &&
     recipe.inputs.every(([item, need]) => stationHas(kind, inv, item) >= need) &&
     fitsIn(inv, STATION_LAYOUT[kind].output, recipe.output, recipe.count)
   )
 }
 
-// Takes one recipe's inputs out of a station's input slots and puts what it makes in its output slot. A full bucket
-// (a tool, such as a bucket of honey) is emptied, not used up: the empty bucket is left in its slot.
-export function stationMake(kind: StationKind, inv: Inventory, recipe: StationRecipe): void {
+// Takes one recipe's inputs out of a station's input slots (and the bucket of liquid it takes out of its tank) and puts
+// what it makes in its output slot. A full bucket (a tool) is emptied, not used up: the empty bucket is left in its slot.
+export function stationMake(kind: StationKind, inv: Inventory, recipe: StationRecipe, tank?: StationTank): void {
   const layout = STATION_LAYOUT[kind]
+  if (recipe.liquid && tank) {
+    tank.amount = Math.max(0, tank.amount - 1)
+    if (tank.amount === 0) tank.liquid = LIQUID_NONE
+  }
   for (const [match, need] of recipe.inputs) {
     let left = need
     for (const index of layout.inputs) {

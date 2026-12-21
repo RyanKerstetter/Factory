@@ -27,6 +27,7 @@ import {
   PLAYER_MAX_HEALTH,
   setBonus,
   GATE_AUTO,
+  FASTEST_LUNGING,
   hpOf,
   TPS,
   BORDER_HEAT_EVERY,
@@ -47,6 +48,7 @@ import {
   ARRIVAL_SPOTS,
   WARP_SLIP,
   WARP_TICKS,
+  SLEEP_TICKS,
   type WaystoneInfo,
   moveBox,
   PLAYER_HALF_SIZE,
@@ -95,6 +97,7 @@ import {
   isInDungeons,
   islandChunks,
   canGrowAt,
+  graveyardBoxes,
   groundBlocks,
   dungeonSlotAt,
   dungeonKindAt,
@@ -145,6 +148,7 @@ import {
   tileOfUnits,
   UNSUBSCRIBE_RADIUS,
   type ChunkSnapshot,
+  type ComboState,
   type Command,
   type Inventory,
   type IsSolid,
@@ -216,6 +220,8 @@ export type ServerPlayer = {
   // health.
   attackReadyAt: number
   chargeFrom?: number
+  // Where they are in their weapon's attack sequence (see `combo` in weapons.ts).
+  combo?: ComboState
   health: number
   // Until when a hit does not hurt them, after one that did (see HURT_GRACE_TICKS).
   graceUntil: number
@@ -266,14 +272,15 @@ export type ServerPlayer = {
 
 // How far a player may push themselves (lunging, dashing) in a while, in units (more than a knife's dash, and a lunge
 // at every attack), so a page cannot send pushes to fly about.
-const PUSH_ALLOWANCE = 5 * SUB
+export const PUSH_ALLOWANCE = 5 * SUB
 // An attack waits for the input it was made at (its `at`) to be played, but no longer than this many ticks past its own
 // tick (an input lost for good, or a page sending nonsense).
 const ATTACK_INPUT_WAIT_TICKS = 10
 // How near a player a raft is told to their page, in units.
 const RAFTS_SENT_WITHIN = 48 * SUB
-// Units a second.
-const PUSH_REFILL = 3 * SUB
+// Units a second: at least as fast as lunge after lunge pushes (a lunging attack is ready again once its lunge is over:
+// see FASTEST_LUNGING).
+export const PUSH_REFILL = Math.max(3 * SUB, FASTEST_LUNGING)
 
 // A push spread over a few ticks, so a knockback is quick but smooth rather than a jump.
 export type Slide = { vx: number; vy: number; ticks: number }
@@ -338,6 +345,11 @@ const BERRY_SPREAD_TICKS = 60 * TPS
 const BERRY_MAX_PER_CHUNK = 12
 const BERRY_PATCH_MAX = 5
 const WILD_KEEP_CLEAR = 4
+// Clay dug up on a river bank, and the desert's sand, comes back on the same spot, slowly: its REGROW_TICKS after it is
+// found gone (looked for every REGROW_CHECK_TICKS, wherever the seed grew it, near anyone or not), once nothing stands
+// on the spot. (When it went is not saved: after the world is loaded, what is gone comes back that long after.)
+const REGROW_TICKS: Readonly<Partial<Record<BuildingKind, number>>> = { clay: 10 * 60 * TPS, sand: 10 * 60 * TPS }
+const REGROW_CHECK_TICKS = 5 * TPS
 const NEIGHBOURS: ReadonlyArray<readonly [number, number]> = [
   [-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1],
 ]
@@ -393,8 +405,12 @@ export class GameRoom {
   // what they were last sent.
   private waystones: { changes: number; list: WaystoneInfo[] } | undefined
   private waystonesSent = { changes: -1, key: '' }
+  // Where the seed grew clay and sand in each chunk, and since when each spot of it has been bare (by `tileKey`: see
+  // `regrowSpots`).
+  private readonly regrowable = new Map<number, Array<{ x: number; y: number; kind: BuildingKind }>>()
+  private readonly regrowGone = new Map<number, number>()
   // The ritual each altar did last, to do again (see `repeatRituals`).
-  private readonly rituals = new Map<number, number>()
+  private readonly rituals = new Map<number, { index: number; done: boolean }>()
   // The animals, run here only (see animals.ts), if this game has them.
   readonly animals: Animals | undefined
   // Attacks, and the arrows, stones and spears in flight.
@@ -777,7 +793,7 @@ export class GameRoom {
     this.bees?.step(this.hiveContext(tick))
     // Nobody stands on anybody: players, animals and monsters that overlap are pushed apart (see bodies.ts).
     this.separateBodies(players, animalContext, monsterContext)
-    // What is working on the creatures (a mushroom guy's poison: through any armour; what it kills drops what it drops on
+    // What is working on the creatures (a pet's poison: through any armour; what it kills drops what it drops on
     // the ground); and the pets follow their owners and fight for them.
     this.stepCreatureEffects(tick)
     this.pets.step(this.petContext(tick))
@@ -889,6 +905,7 @@ export class GameRoom {
         p: positions,
         h: player.health,
         b: bodyTenths(player.body),
+        ...this.hallAirOf(player),
         ...(near.length > 0 ? { n: near } : {}),
         ...(monsters.length > 0 ? { m: monsters } : {}),
         ...(pets.length > 0 ? { e: pets } : {}),
@@ -988,7 +1005,9 @@ export class GameRoom {
     if (command.k === 'attack' && outcome.ok) {
       const angle = Math.atan2(command.y - player.position.y, command.x - player.position.x)
       const charged = command.charged ? { charged: 1 as const } : {}
-      for (const other of this.players.values()) if (other !== player) other.outbox.push({ k: 'swung', id: player.id, item: swungWith, angle, ...charged })
+      // Which step of an attack sequence it was (the attack left it in `combo`; none for the first).
+      const step = !command.charged && player.combo && player.combo.step > 0 ? { step: player.combo.step } : {}
+      for (const other of this.players.values()) if (other !== player) other.outbox.push({ k: 'swung', id: player.id, item: swungWith, angle, ...charged, ...step })
     }
   }
 
@@ -1158,8 +1177,7 @@ export class GameRoom {
       for (const entity of this.world.ofKind(kind)) {
         const chunk = chunkOfTile(entity.x, entity.y)
         if (chunks.has(chunk)) continue
-        const { cx, cy } = chunkCoords(chunk)
-        if (!isInDungeons(cx * CHUNK_SIZE, cy * CHUNK_SIZE)) chunks.add(chunk)
+        if (!isInDungeons(entity.x, entity.y)) chunks.add(chunk)
       }
     }
     this.built = { at: tick, chunks }
@@ -1262,6 +1280,13 @@ export class GameRoom {
   // An altar does its ritual again and again: once the burst at the end of one is over, the same one starts, for as
   // long as the pedestals and barrels round it hold what it takes and there is room on the altar for what it makes (the
   // same item, stacking up). Lacking either, it stops, until a player starts one.
+  // The air in the frost lich's rooms where a player is, while it is being fought (colder the longer it goes on: see
+  // Dungeons.airAt), for their page to snow there by (`w` in the state message).
+  private hallAirOf(player: ServerPlayer): { w?: number } {
+    const air = this.dungeons.airAt(tileOfUnits(player.position.x), tileOfUnits(player.position.y))
+    return air === undefined ? {} : { w: air }
+  }
+
   private repeatRituals(tick: number): void {
     for (const id of this.rituals.keys()) if (this.world.entity(id)?.kind !== 'altar') this.rituals.delete(id)
     // By ID, as what is done to one may put a new state in place of it.
@@ -1269,12 +1294,21 @@ export class GameRoom {
       const altar = this.world.entity(id)
       if (altar?.kind !== 'altar') continue
       if (altar.recipe !== 0) {
-        this.rituals.set(id, altar.recipe - 1)
+        this.rituals.set(id, { index: altar.recipe - 1, done: false })
         continue
       }
-      const index = this.rituals.get(id)
-      if (index === undefined || altar.glow > 0) continue
-      const recipe = ALTAR_RECIPES[index]
+      const last = this.rituals.get(id)
+      if (!last) continue
+      // Its burst going on: it came to its end. With none, it was stopped before then (see stopRitual), and is let be.
+      if (altar.glow > 0) {
+        last.done = true
+        continue
+      }
+      if (!last.done) {
+        this.rituals.delete(id)
+        continue
+      }
+      const recipe = ALTAR_RECIPES[last.index]
       const again = recipe && altarRoomFor(altar, recipe) && drawRitual({ world: this.world, emit: (event) => this.logWorldEvent(event, tick) }, altar, recipe)
       if (!again) this.rituals.delete(id)
     }
@@ -1446,10 +1480,14 @@ export class GameRoom {
     const chunks = [...new Set([...this.world.chunkIds, ...this.generated.keys()])].sort((a, b) => a - b)
     const saved: WorldSave['chunks'] = []
     for (const chunk of chunks) {
-      // The dungeon's copies are never saved (see dungeons.ts).
+      // The dungeon's copies are never saved (see dungeons.ts): not a chunk in them, nor anything in a chunk that reaches
+      // into them though its corner is outside (the seal over the ice crypt's back stairs was, once, and came back with
+      // the world, never to open).
       const { cx, cy } = chunkCoords(chunk)
       if (isInDungeons(cx * CHUNK_SIZE, cy * CHUNK_SIZE)) continue
-      const { entities, drops } = this.world.snapshotChunk(chunk)
+      const snapshot = this.world.snapshotChunk(chunk)
+      const entities = snapshot.entities.filter((state) => !isInDungeons(state.x, state.y))
+      const drops = snapshot.drops.filter((state) => !isInDungeons(tileOfUnits(state[3]), tileOfUnits(state[4])))
       const { entities: pristine, drops: pristineDrops } = this.pristineOf(chunk)
       const changed = entities.filter((state) => pristine.get(state.id) !== JSON.stringify(state))
       const changedDrops = drops.filter((state) => pristineDrops.get(state[0]) !== JSON.stringify(state))
@@ -1514,6 +1552,8 @@ export class GameRoom {
       // A building of a kind taken out of the game since (the casting table), or something loose in the ground whose
       // item has been, is left out.
       const entities = (kept?.entities ?? []).flatMap((state) => {
+        // (Something in the dungeons, which an older save could keep: their copies are never saved.)
+        if (isInDungeons(state.x, state.y)) return []
         const remapped = isBuildingKind(state.kind) ? remapEntity(state, remap) : undefined
         if (remapped) return [remapped]
         this.loadWarnings.push(`chunk ${chunk}: a ${state.kind} at ${state.x},${state.y} is no longer in the game, and is left out`)
@@ -1521,7 +1561,7 @@ export class GameRoom {
       })
       const drops = (kept?.drops ?? [])
         .map(([id, item, count, x, y, born]): DropState => [id, remap(item), count, x, y, born])
-        .filter((drop) => drop[1] !== 0)
+        .filter((drop) => drop[1] !== 0 && !isInDungeons(tileOfUnits(drop[3]), tileOfUnits(drop[4])))
       const block = generated.get(chunk)
       if (block) {
         this.generated.set(chunk, { entity: block.entity, plants: block.plants, drop: block.drop, flint: block.flint })
@@ -1640,14 +1680,17 @@ export class GameRoom {
       onToolLent: (station, item) => this.lentTools.set(station, { player: player.id, item }),
       onToolHandled: (station) => this.lentTools.delete(station),
       onDummyHit: (id, amount) => this.dummyHit(id, amount),
-      onHive: (hive, what, by) => this.bees?.onHive(hive, what, by),
+      onHive: (hive, what, by) => this.bees?.onHive(this.world, hive, what, by),
       // Hurt by what they ate (a truesight flesh): everyone sees it, as any hurt.
       onHurtSelf: (amount) => {
         for (const other of this.players.values()) other.outbox.push({ k: 'hurt', id: player.id, amount, died: false })
       },
       onTruesight: () => this.players.get(player.id)?.outbox.push({ k: 'sight' }),
       onEffects: () => this.players.get(player.id)?.outbox.push(effectsEvent(player, tick)),
-      onSlept: () => this.slept(),
+      onSlept: (bed) => {
+        const sleeper = this.players.get(player.id)
+        if (sleeper) this.sleptIn(sleeper, bed)
+      },
       onWarp: (from, to) => {
         const traveller = this.players.get(player.id)
         if (traveller) traveller.warpFrom = { ...traveller.position }
@@ -1910,6 +1953,36 @@ export class GameRoom {
     if (!this.plants) return
     if (tick % GRASS_SPREAD_TICKS === 0) this.spreadWild(tick, ['grass'], 'grass', GRASS_MAX_PER_CHUNK, GRASS_PATCH_MAX)
     if (tick % BERRY_SPREAD_TICKS === 0) this.spreadWild(tick, ['bush', 'sprout'], 'sprout', BERRY_MAX_PER_CHUNK, BERRY_PATCH_MAX)
+    if (tick % REGROW_CHECK_TICKS === 0) this.regrowSpots(tick)
+  }
+
+  // Clay and sand come back (see REGROW_TICKS): on each spot the seed grew one on, in every chunk grown, once it has
+  // been gone that long and nothing (a building, a floor, anyone) is on the spot.
+  private regrowSpots(tick: number): void {
+    for (const chunk of this.generated.keys()) {
+      let spots = this.regrowable.get(chunk)
+      if (!spots) {
+        spots = this.generatedOf(chunk).entities.filter((state) => REGROW_TICKS[state.kind] !== undefined).map((state) => ({ x: state.x, y: state.y, kind: state.kind }))
+        this.regrowable.set(chunk, spots)
+      }
+      for (const spot of spots) {
+        const key = tileKey(spot.x, spot.y)
+        const there = this.world.entityAt(spot.x, spot.y)
+        if (there?.kind === spot.kind) {
+          this.regrowGone.delete(key)
+          continue
+        }
+        const since = this.regrowGone.get(key)
+        if (since === undefined) {
+          this.regrowGone.set(key, tick)
+          continue
+        }
+        if (tick - since < REGROW_TICKS[spot.kind]! || there || this.world.floorAt(spot.x, spot.y)) continue
+        if ([...this.players.values()].some((player) => playerOverlapsTile(player.position, spot.x, spot.y))) continue
+        this.regrowGone.delete(key)
+        this.logWorldEvent({ t: 'add', e: entityToState(createEntity(this.nextEntity++, spot.kind, spot.x, spot.y, 0, NO_ITEM)) }, tick)
+      }
+    }
   }
 
   // In each chunk someone is near with fewer than `max` of `kinds`, one more (as `grows`): beside one it has, or with
@@ -2040,6 +2113,15 @@ export class GameRoom {
   }
 
   // Someone slept in a bed: at night (with day and night on), the morning comes, for everyone.
+  // A player lies down in a bed: moved onto it at once (lying there SLEEP_TICKS, every page shows, and then up on top
+  // of it), and at night it is morning.
+  private sleptIn(player: ServerPlayer, bed: { x: number; y: number }): void {
+    this.moveTo(player, tileMiddle(bed.x, bed.y))
+    const event = { k: 'sleep' as const, id: player.id, x: bed.x, y: bed.y, ticks: SLEEP_TICKS }
+    for (const other of this.players.values()) other.outbox.push(event)
+    this.slept()
+  }
+
   private slept(): void {
     if (!this.dayNight || !isNight(this.timeOfDay())) return
     this.clock = clockFrom(this.clock, this.tick, { time: 0 })
@@ -2171,6 +2253,11 @@ export class GameRoom {
       players: [...this.players.values()],
       blocked: this.petBlocked(tick),
       foes,
+      aboard: (id) => {
+        const aboard = this.players.get(id)?.aboard
+        const raft = aboard ? this.rafts.get(aboard.raft) : undefined
+        return aboard && raft ? { raft: raft.id, pose: raft, at: { x: aboard.x, y: aboard.y } } : undefined
+      },
       hurt: (key, id, damage, from, knockback, owner) => {
         const set = setOf(key)
         const where = set?.where(id)
@@ -2187,6 +2274,8 @@ export class GameRoom {
     void tick
     return (x, y) => {
       if (!isInsideWorld(x, y) || !this.grown.has(chunkOfTile(x, y)) || groundBlocks(this.terrain, x, y) || dungeonBlocks(x, y)) return true
+      const grave = graveyardBoxes(this.terrain, x, y)
+      if (grave) return grave
       const entity = this.world.entityAt(x, y)
       if (!entity) return false
       return BUILDINGS[entity.kind].solid || BUILDINGS[entity.kind].blocksAnimals

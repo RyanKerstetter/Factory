@@ -35,7 +35,8 @@
     "warmest": 6,
     "coldest": -24,
     "apartFromDungeon": 30,
-    "clearing": 4
+    "clearing": 4,
+    "least": 3
   },
   "dungeon": {
     "share": 0.84,
@@ -58,7 +59,7 @@
     "riverWidth": 2,
     "clayChance": 18,
     "sunflowerCell": 9,
-    "sunflowerChance": 40,
+    "sunflowerChance": 12,
     "sunflowersMin": 2,
     "sunflowersMax": 6,
     "grassCell": 8,
@@ -83,11 +84,13 @@
   "goblinCamps": {
     "cell": 40,
     "chance": 60,
-    "clearing": 4
+    "clearing": 4,
+    "least": 3
   },
   "tombs": {
     "cell": 40,
     "chance": 60,
-    "clearing": 4
+    "clearing": 4,
+    "least": 3
   }
 }

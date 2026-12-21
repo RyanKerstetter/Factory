@@ -1,5 +1,6 @@
 import {
   addItems,
+  CHARGED_TRAITS,
   attackTicks,
   HIT_KNOCKBACK,
   SHOT_KNOCKBACK,
@@ -7,6 +8,8 @@ import {
   areaReach,
   basicArea,
   BUILDINGS,
+  chainTicks,
+  comboStep,
   chunkOfTile,
   countTakeable,
   DASH_TICKS,
@@ -15,6 +18,7 @@ import {
   getItem,
   inArea,
   flightTicks,
+  nextComboStep,
   PLAYER_HALF_SIZE,
   removeItems,
   setBonus,
@@ -53,8 +57,10 @@ export { HIT_KNOCKBACK }
 export const HIT_STUN_TICKS = Math.round(0.3 * TPS)
 // How close to a creature's middle (plus its size) something in flight has to come to hit it, in units.
 const HIT_MARGIN = SUB / 6
-// How many ticks early an attack is still let through (see `attack`).
+// How many ticks early an attack is still let through (see `attack`); and how many late the next step of an attack
+// sequence still is (the page times its window by its own clock too).
 const COOLDOWN_GRACE_TICKS = 2
+const COMBO_GRACE_TICKS = 3
 // How long something in flight that stopped is still sent, where it stopped (see `end`).
 const ENDED_TICKS = 8
 // How many ticks after a rush or a leap should have got its player where it goes its hit all round comes: a tick's grace
@@ -168,10 +174,18 @@ export class Combat {
 
   attack(context: CommandContext, command: Extract<Command, { k: 'attack' }>): CommandOutcome {
     const { player, tick } = context
-    // A couple of ticks' grace: the page times the cooldown by its own clock, and an attack sent the moment it is over
-    // can land on a tick or two early here.
-    if (tick + COOLDOWN_GRACE_TICKS < player.attackReadyAt) return { ok: false, why: 'tooSoon' }
-    const weapon = weaponIn(player.inventory, command.slot)
+    const held = weaponIn(player.inventory, command.slot)
+    // A plain attack with a weapon that has an attack sequence is the step the page says, if it is the next one (made in
+    // time: see nextComboStep), else the first; each step is an attack of its own (see `attacks` in weapons.ts).
+    // Anything else (a charged attack, another weapon's) starts the sequence over.
+    const step = !command.charged && held.combo ? (command.step === nextComboStep(held, player.combo, tick - COMBO_GRACE_TICKS) ? command.step : 0) : undefined
+    // Going on with the sequence can come as soon as the step before's lunge is over (see chainTicks); anything else
+    // waits out the cooldown. A couple of ticks' grace: the page times it by its own clock, and an attack sent the moment
+    // it is over can land on a tick or two early here.
+    const readyAt = step !== undefined && step > 0 && player.combo ? player.combo.at : player.attackReadyAt
+    if (tick + COOLDOWN_GRACE_TICKS < readyAt) return { ok: false, why: 'tooSoon' }
+    const weapon = step === undefined ? held : comboStep(held, step)
+    player.combo = step === undefined ? undefined : { key: held.key, step, at: 0, until: 0 }
     // A charged attack: only with the button held down long enough (since its `charge`), a couple of ticks' grace again.
     const charged = command.charged ? weapon.charged : undefined
     if (command.charged) {
@@ -258,7 +272,7 @@ export class Combat {
     const damage = (charged?.damage ?? weapon.damage) + extra
     const knockback = charged ? charged.knockback : weapon.knockback
     const tool = toolIn(player.inventory, command.slot)
-    if (charged?.kind === 'rush' || charged?.kind === 'leap') {
+    if (charged && CHARGED_TRAITS[charged.kind].travels) {
       // The player goes to the spot aimed at: their page moves them there, as for a dash (see `lungeOf`), through
       // whatever is in the way (a leap over it, a rush through it); once they are there, it hits everything all round
       // them, from where they are then (a leap knocking it all well away). Nothing hurts them on the way.
@@ -287,6 +301,11 @@ export class Combat {
       this.later.push({ at: tick + windup + turn * SPIN_TICKS, owner: player.id, area, facing, damage, weapon, tool, knockback })
     }
     player.attackReadyAt = tick + attackTicks(weapon, charged !== undefined)
+    // The next step can be made once this one's lunge is over, until its window after that.
+    if (player.combo) {
+      player.combo.at = tick + chainTicks(weapon)
+      player.combo.until = player.combo.at + held.combo!.window
+    }
     return { ok: true, moved }
   }
 

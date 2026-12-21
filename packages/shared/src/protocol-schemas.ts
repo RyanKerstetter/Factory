@@ -27,7 +27,7 @@ export const CommandSchema = z.discriminatedUnion('k', [
   z.object({ k: z.literal('slot'), from: slotRef, to: slotRef, count: int.min(1).max(100_000) }),
   z.object({ k: z.literal('drop'), from: slotRef, count: int.min(1).max(100_000), x: int, y: int }),
   z.object({ k: z.literal('punch'), id: int.min(1), slot: int.min(-1).max(255) }),
-  z.object({ k: z.literal('attack'), slot: int.min(-1).max(255), x: int, y: int, seen: int.min(0).optional(), charged: z.literal(1).optional(), at: int.min(0).optional() }),
+  z.object({ k: z.literal('attack'), slot: int.min(-1).max(255), x: int, y: int, seen: int.min(0).optional(), charged: z.literal(1).optional(), at: int.min(0).optional(), step: int.min(0).max(15).optional() }),
   z.object({ k: z.literal('charge'), slot: int.min(-1).max(255) }),
   z.object({ k: z.literal('craft'), recipe: int.min(1).max(1_000) }),
   z.object({ k: z.literal('work'), id: int.min(1), recipe: int.min(0).max(1_000) }),

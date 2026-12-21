@@ -1,4 +1,6 @@
 import {
+  BOSS_AIR,
+  BOSS_COLD_EVERY,
   BUILDINGS,
   chunkOfTile,
   createEntity,
@@ -62,8 +64,7 @@ import type { Monsters } from './monsters.ts'
 // off, step back, and go while it recharges.
 
 const CLOSE_AFTER = 20 * TPS
-export const BOSS_AIR = -40
-export const BOSS_COLD_EVERY = 6 * TPS
+export { BOSS_AIR, BOSS_COLD_EVERY }
 export const BOSS_HP_PER_PLAYER = 0.8
 // How long the boss's rooms must be empty of challengers before the fight is given up (and the boss is whole again).
 const GIVE_UP_AFTER = 3 * TPS
@@ -129,16 +130,15 @@ export class Dungeons {
     this.rng = new Rng((seed ^ 0xd06e0) >>> 0)
   }
 
-  // The tile a player leaving a copy comes back out on: for the ice crypt, two tiles above (north of) the way in, behind
-  // it, so they do not walk straight back down it (the ground there is always clear: see inLandmarkClearing); for the
-  // pyramid, two tiles in front of (south of) its doorway (in its clearing).
+  // The tile a player leaving a copy comes back out on: two tiles in front of (south of) the way in, the ice crypt's
+  // mausoleum doorway or the pyramid's (in its clearing, kept clear: see CRYPT_GROUNDS).
   static outside(terrain: Terrain, kind: DungeonKind = 'crypt'): PlayerPosition | undefined {
     if (kind === 'pyramid') {
       const doorway = pyramidDoorway(terrain)
       return doorway ? tileMiddle(doorway.x, doorway.y + 2) : undefined
     }
     const entrance = dungeonEntrance(terrain)
-    return entrance ? { x: entrance.x * SUB + SUB / 2, y: (entrance.y - 2) * SUB + SUB / 2 } : undefined
+    return entrance ? tileMiddle(entrance.x, entrance.y + 2) : undefined
   }
 
   step(context: DungeonContext, players: ReadonlyArray<{ id: number; position: PlayerPosition }>): void {
@@ -273,7 +273,10 @@ export class Dungeons {
     const standing = context.monsters?.get(copy.boss) !== undefined
     if (standing && copy.seal === undefined) {
       const tile = dungeonTile(copy.slot, dungeonLayoutOf(copy.slot).hallExit)
-      if (context.world.entityAt(tile.x, tile.y)) return
+      // (A door already there, left from before, is taken as the seal, so it still opens when the boss falls.)
+      const there = context.world.entityAt(tile.x, tile.y)
+      if (there?.kind === 'door') copy.seal = there.id
+      if (there) return
       const seal = createEntity(context.nextEntityId(), 'door', tile.x, tile.y, 0, NO_ITEM)
       context.emit({ t: 'add', e: entityToState(seal) })
       copy.seal = seal.id
@@ -291,7 +294,10 @@ export class Dungeons {
     const tile = dungeonTile(copy.slot, dungeonLayoutOf(copy.slot).door)
     if (shut && copy.door === undefined) {
       if (players.some((player) => playerOverlapsTile(player.position, tile.x, tile.y))) return
-      if (context.world.entityAt(tile.x, tile.y)) return
+      // (A door already there, left from before, is taken as this one, so it still opens.)
+      const there = context.world.entityAt(tile.x, tile.y)
+      if (there?.kind === 'door') copy.door = there.id
+      if (there) return
       const door = createEntity(context.nextEntityId(), 'door', tile.x, tile.y, 0, NO_ITEM)
       context.emit({ t: 'add', e: entityToState(door) })
       copy.door = door.id

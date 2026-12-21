@@ -1,13 +1,17 @@
 import {
   animalDef,
+  chargedIs,
   ATTACK_SLOW_TICKS,
   attackTicks,
+  chainTicks,
   CHARGE_TICKS,
+  comboStep,
   countTakeable,
   KEY_CHARGE,
   KEY_SLOW,
   lungeOf,
   monsterDef,
+  nextComboStep,
   PLAYER_HALF_SIZE,
   REFUSALS,
   SUB,
@@ -17,6 +21,7 @@ import {
   weaponIn,
   weaponOf,
   type AttackArea,
+  type ComboState,
   type ItemId,
   type Weapon,
 } from '../../../../packages/shared/src/index.ts'
@@ -41,17 +46,25 @@ const chargeMs = (weapon: Weapon): number => (weapon.charged?.charge ?? CHARGE_T
 // server's to say: the page draws the swing and plays its sound at once. (The right button never attacks: it is for
 // using things, whatever is held: see use.ts.) And the attacks the other players make, as the server tells of them.
 export class Attacks {
-  // When the next attack can be made (page time).
+  // When the next attack can be made (page time), but for the next step of an attack sequence (see `readyFor`).
   private readyAt = 0
+  // When the last attack was made (page time): an attack is kept to be made next only in the second half of the wait
+  // from then until the next can be made (see `attack`).
+  private lastAt = 0
   // Until when the player is slowed by having just attacked (see ATTACK_SLOW_TICKS).
   private slowUntil = 0
   // Until when the player stands still, making an attack (until it comes out).
   private stillUntil = 0
   // When the player was last told they have nothing to shoot.
   private noAmmoToldAt = Number.NEGATIVE_INFINITY
+  // Where the player is in their weapon's attack sequence (page time: see `combo` in weapons.ts).
+  private combo: ComboState | undefined
   // The attack button held down to charge the held weapon's charged attack: with what, in which slot, since when (page
   // time), and whether it is ready (its sound has played).
   private charging: { slot: number; weapon: Weapon; since: number; ready: boolean } | undefined
+  // An attack entered before the next could be made (in the second half of the wait for it; not a ranged one): with what, in which slot, whether
+  // charged, and where it was aimed (from the player, in units: see `aimOffset`), so moving the mouse after does not turn it. It is made the moment it can be (see `update`), unless another slot is picked first.
+  private buffered: { slot: number; weapon: Weapon; charged: boolean; aim: { x: number; y: number } } | undefined
   // The steps attacks take the player (see lungeOf: a lunge, a dash), one a tick, played with the movement.
   private readonly pushes: Array<{ angle: number; speed: number }> = []
   // The attacks being made, by this player and the others, for their arms' swing and the swish behind the weapon, each
@@ -80,31 +93,44 @@ export class Attacks {
   }
 
   // The left button let go: a charge held long enough goes as the charged attack, one let go sooner (a click) as the
-  // plain attack.
+  // plain attack (either kept for a moment, if it is a little too soon: see `attack`).
   release(): void {
     const held = this.charging
     this.charging = undefined
     if (!held || held.slot !== this.game.selection.slot) return
-    const now = performance.now()
-    if (now - held.since >= chargeMs(held.weapon) && now >= this.readyAt) this.attack(held.weapon, true)
-    else this.attack(held.weapon)
+    this.attack(held.weapon, performance.now() - held.since >= chargeMs(held.weapon))
   }
 
-  // A charge given up, with no attack (the game paused, the page left behind).
+  // A charge given up, and an attack kept to be made, with no attack (the game paused, the page left behind).
   cancelCharge(): void {
     this.charging = undefined
+    this.buffered = undefined
   }
 
-  // Each frame: a charge given up once another slot is picked, and its sound once it is ready to let go; and, while the
-  // left button is held (`held`) with nothing to charge (fists, a tool), attacking again as the cooldown allows. (Crops
-  // are harvested by what the attack covers, like anything else.)
+  // Each frame: a charge given up once another slot is picked, and its sound once it is ready to let go; an attack
+  // entered too soon made once it can be (given up once another slot is picked); and, while the left button is
+  // held (`held`) with nothing to charge (fists, a tool), attacking again as the cooldown allows. (Crops are harvested
+  // by what the attack covers, like anything else.)
   update(now: number, held: boolean): void {
     if (this.charging && this.charging.slot !== this.game.selection.slot) this.charging = undefined
     if (this.charging && !this.charging.ready && this.chargeIsReady(now)) {
       this.charging.ready = true
       this.game.sounds.play('charge/ready')
     }
-    if (held && !this.charging && !this.heldWeapon().charged && now >= this.readyAt) this.pressAttack()
+    if (this.buffered && this.buffered.slot !== this.game.selection.slot) this.buffered = undefined
+    if (this.buffered && now >= this.readyFor(this.buffered.weapon, this.buffered.charged, now)) {
+      const { weapon, charged, aim } = this.buffered
+      this.buffered = undefined
+      this.attack(weapon, charged, aim)
+    }
+    if (held && !this.charging && !this.heldWeapon().charged && now >= this.readyFor(this.heldWeapon(), false, now)) this.pressAttack()
+  }
+
+  // When an attack with `held` (`charged`, or not) can be made: the next step of its attack sequence once the step
+  // before's lunge is over (see chainTicks); anything else, starting the sequence over too, once the cooldown is.
+  private readyFor(held: Weapon, charged: boolean, now: number): number {
+    const combo = this.combo
+    return !charged && held.combo && combo && nextComboStep(held, combo, now) > 0 ? combo.at : this.readyAt
   }
 
   // What attacking does to the player's movement on a tick (see LocalPlayer.step): the next step an attack takes them
@@ -123,21 +149,25 @@ export class Attacks {
     return (now < this.slowUntil ? KEY_SLOW : 0) | (this.charging ? KEY_CHARGE : 0)
   }
 
-  // Which fist a punch (a jab: bare fists, fist wraps) is thrown with: the right and the left in turn, each player's own.
-  private whichFist(id: number, weapon: Weapon, charged: boolean | undefined): { left?: boolean } {
+  // Which fist a punch (a jab: bare fists, fist wraps) is thrown with: a step of an attack sequence's by the step (the
+  // first the right, the second the left, and so on), so starting over is the right again; any other punch the right and
+  // the left in turn, each player's own.
+  private whichFist(id: number, weapon: Weapon, charged: boolean | undefined, step?: number): { left?: boolean } {
     if (weapon.basic !== 'jab' || charged) return {}
-    const count = this.punches.get(id) ?? 0
+    const count = step ?? this.punches.get(id) ?? 0
     this.punches.set(id, count + 1)
     return count % 2 === 1 ? { left: true } : {}
   }
 
   // Another player's attack, as the server tells of it: drawn, and heard from where they are, under the other players'
   // volume.
-  swung({ id, item, angle, charged }: { id: number; item: number; angle: number; charged?: 1 }): void {
+  swung({ id, item, angle, charged, step }: { id: number; item: number; angle: number; charged?: 1; step?: number }): void {
     const { remotes, sounds } = this.game
-    const weapon = weaponOf(item as ItemId)
+    // A plain attack with a weapon that has an attack sequence: the step it was (the first if the server does not say).
+    const held = weaponOf(item as ItemId)
+    const weapon = charged !== 1 && held.combo ? comboStep(held, step ?? 0) : held
     const them = remotes.positionOf(id, this.game.remoteTick)
-    this.flashes.push({ id, weapon, angle, at: performance.now(), charged: charged === 1, ...(them ? { from: tilesOf(them) } : {}), ...this.whichFist(id, weapon, charged === 1) })
+    this.flashes.push({ id, weapon, angle, at: performance.now(), charged: charged === 1, ...(them ? { from: tilesOf(them) } : {}), ...this.whichFist(id, weapon, charged === 1, charged !== 1 && held.combo ? (step ?? 0) : undefined) })
     if (!them) return
     const from = { ...tilesOf(them), other: true }
     if (charged === 1) {
@@ -227,24 +257,40 @@ export class Attacks {
     return this.charging !== undefined && now - this.charging.since >= chargeMs(this.charging.weapon) && now >= this.readyAt
   }
 
-  private attack(weapon: Weapon, charged = false): void {
+  // `aimed`: where it was aimed when it was entered (from the player: see `aimOffset`), for one kept until it could be made.
+  private attack(held: Weapon, charged = false, aimed = this.aimOffset()): void {
     const { hud, local, sounds } = this.game
     if (!this.game.session.welcomed) return
     const now = performance.now()
-    if (now < this.readyAt) return
-    if (weapon.basic === 'shot' && (weapon.ammo === undefined || countTakeable(this.game.predictedInventory(), weapon.ammo) === 0)) {
+    const ready = this.readyFor(held, charged, now)
+    if (now < ready) {
+      // Too soon: kept, and made the moment it can be (see `update`; the latest entered is the one made), if it is in
+      // the second half of the wait since the attack before and is not ranged (a shot, a cast, a throw, a blast: those
+      // are let go, so one is never loosed after the moment it was meant for).
+      const kind = charged ? held.charged?.kind : undefined
+      const ranged = charged ? chargedIs(kind, 'flies') : held.basic === 'shot' || held.basic === 'cast'
+      if (!ranged && now - this.lastAt >= (ready - this.lastAt) / 2) this.buffered = { slot: this.game.selection.slot, weapon: held, charged, aim: aimed }
+      return
+    }
+    this.buffered = undefined
+    if (held.basic === 'shot' && (held.ammo === undefined || countTakeable(this.game.predictedInventory(), held.ammo) === 0)) {
       if (now - this.noAmmoToldAt > 2_000) hud.toast(REFUSALS.noAmmo, 'error')
       this.noAmmoToldAt = now
+      this.lastAt = now
       this.readyAt = now + 400
       return
     }
-    const aim = this.aimPoint()
+    // A plain attack with a weapon that has an attack sequence is its next step (each an attack of its own: see `combo`
+    // in weapons.ts); a charged attack, or any other weapon's, starts the sequence over.
+    const step = !charged && held.combo ? nextComboStep(held, this.combo, now) : undefined
+    const weapon = step === undefined ? held : comboStep(held, step)
+    const aim = { x: Math.round(local.position.x + aimed.x), y: Math.round(local.position.y + aimed.y) }
     const angle = Math.atan2(aim.y - local.position.y, aim.x - local.position.x)
     // A melee attack's step forward (a lunge; not a dash, a rush or a leap, which run through): how far (stopping short
     // of walking into what hits on contact), and over how many ticks (0: none).
     const lunge = lungeOf(weapon, charged, Math.hypot(aim.x - local.position.x, aim.y - local.position.y))
     const kind = charged ? weapon.charged?.kind : undefined
-    const dash = kind === 'dash' || kind === 'rush' || kind === 'leap'
+    const dash = chargedIs(kind, 'moves')
     // A lunge, then (its end lag) a slide on, braking from the lunge's speed to a stop over `brake` ticks: the whole
     // way kept short of walking into what hits on contact (the lunge and the slide shortened alike).
     const brake = lunge && !dash ? lunge.brake : 0
@@ -264,19 +310,28 @@ export class Attacks {
     const slot = this.game.selection.slot
     const far = Math.max(Math.hypot(aim.x - local.position.x, aim.y - local.position.y), distance + slide(distance) + 2 * SUB)
     const sent = steps > 0 ? { x: Math.round(local.position.x + Math.cos(angle) * far), y: Math.round(local.position.y + Math.sin(angle) * far) } : aim
-    this.game.send({ k: 'attack', slot, x: sent.x, y: sent.y, seen, at: local.lastInput + hitStep, ...(charged ? { charged: 1 as const } : {}) })
+    this.game.send({ k: 'attack', slot, x: sent.x, y: sent.y, seen, at: local.lastInput + hitStep, ...(charged ? { charged: 1 as const } : {}), ...(step ? { step } : {}) })
     // How long before it goes (a charged shot was drawn while the button was held: it flies at once, as its windup is 0).
     const windup = windupMs(weapon, charged)
     // As long as the server holds them to (a rush's or a leap's travel too: see attackTicks), so the next one is never
     // shown and then refused.
+    this.lastAt = now
     this.readyAt = now + attackTicks(weapon, charged && weapon.charged !== undefined) * TICK_MS
+    // The next step can be made once this one's lunge is over (see chainTicks), until its window after that.
+    const chainAt = now + chainTicks(weapon) * TICK_MS
+    this.combo = step === undefined ? undefined : { key: held.key, step, at: chainAt, until: chainAt + held.combo!.window * TICK_MS }
     this.slowUntil = now + windup + ATTACK_SLOW_TICKS * TICK_MS
     // The player stands still until the attack comes out (a shot's windup, until it flies; a rush or a leap, until they
     // are there), and is free to move from then on, the rest of the swing following them; a melee attack steps them
-    // forward as it is made (a dash runs them through), which also cuts short walking backwards as they swing.
-    this.stillUntil = now + comesOutMs(weapon, charged)
+    // forward as it is made (a dash runs them through), which also cuts short walking backwards as they swing. A melee
+    // attack made standing (fists, a tool: one that does not lunge) stops them dead, holding them still for its whole
+    // swing; and a step of an attack sequence with another after it holds them still until that one can be made (see
+    // chainTicks), so they cannot back off waiting for it.
+    const standing = !charged && weapon.basic !== 'shot' && weapon.basic !== 'cast' && weapon.lunge === 0
+    const another = step !== undefined && step + 1 < held.combo!.steps.length
+    this.stillUntil = Math.max(now + comesOutMs(weapon, charged), standing ? now + attackDurationMs(weapon) : 0, another ? chainAt : 0)
     local.facing = angle
-    this.flashes.push({ id: this.game.mirror.playerId, weapon, angle, at: now, charged, from: tilesOf(local.position), ...this.whichFist(this.game.mirror.playerId, weapon, charged) })
+    this.flashes.push({ id: this.game.mirror.playerId, weapon, angle, at: now, charged, from: tilesOf(local.position), ...this.whichFist(this.game.mirror.playerId, weapon, charged, step) })
     // (A rush or a leap goes to the spot aimed at, no further than its range.) A step forward stops short of walking into
     // what hits on contact; a dash (a rush, a leap) runs through as it is meant to.
     if (lunge) {
@@ -326,13 +381,13 @@ export class Attacks {
     }
   }
 
-  // Where the mouse points, in units (straight ahead of the player without a mouse).
-  private aimPoint(): { x: number; y: number } {
+  // Where the mouse points, from the player, in units (straight ahead of the player without a mouse).
+  private aimOffset(): { x: number; y: number } {
     const { local, pointer, view } = this.game
-    if (!pointer.at) return { x: Math.round(local.position.x + Math.cos(local.facing) * SUB), y: Math.round(local.position.y + Math.sin(local.facing) * SUB) }
+    if (!pointer.at) return { x: Math.cos(local.facing) * SUB, y: Math.sin(local.facing) * SUB }
     // The ground under the mouse itself, not the middle of a tree or rock there, so the attack goes exactly that way.
     const world = view.aim(pointer.at)
-    return { x: Math.round(world.x * SUB), y: Math.round(world.y * SUB) }
+    return { x: Math.round(world.x * SUB) - local.position.x, y: Math.round(world.y * SUB) - local.position.y }
   }
 
   // How far a melee attack's step forward (its `distance`, along `angle`) can go before it would take the player

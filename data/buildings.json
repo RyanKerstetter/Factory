@@ -26,8 +26,6 @@
   "sand": { "hp": 2 },
   "cactus": { "hp": 6 },
   "palm-tree": { "hp": 24 },
-  "sunflower": { "hp": 1 },
-  "cobweb": { "hp": 1 },
   "sandstone-wall": { "hp": 3 },
   "hive": { "hp": 20 },
   "beebox": { "hp": 1 },

@@ -170,7 +170,8 @@ test('a bowl is cut from a log with a knife at the stump; a poisonous mushroom i
   assert.deepEqual(bowl.inputs, [[itemId('oak-log'), 1]])
   assert.equal(bowl.count, 1)
   const poison = ALTAR_RECIPES.find((recipe) => recipe.output === itemId('poisonous-mushroom'))!
-  assert.deepEqual(new Map(poison.inputs.map(([item, count]) => [item, count])), new Map([[itemId('mushroom'), 1], [itemId('essence'), 2]]))
+  assert.deepEqual(poison.onAltar, { item: itemId('mushroom'), count: 1 }, 'the mushroom on the altar itself')
+  assert.deepEqual(new Map(poison.inputs.map(([item, count]) => [item, count])), new Map([[itemId('essence'), 2]]))
 })
 
 test('the anvil makes nails of every metal, four from an ingot, and the bronze axe and pickaxe from ingots, string and sticks', () => {

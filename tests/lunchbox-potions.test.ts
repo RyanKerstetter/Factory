@@ -2,7 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { GameRoom } from '../apps/server/src/game-room.ts'
 import {
+  countOf,
   createInventory,
+  LIQUIDS,
+  STATION_TANKS,
   getItem,
   isFood,
   isLunchbox,
@@ -38,24 +41,59 @@ test('the health potion is a potion (it goes in the potion slot); the defense po
 
 test('potions are made at the alchemy table, the lunchbox at the anvil', () => {
   const health = recipeFor('alchemy-table', 'health-potion')!
-  assert.deepEqual(new Set(health.inputs.map(([item]) => item)), new Set(['empty-potion', 'honey-bucket', 'sunflower', 'mushroom'].map(itemId)))
+  assert.deepEqual(new Set(health.inputs.map(([item]) => item)), new Set(['empty-potion', 'sunflower', 'mushroom'].map(itemId)))
+  assert.equal(health.liquid, LIQUIDS.indexOf('honey'), 'and a bucket of honey, from the table')
   const defense = recipeFor('alchemy-table', 'defense-potion')!
-  assert.deepEqual(new Set(defense.inputs.map(([item]) => item)), new Set(['empty-potion', 'bowl-frostgrass-soup', 'cactus', 'bronze-ingot'].map(itemId)))
+  assert.deepEqual(new Set(defense.inputs.map(([item]) => item)), new Set(['empty-potion', 'cactus', 'bronze-ingot'].map(itemId)))
+  assert.equal(defense.liquid, LIQUIDS.indexOf('frostgrass soup'), 'and a bucket of frostgrass soup, from the table')
   const lunchbox = recipeFor('anvil', 'lunchbox')!
   assert.deepEqual(new Set(lunchbox.inputs.map(([item]) => item)), new Set(['bronze-plate', 'palm-plank'].map(itemId)))
 })
 
-test('a station recipe that takes a bucket of honey leaves the empty bucket where it was', () => {
+test('the alchemy table holds a bucket of liquid, poured in with a bucket (and drawn back out with an empty one); a potion takes it from there', () => {
+  assert.equal(STATION_TANKS['alchemy-table'], 1)
+  // By itself: the recipe uses the tank's honey, and the tank is empty after.
   const recipe = recipeFor('alchemy-table', 'health-potion')!
   const layout = STATION_LAYOUT['alchemy-table']
   const inv = createInventory(layout.slots)
   recipe.inputs.forEach(([item, need], i) => (inv.slots[layout.inputs[i]] = { item: item as number, count: need }))
-  const honeyAt = layout.inputs[recipe.inputs.findIndex(([item]) => item === itemId('honey-bucket'))]
-  stationMake('alchemy-table', inv, recipe)
-  assert.deepEqual(inv.slots[honeyAt], { item: itemId('bucket'), count: 1 }, 'an empty bucket back')
+  const tank = { liquid: LIQUIDS.indexOf('honey'), amount: 1 }
+  stationMake('alchemy-table', inv, recipe, tank)
   assert.deepEqual(inv.slots[layout.output], { item: itemId('health-potion'), count: recipe.count })
-  const left = layout.inputs.filter((index) => index !== honeyAt).map((index) => inv.slots[index].count)
-  assert.deepEqual(left, [0, 0, 0], 'the rest used up')
+  assert.deepEqual(tank, { liquid: 0, amount: 0 }, 'the honey used')
+  // In the world.
+  const { room, client } = arena('ALCHEMYTANK', { 'alchemy-table': 1, 'honey-bucket': 1, 'empty-potion': 2, sunflower: 2, mushroom: 2, 'frostgrass-soup-bucket': 1 })
+  client.command({ k: 'place', x: 2, y: 0, slot: 0 })
+  run(room, [client], 3)
+  const table = room.world.entityAt(2, 0)!
+  assert.equal(table.kind, 'alchemy-table')
+  const amount = (): { liquid?: number; amount?: number } => room.world.entity(table.id) as { liquid?: number; amount?: number }
+  // No honey in it: the potion does not start.
+  for (const key of ['empty-potion', 'sunflower', 'mushroom']) client.command({ k: 'put', id: table.id, item: itemId(key), max: 1 })
+  client.command({ k: 'work', id: table.id, recipe: recipe.index })
+  run(room, [client], 3)
+  assert.equal(client.results.at(-1)?.why, 'noWork', 'not without honey in it')
+  // A bucket of honey poured in (and a second liquid turned down: it holds one bucket).
+  client.command({ k: 'apply', x: 2, y: 0, slot: 1 })
+  run(room, [client], 3)
+  assert.deepEqual([amount().liquid, amount().amount], [LIQUIDS.indexOf('honey'), 1])
+  assert.equal(client.player.inventory.slots[1].item, itemId('bucket'), 'the bucket emptied')
+  client.command({ k: 'apply', x: 2, y: 0, slot: client.player.inventory.slots.findIndex((slot) => slot.item === itemId('frostgrass-soup-bucket')) })
+  run(room, [client], 3)
+  assert.equal(client.results.at(-1)?.ok, false, 'full')
+  client.command({ k: 'work', id: table.id, recipe: recipe.index })
+  run(room, [client], recipe.ticks + 5)
+  assert.equal((room.world.entity(table.id) as { inv: { slots: Array<{ item: number; count: number }> } }).inv.slots[layout.output].item, itemId('health-potion'), 'a health potion')
+  assert.equal(amount().amount, 0, 'its honey used')
+  // Frostgrass soup poured in, and drawn back out with the empty bucket.
+  const soup = client.player.inventory.slots.findIndex((slot) => slot.item === itemId('frostgrass-soup-bucket'))
+  client.command({ k: 'apply', x: 2, y: 0, slot: soup })
+  run(room, [client], 3)
+  assert.deepEqual([amount().liquid, amount().amount], [LIQUIDS.indexOf('frostgrass soup'), 1])
+  client.command({ k: 'apply', x: 2, y: 0, slot: 1 })
+  run(room, [client], 3)
+  assert.equal(countOf(client.player.inventory, itemId('frostgrass-soup-bucket')), 1, 'drawn back out')
+  assert.equal(amount().amount, 0)
 })
 
 test('a lunchbox opened in hand takes stacks of food into its slots (not anything else), gives them back, and is the empty lunchbox again once empty', () => {

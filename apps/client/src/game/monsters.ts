@@ -1,10 +1,10 @@
-import { GOLEM_ATTACKS, JAB_WIDTH, LICH_SPELLS, monsterDef, PLAYER_HALF_SIZE, SUB, TICK_MS, type LichSpell, type MonsterInfo } from '../../../../packages/shared/src/index.ts'
+import { GOLEM_ATTACKS, LICH_SPELLS, monsterDef, PLAYER_HALF_SIZE, SUB, TICK_MS, type LichSpell, type MonsterInfo } from '../../../../packages/shared/src/index.ts'
 import { monsterSound } from '../audio/sounds.ts'
 import { blizzard } from '../clouds.ts'
 import { castMarks } from '../ground-marks.ts'
 import type { AttackView, MonsterView } from '../render3d/frame.ts'
 import { tilesOf, type Game } from './context.ts'
-import type { Effects } from './effects.ts'
+import { ROCKFALL_QUAKE, type Effects } from './effects.ts'
 
 // How long a monster's swing or dash is drawn for once it lands, and how often a dashing one kicks up dust.
 const MONSTER_SWISH_MS = 360
@@ -19,7 +19,7 @@ export class Monsters {
   private readonly actHeard = new Map<number, { at: number; heardAt: number }>()
   // A goblin's jab or throw just made (the arm going, after its windup), or a mummy's slam coming down, or the golem's
   // blow landing, by monster: drawn for MONSTER_STRIKE_MS.
-  private readonly strikes = new Map<number, { k: 'thrust' | 'hurl' | 'smash' | 'swipe' | 'stamp' | 'pounded' | 'swept' | 'landed'; at: number; angle: number; follows?: number }>()
+  private readonly strikes = new Map<number, { k: 'hurl' | 'smash' | 'swipe' | 'stamp' | 'pounded' | 'swept' | 'landed'; at: number; angle: number; follows?: number }>()
   // The frost lich's blizzards blowing (tiles, and from and until when).
   private readonly blizzards: Array<{ x: number; y: number; radius: number; at: number; until: number }> = []
   // When dust was last kicked up behind a monster dashing.
@@ -47,14 +47,13 @@ export class Monsters {
     const from = tilesOf(spot)
     const started = info.act !== undefined && before?.act?.at !== info.act.at
     if (before?.act?.k === 'aim' && info.act?.k !== 'aim' && lost === 0) sounds.play(monsterDef(info.kind).attack.kind === 'lob' ? 'hex/cast' : 'attack/shoot', from)
-    // A goblin's jab or throw going, once it is drawn back, or a mummy's slam coming down once its arms are up: heard,
-    // and its arms seen going (see `strikes`).
-    for (const [drawn, going] of [['jab', 'thrust'], ['throw', 'hurl'], ['slam', 'smash']] as const) {
+    // A goblin's throw going, once it is drawn back, or a mummy's slam coming down once its arms are up: heard, and its
+    // arms seen going (see `strikes`). (A mummy's or a goblin's plain blow shows as its swipe when it lands, below;
+    // stopped by a hit, it shows nothing.)
+    for (const [drawn, going] of [['throw', 'hurl'], ['slam', 'smash']] as const) {
       if (before?.act?.k !== drawn || info.act?.k === drawn) continue
-      // (A mummy's plain blow shows as its swipe when it lands, below; stopped by a hit, it shows nothing.)
-      if (drawn === 'jab' && monsterDef(info.kind).attack.kind === 'melee') continue
       this.strikes.set(info.id, { k: going, at: now, angle: before.act.angle })
-      sounds.play(drawn === 'jab' ? 'attack/jab' : drawn === 'slam' ? 'attack/slam' : 'attack/thrust', from)
+      sounds.play(drawn === 'slam' ? 'attack/slam' : 'attack/thrust', from)
     }
     if (started && info.act?.k === 'slam') sounds.play('monster/raise', from)
     if (started && info.act?.k === 'swing') sounds.play('monster/raise', from)
@@ -68,15 +67,9 @@ export class Monsters {
       sounds.play('attack/dash', from)
       if (attack.kind === 'blade') effects.enemySwish({ ...from, angle: info.act.angle, shape: 'band', arc: 0, inner: 0, outer: attack.charge.distance / SUB, width: attack.charge.width / SUB, distance: 0, at: now, ms: MONSTER_SWISH_MS })
     }
-    // A blow landing (a goblin's jab, a mummy's slam): a red streak over the strip its jab covered, from where it
-    // started its lunge; a red ring on the ground in front of a mummy where its slam came down, as far as it reached. (A
-    // mummy's plain blow shows nothing on the ground: its arms swipe.)
+    // A blow landing: a red ring on the ground in front of a mummy where its slam came down, as far as it reached. (A
+    // mummy's or a goblin's plain blow shows nothing on the ground: its arms swipe.)
     if (info.struck !== undefined && before !== undefined && before.struck !== info.struck) {
-      const half = monsterDef(info.kind).halfSize
-      if (attack.kind === 'spear') {
-        const angle = before.act && 'angle' in before.act ? before.act.angle : monsterTracks.facingOf(info.id)
-        effects.enemySwish({ ...from, angle, shape: 'band', arc: 0, inner: 0, outer: (half + attack.lunge + attack.reach) / SUB, width: JAB_WIDTH / SUB, distance: 0, at: now, ms: MONSTER_SWISH_MS })
-      }
       if (attack.kind === 'melee' && before.act?.k !== 'slam') this.strikes.set(info.id, { k: 'swipe', at: now, angle: monsterTracks.facingOf(info.id) })
       if (attack.kind === 'melee' && attack.slam && before.act?.k === 'slam') {
         const outer = (attack.slam.radius + PLAYER_HALF_SIZE) / SUB
@@ -144,7 +137,11 @@ export class Monsters {
     } else if (was.k === 'airborne') {
       landed('landed')
       dust(to.x, to.y, GOLEM_ATTACKS.leap.radius / SUB + half, 0)
-    } else if (was.k === 'rockfall') landed('smash')
+    } else if (was.k === 'rockfall') {
+      // Pounding the ground for a rockfall shakes the screen.
+      landed('smash')
+      this.effects.quake(ROCKFALL_QUAKE, now)
+    }
   }
 
   // A monster gone from near the player. Killed: the blow's number rises off it, and it falls over (a wisp does not: it

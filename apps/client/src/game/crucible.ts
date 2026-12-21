@@ -1,4 +1,4 @@
-import { CRUCIBLE_SETUP, crucibleHolds, NO_ITEM, REFUSALS, type Inventory, type ItemId } from '../../../../packages/shared/src/index.ts'
+import { CRUCIBLE_SETUP, crucibleHolds, ingotsIn, meltWorth, NO_ITEM, REFUSALS, type Inventory, type ItemId } from '../../../../packages/shared/src/index.ts'
 import type { BuildingPanelView } from '../ui/inventory-view.ts'
 import type { Game } from './context.ts'
 
@@ -18,7 +18,8 @@ export class Crucible {
     return { id: CRUCIBLE_PANEL, kind: 'crucible', title: 'Crucible', slots, acceptsDeposits: true, inReach: true }
   }
 
-  // Up to `max` of what is in the player's slot `from` into the open crucible, one at a time, as many as it has room for.
+  // Up to `max` of what is in the player's slot `from` into the open crucible, one at a time, as many as it has room for
+  // (in ingots' worth: a plate takes two, a gear four).
   put(from: number, max: number): void {
     const { hud, send, sounds } = this.game
     const open = this.game.open.crucible
@@ -28,7 +29,7 @@ export class Crucible {
     const contents = crucibleHolds(player.slots[open]?.item ?? NO_ITEM)?.contents
     if (!held || held.count === 0 || !contents) return
     if (!CRUCIBLE_SETUP.melts.has(held.item)) return void hud.toast(REFUSALS.notMeltable, 'error')
-    const room = CRUCIBLE_SETUP.slots - contents.length
+    const room = Math.floor((CRUCIBLE_SETUP.slots - ingotsIn(contents)) / meltWorth(held.item))
     if (room <= 0) return void hud.toast(REFUSALS.crucibleFull, 'error')
     for (let i = 0; i < Math.min(max, held.count, room); i++) send({ k: 'crucible', slot: open, action: 'put', i: from })
     sounds.play('move')

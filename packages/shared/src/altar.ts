@@ -1,7 +1,7 @@
 import stationsData from '../../../data/stations.json' with { type: 'json' }
 import { TPS } from './constants.ts'
 import { failIn, fieldsOf, onlyFields, secondsField, wholeField } from './data-check.ts'
-import { fitsIn, putIn, type Inventory } from './inventory.ts'
+import { fitsIn, putIn, takeFromSlot, type Inventory } from './inventory.ts'
 import { itemFromKey, matches, matchesOf, type ItemId, type Match } from './items.ts'
 import { LIQUIDS } from './machines.ts'
 
@@ -19,7 +19,9 @@ import { LIQUIDS } from './machines.ts'
 // The rituals are "altar" in data/stations.json: `inputs` (items, or "#tag" for any item with the tag), `liquids` (by
 // name, as a bucket item holds it, and how many buckets), what it makes (`output`, `count`), and `seconds`; and what
 // must be on the altar itself (`onAltar`: an item and how many, such as a lich core), in its own slot (ALTAR_CORE),
-// apart from the slot what it makes goes in (0). That is taken from there when the ritual starts.
+// apart from the slot what it makes goes in (0). That stays there through the ritual and is used up at its end; taking
+// it out before then stops the ritual, and what it took goes back where it came from (see `stopRitual` in the server's
+// commands.ts).
 
 export const ALTAR_REACH = 2
 // The altar's own slot for what a ritual takes from the altar itself (a lich core); its slot 0 is what it makes.
@@ -198,6 +200,7 @@ export function stepAltar(altar: Altar): void {
   altar.progress++
   if (recipe && altar.progress < recipe.ticks) return
   if (recipe) putIn(altar.inv, 0, recipe.output, recipe.count)
+  if (recipe?.onAltar) takeFromSlot(altar.inv, ALTAR_CORE, recipe.onAltar.count)
   altar.recipe = 0
   altar.progress = 0
   altar.offerings = []

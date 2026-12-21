@@ -52,8 +52,9 @@ export type StreamEvent =
   // them: sent to everyone when it changes, and of everyone to a player who joins.
   | { k: 'gear'; id: number; held: number; armor: number[] }
   // A player attacked (for drawing it on other pages): with what (the item ID, 0 for fists), which way (radians), and
-  // whether it was a charged attack.
-  | { k: 'swung'; id: number; item: number; angle: number; charged?: 1 }
+  // whether it was a charged attack, or which step of the weapon's attack sequence it was (see `combo` in weapons.ts;
+  // none for the first).
+  | { k: 'swung'; id: number; item: number; angle: number; charged?: 1; step?: number }
   // What a monster near the player is (see monsters.ts), sent when it comes near and whenever that changes; and one that
   // is gone (out of range, or dead: `died`, the damage of the killing blow).
   | { k: 'monster'; m: MonsterInfo }
@@ -71,6 +72,8 @@ export type StreamEvent =
   // `arrived` if they did (else it was called off).
   | { k: 'warp'; id: number; from: { x: number; y: number }; to: { x: number; y: number }; ticks: number }
   | { k: 'warp-'; id: number; arrived: boolean }
+  // A player lay down in a bed (its tile): moved onto it, they lie there `ticks`, then get up on top of it.
+  | { k: 'sleep'; id: number; x: number; y: number; ticks: number }
   // What an animal near the player is, sent when it comes near and whenever that changes; and one that is gone (out of
   // range, or dead). Animals are not part of the simulation either (see animals.ts).
   | { k: 'animal'; a: AnimalInfo }
@@ -101,7 +104,7 @@ export type StreamEvent =
   // Phase B of `tick`: what happened on a link that this page simulates only one end of.
   | { k: 'link'; tick: number; r: LinkResult }
   // Phase B of `tick`, after the links: a bucket of liquid `f` (its number in LIQUIDS) piped into (`d` 1) or out of
-  // (`d` -1) building `id`, which this page simulates, by a pipes' network (see `pipeFlow` in steam.ts).
+  // (`d` -1) building `id`, which this page simulates, by a pipes' network (see `pipeFlow` in tanks.ts).
   | { k: 'pipe'; tick: number; id: number; f: number; d: number }
   // After `tick`: a chunk's hash, to check the page's copy against.
   | { k: 'hash'; tick: number; chunk: number; hash: number }
@@ -138,6 +141,7 @@ export function eventPhase(event: StreamEvent): EventPhase {
     case 'waystones':
     case 'warp':
     case 'warp-':
+    case 'sleep':
     case 'animal':
     case 'animal-':
     case 'pet':
@@ -169,7 +173,8 @@ export function eventPhase(event: StreamEvent): EventPhase {
 // last of this page's movement inputs the server has played. `n` is where the animals near the player are, `m` the
 // monsters, `e` the pets, `g` the bugs, `j` what is in flight near it (arrows, stones, spells: [id, item, x, y, 1 once it has stopped], and for
 // something lobbed up and over, a goblin shaman's hex, how high it is, in units), `h` the
-// player's own health, and `b` how warm their body is, in tenths of a °C (see cold.ts). `r` is where the rafts near the
+// player's own health, and `b` how warm their body is, in tenths of a °C (see cold.ts); `w`, while they are in the frost
+// lich's rooms as it is fought, how cold the air there is (°C: see the server's Dungeons.airAt), for it to snow there. `r` is where the rafts near the
 // player are ([id, x, y, angle in thousandths of a radian, the player leading it on a rope or 0, the fence it is tied
 // to or 0]: see rafts.ts), `q` which players are aboard which raft
 // ([player ID, raft ID]), and `o`, while the player is aboard one, where on it they are after input `a` ([raft ID, x,
@@ -188,6 +193,7 @@ export type StateMessage = {
   j?: Array<[number, number, number, number, number] | [number, number, number, number, number, number]>
   h?: number
   b?: number
+  w?: number
   r?: Array<[number, number, number, number, number, number]>
   q?: Array<[number, number]>
   o?: [number, number, number]

@@ -9,7 +9,7 @@ import { playerOverlapsTile, type Box, type IsSlow, type IsSolid } from './movem
 import type { FactoryWorld } from './sim/factory-world.ts'
 import { CAMP_BIOME, groundBlocks, oreAt, waterAt } from './world-gen.ts'
 import { isInDungeons } from './dungeon.ts'
-import { biomeAt, canGrowAt, isBeachAt, isDesertSandAt, onPyramid, snowOnTile, type Terrain } from './terrain.ts'
+import { biomeAt, canGrowAt, isBeachAt, graveyardBoxes, isDesertSandAt, onGraveyard, onPyramid, snowOnTile, type Terrain } from './terrain.ts'
 import { cropOfSeed } from './crops.ts'
 
 // What a player asks to happen to the factory. A client sends it stamped with the tick it should run on; the server
@@ -56,7 +56,7 @@ export type Command =
   // `at`: the number of the page's last movement input when the attack was made: the server makes the attack just after
   // it has played that input, before the next (so from where the player stood, before the step forward the attack takes
   // them: see the room's `step`).
-  | { k: 'attack'; slot: number; x: number; y: number; seen?: number; charged?: 1; at?: number }
+  | { k: 'attack'; slot: number; x: number; y: number; seen?: number; charged?: 1; at?: number; step?: number }
   // The attack button has gone down and is being held, to charge an attack: a charged attack is only let through
   // CHARGE_TICKS after this.
   | { k: 'charge'; slot: number }
@@ -125,7 +125,7 @@ export type Command =
   // Holding a bug (or a bee) in slot `slot`: one let go at the point x, y (units), within reach.
   | { k: 'release'; slot: number; x: number; y: number }
   // A right click on an ingot mold put down, holding slot `slot` (see crucible.ts): a crucible of molten metal pours one
-  // ingot's worth into it (from within CASTING.reach); or the ingot hardened in it comes out, into the player's
+  // ingot's worth into it (from anywhere in reach, at once); or the ingot hardened in it comes out, into the player's
   // inventory, and the mold is gone.
   | { k: 'cast'; id: number; slot: number }
   // A right click on a pipe holding the wrench in slot `slot`: the pipe's end facing `dir` goes on to the next it can be
@@ -162,8 +162,8 @@ export const REFUSALS = {
   barren: 'Nothing grows there.',
   cannotApply: 'There is nothing to use that on there.',
   noFuel: 'Put some fuel in first.',
-  barrelFull: 'The barrel is full, or has something else in it.',
-  barrelEmpty: 'There is nothing in the barrel to take.',
+  otherLiquid: 'It holds something else.',
+  tankEmpty: 'There is nothing in it to take.',
   noWork: 'Put a tool and something it works on in first.',
   ritualLacking: 'The pedestals and barrels round the altar do not hold everything that takes.',
   altarFull: 'There is no room on the altar for what that makes. Take what is on it off first.',
@@ -198,7 +198,6 @@ export const REFUSALS = {
   cannotRelease: 'It cannot be let go there.',
   notMolten: 'Nothing molten to pour.',
   hardening: 'Still hardening.',
-  pourReach: 'Too far away to pour.',
   noRecipe: 'There is no such recipe.',
   lacking: 'You do not have what that needs.',
   full: 'There is no room for it.',
@@ -230,7 +229,7 @@ export const REFUSALS = {
   noWrench: 'Hold a wrench to set a pipe\'s ends.',
   notPipe: 'That is not a pipe.',
   nothingToJoin: 'There is nothing beside that end for a pipe to join.',
-  wrongLiquid: 'That does not go in there (a boiler takes fresh water).',
+  wrongLiquid: 'That does not go in there.',
   tankFull: 'There is no room in it for more.',
 } as const
 export type Refusal = keyof typeof REFUSALS
@@ -254,7 +253,7 @@ function checkTile(world: FactoryWorld, terrain: Terrain | undefined, player: { 
   } else if (world.entityAt(x, y)) return 'occupied'
   if (isInDungeons(x, y)) return 'dungeon'
   if (terrain !== undefined && waterAt(terrain, x, y)) return 'water'
-  if (terrain !== undefined && onPyramid(terrain, x, y)) return 'occupied'
+  if (terrain !== undefined && (onPyramid(terrain, x, y) || onGraveyard(terrain, x, y))) return 'occupied'
   // A plant only on ground it grows in: not sand, not the mountains' rock and snow (a mushroom needs no garden plot,
   // only soil); a cactus or a palm (planted young) only on the desert's sand (not a beach's); farmland not on a beach.
   if (terrain !== undefined && (kind === 'grass' || kind === 'sprout' || kind === 'sapling' || kind === 'seedling' || kind === 'mushroom') && !canGrowAt(terrain, x, y)) return 'barren'
@@ -312,6 +311,9 @@ export function solidIn(world: FactoryWorld, terrain: () => Terrain | undefined 
   return (x, y) => {
     const land = terrain()
     if (land && groundBlocks(land, x, y)) return true
+    // A graveyard's statue, coffin or standing railing (nothing is built on its tiles), as tight as it is drawn.
+    const grave = land ? graveyardBoxes(land, x, y) : undefined
+    if (grave) return grave
     const entity = world.entityAt(x, y)
     if (!entity || !BUILDINGS[entity.kind].solid) return false
     if (entity.kind === 'fence') return fenceBoxes(fenceMask(kindAt, x, y))

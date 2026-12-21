@@ -45,12 +45,13 @@ export function coldLevel(body: number): ColdLevel {
   return 'warm'
 }
 
-// Whether a lit campfire (or oven, or kiln, or bronze heater) is within CAMPFIRE_WARMTH_RADIUS tiles.
+// Whether a burning campfire (or oven, or kiln, or bronze heater: lit, or put out but still burning what it caught) is
+// within CAMPFIRE_WARMTH_RADIUS tiles.
 export function byFire(world: FactoryWorld, tileX: number, tileY: number): boolean {
   for (let y = tileY - CAMPFIRE_WARMTH_RADIUS; y <= tileY + CAMPFIRE_WARMTH_RADIUS; y++) {
     for (let x = tileX - CAMPFIRE_WARMTH_RADIUS; x <= tileX + CAMPFIRE_WARMTH_RADIUS; x++) {
       const entity = world.entityAt(x, y)
-      if (entity && isFireKind(entity.kind) && 'lit' in entity && entity.lit !== 0) return true
+      if (entity && isFireKind(entity.kind) && 'lit' in entity && (entity.lit !== 0 || entity.burn > 0)) return true
     }
   }
   return false

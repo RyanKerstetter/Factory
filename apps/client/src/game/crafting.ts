@@ -5,6 +5,7 @@ import {
   altarHasCore,
   altarSurroundings,
   canAfford,
+  cloneInventory,
   countMatching,
   countTakeable,
   fitsIn,
@@ -14,6 +15,7 @@ import {
   LOOM_RECIPES,
   loomHas,
   loomState,
+  matches,
   oneKindEach,
   planRitual,
   PLAYER_CRAFT_SPEED,
@@ -24,6 +26,9 @@ import {
   stationHas,
   fitsTool,
   stationHasTool,
+  stationTankOf,
+  stackLimit,
+  tankHolds,
   TICK_MS,
   type Entity,
   type FactoryWorld,
@@ -58,6 +63,23 @@ function craftSound(times: number): SoundId {
 
 // Making things: by hand (the recipes in the inventory), at a station (a stump, a workbench...), at a loom, and at an
 // altar; and machines' buttons. A craft that cannot be done only makes its sound.
+
+// What a station made before and still has in its output slot, if a recipe takes it (and does not make it): moved into
+// its input slots (onto that item there, or an empty one) as far as it fits, in `station` (a copy) here and by a `slot`
+// command, so making something new uses it without its being taken out first. Gives the move, if there is one.
+function reuseMade(kind: Parameters<typeof oneKindEach>[0], station: Inventory, recipe: { inputs: ReadonlyArray<readonly [Match, number]>; output: number }): { to: number; count: number } | undefined {
+  const layout = STATION_LAYOUT[kind]
+  const made = station.slots[layout.output]
+  if (!made || made.count === 0 || made.item === recipe.output || !recipe.inputs.some(([match]) => matches(match, made.item))) return undefined
+  const to = layout.inputs.find((i) => station.slots[i].count > 0 && station.slots[i].item === made.item) ?? layout.inputs.find((i) => station.slots[i].count === 0)
+  if (to === undefined) return undefined
+  const count = Math.min(made.count, stackLimit(made.item, station.stack) - station.slots[to].count)
+  if (count <= 0) return undefined
+  station.slots[to] = { item: made.item, count: station.slots[to].count + count }
+  station.slots[layout.output] = made.count > count ? { item: made.item, count: made.count - count } : { item: 0, count: 0 }
+  return { to, count }
+}
+
 export class Crafting {
   // What the player is making by hand, as the state messages say: the recipe, how many are waiting, and how far along
   // it is (`elapsed` ticks at `at`, going on a tick every TICK_MS while the inventory is open).
@@ -143,14 +165,18 @@ export class Crafting {
     for (let i = 0; i < count; i++) this.game.send({ k: 'craft', recipe: index })
   }
 
-  // A machine's button: a campfire's Light and Put out, a barrel's Seal and Unseal. (A station's Craft is under each of
-  // its recipes: see `machineRecipe`.)
+  // A machine's button: a fire's Light or Put out, a barrel's Seal or Unseal, by what it is now (one button each, its
+  // id the same whichever it shows, so a fire going out by itself does not build its panel afresh and cancel a drag).
+  // (A station's Craft is under each of its recipes: see `machineRecipe`.)
   pressMachine(id: number, buttonId: string): void {
-    if (buttonId === 'light' || buttonId === 'douse' || buttonId === 'seal' || buttonId === 'unseal') this.game.send({ k: 'machine', id, action: buttonId })
+    const machine = this.game.mirror.world.entity(id)
+    if (buttonId === 'fire' && machine && 'lit' in machine) this.game.send({ k: 'machine', id, action: machine.lit ? 'douse' : 'light' })
+    if (buttonId === 'sealing' && machine?.kind === 'barrel') this.game.send({ k: 'machine', id, action: machine.sealed ? 'unseal' : 'seal' })
   }
 
   // The Craft button under a station's recipe (the stump's or the workbench's, which work alike): what it takes for
-  // `times` more (or as many as the player has, with Infinity) goes in from the player's inventory, and it starts; the
+  // `times` more (or as many as the player has, with Infinity) goes in from the player's inventory (what the station
+  // made before and still has in its output slot first, if this takes it: see `reuseMade`), and it starts; the
   // tool it needs goes into its tool slot (the server swaps it in, and gives back any other tool there). It keeps going
   // while what is in it is enough. (A loom's and an altar's work their own ways: see `pickWeave`, `startRitual`.)
   machineRecipe(id: number, index: number, times: number): void {
@@ -165,9 +191,12 @@ export class Crafting {
     // something else, or is full); nothing to make it from; or the tool it needs neither there nor on the player: it
     // does not start.
     const predicted = this.game.predicted()
-    const station = predicted.buildings.get(id) ?? machine.inv
+    const station = cloneInventory(predicted.buildings.get(id) ?? machine.inv)
     const player = predicted.player
     if (machine.active !== 0 && machine.recipe - 1 !== index) return this.failed()
+    // A recipe that takes a liquid (at the alchemy table): only with it poured into the table.
+    if (!tankHolds(stationTankOf(machine), recipe)) return this.failed()
+    const reused = reuseMade(machine.kind, station, recipe)
     if (!fitsIn(station, STATION_LAYOUT[machine.kind].output, recipe.output, recipe.count)) return this.failed()
     const ready = recipe.inputs.every(([item, need]) => stationHas(machine.kind, station, item) >= need)
     // As many more as the player has of each ingredient, each one kind only (see `oneKindEach`), in it they go.
@@ -178,6 +207,7 @@ export class Crafting {
       return this.failed()
     }
     sounds.play(craftSound(times))
+    if (reused) send({ k: 'slot', from: { id, i: STATION_LAYOUT[machine.kind].output }, to: { id, i: reused.to }, count: reused.count })
     if (more > 0) for (const [item, need] of inputs) if (typeof item === 'number') send({ k: 'put', id, item, max: need * more })
     send({ k: 'work', id, recipe: index })
   }

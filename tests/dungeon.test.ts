@@ -11,7 +11,13 @@ import {
   ANIMALS,
   BOSS_HALL_RADIUS,
   biomeAt,
+  CAMP_GROUNDS,
   campSites,
+  CRYPT_GROUNDS,
+  graveyardBoxes,
+  solidIn,
+  chunkOfTile,
+  createEntity,
   DUNGEON_LAYOUT,
   DUNGEON_LAYOUTS,
   DUNGEON_TRAPS,
@@ -20,12 +26,17 @@ import {
   dungeonSlotsOf,
   dungeonSlotAt,
   dungeonTile,
+  entityToState,
   FactoryWorld,
   inBossHall,
   isInDungeons,
   itemId,
   MONSTERS,
+  KEY_DOWN,
+  KEY_RIGHT,
+  KEY_UP,
   monsterDef,
+  NO_ITEM,
   PLAYER_SPEED,
   Rng,
   SNOW_STARTS_AT,
@@ -307,7 +318,8 @@ test('skeleton camps keep four or five, one or two of them archers; they patrol 
   run(room, [client], 2 * TPS)
   assert.equal(guards().length, 0, 'not back at once')
   run(room, [client], 150 * TPS)
-  assert.equal(guards().length, first.length, 'back after a while')
+  // (As many as it is picked to keep afresh each time its dead come back.)
+  assert.ok(guards().length >= 4 && guards().length <= 5, `back after a while (${guards().length})`)
 })
 
 test("each dungeon's rooms (the crypt's and the pyramid's): no guard is near enough to notice a player in another room, and the way from the stairs to the door goes through every room", () => {
@@ -405,6 +417,102 @@ test('the way out at the back of the lich\'s hall is sealed with ice until the l
   client.player.position = center(exit.x, exit.y)
   run(room, [client], 2)
   assert.ok(!isInDungeons(tileOf(client.player.position).x, tileOf(client.player.position).y), 'back outside')
+})
+
+test("the way into the ice crypt is a mausoleum, gone into from the front only: walking at it from behind or the side gets nowhere; leaving, a player comes out in front of it", () => {
+  const room = new GameRoom('MAUSOLEUM', 7, { terrain: { radius: 70 } })
+  const client = new TestClient(room, 'Mourner')
+  const entrance = dungeonEntrance(room.terrain)!
+  const inside = (): boolean => isInDungeons(tileOf(client.player.position).x, tileOf(client.player.position).y)
+  let seq = 0
+  const walk = (from: { x: number; y: number }, key: number, ticks: number): void => {
+    client.player.position = center(from.x, from.y)
+    client.player.inputs = []
+    for (let i = 0; i < ticks && !inside(); i++) {
+      room.receiveInputs(client.player, [[++seq + client.player.lastQueuedInput, key]])
+      run(room, [client], 1)
+    }
+  }
+  run(room, [client], 3)
+  // From behind (north), walking south: the mausoleum is in the way.
+  walk({ x: entrance.x, y: entrance.y - 4 }, KEY_DOWN, 3 * TPS)
+  assert.ok(!inside(), 'not in from behind')
+  // From the side, walking across at the doorway's row's back: in the way too.
+  walk({ x: entrance.x - 4, y: entrance.y - 1 }, KEY_RIGHT, 3 * TPS)
+  assert.ok(!inside(), 'not in from the side')
+  // From the front, walking north: in.
+  walk({ x: entrance.x, y: entrance.y + 2 }, KEY_UP, 3 * TPS)
+  assert.ok(inside(), 'in from the front')
+  // Out by the stairs at the start: in front of it.
+  const slot = dungeonSlotAt(tileOf(client.player.position).x, tileOf(client.player.position).y)!
+  const exit = dungeonTile(slot, DUNGEON_LAYOUT.exit)
+  client.player.position = center(exit.x, exit.y)
+  run(room, [client], 3)
+  assert.deepEqual(tileOf(client.player.position), { x: entrance.x, y: entrance.y + 2 }, 'out in front of it')
+})
+
+test("the graveyards' pieces stand in the way only as far as they are drawn: a standing railing a thin strip, a statue its plinth, a coffin its box (at the skeletons' camps too); nothing behind the mausoleum", () => {
+  const room = new GameRoom('GRAVES', 7, { terrain: { radius: 70 } })
+  const terrain = room.terrain
+  const entrance = dungeonEntrance(terrain)!
+  const boxesAt = (dx: number, dy: number, from = entrance): readonly (readonly number[])[] | undefined => graveyardBoxes(terrain, from.x + dx, from.y + dy)
+  const area = (boxes: readonly (readonly number[])[] | undefined): number => (boxes ?? []).reduce((sum, [l, t, r, b]) => sum + ((r - l) * (b - t)) / (SUB * SUB), 0)
+  // A railing still standing, across its tile: a thin strip of it.
+  const standing = CRYPT_GROUNDS.find((piece) => piece.kind === 'railing' && piece.look === 0 && piece.turn === 0)!
+  const strip = boxesAt(standing.dx, standing.dy)!
+  assert.ok(strip && area(strip) < 0.15, `a thin strip (${area(strip).toFixed(2)} of the tile)`)
+  // A fallen one, or a post: nothing.
+  const fallen = CRYPT_GROUNDS.find((piece) => piece.kind === 'railing' && piece.look !== 0)!
+  assert.equal(boxesAt(fallen.dx, fallen.dy), undefined, 'a fallen railing is walked over')
+  // A statue: its plinth, not the whole tile.
+  const statue = CRYPT_GROUNDS.find((piece) => piece.kind === 'statue')!
+  const plinth = area(boxesAt(statue.dx, statue.dy))
+  assert.ok(plinth > 0.3 && plinth < 0.45, `its plinth (${plinth.toFixed(2)} of the tile)`)
+  // Nothing in the way behind the mausoleum (where none of it would show).
+  for (let dx = -2; dx <= 2; dx++) assert.equal(boxesAt(dx, -3), undefined, `nothing behind it at ${dx}`)
+  // The camps' coffins stand in the way too, and the players' solid ground knows it.
+  const camp = campSites(terrain)[0]
+  const coffin = CAMP_GROUNDS.find((piece) => piece.kind === 'coffin')!
+  const tile = { x: Math.floor(camp.x + 0.5 + coffin.dx), y: Math.floor(camp.y + 0.5 + coffin.dy) }
+  assert.ok(graveyardBoxes(terrain, tile.x, tile.y), "a camp's coffin is in the way")
+  const solid = solidIn(room.world, () => terrain)(tile.x, tile.y)
+  assert.ok(Array.isArray(solid) && solid.length > 0, 'as a box, not the whole tile')
+})
+
+test('nothing in the dungeons is saved, not even in a chunk that only reaches into them (the seal over the back stairs); a door left over from an older save does not keep the way out shut', () => {
+  const { room, client, slot } = inDungeon('SEALSAVE')
+  run(room, [client], 2)
+  const exit = dungeonTile(slot, DUNGEON_LAYOUT.hallExit)
+  assert.equal(room.world.entityAt(exit.x, exit.y)?.kind, 'door', 'sealed while the lich stands')
+  // Saved with the copy open: nothing of it is in the save, however the chunks fall.
+  const saved = room.exportSave()
+  const inside = saved.chunks.flatMap((chunk) => chunk.entities.filter((state) => isInDungeons(state.x, state.y)))
+  assert.deepEqual(inside, [], 'nothing in the dungeons saved')
+  // An older save that kept the seal: it is left out as the world loads.
+  const old = JSON.parse(JSON.stringify(saved)) as typeof saved
+  const seal = room.world.entityAt(exit.x, exit.y)!
+  old.chunks.push({ chunk: chunkOfTile(exit.x, exit.y), entities: [entityToState(seal)], drops: [] })
+  const loaded = GameRoom.fromSave(old)
+  assert.equal(loaded.world.entityAt(exit.x, exit.y), undefined, 'the old seal left out')
+  // And a door left there anyway is taken as the copy's own seal: it opens once the lich falls.
+  const { room: again, client: delver, slot: into } = inDungeon('SEALLEFT')
+  const there = dungeonTile(into, DUNGEON_LAYOUT.hallExit)
+  killAll(again, (monster) => monster.dungeon === into)
+  run(again, [delver], 2)
+  assert.equal(again.world.entityAt(there.x, there.y), undefined)
+  const stray = createEntity(999_999, 'door', there.x, there.y, 0, NO_ITEM)
+  again.world.addEntity(stray)
+  const copies = (again.dungeons as unknown as { copies: Map<number, { boss: number; seal?: number }> }).copies
+  const copy = copies.get(into)!
+  // As if a fresh copy with its lich standing found it there.
+  const lich = again.monsters!.spawn(monsterDef('frost-lich'), there.x * SUB, (there.y + 5) * SUB, { dungeon: into })
+  copy.boss = lich.id
+  copy.seal = undefined
+  run(again, [delver], 2)
+  assert.equal(copy.seal, stray.id, 'taken as the seal')
+  killAll(again, (monster) => monster.id === lich.id)
+  run(again, [delver], 2)
+  assert.equal(again.world.entityAt(there.x, there.y), undefined, 'open once the lich falls')
 })
 
 test('spike traps: stepping on one sets it off; its spikes come up a moment later, for a second, hurting whoever is on them once; then it recharges', () => {

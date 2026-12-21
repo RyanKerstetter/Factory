@@ -11,7 +11,8 @@ import type { LightMap } from '../../../../packages/shared/src/index.ts'
 // - A surface looks for its light half a tile out the way it faces: so each face of a wall takes the light of the side
 //   it faces (lit inside a room, dark outside).
 // - It flickers a little, as fire does, in slow waves over the ground.
-// What the lights do not light (the pictures of items, the surf) is matched to it on the page (see lighting.ts).
+// What the lights do not light (the pictures of items) is matched to it on the page (see lighting.ts); the surf reads
+// it in its own shader (tileFireOnGround), so its foam is lit by a torch as the water under it is.
 
 // The light map's texture and the rest of what the shaders read, shared by every material (each material's shader is
 // given these very objects: setting a value sets it for all).
@@ -95,6 +96,13 @@ vec3 tileLightBetween( vec2 at, float open ) {
 }
 vec3 tileLightAt( vec2 at ) {
   return tileLightBetween( at, 1.0 );
+}
+// The fires' light on open ground facing up at a point (x, z in tiles), as strong as it is drawn now and flickering as
+// it does on every lit surface: for what is not lit by the lights but should match the ground round it (the surf).
+vec3 tileFireOnGround( vec2 at ) {
+  if ( tileLightStrength <= 0.0 ) return vec3( 0.0 );
+  float flicker = 1.0 + 0.07 * sin( tileLightTime * 6.3 + at.x * 0.9 + at.y * 0.6 ) * sin( tileLightTime * 4.1 - at.y * 0.8 + at.x * 0.3 );
+  return tileLightAt( at ) * ( tileLightStrength * flicker );
 }`
 
 // How high a wall's top is: what is higher on a wall's tile is on top of it (a stone or brick wall's cap, from 0.87;
@@ -118,6 +126,9 @@ const FRAGMENT_LIGHT = `
     reflectedLight.indirectDiffuse += material.diffuseColor * fire * ( tileLightStrength * flicker );
   }
 }`
+
+// The declarations a shader of its own needs to read the tile light (its uniforms are TILE_LIGHT's): tileFireOnGround.
+export const TILE_LIGHT_GLSL = FRAGMENT_DECLARE
 
 // Adds the tile light to a MeshStandardMaterial's shader (as it is compiled: see onBeforeCompile).
 export function withTileLight(shader: THREE.WebGLProgramParametersWithUniforms): void {

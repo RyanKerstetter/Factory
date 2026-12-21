@@ -15,6 +15,7 @@ import {
   KEY_LEFT,
   KEY_RIGHT,
   overlapsSolid,
+  PET_SLOT,
   PLAYER_SPAWN,
   PLAYER_SPEED,
   RAFT_DECK,
@@ -208,6 +209,39 @@ test('out in the deep sea, far from land, a raft is much slower than in the shal
   const near = distance(shallow)
   const far = distance(deep)
   assert.ok(far < near * 0.4, `a stroke takes it much less far in the deep (${Math.round(far)} against ${Math.round(near)} units)`)
+})
+
+test('a pet rides the raft with its owner, staying on its deck as it is rowed, and steps off with them', () => {
+  const { room, client, tile, land } = shore()
+  client.player.position = { x: land.x, y: land.y }
+  client.command({ k: 'place', x: tile.x, y: tile.y, slot: 0 })
+  run(room, [client], 2)
+  const raft = room.rafts.list()[0]
+  Object.assign(client.player.inventory.slots[PET_SLOT], { item: itemId('straw-golem'), count: 1 })
+  run(room, [client], 3)
+  const pet = room.pets.of(client.player.id)!
+  assert.ok(pet, 'the pet is out')
+  client.player.aboard = { raft: raft.id, x: 0, y: 0 }
+  run(room, [client], 2)
+  const onDeck = (): boolean => {
+    const dx = pet.x - raft.x
+    const dy = pet.y - raft.y
+    const along = dx * Math.cos(raft.angle) + dy * Math.sin(raft.angle)
+    const across = -dx * Math.sin(raft.angle) + dy * Math.cos(raft.angle)
+    return Math.abs(along) <= RAFT_HALF && Math.abs(across) <= RAFT_HALF
+  }
+  assert.ok(onDeck(), 'aboard with its owner')
+  const startX = raft.x
+  client.command({ k: 'attack', slot: 1, x: client.player.position.x + 4 * SUB, y: client.player.position.y })
+  for (let n = 0; n < 60; n++) {
+    run(room, [client], 1)
+    assert.ok(onDeck(), `still on the deck as it moves (tick ${n})`)
+  }
+  assert.ok(raft.x > startX + SUB / 2, 'the raft moved')
+  client.player.aboard = undefined
+  client.player.position = { x: land.x, y: land.y }
+  run(room, [client], 2)
+  assert.ok(!onDeck(), 'off again with its owner')
 })
 
 test('a raft and an oar are made at the stump (and so at the workbench too)', () => {

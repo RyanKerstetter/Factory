@@ -15,6 +15,10 @@ const HEX_BURST_MS = 1100
 const FROST_BURST_MS = 800
 const STEAM_MS = 1200
 const DUST_BURST_MS = 900
+// The screen shaking: how far the view is thrown about at most (tiles) and how long it takes to die away
+// (milliseconds), when the golem pounds the ground for a rockfall, and (less) when each wave of its rocks starts to fall.
+export const ROCKFALL_QUAKE = { strength: 0.3, ms: 650 }
+export const ROCK_WAVE_QUAKE = { strength: 0.12, ms: 350 }
 
 // An enemy's attack landing, drawn in red for `ms` from `at` (page time), where it was made (tiles).
 export type EnemySwish = Omit<Swish, 'progress' | 'tint'> & { at: number; ms: number }
@@ -36,8 +40,33 @@ export class Effects {
   // a scarab's roll.
   private readonly enemySwishes: EnemySwish[] = []
   private readonly bursts: Burst[] = []
+  // The screen shaking: each shake from `at` (page time), dying away over its `ms`.
+  private readonly quakes: Array<{ at: number; strength: number; ms: number }> = []
 
   constructor(private readonly sounds: Sounds) {}
+
+  // The screen shaking (see ROCKFALL_QUAKE), from now.
+  quake(shake: { strength: number; ms: number }, now: number): void {
+    this.quakes.push({ at: now, ...shake })
+  }
+
+  // How far the view is thrown about now (tiles): by the hardest shake still going, dying away to nothing at its end,
+  // forgetting those that are over.
+  quakeOffset(now: number): { x: number; y: number } {
+    let amount = 0
+    for (let i = this.quakes.length - 1; i >= 0; i--) {
+      const quake = this.quakes[i]
+      const left = 1 - (now - quake.at) / quake.ms
+      if (left <= 0) this.quakes.splice(i, 1)
+      else amount = Math.max(amount, quake.strength * left)
+    }
+    if (amount === 0) return { x: 0, y: 0 }
+    const t = now / 1000
+    return {
+      x: amount * (Math.sin(t * 71) * 0.6 + Math.sin(t * 113 + 1.3) * 0.4),
+      y: amount * (Math.sin(t * 89 + 0.7) * 0.6 + Math.sin(t * 131 + 2.1) * 0.4),
+    }
+  }
 
   shake(id: number, now: number): void {
     this.shakes.set(id, now)

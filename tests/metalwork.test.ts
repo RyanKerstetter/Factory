@@ -52,12 +52,15 @@ test('the anvil works every metal: an ingot into a rod, ingots into a plate, a p
       assert.equal(item.icon, `icons/materials/metals/${shape}.png`)
     }
   }
-  // Every one of its recipes needs the hammer in its tool slot.
-  assert.ok(STATION_RECIPES.anvil.length > 0 && STATION_RECIPES.anvil.every((recipe) => recipe.tool === 'hammer'))
+  // Every one of its recipes needs the hammer in its tool slot (but the hammer's own).
+  assert.ok(STATION_RECIPES.anvil.length > 0 && STATION_RECIPES.anvil.every((recipe) => recipe.tool === (recipe.output === itemId('hammer') ? undefined : 'hammer')))
 })
 
-test('the hammer and the anvil are made at the workbench; the wrench, copper pipes, bronze armour and bronze weapons at the anvil', () => {
-  assert.deepEqual(inputsOf('workbench', 'hammer'), keys('bronze-ingot', 'stick', 'string'))
+test('the anvil is made at the workbench; the hammer (needing none itself), the wrench, copper pipes, bronze armour and bronze weapons at the anvil', () => {
+  assert.deepEqual(inputsOf('anvil', 'hammer'), keys('bronze-ingot', 'stick', 'string'))
+  assert.equal(recipeFor('anvil', 'hammer')!.tool, undefined, 'no hammer needed to make one')
+  assert.equal(recipeFor('workbench', 'hammer'), undefined, 'not at the workbench')
+  assert.equal(recipeFor('anvil', 'wrench')!.tool, 'hammer', 'everything else at the anvil needs one')
   assert.equal(getItem(itemId('hammer')).tool, 'hammer')
   assert.ok(recipeFor('workbench', 'anvil'))
   assert.equal(getItem(itemId('anvil')).places, 'anvil')
@@ -70,7 +73,7 @@ test('the hammer and the anvil are made at the workbench; the wrench, copper pip
     assert.ok(getItem(itemId(piece)).armor, `${piece} is worn`)
   }
   assert.deepEqual(inputsOf('anvil', 'bronze-sword'), keys('bronze-plate', 'bronze-ingot', 'stick', 'string'))
-  assert.deepEqual(inputsOf('anvil', 'bronze-crossbow'), keys('bronze-rod', 'bronze-gear', 'oak-plank'))
+  assert.deepEqual(inputsOf('anvil', 'bronze-crossbow'), keys('bronze-rod', 'bronze-gear', 'palm-plank'))
   assert.deepEqual(inputsOf('anvil', 'bronze-hammer'), keys('stick', 'bronze-plate', 'string'))
   for (const weapon of ['bronze-sword', 'bronze-crossbow', 'bronze-hammer']) assert.ok(WEAPONS.get(weapon), `${weapon} is a weapon`)
   for (const building of ['bronze-heater', 'bronze-boiler']) assert.ok(recipeFor('anvil', building), `${building} at the anvil`)
@@ -279,7 +282,7 @@ test('glass: an alchemy table from 10 palm planks at the workbench, a glass blow
   assert.ok(melting.heat <= getItem(itemId('charcoal')).fuel!.heat, 'charcoal is')
 })
 
-test('the alchemy table is a station: four slots and a tool slot; with a glass blowpipe in it, 1 molten glass makes 2 empty potions', () => {
+test('the alchemy table is a station: four slots and a tool slot; with a glass blowpipe in it, molten glass makes empty potions', () => {
   const { room, client } = smithy('ALCHEMY', { 'alchemy-table': 1, 'molten-glass': 2 })
   assert.deepEqual(STATION_LAYOUT['alchemy-table'].inputs.length, 4)
   client.command({ k: 'place', x: 2, y: 0, slot: slotOf(client, 'alchemy-table') })
@@ -288,19 +291,18 @@ test('the alchemy table is a station: four slots and a tool slot; with a glass b
   assert.equal(table.kind, 'alchemy-table')
   const potions = recipeFor('alchemy-table', 'empty-potion')!
   assert.deepEqual(new Map(potions.inputs), new Map([[itemId('molten-glass'), 1]]))
-  assert.equal(potions.count, 2)
   // No blowpipe: it will not start.
   client.command({ k: 'put', id: table.id, item: itemId('molten-glass'), max: 1 })
   client.command({ k: 'work', id: table.id, recipe: potions.index })
   run(room, [client], 3)
   assert.equal(client.results.at(-1)?.why, 'needsTool')
-  // With one: in it goes, and it makes two potions.
+  // With one: in it goes, and it makes the potions.
   client.player.inventory.slots[10] = { item: itemId('glass-blowpipe'), count: 1 }
   client.command({ k: 'use', id: table.id })
   client.command({ k: 'work', id: table.id, recipe: potions.index })
   run(room, [client], potions.ticks + 5)
   const slots = (room.world.entity(table.id) as Entity & { inv: { slots: Array<{ item: number; count: number }> } }).inv.slots
   assert.equal(slots[STATION_LAYOUT['alchemy-table'].tool].item, itemId('glass-blowpipe'), 'the blowpipe is in its tool slot')
-  assert.deepEqual(slots[STATION_LAYOUT['alchemy-table'].output], { item: itemId('empty-potion'), count: 2 })
+  assert.deepEqual(slots[STATION_LAYOUT['alchemy-table'].output], { item: itemId('empty-potion'), count: potions.count })
   assert.deepEqual(differingChunks(room, client), [])
 })

@@ -11,7 +11,7 @@ export function itemTip(item: ItemId): string {
   const lines = [def.name]
   const weapon = WEAPONS.get(def.key)
   if (weapon) lines.push(`Damage: ${weapon.damage}`)
-  if (def.heals) lines.push(`Heals: ${def.heals} (a potion)`)
+  if (def.heals) lines.push(`Heals: ${def.heals}`)
   if (def.effect) {
     const seconds = `${Math.round(def.effect.ticks / TPS)} s`
     if (def.effect.kind === 'regen') lines.push(`Heals: ${def.effect.amount} a second for ${seconds}`)

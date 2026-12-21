@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { GameRoom } from '../apps/server/src/game-room.ts'
+import { GameRoom, PUSH_ALLOWANCE, PUSH_REFILL } from '../apps/server/src/game-room.ts'
 import {
   animalDef,
   BUILDINGS,
@@ -24,6 +24,8 @@ import {
   KEY_LEFT,
   LUNGE_TICKS,
   PUSH_MAX,
+  attackTicks,
+  chainTicks,
   lungeOf,
   weaponIn,
   pushOf,
@@ -109,6 +111,46 @@ test('an animal that is hit runs away from whoever hit it', () => {
   attack(client, -1, center(2, 0))
   run(room, [client], 2 * TPS)
   assert.ok(chicken.x > center(3, 0).x, `it ran off (${chicken.x / SUB})`)
+})
+
+test('a cow hurt by a player angers the bulls near it: they charge fast for a while, then slow down, butt the player, and once left far enough behind calm down and walk back', () => {
+  const { room, client } = arena('BULLS', { club: 1 })
+  client.player.health = 100_000
+  const guard = animalDef('cow').guard!
+  const me = client.player.position
+  const at = (dx: number): { x: number; y: number } => ({ x: me.x + dx * SUB, y: me.y })
+  const cow = room.animals!.spawn(animalDef('cow'), at(1).x, at(1).y, { sex: 'f' })
+  const bull = room.animals!.spawn(animalDef('cow'), at(-7).x, at(-7).y, { sex: 'm' })
+  const farBull = room.animals!.spawn(animalDef('cow'), at(-7 - guard.radius / SUB - 6).x, at(0).y, { sex: 'm' })
+  run(room, [client], TPS)
+  const start = { x: bull.x, y: bull.y }
+  attack(client, 0, at(2))
+  run(room, [client], 2)
+  assert.ok(cow.hp < animalDef('cow').hp, 'the cow was hit')
+  assert.equal(bull.target, client.player.id, 'the bull near it is angry')
+  assert.equal(farBull.target, 0, 'not one further off')
+  // Fast at first.
+  let was = bull.x
+  run(room, [client], 10)
+  assert.ok(bull.x - was >= 10 * Math.round(animalDef('cow').speed * guard.pace) * 0.8, `charging (${bull.x - was} units in 10 ticks)`)
+  // It butts them.
+  for (let i = 0; i < 4 * TPS && client.player.health === 100_000; i++) run(room, [client], 1)
+  assert.ok(client.player.health < 100_000, 'butted')
+  // After its fast while, slower.
+  run(room, [client], guard.fast)
+  client.player.position = { x: bull.x + 6 * SUB, y: bull.y }
+  run(room, [client], 1)
+  was = bull.x
+  run(room, [client], 10)
+  const slow = bull.x - was
+  assert.ok(slow > 0 && slow <= 10 * Math.round(animalDef('cow').speed * guard.slowPace) * 1.2, `slower now (${slow} units in 10 ticks)`)
+  // Out of its leash: it calms down and walks back to where it was angered.
+  client.player.position = { x: bull.x + guard.leash + 4 * SUB, y: bull.y }
+  run(room, [client], 2)
+  assert.equal(bull.target, 0, 'calmed down')
+  client.player.position = { x: start.x, y: start.y - 40 * SUB }
+  for (let i = 0; i < 20 && Math.hypot(bull.x - start.x, bull.y - start.y) > SUB; i++) run(room, [client], TPS)
+  assert.ok(Math.hypot(bull.x - start.x, bull.y - start.y) <= SUB, 'back where it was')
 })
 
 test('a hungry animal goes for the nearest grass in reach, every time', () => {
@@ -356,7 +398,10 @@ test('melee attacks step the player forward, a pushed input moves the same on th
   }
   const went = (client.player.position.x - start.x) / SUB
   assert.ok(went > 3, `it moves (${went.toFixed(1)} tiles)`)
-  assert.ok(went < (60 * PUSH_MAX) / SUB / 2, `but nowhere near as far as sixty full pushes (${went.toFixed(1)} tiles)`)
+  // No further than the allowance and what refills of it over those two seconds (a tick's grace for rounding).
+  const most = (PUSH_ALLOWANCE + Math.round(PUSH_REFILL / TPS) * 60 + PUSH_MAX) / SUB
+  assert.ok(most < (60 * PUSH_MAX) / SUB, 'the allowance is less than sixty full pushes')
+  assert.ok(went <= most, `but no further than the allowance lets it (${went.toFixed(1)} of ${most.toFixed(1)} tiles)`)
 })
 
 test('a lunging attack comes out from where the lunge takes the player, not from where they stood', () => {
@@ -389,4 +434,77 @@ test("a lunge's hit comes out lungeHit of the way through it, and its end lag is
     assert.equal(lunge.hit, Math.round(weapon.lungeHit * LUNGE_TICKS), `${weapon.key}: the hit's step`)
     assert.equal(lunge.brake, weapon.endLag, `${weapon.key}: its end lag`)
   }
+})
+
+test("the next step of an attack sequence can follow its chain after the one before, in its end lag; starting over waits out the cooldown", (t) => {
+  if (![...WEAPONS.values()].some((w) => w.combo)) return t.skip('no weapon has an attack sequence ("comboSteps" is 1 in data/weapons.json)')
+  // A sequence of lunges with end lags, each with a cooldown well past its lunge.
+  const weapon = [...WEAPONS.values()].find((w) => w.combo?.steps.every((s) => s.lunge > 0 && s.endLag > 0 && attackTicks(s, false) > chainTicks(s) + 8))
+  assert.ok(weapon, 'a weapon with such a sequence')
+  const steps = weapon.combo!.steps
+  const { room, client } = arena('CHAIN', { [weapon.key]: 1 })
+  const ahead = { x: client.player.position.x + 3 * SUB, y: client.player.position.y }
+  // An attack sent: the tick it was made at, if it was (commands take a tick or two to arrive).
+  const strike = (step: number): number | undefined => {
+    const before = client.player.attackReadyAt
+    client.command({ k: 'attack', slot: 0, x: ahead.x, y: ahead.y, ...(step ? { step } : {}) })
+    for (let i = 0; i < 5; i++) {
+      run(room, [client], 1)
+      if (client.player.attackReadyAt !== before) return client.player.attackReadyAt - attackTicks(steps[step], false)
+    }
+    return undefined
+  }
+  const untilChain = (): void => run(room, [client], Math.max(0, client.player.combo!.at - room.tick))
+  let made = strike(0)!
+  assert.notEqual(made, undefined, 'the first step')
+  for (let step = 1; step < steps.length; step++) {
+    untilChain()
+    const next = strike(step)
+    assert.ok(next !== undefined, `step ${step + 1} follows once the lunge before is over`)
+    assert.ok(next < made + chainTicks(steps[step - 1]) + steps[step - 1].endLag, `within the end lag of the one before (ticks ${made} and ${next})`)
+    made = next
+  }
+  // After the last step it starts over: not straight away, only once the cooldown is over.
+  untilChain()
+  assert.equal(strike(0), undefined, 'not straight after the last step')
+  run(room, [client], Math.max(0, client.player.attackReadyAt - room.tick))
+  assert.notEqual(strike(0), undefined, 'once the cooldown is over')
+})
+
+test('a weapon with an attack sequence goes on to its next step only if attacked again within its window, and starts over after the last', (t) => {
+  if (!WEAPONS.get('wood-spear')?.combo) return t.skip('the wooden spear has no attack sequence ("comboSteps" is 1 in data/weapons.json)')
+  const { room, client } = arena('COMBO', { 'wood-spear': 1 })
+  const spear = WEAPONS.get('wood-spear')!
+  const combo = spear.combo!
+  assert.ok(combo.steps.length >= 2, 'the spear has a sequence')
+  const ahead = { x: client.player.position.x + 2 * SUB, y: client.player.position.y }
+  const strike = (step: number | undefined): void => {
+    client.command({ k: 'attack', slot: 0, x: ahead.x, y: ahead.y, ...(step === undefined ? {} : { step }) })
+    run(room, [client], 3)
+  }
+  // The next step can be made once the lunge before is over; starting over, once the cooldown is.
+  const ready = (): void => run(room, [client], Math.max(0, client.player.attackReadyAt - room.tick))
+  const chain = (): void => run(room, [client], Math.max(0, client.player.combo!.at - room.tick))
+  strike(undefined)
+  assert.equal(client.player.combo?.step, 0)
+  for (let step = 1; step < combo.steps.length; step++) {
+    chain()
+    strike(step)
+    assert.equal(client.player.combo?.step, step, 'made in time, the next step')
+  }
+  ready()
+  strike(1)
+  assert.equal(client.player.combo?.step, 0, 'after the last, the first again (a step skipped is not let through)')
+  // Left too long, it starts over.
+  ready()
+  run(room, [client], combo.window + 10)
+  strike(1)
+  assert.equal(client.player.combo?.step, 0, 'too late: the first again')
+  // A charged attack starts it over too.
+  ready()
+  client.command({ k: 'charge', slot: 0 })
+  run(room, [client], spear.charged!.charge + 2)
+  client.command({ k: 'attack', slot: 0, x: ahead.x, y: ahead.y, charged: 1 })
+  run(room, [client], 3)
+  assert.equal(client.player.combo, undefined)
 })

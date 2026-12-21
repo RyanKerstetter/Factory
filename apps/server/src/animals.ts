@@ -16,6 +16,7 @@ import {
   gateBoxes,
   gateIsOpen,
   isInsideWorld,
+  graveyardBoxes,
   groundBlocks,
   boundsOf,
   biomeSiteAt,
@@ -58,7 +59,7 @@ import {
 } from '../../../packages/shared/src/index.ts'
 import type { Body } from './bodies.ts'
 import { giveDrops, type CommandContext, type CommandOutcome, type Dropped } from './commands.ts'
-import { CreatureSet, type HitEffects } from './creatures.ts'
+import { CreatureSet, stepBlow, type HitEffects, type Windup } from './creatures.ts'
 import { followTo, sightClear, stepToward, straightClear } from './steering.ts'
 
 // Whether an animal is on a rope: led by a player, or tied to a fence. On a rope it does not wander off, run from
@@ -112,6 +113,8 @@ const STUCK_TICKS = 30
 // Food an animal could not get to is let be for this long (see `moveToward`).
 const SHUN_TICKS = 20 * TPS
 const FLEE_PACE = 1.8
+// How far (tiles) one that keeps to a home (a spider) wanders from it before it goes back.
+const HOME_KEEP = 1.5
 // How often (ticks) an animal looks round for players, to run from or go for; how far a skittish one runs before it
 // looks again (tiles); and how far a bite knocks a player back (units).
 const WATCH_EVERY = 4
@@ -152,6 +155,7 @@ type Goal =
   | { k: 'feed'; feeder: number; x: number; y: number }
   | { k: 'mate'; partner: number }
   | { k: 'hunt' }
+  | { k: 'guard' }
 
 export type Animal = {
   id: number
@@ -173,6 +177,8 @@ export type Animal = {
   nextLayAt: number
   milk: number
   nextMilkAt: number
+  // Where it keeps to (units: its kind's `home`, see animals.json), until it is first led on a rope or tied up.
+  home?: { x: number; y: number }
   // The player leading it on a rope, or 0.
   leader: number
   // The fence it is tied to on a rope (its entity ID), or 0: it is held there as if led, pulled back to it.
@@ -195,11 +201,14 @@ export type Animal = {
   // A hunter's pack (the ID of the first of it; 0 for an animal with no pack): it keeps with its own pack and away from
   // others of its kind.
   pack: number
-  // The player a hostile one is after (0 for none), and when it can bite again.
+  // The player a hostile one is after (0 for none), and when it can bite again (see `stepBlow`).
   target: number
-  biteReadyAt: number
+  readyAt: number
   // A hunter on a chase: how far from its prey it is measured from (units), and when it last closed on them or bit them.
   chase?: { from: number; since: number }
+  // A bull angered by a player hurting its herd (see `guard` in animals.json; its `target` is that player): since when,
+  // and where it was then (it walks back there once it calms down).
+  guarding?: { since: number; x: number; y: number }
   // A player a hunter could not get at, left alone until `until` (see UNREACHABLE_TICKS).
   ignoring?: { player: number; until: number }
   // A hostile one that was just hit: until when it backs off from its prey, not biting (its `recoil`).
@@ -212,7 +221,7 @@ export type Animal = {
   // The tick of a hunter's last bite (for the pages to show it); and, drawing back to bite (its hunt's `windup`), from
   // when until when (a hit stops it: see `damage`).
   bitAt?: number
-  windup?: { at: number; until: number; angle: number }
+  windup?: Windup
   // Food it could not get to (a tuft through a fence, a feed trough out of reach), let be until `until` (see `moveToward`).
   shunned?: { id: number; until: number }
   // The way round something in its way (tile middles, in units, next first), what it leads to, and when it was found.
@@ -256,6 +265,8 @@ export type AnimalSave = {
     post?: number
     // A spider's cobwebs still standing (see `spin`).
     webs?: number[]
+    // Where it keeps to (units), if it still has a home.
+    home?: [number, number]
   }>
 }
 
@@ -328,6 +339,7 @@ export class Animals extends CreatureSet<Animal> {
         ...(animal.pack !== 0 ? { pack: animal.pack } : {}),
         ...(animal.post !== 0 ? { post: animal.post } : {}),
         ...(animal.webs?.length ? { webs: [...animal.webs] } : {}),
+        ...(animal.home ? { home: [animal.home.x, animal.home.y] as [number, number] } : {}),
       })),
     }
   }
@@ -348,13 +360,15 @@ export class Animals extends CreatureSet<Animal> {
       // are its base, and ones it has lost are dropped.
       const keys = saved.statKeys?.[animal.kind]
       const stats = def.stats.map((stat, i) => animal.stats[keys ? keys.indexOf(stat.key) : i] ?? stat.base)
+      const { home, ...kept } = animal
       this.all.set(animal.id, {
-        ...animal,
+        ...kept,
+        ...(home ? { home: { x: home[0], y: home[1] } } : {}),
         def,
         stats,
         pack: animal.pack ?? (def.hunt && animal.homeX !== undefined ? packOf(packs, `${animal.kind}|${animal.homeX}|${animal.homeY}`, animal.id) : 0),
         target: 0,
-        biteReadyAt: 0,
+        readyAt: 0,
         leader: 0,
         post: animal.post ?? 0,
         goal: { k: 'idle' },
@@ -398,6 +412,7 @@ export class Animals extends CreatureSet<Animal> {
     if (animal.stunnedUntil > this.tickNow) return 'stunned'
     if (animal.fleeUntil > this.tickNow) return 'running away'
     if (animal.roll) return animal.roll.k === 'curl' ? 'curling up to roll' : 'rolling'
+    if (animal.guarding) return 'charging'
     if (animal.target !== 0) return 'hunting'
     if (animal.leader !== 0) return 'being led'
     if (animal.post !== 0) return 'tied up'
@@ -414,6 +429,8 @@ export class Animals extends CreatureSet<Animal> {
         return 'going to its mate'
       case 'hunt':
         return 'hunting'
+      case 'guard':
+        return 'charging'
     }
   }
 
@@ -453,7 +470,8 @@ export class Animals extends CreatureSet<Animal> {
       fleeUntil: 0,
       pack: 0,
       target: 0,
-      biteReadyAt: 0,
+      readyAt: 0,
+      ...(def.home ? { home: { x, y } } : {}),
     }
     if (!options.baby) animal.age = growTicks(animal)
     return this.add(animal)
@@ -596,9 +614,20 @@ export class Animals extends CreatureSet<Animal> {
       if (now && !same(now)) animal.goal = now
       return
     }
-    if (animal.goal.k === 'graze' || animal.goal.k === 'mate' || animal.goal.k === 'hunt') return
+    if (animal.goal.k === 'graze' || animal.goal.k === 'mate' || animal.goal.k === 'hunt' || animal.goal.k === 'guard') return
     if (onRope(animal)) {
       animal.goal = this.wanderGoal(animal, 1.5, 0.35)
+      return
+    }
+    // One that keeps to a home (a spider) goes back to it whenever it is away from it, and wanders only a little way
+    // round it.
+    const home = animal.home
+    if (home) {
+      if (Math.hypot(home.x - animal.x, home.y - animal.y) > HOME_KEEP * SUB) {
+        animal.goal = { k: 'walk', x: home.x, y: home.y, pace: 0.8 }
+        return
+      }
+      animal.goal = this.rng.nextInt(100) < 30 ? { k: 'walk', x: home.x + Math.round((this.random() * 2 - 1) * HOME_KEEP * SUB), y: home.y + Math.round((this.random() * 2 - 1) * HOME_KEEP * SUB), pace: 0.4 } : { k: 'idle' }
       return
     }
     const fed = animal.fedUntil > tick
@@ -763,6 +792,10 @@ export class Animals extends CreatureSet<Animal> {
   forgetPlayer(playerId: number): void {
     for (const animal of this.all.values()) {
       if (animal.target !== playerId) continue
+      if (animal.guarding) {
+        this.standDown(animal)
+        continue
+      }
       animal.target = 0
       animal.chase = undefined
       animal.roll = undefined
@@ -863,8 +896,9 @@ export class Animals extends CreatureSet<Animal> {
         // goes to its place round the prey first, and darts in from there when it can bite, falling back to it after.
         animal.stuck = 0
         if (this.giveUpIfStuck(animal, target.position, context.tick)) return
-        // Just hit: it backs away from the prey, out to the flanking ring on its own side, until its recoil is over.
-        if (context.tick < (animal.recoilUntil ?? 0)) {
+        // Just hit, a flanker (a wolf) backs away from the prey, out to the flanking ring on its own side, until its recoil
+        // is over. Anything else (a scarab) keeps coming, only not biting until then (see `damage`).
+        if (hunt.flank && context.tick < (animal.recoilUntil ?? 0)) {
           const away = Math.atan2(animal.y - target.position.y, animal.x - target.position.x)
           const back = { x: Math.round(target.position.x + Math.cos(away) * FLANK_RING * SUB), y: Math.round(target.position.y + Math.sin(away) * FLANK_RING * SUB) }
           this.pursue(context, animal, back.x, back.y, hunt.pace, 0.25 * SUB)
@@ -884,7 +918,7 @@ export class Animals extends CreatureSet<Animal> {
         if (hunt.flank && straightClear(animal, target.position.x, target.position.y, this.blockedFor(animal, context))) {
           const place = this.flankPlace(animal, target.position)
           const fromPlace = Math.hypot(place.x - animal.x, place.y - animal.y)
-          const ready = context.tick >= animal.biteReadyAt
+          const ready = context.tick >= animal.readyAt
           const close = Math.hypot(target.position.x - animal.x, target.position.y - animal.y) <= (FLANK_RING + FLANK_LUNGE) * SUB
           if (!ready || (fromPlace > FLANK_LUNGE * SUB && !close)) {
             this.pursue(context, animal, place.x, place.y, hunt.pace, 0.25 * SUB)
@@ -892,28 +926,21 @@ export class Animals extends CreatureSet<Animal> {
             return
           }
         }
-        // It bites from up close: its own size, the player's, and its reach between them.
-        const biteRange = animal.def.halfSize + PLAYER_HALF_SIZE + hunt.reach
-        if (!this.pursue(context, animal, target.position.x, target.position.y, hunt.pace, biteRange)) {
-          // (Got away from it while it drew back: it has to start again.)
-          animal.windup = undefined
+        this.closeAndBite(context, animal, target, hunt, hunt.pace)
+        return
+      }
+      case 'guard': {
+        // A bull after whoever hurt its herd: fast at first, then slower; it calms down and walks back once they are
+        // more than its leash away (or gone, or it is put on a rope).
+        const guard = animal.def.guard
+        const target = context.players.find((player) => player.id === animal.target)
+        const since = animal.guarding?.since
+        if (!guard || since === undefined || !target || onRope(animal) || Math.hypot(target.position.x - animal.x, target.position.y - animal.y) > guard.leash) {
+          this.standDown(animal)
           return
         }
         animal.stuck = 0
-        if (context.tick < animal.biteReadyAt) return
-        // First it draws back, a moment (a hit meanwhile stops the bite: see `damage`).
-        if (hunt.windup > 0) {
-          if (!animal.windup) {
-            const angle = Math.atan2(target.position.y - animal.y, target.position.x - animal.x)
-            animal.windup = { at: context.tick, until: context.tick + hunt.windup, angle }
-          }
-          if (context.tick < animal.windup.until) return
-          animal.windup = undefined
-        }
-        animal.biteReadyAt = context.tick + hunt.cooldown
-        animal.bitAt = context.tick
-        if (animal.chase) animal.chase.since = context.tick
-        context.hurtPlayer(target.id, hunt.damage, { x: animal.x, y: animal.y }, BITE_KNOCKBACK)
+        this.closeAndBite(context, animal, target, guard, context.tick - since < guard.fast ? guard.pace : guard.slowPace)
         return
       }
       case 'mate': {
@@ -927,6 +954,54 @@ export class Animals extends CreatureSet<Animal> {
         return
       }
     }
+  }
+
+  // Goes after a player at `pace`, and bites (or butts) them from up close: its own size, the player's, and its reach
+  // between them. Begun once they are in reach (drawing back for its windup, keeping after them meanwhile), the bite goes
+  // through at its end even if they have got out of reach since (see BLOW_GOES_THROUGH); only a hit during the windup
+  // stops it (see `damage`).
+  private closeAndBite(context: AnimalContext, animal: Animal, target: AnimalContext['players'][number], attack: { reach: number; cooldown: number; damage: number; windup: number }, pace: number): void {
+    const biteRange = animal.def.halfSize + PLAYER_HALF_SIZE + attack.reach
+    const near = this.pursue(context, animal, target.position.x, target.position.y, pace, biteRange)
+    if (near) animal.stuck = 0
+    const { x, y } = target.position
+    const blow = stepBlow(animal, context.tick, attack, near, Math.hypot(x - animal.x, y - animal.y), biteRange, Math.atan2(y - animal.y, x - animal.x))
+    if (blow !== 'land') return
+    animal.bitAt = context.tick
+    if (animal.chase) animal.chase.since = context.tick
+    context.hurtPlayer(target.id, attack.damage, { x: animal.x, y: animal.y }, BITE_KNOCKBACK)
+  }
+
+  // One of a herd with bulls (see `guard` in animals.json) hurt by a player: every grown bull of its kind within the
+  // guard's radius of it (it too, if it is one), not on a rope, goes for them (already angry, it goes fast again, from
+  // where it was first angered).
+  private callBulls(animal: Animal, by: number, tick: number): void {
+    const guard = animal.def.guard
+    if (!guard) return
+    for (const bull of this.all.values()) {
+      if (bull.def !== animal.def || bull.sex !== 'm' || !isAdult(bull) || onRope(bull)) continue
+      if (Math.hypot(bull.x - animal.x, bull.y - animal.y) > guard.radius) continue
+      bull.guarding = { since: tick, x: bull.guarding?.x ?? bull.x, y: bull.guarding?.y ?? bull.y }
+      bull.target = by
+      bull.goal = { k: 'guard' }
+      bull.fleeUntil = 0
+      bull.decideAt = tick + TPS
+    }
+  }
+
+  // An angry bull calms down, and walks back to where it was when it was angered.
+  private standDown(animal: Animal): void {
+    const from = animal.guarding
+    animal.target = 0
+    animal.guarding = undefined
+    animal.windup = undefined
+    if (!from) {
+      this.giveUp(animal)
+      return
+    }
+    animal.goal = { k: 'walk', x: from.x, y: from.y, pace: 0.8 }
+    const away = Math.hypot(from.x - animal.x, from.y - animal.y)
+    animal.decideAt = this.tickNow + Math.ceil(away / Math.max(1, animal.def.speed * 0.8)) + TPS
   }
 
   // A roller whose chase is up (see `roll` in its `hunt`): from where it is, it curls up to roll at its prey, the way to
@@ -967,7 +1042,7 @@ export class Animals extends CreatureSet<Animal> {
     }
     if (tick < act.until && travelled >= roll.speed / 3) return
     animal.roll = undefined
-    animal.biteReadyAt = tick + hunt.cooldown
+    animal.readyAt = tick + hunt.cooldown
     this.planRoll(animal, roll, tick)
   }
 
@@ -1065,6 +1140,8 @@ export class Animals extends CreatureSet<Animal> {
       const players = context.players.map((player) => player.position)
       const blocks = (through: boolean): IsSolid => (x, y) => {
         if (!isInsideWorld(x, y) || !context.isGrown(chunkOfTile(x, y)) || groundBlocks(context.terrain, x, y)) return true
+        const grave = graveyardBoxes(context.terrain, x, y)
+        if (grave) return grave
         const entity = context.world.entityAt(x, y)
         if (!entity || !BUILDINGS[entity.kind].blocksAnimals) return false
         if (entity.kind === 'fence') return fenceBoxes(fenceMask(kindAt, x, y))
@@ -1301,13 +1378,18 @@ export class Animals extends CreatureSet<Animal> {
     if (animal.hp > 0) {
       if (animal.def.hunt && !onRope(animal)) {
         // Hurt, it goes for whoever hurt it, and calls the others of its kind near it (even one already on a chase);
-        // but first it backs off, and does not bite again until its recoil is over (after any stun).
+        // but it does not bite again until its recoil is over (after any stun), and a flanker backs off meanwhile.
         if (by !== 0) this.rouse(animal, by, tick, true)
         animal.roll = undefined
         const until = Math.max(tick, animal.stunnedUntil) + animal.def.hunt.recoil
         animal.recoilUntil = until
-        animal.biteReadyAt = Math.max(animal.biteReadyAt, until)
+        animal.readyAt = Math.max(animal.readyAt, until)
         return undefined
+      }
+      // Hurt by a player, a cow calls its herd's bulls on them; a bull so angered (one hurt itself) does not run.
+      if (animal.def.guard && by !== 0 && !onRope(animal)) {
+        this.callBulls(animal, by, tick)
+        if (animal.guarding) return undefined
       }
       if (animal.def.temper === 'skittish' && !onRope(animal)) {
         animal.fleeUntil = 0
@@ -1352,6 +1434,7 @@ export class Animals extends CreatureSet<Animal> {
       if (onRope(animal)) return { ok: false, why: 'leadTaken' }
       takeFromSlot(player.inventory, slot, 1)
       animal.leader = player.id
+      animal.home = undefined
       animal.wild = false
       animal.goal = { k: 'idle' }
       return { ok: true }
@@ -1382,6 +1465,7 @@ export class Animals extends CreatureSet<Animal> {
     }
     animal.leader = 0
     animal.post = fence.id
+    animal.home = undefined
     animal.wild = false
     animal.goal = { k: 'idle' }
     return { ok: true }

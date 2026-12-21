@@ -34,18 +34,15 @@ function setPet(client: TestClient, key: string | undefined): void {
 
 const apart = (a: PlayerPosition, b: PlayerPosition): number => Math.hypot(a.x - b.x, a.y - b.y) / SUB
 
-test('the pets: each an item, the straw golem made at the stump, the mushroom guy and the wolf at the altar; only a pet goes in the pet slot', () => {
-  assert.deepEqual([...PETS.keys()].sort(), ['mushroom-guy', 'pet-wolf', 'straw-golem'])
+test('the pets: each an item, the straw golem made at the stump, the wolf at the altar; only a pet goes in the pet slot', () => {
+  assert.deepEqual([...PETS.keys()].sort(), ['pet-wolf', 'straw-golem'])
   const made = (key: string, recipes: ReadonlyArray<{ output: number; inputs: ReadonlyArray<readonly [unknown, number]> }>): Map<unknown, number> | undefined => {
     const recipe = recipes.find((recipe) => recipe.output === itemId(key))
     return recipe ? new Map(recipe.inputs) : undefined
   }
   assert.deepEqual(made('straw-golem', STATION_RECIPES.stump), new Map([[itemId('essence'), 5], [itemId('straw'), 20]]))
-  assert.deepEqual(made('mushroom-guy', ALTAR_RECIPES), new Map([[itemId('mushroom'), 50], [itemId('compost'), 10]]))
   assert.deepEqual(made('pet-wolf', ALTAR_RECIPES), new Map([[itemId('fang'), 10], [itemId('hide'), 10]]))
-  for (const key of ['mushroom-guy', 'pet-wolf']) {
-    assert.deepEqual(ALTAR_RECIPES.find((recipe) => recipe.output === itemId(key))!.onAltar, { item: itemId('lich-core'), count: 1 }, `${key}: a lich core on the altar`)
-  }
+  assert.deepEqual(ALTAR_RECIPES.find((recipe) => recipe.output === itemId('pet-wolf'))!.onAltar, { item: itemId('lich-core'), count: 1 }, 'a lich core on the altar')
   const slot = playerInventory().slots[PET_SLOT]
   assert.ok(fitsSlot(slot, itemId('pet-wolf')))
   assert.ok(!fitsSlot(slot, itemId('oak-log')))
@@ -152,9 +149,13 @@ test('a wolf stalks: it waits off out of reach, then darts in to bite and backs 
   assert.ok(Math.max(...between) >= stalk.distance * 0.8, `backed off to ${(Math.max(...between) / SUB).toFixed(2)} tiles`)
 })
 
-test("a mushroom guy's hits poison: health lost twice a second through any armour, even after it stops", () => {
+test("a pet whose hits poison (`poison`; none has it now, so the straw golem is given it here): health lost twice a second through any armour, even after it stops", () => {
+  const def = petDef('straw-golem') as { poison?: { perSecond: number; ticks: number } }
+  const had = def.poison
+  def.poison = { perSecond: 4, ticks: 5 * TPS }
+  try {
   const { room, client } = arena('SPORES')
-  setPet(client, 'mushroom-guy')
+  setPet(client, 'straw-golem')
   client.command({ k: 'pet', act: 'aggressive' })
   run(room, [client], 3)
   const at = client.player.position
@@ -182,10 +183,14 @@ test("a mushroom guy's hits poison: health lost twice a second through any armou
     }
   }
   assert.equal(hurts, 4, 'twice a second')
-  const poison = petDef('mushroom-guy').poison!
+  const poison = def.poison!
   assert.ok(Math.abs(before - goblin.hp - 2 * poison.perSecond) <= poison.perSecond, `${before - goblin.hp} lost in 2 seconds, its armour (${goblin.def.armor}) or not`)
   run(room, [client], poison.ticks)
   assert.equal(room.monsters!.info(goblin).fx, undefined, 'worn off')
+  } finally {
+    if (had) def.poison = had
+    else delete def.poison
+  }
 })
 
 test('petted, a pet comes to its owner and is petted there; with none out, there is nothing to pet', () => {

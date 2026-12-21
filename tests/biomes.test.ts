@@ -39,6 +39,8 @@ import {
   basicArea,
   TPS,
   warmthAround,
+  groundBlocks,
+  inLandmarkClearing,
   waterAt,
   WEAPONS,
   WORLD_SIZE_KEYS,
@@ -80,7 +82,8 @@ function intoTheMountains(terrain: Terrain): Array<{ x: number; y: number }> {
 
 // A mountain tile at least that cold.
 function mountainTile(terrain: Terrain, coldest: number): { x: number; y: number } {
-  const found = intoTheMountains(terrain).find((tile) => airTemperatureAt(terrain, tile.x, tile.y) <= coldest && !waterAt(terrain, tile.x, tile.y))
+  // (Somewhere a player can stand, and away from the way into the ice crypt, whose mausoleum and graveyard are solid.)
+  const found = intoTheMountains(terrain).find((tile) => airTemperatureAt(terrain, tile.x, tile.y) <= coldest && !groundBlocks(terrain, tile.x, tile.y) && !inLandmarkClearing(terrain, tile.x, tile.y))
   if (!found) throw new Error('no mountain that cold')
   return found
 }

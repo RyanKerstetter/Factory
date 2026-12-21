@@ -3,7 +3,8 @@ import test from 'node:test'
 import * as THREE from 'three'
 import { bake, bakeMoving, unbake } from '../apps/client/src/render3d/bake.ts'
 import * as models from '../apps/client/src/render3d/models.ts'
-import { chunkOfTile, createEntity, entityToState, FactoryWorld, NO_ITEM, type Entity } from '../packages/shared/src/index.ts'
+import { ANIMAL_MODELS, MONSTER_MODELS } from '../apps/client/src/render3d/creature-looks.ts'
+import { ANIMALS, chunkOfTile, createEntity, entityToState, FactoryWorld, MONSTERS, NO_ITEM, type Entity } from '../packages/shared/src/index.ts'
 import { applyWorldEvent } from '../packages/shared/src/sim/world-events.ts'
 
 // ---- the buildings by kind (FactoryWorld.ofKind), which what wants every waystone, altar or hive uses
@@ -179,4 +180,9 @@ test('baking puts a fire\'s flames in one mesh, which flickers as they did, leav
   for (const mesh of meshesIn(fire)) mesh.geometry.addEventListener('dispose', () => freed++)
   unbake(fire)
   assert.equal(freed, made.length, 'the shared shapes of the smoke are not freed')
+})
+
+test('every kind of monster and animal in the data has a model', () => {
+  for (const def of MONSTERS) assert.ok(MONSTER_MODELS[def.kind], `a model for the ${def.kind}`)
+  for (const def of ANIMALS) assert.ok(ANIMAL_MODELS[def.kind], `a model for the ${def.kind}`)
 })

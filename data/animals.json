@@ -18,6 +18,7 @@
       { "item": "hide", "min": 1, "max": 2 }
     ],
     "milk": "milk",
+    "guard": { "radius": 12, "pace": 4.5, "fastSeconds": 5, "slowPace": 2, "leash": 10, "damage": 15, "reach": 0.3, "windup": 0.3, "cooldown": 1.5 },
     "life": {
       "hungerMinutes": 10,
       "hungryAt": 40,
@@ -116,7 +117,7 @@
     "biomes": ["mountain"],
     "temper": "hostile",
     "grazes": false,
-    "hunt": { "aggroRadius": 6, "packRadius": 14, "pace": 4.6, "windup": 0.3, "damage": 20, "reach": 0.2, "cooldown": 1.1, "flank": true, "territory": 36, "recoil": 1.2 },
+    "hunt": { "aggroRadius": 6, "packRadius": 14, "pace": 4.6, "windup": 0.05, "damage": 20, "reach": 0.2, "cooldown": 1.1, "flank": true, "territory": 36, "recoil": 1.2 },
     "drops": [
       { "item": "hide", "min": 1, "max": 2 },
       { "item": "fang", "min": 1, "max": 2 }
@@ -144,8 +145,12 @@
     "foods": ["#meat"],
     "herd": [1, 1],
     "solitary": true,
+    "home": true,
     "population": 4,
     "biomes": ["desert"],
+    "temper": "skittish",
+    "fleeRadius": 4,
+    "fleePace": 7,
     "grazes": false,
     "webs": { "everySeconds": 40, "radius": 3, "most": 5 },
     "drops": [],
@@ -163,7 +168,7 @@
     "id": 6,
     "name": "Scarab",
     "hp": 90,
-    "armor": 32,
+    "armor": 42,
     "speed": 1.3,
     "size": 0.75,
     "halfSize": 0.27,
@@ -178,14 +183,14 @@
     "hunt": {
       "aggroRadius": 5,
       "packRadius": 12,
-      "pace": 4,
+      "pace": 5.5,
       "windup": 0.3,
       "damage": 8,
       "reach": 0.2,
       "cooldown": 1.2,
       "territory": 30,
       "recoil": 1,
-      "roll": { "chaseMin": 2, "chaseMax": 7, "windup": 0.1, "past": 5, "distance": 9, "speed": 15, "width": 0.6, "damage": 48 }
+      "roll": { "chaseMin": 1, "chaseMax": 3.5, "windup": 0.1, "past": 5, "distance": 9, "speed": 15, "width": 0.6, "damage": 48 }
     },
     "drops": [
       { "item": "scarab-shell", "min": 1, "max": 2 }

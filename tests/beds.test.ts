@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { GameRoom } from '../apps/server/src/game-room.ts'
-import { countOf, getItem, itemId, RECIPES, STATION_RECIPES, SUB } from '../packages/shared/src/index.ts'
+import { countOf, getItem, itemId, RECIPES, SLEEP_TICKS, STATION_RECIPES, SUB } from '../packages/shared/src/index.ts'
 import { differingChunks, run, TestClient } from './helpers.ts'
 
 const center = (x: number, y: number): { x: number; y: number } => ({ x: x * SUB + SUB / 2, y: y * SUB + SUB / 2 })
@@ -54,6 +54,24 @@ for (const [key, kind, code] of [
     assert.equal(client.results.at(-1)?.why, 'noBed')
   })
 }
+
+test('lying down in a bed puts the player on top of it, and every page is told (to show them lying there a moment)', () => {
+  const { room, client } = arena('LIEDOWN', { 'straw-mat': 1 })
+  const other = new TestClient(room, 'Watcher')
+  const told: Array<{ id: number; x: number; y: number; ticks: number }> = []
+  ;(other.mirror as unknown as { callbacks: { onSleep?: (sleep: { id: number; x: number; y: number; ticks: number }) => void } }).callbacks.onSleep = (sleep) => told.push(sleep)
+  client.command({ k: 'place', x: 2, y: 0, slot: 0 })
+  run(room, [client, other], 3)
+  const mat = room.world.entityAt(2, 0)!
+  assert.notDeepEqual(client.player.position, center(2, 0), 'beside it to start with')
+  client.command({ k: 'sleep', id: mat.id })
+  run(room, [client, other], 3)
+  assert.ok(client.results.at(-1)?.ok, 'slept in')
+  assert.deepEqual(client.player.position, center(2, 0), 'on top of it')
+  assert.deepEqual(told.map(({ id, x, y }) => [id, x, y]), [[client.player.id, 2, 0]], 'the other page was told')
+  assert.equal(told[0].ticks, SLEEP_TICKS)
+  assert.deepEqual(differingChunks(room, client), [])
+})
 
 test('broken with the building hammer, a straw mat comes apart (nothing comes back), and a bed is given back', () => {
   const { room, client } = arena('BREAKBEDS', { 'straw-mat': 1, bed: 1, 'building-hammer': 1 })

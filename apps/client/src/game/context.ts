@@ -129,6 +129,8 @@ export class Session {
   flySpeed = 300
   // How warm the player's body is, in tenths of a °C, as the server last said (see cold.ts).
   bodyTenths = BODY_NORMAL * 10
+  // How cold the air is in the frost lich's rooms where the player is, while it is fought (°C); undefined elsewhere.
+  hallAir: number | undefined = undefined
   // Every waystone in the world.
   waystones: WaystoneInfo[] = []
   // What the server last said the network of the open pipe holds (see `net` in protocol.ts), and of which pipe.

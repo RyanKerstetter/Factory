@@ -1,15 +1,13 @@
 import stationsData from '../../../data/stations.json' with { type: 'json' }
-import type { BuildingKind } from './buildings.ts'
 import { failIn, fieldsOf, onlyFields, secondsField, textField, wholeField, type Fail, type Fields } from './data-check.ts'
 import { countIn, fitsIn, putIn, takeIn, type Inventory } from './inventory.ts'
 import { itemFromKey, matches, matchesOf, type ItemId, type Match } from './items.ts'
-import { LIQUID_NONE, LIQUID_STEAM, LIQUID_WATER } from './machines.ts'
 
 // Steam: the bronze boiler boils water into it, and the mechanical loom works on it (see buildings.ts). What each does
 // every tick is here, in the simulation, so every page that simulates its chunk does the same. Water is piped into a
 // boiler (or poured in by the bucket) and steam out of it, and steam into a loom, by the pipes' networks, which only the
 // server runs (see pipes.ts and the server's pipes.ts): each bucket that goes in or out reaches the pages as a result in
-// phase B (`pipeFlow`). What pipes may put into and take out of each building is its tanks' say (see TANKS). The bronze
+// phase B (`pipeFlow`). What pipes may put into and take out of each building is its tanks' say (see tanks.ts). The bronze
 // heater beside a boiler is a fire like a campfire (see machines.ts), whose fuel lasts longer.
 
 const stationLists = stationsData as Record<string, unknown>
@@ -149,72 +147,4 @@ export function stepLoom(loom: Loom): void {
 // Whether a loom takes an item put in by hand: only what one of its recipes works from.
 export function loomTakes(item: ItemId): boolean {
   return LOOM_RECIPES.some((recipe) => recipe.inputs.some(([match]) => matches(match, item)))
-}
-
-// ---- tanks: the liquids pipes (and buckets) can put in and take out
-
-// A building's liquids, as pipes see them: each kept in a tank, which says which liquid it is, the field of the building
-// it is kept in and how many buckets it holds, whether a pipe can put it in (`into`; and a bucket of it be poured in by
-// hand, `buckets`), and whether a pipe can take it out (`out`). A pipe touches nothing else: no pipe ever takes a boiler's
-// water out, or a loom's steam. A well's tank keeps nothing (no `field`): it never runs dry, and gives the pipes drawing
-// on it a bucket every WELL_PIPE_TICKS (see the server's pipes.ts).
-export type Tank = { liquid: number; field?: 'water' | 'steam'; holds: number; into: boolean; out: boolean; buckets?: boolean }
-
-const TANKS: Partial<Record<BuildingKind, readonly Tank[]>> = {
-  // A well: fresh water out, as much as is drawn.
-  well: [{ liquid: LIQUID_WATER, holds: 0, into: false, out: true }],
-  // A boiler: fresh water in (piped, or poured in by the bucket), kept until it boils; its steam out.
-  boiler: [
-    { liquid: LIQUID_WATER, field: 'water', holds: BOILER.water, into: true, out: false, buckets: true },
-    { liquid: LIQUID_STEAM, field: 'steam', holds: BOILER.steam, into: false, out: true },
-  ],
-  // A loom: steam in, used up as it weaves.
-  loom: [{ liquid: LIQUID_STEAM, field: 'steam', holds: LOOM.steam, into: true, out: false }],
-}
-
-// A kind of building's tanks (none for most).
-export function tanksOf(kind: BuildingKind | undefined): readonly Tank[] {
-  return (kind && TANKS[kind]) || []
-}
-
-// A building as far as its tanks go.
-type Piped = { kind: BuildingKind; water?: number; steam?: number }
-
-// How many buckets are in a building's tank.
-function amountIn(entity: Piped, tank: Tank): number {
-  return tank.field ? (entity[tank.field] ?? 0) : 0
-}
-
-// Whether a building has room for a bucket of a liquid piped into it: into a tank pipes fill (a boiler's water, a
-// loom's steam).
-export function pipeTakes(entity: Piped, liquid: number): boolean {
-  return tanksOf(entity.kind).some((tank) => tank.into && tank.liquid === liquid && tank.field !== undefined && amountIn(entity, tank) < tank.holds)
-}
-
-// The liquid a building has a bucket of to give a pipe (0 for none): out of a tank pipes drain (a boiler's steam). A
-// well's water is the server's to give, at its own pace.
-export function pipeGives(entity: Piped): number {
-  return tanksOf(entity.kind).find((tank) => tank.out && tank.field !== undefined && amountIn(entity, tank) > 0)?.liquid ?? LIQUID_NONE
-}
-
-// A bucket (`delta` of them: 1 in, -1 out) of a liquid piped into or out of a building, or poured in by hand: what the
-// server's network did in phase B, done the same on every page (see `pipe` in protocol.ts). Only ever into a tank pipes
-// fill, or out of one they drain; anything else is left as it is.
-export function pipeFlow(entity: Piped, liquid: number, delta: number): void {
-  const tank = tanksOf(entity.kind).find((tank) => tank.liquid === liquid && (delta > 0 ? tank.into : tank.out))
-  if (!tank?.field) return
-  entity[tank.field] = Math.max(0, Math.min(tank.holds, amountIn(entity, tank) + delta))
-}
-
-// Whether buckets can be poured into a kind of building by hand (a boiler: fresh water).
-export function takesBuckets(kind: BuildingKind | undefined): boolean {
-  return tanksOf(kind).some((tank) => tank.buckets)
-}
-
-// Why a bucket of a liquid cannot be poured into a building by hand (it takes none of that liquid by the bucket, or has
-// no room for more), or undefined if it can (`pipeFlow` puts it in).
-export function pourRefusal(entity: Piped, liquid: number): 'wrongLiquid' | 'tankFull' | undefined {
-  const tank = tanksOf(entity.kind).find((tank) => tank.buckets && tank.liquid === liquid)
-  if (!tank) return 'wrongLiquid'
-  return amountIn(entity, tank) >= tank.holds ? 'tankFull' : undefined
 }

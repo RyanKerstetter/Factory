@@ -259,12 +259,15 @@ type Fired = { kind: 'boulder' | 'rock'; item: ItemId; x: number; y: number; at:
 type Hurt = { id: number; damage: number; from: PlayerPosition; at: number }
 type Player = { id: number; position: PlayerPosition }
 
-function golemFight(seed: number): { golem: Monster; fight: GolemFight; step: (tick: number, players: Player[]) => void; fired: Fired[]; hurt: Hurt[] } {
+// (`room`: how far east of it, in tiles, the fight needs to keep in the hall: the golem starts that much west of the
+// hall's middle, as far as it has to, so a player that far east of it is still in the hall.)
+function golemFight(seed: number, room = 0): { golem: Monster; fight: GolemFight; step: (tick: number, players: Player[]) => void; fired: Fired[]; hurt: Hurt[] } {
   const monsters = new Monsters(seed, false)
   const slot = dungeonSlotsOf('pyramid')[0]
   const tile = dungeonTile(slot, PYRAMID_LAYOUT.boss)
   const middle = center(tile.x, tile.y)
-  const golem = monsters.spawn(monsterDef('golem'), middle.x, middle.y, { dungeon: slot })
+  const west = Math.max(0, room - (PYRAMID_HALL_SIDE / 2 - 1.5))
+  const golem = monsters.spawn(monsterDef('golem'), middle.x - Math.round(west * SUB), middle.y, { dungeon: slot })
   const fight = new GolemFight(0, new Rng(seed))
   const fired: Fired[] = []
   const hurt: Hurt[] = []
@@ -310,10 +313,10 @@ test('close in the golem stomps or swings, further off it throws boulders or lea
   const far = new Set<string>()
   const near = (GOLEM_ATTACKS.closeRange / SUB) * 0.5
   const away = FAR
-  assert.ok(away < PYRAMID_HALL_SIDE / 2 - 0.5, 'room for it in the hall')
+  assert.ok(away < PYRAMID_HALL_SIDE - 3, 'room for it in the hall')
   for (let seed = 1; seed <= 24; seed++) {
     for (const [tiles, seen] of [[near, close], [away, far]] as const) {
-      const { golem, step } = golemFight(seed)
+      const { golem, step } = golemFight(seed, tiles)
       const began = untilAttack(step, golem, [eastOf(golem, tiles)], 0)
       assert.equal(began, GOLEM_ATTACKS.firstAttack, 'its first attack when it is ready')
       seen.add(golem.act!.k)
@@ -328,7 +331,7 @@ test('close in the golem stomps or swings, further off it throws boulders or lea
 // A fight whose golem begins with an attack of a kind, a player `tiles` east of it (trying seeds until one does).
 function opening(kind: string, tiles: number): ReturnType<typeof golemFight> & { began: number; players: Player[] } {
   for (let seed = 1; seed < 100; seed++) {
-    const made = golemFight(seed)
+    const made = golemFight(seed, tiles)
     const players = [eastOf(made.golem, tiles)]
     const began = untilAttack(made.step, made.golem, players, 0)
     if (made.golem.act?.k === kind) return { ...made, began, players }

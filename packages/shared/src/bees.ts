@@ -11,7 +11,10 @@ import { failIn, fieldsOf, onlyFields, secondsField, wholeField } from './data-c
 //   honey: see "barrel" in stations.json).
 // - A queen without a home (hers destroyed, or every worker of hers killed) looks for the nearest hive with no queen in
 //   it within `searchRadius` tiles, and moves in, her workers after her.
-// - Smoke: angry bees within `smokeRadius` tiles of a fire cooking leaves calm down.
+// - Anger: each hit or punch at a hive brings `comeOut` more of its workers out after whoever did it (those already out
+//   go for them too); a hive destroyed, all of them.
+// - Smoke: angry bees within `smokeRadius` tiles (across or diagonally) of a fire cooking leaves calm down, and a hive
+//   with such a fire that near it is not angered at all (none come out, whatever is done to it).
 // Everything a colony does goes on only where something is going on, as for the animals (near a player, or where a
 // player has built: a bee box keeps working while its keeper is away).
 export type BeeData = {
@@ -25,6 +28,7 @@ export type BeeData = {
   // Tiles.
   searchRadius: number
   smokeRadius: number
+  comeOut: number
 }
 
 export const BEES: Readonly<BeeData> = parseBees(beesData)
@@ -32,7 +36,7 @@ export const BEES: Readonly<BeeData> = parseBees(beesData)
 function parseBees(data: unknown): BeeData {
   const fail = failIn('data/bees.json')
   const raw = fieldsOf(data, 'it', fail)
-  onlyFields(raw, ['workers', 'forageRadius', 'forageEverySeconds', 'gatherSeconds', 'honeyMost', 'searchRadius', 'smokeRadius'], fail)
+  onlyFields(raw, ['workers', 'forageRadius', 'forageEverySeconds', 'gatherSeconds', 'honeyMost', 'searchRadius', 'smokeRadius', 'comeOut'], fail)
   const bees = {
     workers: wholeField(raw, 'workers', fail, 1),
     forageRadius: wholeField(raw, 'forageRadius', fail, 1),
@@ -41,6 +45,7 @@ function parseBees(data: unknown): BeeData {
     honeyMost: wholeField(raw, 'honeyMost', fail, 1),
     searchRadius: wholeField(raw, 'searchRadius', fail, 1),
     smokeRadius: wholeField(raw, 'smokeRadius', fail, 1),
+    comeOut: wholeField(raw, 'comeOut', fail, 1),
   }
   return bees
 }

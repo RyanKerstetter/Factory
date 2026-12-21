@@ -34,6 +34,7 @@ import {
   type BarrelEntity,
   BARREL_CAPACITY,
   bucketFor,
+  getItem,
   LIQUIDS,
   monsterDef,
   ALTAR_RECIPES,
@@ -70,6 +71,27 @@ function place(room: GameRoom, client: TestClient, slot: number, x: number, y: n
 
 const at = (room: GameRoom, id: number): Record<string, unknown> & { inv: { slots: Array<{ item: number; count: number }> } } =>
   room.world.entity(id) as never
+
+test('what a station made, left in its output slot, can be moved into its input slots (as Craft does for a recipe that takes it) and made into something new there', () => {
+  const { room, client } = workshop('REUSE', { 'oak-log': 3, axe: 1, stump: 1 })
+  const stump = place(room, client, client.player.inventory.slots.findIndex((slot) => slot.item === itemId('stump')), -2, 2)
+  const planks = STATION_RECIPES.stump.find((recipe) => recipe.output === itemId('oak-plank'))!
+  const oar = STATION_RECIPES.stump.find((recipe) => recipe.output === itemId('oar'))!
+  const need = oar.inputs.find(([item]) => item === itemId('oak-plank'))![1]
+  client.command({ k: 'put', id: stump.id, item: itemId('oak-log'), max: 3 })
+  client.command({ k: 'work', id: stump.id, recipe: planks.index })
+  run(room, [client], planks.ticks * 3 + 20)
+  const layout = STATION_LAYOUT.stump
+  const made = at(room, stump.id).inv.slots[layout.output]
+  assert.ok(made.item === itemId('oak-plank') && made.count >= need, `planks made (${made.count})`)
+  assert.equal(countOf(client.player.inventory, itemId('oak-plank')), 0, 'none on the player')
+  const input = layout.inputs.find((i) => at(room, stump.id).inv.slots[i].count === 0)!
+  client.command({ k: 'slot', from: { id: stump.id, i: layout.output }, to: { id: stump.id, i: input }, count: made.count })
+  client.command({ k: 'work', id: stump.id, recipe: oar.index })
+  run(room, [client], oar.ticks + 10)
+  assert.equal(at(room, stump.id).inv.slots[layout.output].item, itemId('oar'), 'an oar, from the planks it made')
+  assert.deepEqual(differingChunks(room, client), [])
+})
 
 test('a workbench is made at the stump from planks and stone, and makes buildings again and again while it has enough and you are at it', () => {
   const workbench = STATION_RECIPES.stump.find((recipe) => recipe.output === itemId('workbench'))!
@@ -473,19 +495,21 @@ test('the workbench makes a pedestal from 5 stone and an altar from stone, essen
 test('an altar takes a ritual from the pedestals and barrels round it all at once, works through it on its own, and makes a lich core', () => {
   const ritual = ALTAR_RECIPES.find((recipe) => recipe.output === itemId('lich-core'))!
   assert.ok(ritual, 'the altar makes a lich core')
-  const kinds = ['fang', 'leather', 'essence', 'bone', 'charcoal', 'breakfast-sandwich', 'compost', 'feather']
+  // What it takes, as the data has it: each item on a pedestal of its own, and its one liquid in the barrel.
+  const kinds = ritual.inputs.map(([match]) => getItem(match as number).key)
   const need = (key: string): number => ritual.inputs.find(([match]) => match === itemId(key))![1]
-  const items: Record<string, number> = { altar: 1, pedestal: 8, barrel: 1 }
+  assert.ok(kinds.length <= 8 && ritual.liquids.length === 1, 'room round the altar for what it takes')
+  const [liquid, buckets] = ritual.liquids[0]
+  const items: Record<string, number> = { altar: 1, pedestal: kinds.length, barrel: 1 }
   for (const key of kinds) items[key] = need(key)
   const { room, client } = workshop('RITUAL', items)
-  const buckets = 8
-  for (let i = 0; i < buckets; i++) client.player.inventory.slots[11 + i] = { item: itemId('blood-bucket'), count: 1 }
+  for (let i = 0; i < buckets; i++) client.player.inventory.slots[11 + i] = { item: bucketFor(liquid), count: 1 }
   // What the ritual takes from the altar itself (see `onAltar` in stations.json), if anything, to put on it.
   if (ritual.onAltar) client.player.inventory.slots[20] = { item: ritual.onAltar.item, count: ritual.onAltar.count }
   const tile = { x: Math.floor(client.player.position.x / SUB) + 4, y: Math.floor(client.player.position.y / SUB) }
   const altar = place(room, client, 0, tile.x, tile.y)
   // Seven pedestals round it, one two tiles off (still in its reach), and the barrel beside it.
-  const spots = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [0, 2]]
+  const spots = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [0, 2]].slice(0, kinds.length)
   const pedestals = spots.map(([dx, dy]) => place(room, client, 1, tile.x + dx, tile.y + dy))
   const barrel = place(room, client, 2, tile.x - 1, tile.y)
   kinds.forEach((key, i) => client.command({ k: 'put', id: pedestals[i].id, item: itemId(key), max: need(key) }))

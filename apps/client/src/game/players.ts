@@ -1,4 +1,4 @@
-import { ARMOR_SLOT, HURT_GRACE_TICKS, SUB, TICK_MS, toRaft } from '../../../../packages/shared/src/index.ts'
+import { ARMOR_SLOT, HURT_GRACE_TICKS, isBedKind, SUB, TICK_MS, toRaft, type BuildingKind } from '../../../../packages/shared/src/index.ts'
 import type { PlayerPose, PlayerView } from '../render3d/frame.ts'
 import type { Attacks } from './attacks.ts'
 import type { Game } from './context.ts'
@@ -6,6 +6,11 @@ import { SHAKE_MS } from './effects.ts'
 
 // How fast a player who was just hurt flickers (each half of a blink).
 const BLINK_MS = 70
+// Lying down in a bed: how much of the time getting down takes, and getting up again (each); how far from the bed's
+// middle (tiles) a player still lies in it (one moved off it stands); and how high the top of each kind is (tiles).
+const LIE_DOWN = 0.2
+const IN_BED = 0.75
+const BED_TOP: Partial<Record<BuildingKind, number>> = { bed: 0.14, 'straw-mat': 0.06, 'wood-bed': 0.36 }
 
 // A spin turns its player round and round.
 function spunFacing(facing: number, pose: PlayerPose | undefined): number {
@@ -23,6 +28,8 @@ export class PlayerViews {
   private readonly hitAt = new Map<number, number>()
   // What each other player holds and wears (see the `gear` event).
   private readonly gear = new Map<number, { held: number; armor: number[] }>()
+  // Each player lying in a bed: its tile, and from when until when (page time).
+  private readonly asleep = new Map<number, { x: number; y: number; at: number; until: number }>()
 
   constructor(
     private readonly game: Game,
@@ -37,6 +44,36 @@ export class PlayerViews {
   // Another player swinging faces the way they swing.
   turn(id: number, angle: number): void {
     this.facing.set(id, angle)
+  }
+
+  // A player lay down in a bed (this one too): they are drawn getting down onto it, lying there, and getting up on top
+  // of it; this one is held still meanwhile.
+  sleep({ id, x, y, ticks }: { id: number; x: number; y: number; ticks: number }, now: number): void {
+    this.asleep.set(id, { x, y, at: now, until: now + ticks * TICK_MS })
+  }
+
+  // Whether a player is lying in a bed now.
+  sleeping(id: number, now: number): boolean {
+    const lying = this.asleep.get(id)
+    return lying !== undefined && now < lying.until
+  }
+
+  // How a player at x, y (tiles) lies in the bed they lay down in, if they do now (and are still on it).
+  private lying(id: number, x: number, y: number, now: number): PlayerView['asleep'] {
+    const lying = this.asleep.get(id)
+    if (!lying) return undefined
+    if (now >= lying.until) {
+      this.asleep.delete(id)
+      return undefined
+    }
+    const bed = this.game.mirror.world.entityAt(lying.x, lying.y)
+    if (!bed || !isBedKind(bed.kind) || Math.hypot(x - (lying.x + 0.5), y - (lying.y + 0.5)) > IN_BED) return undefined
+    const t = (now - lying.at) / (lying.until - lying.at)
+    const ease = (v: number): number => v * v * (3 - 2 * v)
+    const lie = ease(Math.min(1, t / LIE_DOWN)) * ease(Math.min(1, (1 - t) / LIE_DOWN))
+    // Head to the head of the bed: north, turned with it.
+    const dir = 'dir' in bed ? bed.dir : 0
+    return { head: -Math.PI / 2 + (dir * Math.PI) / 2, lie, height: BED_TOP[bed.kind] ?? 0.1 }
   }
 
   // What another player holds and wears now.
@@ -74,6 +111,8 @@ export class PlayerViews {
       if (lift > 0) me.lift = lift
       if (this.justHit(mirror.playerId, now)) me.hurt = true
       if (this.blinking(mirror.playerId, now)) me.blink = true
+      const asleep = this.lying(mirror.playerId, me.x, me.y, now)
+      if (asleep) me.asleep = asleep
       list.push(me)
     }
     const present = new Set<number>()
@@ -107,6 +146,7 @@ export class PlayerViews {
       const theirs = this.gear.get(remote.id)
       const pose = this.attacks.poseOf(remote.id, now)
       const lift = this.attacks.liftOf(remote.id, now)
+      const asleep = this.lying(remote.id, remote.x / SUB, remote.y / SUB, now)
       list.push({
         id: remote.id,
         name: session.roster.get(remote.id) ?? '',
@@ -119,6 +159,7 @@ export class PlayerViews {
         ...(theirs ? { held: theirs.held, armor: theirs.armor } : {}),
         ...(pose ? { pose } : {}),
         ...(lift > 0 ? { lift } : {}),
+        ...(asleep ? { asleep } : {}),
       })
     }
     for (const id of this.facing.keys()) if (!present.has(id)) this.facing.delete(id)
