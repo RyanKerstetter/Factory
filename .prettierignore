@@ -1,7 +1,6 @@
-# Laid out by hand: the game's data (one item to a line in items.json, and so on), the pictures' palettes, and the docs.
+# Laid out by hand: the game's data (one item to a line in items.json, and so on) and the pictures' palettes.
 data/
 res/
-INFO.md
 package-lock.json
 bench/dist/
 bench/profiles/

@@ -22,7 +22,7 @@ import { serveFile } from './static-files.ts'
 // client as built: see static-files.ts), `/health` (for a host to see it is up), a small HTTP API to make, find, load,
 // export and import worlds, and the signalling of the Geckos server the games are played over; the games themselves go
 // over WebRTC, every connection on the one UDP port UDP_PORT. Worlds are saved in DATA_DIR (see `saves`). So it runs
-// as is on a host that gives a game those (see "Hosting" in INFO.md), and on a computer of its own with none of them.
+// as is on a host that gives a game those (see "Hosting" in README.md), and on a computer of its own with none of them.
 
 const host = process.env.HOST || undefined
 const port = readPort('PORT', 9300)

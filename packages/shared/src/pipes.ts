@@ -18,10 +18,10 @@ import { tanksOf } from './sim/entity.ts'
 // beside a pipe comes and goes (a pipe put down joins the pipes beside it; see the room's pipes.ts).
 //
 // A network (every pipe joined together, over chunk edges too) holds one liquid, at most a bucket in each of its pipes.
-// Networks are the server's alone (virtual objects no page simulates: see "Networking" in INFO.md): it moves the
-// liquids in phase B, and each bucket that goes into or out of a building a page simulates reaches the page as a result
-// for that phase (see `pipeFlow` in tanks.ts); what a network holds is only shown, sent to whoever has one of its pipes
-// open (see PipeNetInfo).
+// Networks are the server's alone (virtual objects no page simulates: see "Global systems" in docs/architecture.md):
+// it moves the liquids in phase B, and each bucket that goes into or out of a building a page simulates reaches the
+// page as a result for that phase (see `pipeFlow` in tanks.ts); what a network holds is only shown, sent to whoever
+// has one of its pipes open (see PipeNetInfo).
 export const END_NONE = 0
 export const END_JOINED = 1
 export const END_INPUT = 2
