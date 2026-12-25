@@ -4,16 +4,34 @@ How the game is put together, and the rules every change has to keep. Read this 
 
 ## The pieces
 
-The code is in four packages:
+All the code is in `app/`, as four packages:
 
 - **The shared package** holds everything the server and the page must agree on: the factory simulation, items and buildings, inventories, recipes and machines, weapons, the cold, world generation, movement, the commands a page can send, and the messages it is sent. Both sides import it, so a rule written there is the same rule everywhere.
-- **The room package** is one game: the authoritative world, and what each player is sent. The hosted server runs a room for each world, and the page runs one itself (in a Web Worker) for an offline world. So a room never touches the disk or the network directly: it is handed a connection for each player, and gives and takes a save as plain data. The room decides the order things happen in each tick; its parts (commands, combat, creatures, machines, saving) each keep their own state.
+- **The room package** is one game: the authoritative world, and what each player is sent. The hosted server runs a room for each world, and the page runs one itself (in a Web Worker) for an offline world. So a room never touches the disk or the network directly: it is handed a connection for each player, and gives and takes a save as plain data. The room decides the order things happen in each tick and wires its parts together; the parts each keep their own state. Beside the room itself sit the players (joining, leaving, moving, bodies, being hurt, waking), the session with each page (what comes in, and what each page is sent), the commands, saving, and the room settings, all sharing one small state object.
 - **The server** is a small web server around the rooms. It serves the page, offers an API to create, load, export and import worlds, carries the game connections (Geckos, over WebRTC), ticks every room on a timer, and saves running worlds to disk.
 - **The page** is the browser game. A game ties together the connection, the page's own copy of the factory, and the parts of the game: attacks, using things, crafting, creatures, the panels and so on. Each part keeps its own state, takes in the news meant for it, and works out its share of each frame. The 3D view (three.js) is handed a plain description of the frame and knows nothing about the network or the simulation. Every model is built in code; there are no model files.
 
 Tests drive a real room with real page-side clients over a pretend, lossy network. They read their numbers from the data files, so tuning never breaks a test, and they play by the game's rules (a dropped item must be picked up as a player would).
 
-Code: `packages/shared/src`, `packages/room/src/game-room.ts` (`GameRoom`), `apps/server/src/index.ts`, `apps/client/src/game.ts` and `apps/client/src/game`, `apps/client/src/render3d`, `tests/helpers.ts`.
+Code: `app/shared/src`, `app/room/src/game-room.ts` (`GameRoom`), beside it `room-players.ts`, `session.ts`, `room-commands.ts`, `room-save.ts` and `room-state.ts`, `app/server/src/index.ts`, `app/client/src/game.ts` and `app/client/src/game`, `app/client/src/render3d`, `tests/helpers.ts`.
+
+## Layers
+
+Each package's code sits in topic folders, and in the shared package and the room those topics form layers. **A module may import from its own layer or any layer below it, never above**, and no module may import itself back through others, even for a type. A test (`tests/layers.test.ts`) checks both, and names any import that breaks them.
+
+- **The shared package**, bottom to top:
+  - core: numbers, geometry, random numbers, data checking, an item's number, why a command is refused;
+  - items: items, inventories, tools, and the names of the building kinds and pets;
+  - content: what buildings, recipes, machines, crops, plants and creatures are;
+  - sim: the simulation of chunks, buildings, links and items on the ground;
+  - rules: the world and the rules that work on it (terrain, world generation, the cold, light, pipes, weapons, movement, rafts, fishing, bugs);
+  - net: the protocol, the commands and the wire codec;
+  - and the package's index on top.
+- **The room**, bottom to top: what every creature shares (bodies, steering, hunting, effects, drops); its parts (the players' pieces, combat, buildings, the world's growth, saving, the command context); the creatures (animals, monsters, pets, bees, bugs, the dungeons); the commands; and the room itself.
+
+When a new module needs something from a layer above, the thing it needs usually belongs lower down: move it, or declare the little it needs as an interface beside it (as the command context does for animals and combat).
+
+Code: `tests/layers.test.ts` (the layer of each folder, and the few modules that sit in another).
 
 ## Data
 
@@ -65,7 +83,7 @@ A building that does something by itself every tick runs in one of two ways:
 
 **A new machine runs in lockstep unless it depends on players or its surroundings.** A building marked for both, or marked server-only with no server step, stops the game from starting.
 
-Code: each kind's record in `RECORDS` (`sim/entity.ts`: a `step` for lockstep, `server` for server-only), `ServerMachines` in `packages/room/src/server-machines.ts`, `FactoryMirror.drawn`, `tests/lockstep.test.ts`.
+Code: each kind's record in `RECORDS` (`sim/entity.ts`: a `step` for lockstep, `server` for server-only), `ServerMachines` in `app/room/src/buildings/server-machines.ts`, `FactoryMirror.drawn`, `tests/lockstep.test.ts`.
 
 ### The log
 
@@ -115,7 +133,7 @@ The networks run in phase B. Whatever a network does to a building (water into a
 
 Power grids and logistics networks should work the same way: run by the server, with results logged in phase B, and display values sent only to whoever is viewing them.
 
-Code: `packages/room/src/pipes.ts`, `packages/shared/src/pipes.ts`, `pipeFlow` in `tanks.ts`.
+Code: `app/room/src/buildings/pipes.ts`, `app/shared/src/buildings/pipes.ts`, `pipeFlow` in `tanks.ts`.
 
 ## Saves
 
@@ -127,7 +145,7 @@ Any other change to what a save holds raises the save version, and saves from an
 
 An offline world runs the room in a Web Worker, through the same messages as online play, and is kept in the browser's IndexedDB.
 
-Code: `packages/room/src/save.ts` (`SAVE_VERSION`), `data-keys.ts`, a building's `refs` in `sim/entity.ts`, `chunk-growth.ts`, `local-server.worker.ts`, `net/offline-worlds.ts`.
+Code: `app/room/src/save/save.ts` (with `SAVE_VERSION` in `save/save-schema.ts`), `room-save.ts`, `data-keys.ts`, a building's `refs` in `sim/entity.ts`, `chunk-growth.ts`, `local-server.worker.ts`, `net/offline-worlds.ts`.
 
 ## The factory, put away
 

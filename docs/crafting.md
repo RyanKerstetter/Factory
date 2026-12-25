@@ -23,7 +23,7 @@ Hand crafting, the **stump**, the **workbench**, the **carpenter's bench**, the 
 
 The **alchemy table** has a small tank holding one bucket of any liquid. Its potion recipes each take a bucket from it (honey for a health potion, frostgrass soup for a defense potion), and won't start without it.
 
-Code: `packages/shared/src/stations.ts` (`STATION_LAYOUT`, `fitsTool`, `oneKindEach`), `topUp` and `reuseMade` in `game/crafting.ts`, `returnLentTools` in the room's `upkeep.ts`, `handCraft` in the room's `commands.ts`, `GROUP_ORDER` in `recipe-book.ts`.
+Code: `app/shared/src/crafting/stations.ts` (`STATION_LAYOUT`, `fitsTool`, `oneKindEach`), `topUp` and `reuseMade` in `game/buildings/crafting.ts`, `returnLentTools` in the room's `upkeep.ts`, `handCraft` in the room's `commands.ts`, `GROUP_ORDER` in `recipe-book.ts`.
 
 ## Fires
 
@@ -89,7 +89,7 @@ A placed pipe picks the first end that makes sense. The wrench cycles an end thr
 - **The bronze boiler** turns water into steam while it is hot enough. It holds water and steam separately, and its water never comes back out.
 - **The mechanical loom** weaves by itself on piped steam. Craft loads it as at a station; then it keeps making that recipe whenever it has the ingredients and the steam, whether or not anyone is there. Thread, sheets and fishing line are made here.
 
-Code: `packages/shared/src/pipes.ts` (`endModesFor`, `nextEnd`), `tanks.ts`, `steam.ts`. How the networks run on the server is in [architecture.md](architecture.md).
+Code: `app/shared/src/buildings/pipes.ts` (`endModesFor`, `nextEnd`), `tanks.ts`, `steam.ts`. How the networks run on the server is in [architecture.md](architecture.md).
 
 ## The altar
 
@@ -99,7 +99,7 @@ Rituals make the lich core, the worker skeleton, essence, the truesight flesh, t
 
 While it works, each pedestal in turn beams its item to the altar, blood streams in from the barrels, and it ends in a flash and a pillar of light. The altar and its pedestals glow, and light the night round them.
 
-Code: `packages/shared/src/altar.ts` (`ALTAR_REACH`), the room's `rituals.ts` (`stopRitual`), `ritual-timeline.ts`, `"altar"` in `data/machines.json`.
+Code: `app/shared/src/crafting/altar.ts` (`ALTAR_REACH`), the room's `rituals.ts` (`stopRitual`), `ritual-timeline.ts`, `"altar"` in `data/machines.json`.
 
 ## Other buildings
 
@@ -108,4 +108,4 @@ Code: `packages/shared/src/altar.ts` (`ALTAR_REACH`), the room's `rituals.ts` (`
 - **Lunchbox:** carries a few stacks of food; attacking with it eats everything in it that can be eaten now.
 - **Worker skeleton:** made at the altar. For now it only stands there; it will become a worker you program, running on essence.
 
-Code: the room's `warps.ts`, `packages/shared/src/waystones.ts`, `lunchbox.ts`.
+Code: the room's `warps.ts`, `app/shared/src/buildings/waystones.ts`, `lunchbox.ts`.

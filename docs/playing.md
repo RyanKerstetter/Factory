@@ -82,13 +82,13 @@ A **raft** is put down on water, then pulled to the shore on your rope, so you c
 
 Log off aboard a raft and you come back aboard it.
 
-Code: `packages/room/src/rafts.ts`, `packages/shared/src/rafts.ts` (every number for how rafts move is at its top).
+Code: `app/room/src/players/rafts.ts`, `app/shared/src/player/rafts.ts` (every number for how rafts move is at its top).
 
 ## Bodies
 
 Every player, animal and monster takes up a round space, and none can stand on another. Anyone overlapping after a tick is pushed apart, the lighter one more (a boss never budges). Solid buildings block with their own shape, in one of a few standard footprints, and a player walking into the very corner of something slips round it.
 
-Code: `packages/room/src/bodies.ts`, `FOOTPRINT` in `buildings.ts`, `slipAround`.
+Code: `app/room/src/creatures/bodies.ts`, `FOOTPRINT` in `buildings.ts`, `slipAround`.
 
 ## Settings for the host
 

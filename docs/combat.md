@@ -31,7 +31,7 @@ How attacks work, the weapon families, and every monster. Each weapon's numbers 
 
 **Hitting a creature** takes off its damage less its armour (always at least 1), knocks it back, and stuns it briefly. Melee knockbacks are tuned so that swinging repeatedly at a walker (a skeleton, a mummy) keeps it from reaching you; fists and the knife reach too short for that. Hit creatures flash red, cry out and show the damage as a rising number. Animals run from whoever hit them.
 
-Code: `game/attacks.ts`, `attack-shapes.ts`, the room's `combat.ts`, `resourceDamage` in `breaking.ts`.
+Code: `game/combat/attacks.ts`, `attack-shapes.ts`, the room's `combat.ts`, `resourceDamage` in `breaking.ts`.
 
 ## How attacks stay fair online
 
@@ -55,7 +55,7 @@ Monsters have no hunger or breeding: just health, armour, speed, size, how far t
 - **Dust elementals** loose a **twister** that blows through everything and lingers where it stops, hurting anyone it passes.
 - The **frost lich** and the **golem** are in [world.md](world.md). Bees are in [creatures.md](creatures.md).
 
-Code: `packages/room/src/monsters.ts`, `hunting.ts`, `steering.ts` (pathfinding round walls), the attack kinds in `packages/shared/src/monsters.ts`.
+Code: `app/room/src/creatures/monsters/monsters.ts`, `hunting.ts`, `steering.ts` (pathfinding round walls), the attack kinds in `app/shared/src/creatures/monsters.ts`.
 
 ## Windups, marks and effects
 
@@ -69,4 +69,4 @@ Code: `packages/room/src/monsters.ts`, `hunting.ts`, `steering.ts` (pathfinding 
 
 **The target dummy** sways and shows the damage a hit would do to a creature, before armour. It never breaks; Ctrl + right click picks it back up.
 
-Code: `stepBlow` in the room's `hunting.ts`, `enemySwishes` in `game/effects.ts`, the room's `effects.ts`.
+Code: `stepBlow` in the room's `hunting.ts`, `enemySwishes` in `game/combat/effects.ts`, the room's `effects.ts`.

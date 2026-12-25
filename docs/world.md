@@ -8,7 +8,7 @@ Neighbouring islands are always placed so their coasts can never touch, so **the
 
 The land is flat. The ground is drawn as pixel art, every tile as what it is, with no blending across tile edges.
 
-Code: `BIOMES` in `packages/shared/src/terrain.ts` (each biome's order, size, temperature and soil), `isShelf` in `coast.ts`, world sizes in `WORLD_SIZES`.
+Code: `BIOMES` in `app/shared/src/world/terrain.ts` (each biome's order, size, temperature and soil), `isShelf` in `coast.ts`, world sizes in `WORLD_SIZES`.
 
 ## The biomes
 
@@ -44,7 +44,7 @@ Each day ends in night, and the sun and the shadows turn across the sky. **Night
 
 **Light.** A lit campfire, oven or kiln, and every torch (placed or carried), lights the tiles round it. Light spreads the shortest way round whatever blocks it, so it doesn't go through walls or a shut door, and overlapping lights add up. Items on the ground take the light where they lie, so they vanish in the dark.
 
-Code: `daylight.ts`, `packages/shared/src/light.ts` (`stopsLight`), colours in `lighting.ts`.
+Code: `daylight.ts`, `app/shared/src/buildings/light.ts` (`stopsLight`), colours in `lighting.ts`.
 
 ## The cold
 
@@ -60,7 +60,7 @@ Every camp is kept by a building that stands at its middle: a skeletons' **statu
 
 Camps are spread evenly over their island, with a minimum per island scaled by its size, so no world is ever without a kind of camp, or its metal. Half the skeletons' camps are in the snow, where frostgrass grows. Monsters at a camp patrol round its fire, each picking spots away from the others; alert one and the whole camp comes. Camps can also be placed as items, each only in its own biome.
 
-Code: `tendCamps` and `rollPlaces` in the room's `monsters.ts`, `spreadCamps` in `terrain.ts`, `data/camps.json`.
+Code: `Camps` in the room's `camps.ts`, `spreadCamps` in `terrain.ts`, `data/camps.json`.
 
 ## The dungeon: the ice crypt
 
@@ -71,7 +71,7 @@ A mausoleum deep in the mountains' snow is the way in. Its doorway takes each pl
 - **The lich's hall**: a door opens once every guard is dead. Crossing the line into the hall starts the fight and shuts the door behind everyone. The **frost lich** never moves. Every few seconds it casts a spell, its staff's pose telling which. Close-range spells (a blizzard, frozen wisps that chase players) come when most players are near; ranged ones (falling icicles, a fan of ice shards) when most are far. Now and then it calls up skeleton archers instead. The hall grows colder as the fight goes on, so a slow fight freezes you. The lich has more health for each player in the fight. If everyone in its rooms falls or leaves, the door opens and the lich is whole again.
 - **Its reward**: a lich core for anyone, and for every player who hurt it, one of its weapons, bound to them so nobody else can take it. Stairs at the top of the hall open once it falls.
 
-Code: `packages/shared/src/dungeon.ts` (the layout is text: edit it to change the dungeon), `packages/room/src/dungeons.ts`, `frost-lich.ts`, `data/mobs/frost-lich.json`.
+Code: `app/shared/src/world/dungeon.ts` (the layout is text: edit it to change the dungeon), `app/room/src/world/dungeons.ts`, `frost-lich.ts`, `data/mobs/frost-lich.json`.
 
 ## The pyramid
 
@@ -79,4 +79,4 @@ The desert's dungeon works the same way: copies per group, rooms of guards (mumm
 
 **The golem** walks after you, slower than you run. When close it stomps or swings its fists; further off it throws boulders or leaps at you. Nothing on the ground warns where an attack will land, only its pose and sound. Once started, an attack can't be stopped, and the golem can't be knocked back. Every so often it pounds the ground and rocks fall across the hall in waves, each warned only by a growing shadow, and the gap between rockfalls shortens as the fight goes on. It drops a golem core.
 
-Code: `PYRAMID_LAYOUT` in `dungeon.ts`, `packages/room/src/golem.ts`, `data/mobs/golem.json`.
+Code: `PYRAMID_LAYOUT` in `dungeon.ts`, `app/room/src/creatures/monsters/golem.ts`, `data/mobs/golem.json`.

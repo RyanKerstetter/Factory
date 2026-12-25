@@ -23,7 +23,7 @@ Hunters notice only players they can see, find their way round walls and fences,
 
 **Products.** Hens lay eggs. Cows build up milk, one bucket per right-click with an empty bucket. Killed, a grown animal drops meat by its meat stat, and a hide or feathers; a baby drops nothing. An animal hurt heals by itself if left alone. F3 over an animal shows what it's doing, its hunger and its stats.
 
-Code: `packages/room/src/animals.ts` (`isActive`, spawning), `herd-life.ts` (eating, breeding, running), `animal-hunting.ts`, `steering.ts`.
+Code: `app/room/src/creatures/animals/animals.ts` (`isActive`, spawning), `herd-life.ts` (eating, breeding, running), `animal-hunting.ts`, `steering.ts`.
 
 ## Ropes
 
@@ -39,7 +39,7 @@ A pet is an item: put it in the **pet slot** on the Gear panel and it's out at y
 - **Hold right-click on it** for its menu. **Aggressive** goes for any hostile creature near you. **Defensive** (the default) goes for anything that's after you. **Neutral** goes only for what you've fought recently. **Pet** brings it over to be stroked.
 - **It fights for you.** The straw golem rushes in and punches. The wolf stalks: it waits crouched, darts in to bite, and backs off. A pet's hits can poison, though none do yet.
 
-Code: `packages/shared/src/pets.ts`, the room's `pets.ts`, `ui/pet-menu-view.ts`.
+Code: `app/shared/src/creatures/pets.ts`, the room's `pets.ts`, `ui/pet-menu-view.ts`.
 
 ## Bees
 
@@ -53,4 +53,4 @@ Every beehive (wild on the meadow, or a **bee box** you build) can keep a **colo
 
 Bees fly over everything and aren't bodies. Colonies are saved with their hives.
 
-Code: `packages/room/src/bees.ts`, `packages/shared/src/bees.ts`.
+Code: `app/room/src/creatures/bees.ts`, `app/shared/src/creatures/bees.ts`.

@@ -36,7 +36,7 @@ Add its file to `data/mobs` and its line to `mob-files.ts` (a test catches a mis
 - A **monster's** `attack` is one of the attack kinds the shared code knows. What every creature does alike (being hit, pushed, judged where it was seen) comes from the shared creature set.
 - A file has `life` or `attack`, never both.
 
-Code: `ANIMAL_MODELS` and `MONSTER_MODELS` in `render3d/creature-looks.ts`, the attack kinds in `packages/shared/src/monsters.ts`, behaviour in `packages/room/src/monsters.ts`.
+Code: `ANIMAL_MODELS` and `MONSTER_MODELS` in `render3d/creature-looks.ts`, the attack kinds in `app/shared/src/creatures/monsters.ts`, behaviour in `app/room/src/creatures/monsters/monsters.ts`.
 
 ## A building
 
@@ -49,7 +49,7 @@ A building is written down in four places, and the compiler points at every `swi
 
 As needed besides: its hits in `buildings.json`, the item that places it, and a panel. A new work station also needs a station kind with a slot layout, and its recipes.
 
-Code: `BUILDINGS` in `buildings.ts`, `RECORDS` in `sim/entity.ts`, `LOOKS` in `render3d/building-looks.ts`, `building-rules.ts`, `PANELS` in `game/machine-views.ts`, `STATION_KINDS` and `STATION_LAYOUT` in `stations.ts`.
+Code: `BUILDINGS` in `buildings.ts`, `RECORDS` in `sim/entity.ts`, `LOOKS` in `render3d/building-looks.ts`, `building-rules.ts`, `PANELS` in `game/buildings/machine-views.ts`, `STATION_KINDS` and `STATION_LAYOUT` in `stations.ts`.
 
 ## A plant or a rock
 

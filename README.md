@@ -58,7 +58,7 @@ The server reads these environment variables (`CLIENT_PORT` is the dev server's)
 | `CLIENT_PORT`        | `5173`                           | The dev server's port                                                          |
 | `DATA_DIR`           | none                             | A folder to keep data in; worlds are saved in its `saves` folder               |
 | `SAVES_DIR`          | see Saving                       | Where worlds are saved                                                         |
-| `CLIENT_DIR`         | `apps/client/dist`               | Where the built page is                                                        |
+| `CLIENT_DIR`         | `app/client/dist`                | Where the built page is                                                        |
 | `WEBRTC_ICE_SERVERS` | Google STUN                      | Comma-separated STUN/TURN addresses, or empty for none                         |
 | `DESYNC_DUMPS`       | on, unless `NODE_ENV=production` | Keeps chunk copies so desyncs can be diffed                                    |
 
@@ -101,21 +101,21 @@ res/sounds/step-grass-1.ogg
 res/sounds/step-grass-2.ogg
 ```
 
-The sound names are listed in `apps/client/src/audio/sounds.ts`. Until a sound has a file, it is generated in code.
+The sound names are listed in `app/client/src/audio/sounds.ts`. Until a sound has a file, it is generated in code.
 
 ## Where things are
 
-| Folder             | What's in it                                                    |
-| ------------------ | --------------------------------------------------------------- |
-| `data/`            | The game's numbers and recipes, as JSON: tune them here         |
-| `res/`             | Item icons (and sounds, once there are files)                   |
-| `packages/shared/` | The rules both the server and the page use                      |
-| `packages/room/`   | One running game: the world, its creatures, commands and saving |
-| `apps/server/`     | The web server that runs the games                              |
-| `apps/client/`     | The page: the menu, the 3D view, the panels                     |
-| `tests/`           | The tests                                                       |
-| `bench/`           | Benchmarks, the fuzzer and the browser checks                   |
-| `docs/`            | How the game works, topic by topic                              |
+| Folder        | What's in it                                                    |
+| ------------- | --------------------------------------------------------------- |
+| `data/`       | The game's numbers and recipes, as JSON: tune them here         |
+| `res/`        | Item icons (and sounds, once there are files)                   |
+| `app/shared/` | The rules both the server and the page use                      |
+| `app/room/`   | One running game: the world, its creatures, commands and saving |
+| `app/server/` | The web server that runs the games                              |
+| `app/client/` | The page: the menu, the 3D view, the panels                     |
+| `tests/`      | The tests                                                       |
+| `bench/`      | Benchmarks, the fuzzer and the browser checks                   |
+| `docs/`       | How the game works, topic by topic                              |
 
 ## The docs
 

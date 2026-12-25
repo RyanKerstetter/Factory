@@ -28,7 +28,7 @@ Holding a **fishing rod**, the attack button casts the line towards the mouse. A
 
 The fight runs on the server, so online a pull takes a round trip to show on the fish (your own rod shows it at once).
 
-Code: `packages/shared/src/fishing.ts` (the rules, including `stepFight`), the room's `fishing.ts`, `game/reeling.ts` (the mouse), `game/fishing-sounds.ts`, every number in `data/fishing.json`.
+Code: `app/shared/src/player/fishing.ts` (the rules, including `stepFight`), the room's `fishing.ts`, `game/player/reeling.ts` (the mouse), `game/player/fishing-sounds.ts`, every number in `data/fishing.json`.
 
 ## Spades and bugs
 
@@ -37,4 +37,4 @@ Code: `packages/shared/src/fishing.ts` (the rules, including `stepFight`), the r
 - **The bug net** swings in a small arc, doing no damage, and catches every bug or bee it covers, into your inventory.
 - **Letting go:** holding a bug, attacking releases one where the mouse is.
 
-Code: `packages/shared/src/bugs.ts`, the room's `bugs.ts` and `digging.ts`, `data/bugs.json`.
+Code: `app/shared/src/creatures/bugs.ts`, the room's `bugs.ts` and `digging.ts`, `data/bugs.json`.
