@@ -1,9 +1,10 @@
 import { fieldsOf, onlyFields, secondsField, wholeField } from '../core/data-check.ts'
 import type { Inventory } from '../items/inventory.ts'
 import { dataKey, type CrucibleHolds, type ItemData, type Thing } from '../items/item-data.ts'
-import { CRUCIBLE_SETUP, getItem, ITEMS, NO_ITEM, type ItemId } from '../items/items.ts'
+import { CRUCIBLE_SETUP, getItem, ITEMS } from '../items/items.ts'
 import { machineEntry, machineFail } from './machine-data.ts'
-import type { FireRecipe } from './machines.ts'
+import { NO_ITEM, type ItemId } from '../core/item-id.ts'
+import type { FireRecipe } from './recipes.ts'
 
 // The crucible and the ingot mold.
 //

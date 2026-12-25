@@ -1,9 +1,10 @@
 import bugsData from '../../../../data/bugs.json' with { type: 'json' }
 import { failIn, fieldsOf, numberField, onlyFields, secondsField, speedField, tilesField, type Fail } from '../core/data-check.ts'
 import { inDungeonDark } from '../world/dungeon.ts'
-import { itemByKey, itemFromKey, type ItemId } from '../items/items.ts'
+import { itemByKey, itemFromKey } from '../items/items.ts'
 import { biomeSiteAt, isBeachAt, isDesertSandAt, type Terrain } from '../world/terrain.ts'
 import { waterAt } from '../world/world-gen.ts'
+import { type ItemId } from '../core/item-id.ts'
 
 // The spade and the bugs, from data/bugs.json.
 // - A spade (a tool of the `spade` kind) digs up the top of a tile within `spadeReach` tiles of the player (its middle):

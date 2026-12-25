@@ -175,7 +175,6 @@ const POSITION_REFRESH = 30
 
 // What a player's page has been told of a creature near it: which version of what it is (see CreatureNews), where it
 // is (units), and the tick it was last told it had moved (or came near).
-export type Told = { version: number; x: number; y: number; movedAt: number }
 
 // A creature as the pages are told of it on a tick: what it is (a copy of its info, kept as it was) and which version
 // of that, the version it changed from on this tick and what changed (none if it is new, or the same as on the last

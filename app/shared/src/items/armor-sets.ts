@@ -2,7 +2,8 @@ import setsData from '../../../../data/armor-sets.json' with { type: 'json' }
 import { ARMOR_SLOT, PLAYER_MAX_HEALTH } from '../core/constants.ts'
 import { failIn, fieldsOf, onlyFields, textField, wholeField } from '../core/data-check.ts'
 import type { Inventory } from './inventory.ts'
-import { ARMOR_SLOTS, ITEMS, itemFromKey, type ItemId } from './items.ts'
+import { ARMOR_SLOTS, ITEMS, itemFromKey } from './items.ts'
+import { type ItemId } from '../core/item-id.ts'
 
 // Armour sets, from data/armor-sets.json (where to tweak them): wearing every one of a set's `pieces` (item keys, each
 // worn in its own slot) gives its bonus, on top of what each piece gives by itself (armor.json):

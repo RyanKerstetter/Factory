@@ -1,13 +1,13 @@
 import { chunkOfTile } from '../core/geometry.ts'
-import { NO_ITEM, type ItemId } from '../items/items.ts'
 import { shapeFor, type Entry } from './belt.ts'
 import { Chunk } from './chunk.ts'
 import { chunkOfDrop, dropFromState, dropToState, hashDrop, type Drop, type DropState } from './drops.ts'
-import { Hasher } from './hash.ts'
+import { Hasher } from '../core/hash.ts'
 import { entityFromState, entityToState, isBeltLike, type Entity, type EntityOf, type EntityState } from './entity.ts'
 import { KindIndex } from './kind-index.ts'
 import { linkFromState, linkToState, type Link, type LinkState } from './links.ts'
 import { accepts, offered, receive, takeOffered } from './ports.ts'
+import { NO_ITEM, type ItemId } from '../core/item-id.ts'
 
 // What happened on a link in phase B, which the server sends to every client that simulates only one end of it.
 // An item handed over is sent every time; whether the link is blocked is sent only when it changes.

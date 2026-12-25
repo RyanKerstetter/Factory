@@ -1,8 +1,8 @@
-import type { BuildingKind } from './buildings.ts'
 import { fieldsOf, onlyFields, secondsField } from '../core/data-check.ts'
 import type { Direction } from '../core/geometry.ts'
 import { machineEntry, machineFail } from '../crafting/machine-data.ts'
 import { tanksOf } from '../sim/entity.ts'
+import type { BuildingKind } from './kinds.ts'
 
 // Pipes (the copper pipe: see buildings.ts) carry water and steam between what their ends join. A pipe has four ends
 // (one each way, by Direction: east, south, west, north), and each end is one of:

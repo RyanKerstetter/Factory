@@ -1,9 +1,10 @@
 import { TPS } from '../core/constants.ts'
 import { fieldsOf, onlyFields, secondsField, wholeField } from '../core/data-check.ts'
 import { fitsIn, putIn, takeFromSlot, type Inventory } from '../items/inventory.ts'
-import { itemFromKey, matches, matchesOf, type ItemId, type Match } from '../items/items.ts'
+import { itemFromKey, matches, matchesOf, type Match } from '../items/items.ts'
 import { machineFail, machineList } from './machine-data.ts'
 import { LIQUIDS } from './machines.ts'
+import { type ItemId } from '../core/item-id.ts'
 
 // The altar's rituals. An altar draws what a ritual takes from the pedestals round it (in the 5 × 5 square on it,
 // ALTAR_REACH tiles each way) and the liquid it takes from the barrels there. The player picks a ritual at the altar

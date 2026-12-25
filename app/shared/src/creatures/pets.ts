@@ -1,7 +1,8 @@
 import petsData from '../../../../data/pets.json' with { type: 'json' }
 import { SUB } from '../core/constants.ts'
 import { failIn, fieldsOf, numberField, onlyFields, secondsField, speedField, ticksField, tilesField, type Fail } from '../core/data-check.ts'
-import { getItem, itemByKey, NO_ITEM, type ItemId } from '../items/items.ts'
+import { getItem, itemByKey } from '../items/items.ts'
+import { NO_ITEM, type ItemId } from '../core/item-id.ts'
 
 // Pets, from data/pets.json (where to tweak them), each by the key of the item that is the pet: put in the player's pet
 // slot (see PET_SLOT), the pet is out, at their side; taken out, it is gone. A pet follows its owner about, and fights
@@ -155,11 +156,6 @@ function parsePets(data: unknown): Map<string, PetDef> {
 // The pet an item is, if it is one.
 export function petOf(item: ItemId): PetDef | undefined {
   return item === NO_ITEM ? undefined : PETS.get(getItem(item).key)
-}
-
-// Whether an item is a pet (it goes in the pet slot).
-export function isPet(item: ItemId): boolean {
-  return petOf(item) !== undefined
 }
 
 // A pet by its kind (its item's key).

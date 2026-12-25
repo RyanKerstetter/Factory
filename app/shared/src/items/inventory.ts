@@ -1,8 +1,9 @@
 import { AMMO_SLOT, ARMOR_SLOT, PET_SLOT, PLAYER_SLOTS, POTION_SLOT, STACK_SIZE, TRASH_SLOT } from '../core/constants.ts'
 import { copyValue } from '../core/info-change.ts'
 import { sameData, sameKind, type ItemData } from './item-data.ts'
-import { ARMOR_SLOTS, getItem, NO_ITEM, stackLimit, type ArmorSlot, type ItemId } from './items.ts'
-import { isPet } from '../creatures/pets.ts'
+import { ARMOR_SLOTS, getItem, stackLimit, type ArmorSlot } from './items.ts'
+import { isPet } from '../creatures/pet-kinds.ts'
+import { NO_ITEM, type ItemId } from '../core/item-id.ts'
 
 // An inventory is a row of slots, each holding up to a stack of one kind of item. Every change is made the same
 // way on every machine (the same slots in the same order), since a chest's inventory is part of the simulation.

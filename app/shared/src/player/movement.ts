@@ -1,5 +1,6 @@
 import { BUSH_SPEED_PERCENT, PLAYER_HALF_SIZE, PLAYER_SPEED, SUB, WORLD_MAX_TILE, WORLD_MIN_TILE } from '../core/constants.ts'
 import { floorDiv } from '../core/geometry.ts'
+import type { Box, PlayerPosition } from '../core/geometry.ts'
 
 // Player movement: one input a tick, which is the movement keys held, as bits. It is whole numbers only, so the
 // page's prediction of its own player and the server's are the same for the same inputs, and replaying the inputs
@@ -55,11 +56,6 @@ export function withoutPush(keys: number): number {
   return keys & ~PUSH_BITS
 }
 
-export type PlayerPosition = { x: number; y: number }
-
-// A solid part of a tile, in units from the tile's top left corner: [left, top, right, bottom), so [0, 0, SUB, SUB] is
-// the whole tile.
-export type Box = readonly [number, number, number, number]
 // What on a tile cannot be walked into: nothing (false), all of it (true), or only some boxes (a fence's post and
 // rails).
 export type Solid = boolean | readonly Box[]

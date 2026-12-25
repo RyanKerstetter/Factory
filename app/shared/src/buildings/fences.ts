@@ -1,6 +1,6 @@
-import type { BuildingKind } from './buildings.ts'
 import { GATE_OPEN_RADIUS, SUB } from '../core/constants.ts'
-import type { Box } from '../player/movement.ts'
+import type { BuildingKind } from './kinds.ts'
+import type { Box } from '../core/geometry.ts'
 
 // Fences and gates, and walls (wooden, stone and brick) and doors, which work alike. A fence joins up with the fences
 // and gates beside it (north, east, south, west), and what is solid of it is only its post and the rails out towards

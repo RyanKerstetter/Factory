@@ -1,10 +1,12 @@
 import { z } from 'zod'
-import { FACTORY_KINDS, type BuildingKind } from '../buildings/buildings.ts'
+import { FACTORY_KINDS } from '../buildings/buildings.ts'
 import { FLY_PERCENT_MAX, FLY_PERCENT_MIN } from '../core/constants.ts'
 import { DAY_TICKS, MAX_CLOCK_SPEED } from '../world/daylight.ts'
-import { isItemId, NO_ITEM } from '../items/items.ts'
+import { isItemId } from '../items/items.ts'
 import { PET_MODES } from '../creatures/pets.ts'
 import { ALL_KEYS } from '../player/movement.ts'
+import { type BuildingKind } from '../buildings/kinds.ts'
+import { NO_ITEM } from '../core/item-id.ts'
 
 // Checks for what a page sends the server, which the server trusts nothing of. Kept apart from protocol.ts so the
 // page's bundle does not carry the validation library it never uses (the page takes only the types, which are erased).

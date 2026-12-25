@@ -40,10 +40,10 @@ import type { Body } from '../bodies.ts'
 import type { Dropped } from '../../combat/drops.ts'
 import { looksNow, type HitEffects } from '../creatures.ts'
 import { isMonster, type Monster } from '../mob.ts'
-import type { MobStore } from '../mobs.ts'
 import { callOthers, lookRound, stepBlow, type LookRules } from '../hunting.ts'
 import type { Foe } from '../pets.ts'
 import { pursue, sightClear, stepToward, straightClear } from '../steering.ts'
+import type { MobStore } from '../mob-store.ts'
 
 // The monsters (see data/mobs): the skeletons that keep the mountains' camps (see `tendCamps`) and guard the
 // dungeons' rooms (see dungeons.ts), the bosses (the frost lich and what it calls up, see frost-lich.ts, and the golem, see golem.ts), the goblins (and their

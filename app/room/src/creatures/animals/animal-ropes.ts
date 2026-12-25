@@ -16,9 +16,9 @@ import {
   type PlayerPosition,
 } from '@factory/shared'
 import { onRope, type Animal } from '../mob.ts'
-import type { AnimalContext, Herd } from './animals.ts'
 import type { CommandContext, CommandOutcome } from '../../commands/command-context.ts'
 import { giveDrops } from '../../combat/drops.ts'
+import type { AnimalContext, Herd } from './animal-context.ts'
 
 // Animals on ropes: led by a player, or tied to a fence (see `onRope`), and the ropes pulling them, and their players.
 export class AnimalRopes {

@@ -1,11 +1,13 @@
-import { isAnimalDef, isMonsterDef, type EffectKind, type IsSolid, type ItemId, type MobDef, type MobInfo, type PlayerPosition } from '@factory/shared'
-import { Animals, type AnimalContext } from './animals/animals.ts'
+import { isAnimalDef, isMonsterDef, type IsSolid, type ItemId, type MobDef, type MobInfo, type PlayerPosition } from '@factory/shared'
+import { Animals } from './animals/animals.ts'
 import type { Body } from './bodies.ts'
 import { CreatureSet, type HitEffects } from './creatures.ts'
 import type { Dropped } from '../combat/drops.ts'
 import { isAnimal, isMonster, type Mob } from './mob.ts'
 import { Monsters, type MonsterContext } from './monsters/monsters.ts'
 import type { Foe } from './pets.ts'
+import { type AnimalContext } from './animals/animal-context.ts'
+import { type MobStore } from './mob-store.ts'
 
 // The mobs: every creature the server runs but the pets and the bugs (see data/mobs), kept as one set, by one ID each
 // (see mob.ts for what one is). What each does is by what its kind does (its def's blocks), in its part: the animals,
@@ -15,25 +17,6 @@ import type { Foe } from './pets.ts'
 
 // What the mobs need from the room on a tick: what each part does (see AnimalContext and MonsterContext).
 export type MobContext = AnimalContext & MonsterContext
-
-// What the parts of what mobs do (the animals, the monsters) have of the set: every mob, by ID and in ID order; adding
-// one (with the next ID) and taking one away; the tick being run; and what the set does to any mob (see CreatureSet):
-// a knockback sliding on, ones of a kind spreading apart, a blow landing, and what is working on one.
-export type MobStore = {
-  list(): Mob[]
-  get(id: number): Mob | undefined
-  has(id: number): boolean
-  add<M extends Mob>(mob: M): M
-  remove(id: number): void
-  newId(): number
-  nextId(): number
-  setNextId(next: number): void
-  tick(): number
-  slide(mob: Mob, blocked: IsSolid): void
-  unclump<M extends Mob>(crowd: readonly M[], blockedFor: (mob: M) => IsSolid): void
-  takeBlow(mob: Mob, amount: number, from: PlayerPosition, tick: number, effects: HitEffects, steady?: boolean): number
-  effectKinds(mob: Mob): EffectKind[] | undefined
-}
 
 export class Mobs extends CreatureSet<Mob> {
   // What the animals do, and the monsters.

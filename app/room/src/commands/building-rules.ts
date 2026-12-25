@@ -30,9 +30,9 @@ import {
   type StationKind,
 } from '@factory/shared'
 import type { CommandContext, CommandOutcome } from './command-context.ts'
-import { moveItems, punchAt } from './commands.ts'
 import { cast } from '../buildings/metalwork.ts'
 import { startRitual } from '../buildings/rituals.ts'
+import { moveItems, punchAt } from './building-acts.ts'
 
 // What a player does to a building, by its kind: each kind's own rules, here and nowhere else (what it refuses and how
 // goes in its rule too). A command names the building, and its kind's rule does the rest:

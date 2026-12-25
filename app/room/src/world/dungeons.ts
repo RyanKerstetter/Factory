@@ -33,6 +33,7 @@ import {
   type Terrain,
   type WorldEvent,
   tileMiddle,
+  dungeonExit,
 } from '@factory/shared'
 import type { Combat } from '../combat/combat.ts'
 import type { Dropped } from '../combat/drops.ts'
@@ -132,15 +133,6 @@ export class Dungeons {
 
   // The tile a player leaving a copy comes back out on: two tiles in front of (south of) the way in, the ice crypt's
   // mausoleum doorway or the pyramid's (in its clearing, kept clear: see CRYPT_GROUNDS).
-  static outside(terrain: Terrain, kind: DungeonKind = 'crypt'): PlayerPosition | undefined {
-    if (kind === 'pyramid') {
-      const doorway = pyramidDoorway(terrain)
-      return doorway ? tileMiddle(doorway.x, doorway.y + 2) : undefined
-    }
-    const entrance = dungeonEntrance(terrain)
-    return entrance ? tileMiddle(entrance.x, entrance.y + 2) : undefined
-  }
-
   step(context: DungeonContext, players: ReadonlyArray<{ id: number; position: PlayerPosition }>): void {
     this.tick = context.tick
     const ways: Array<{ kind: DungeonKind; at: { x: number; y: number } | undefined }> = [
@@ -166,7 +158,7 @@ export class Dungeons {
       const exit = dungeonTile(slot, layout.exit)
       const hallExit = dungeonTile(slot, layout.hallExit)
       if ((x === exit.x && y === exit.y) || (x === hallExit.x && y === hallExit.y && !context.monsters.get(this.copies.get(slot)?.boss ?? 0))) {
-        const outside = Dungeons.outside(context.terrain, dungeonKindOf(slot))
+        const outside = dungeonExit(context.terrain, dungeonKindOf(slot))
         if (outside) context.teleport(player.id, outside)
         continue
       }
@@ -245,7 +237,7 @@ export class Dungeons {
       for (const drop of [...context.world.dropsInChunk(chunk)]) {
         if (dungeonSlotAt(tileOfUnits(drop.x), tileOfUnits(drop.y)) !== copy.slot) continue
         context.emit({ t: 'dropRemove', id: drop.id })
-        const outside = context.isBound?.(drop.id) ? Dungeons.outside(context.terrain, copy.kind) : undefined
+        const outside = context.isBound?.(drop.id) ? dungeonExit(context.terrain, copy.kind) : undefined
         if (outside) context.emit({ t: 'dropAdd', drop: dropToState({ ...drop, x: outside.x, y: outside.y }) })
       }
     }

@@ -1,7 +1,9 @@
 import stationsData from '../../../../data/stations.json' with { type: 'json' }
 import { failIn, fieldsOf, onlyFields, secondsField, textField, wholeField, type Fail } from '../core/data-check.ts'
 import { addItems, cloneInventory, countTakeable, removeItems, setSlot, type Inventory } from '../items/inventory.ts'
-import { itemFromKey, type ItemId } from '../items/items.ts'
+import { itemFromKey } from '../items/items.ts'
+import type { ItemData } from '../items/item-data.ts'
+import { type ItemId } from '../core/item-id.ts'
 
 // What a player can make by hand from their inventory: the "player" station in data/stations.json. Made by hand it is
 // made at once; `seconds` is how long it takes at the player's own `speed` (1), which the stations that include it
@@ -60,4 +62,26 @@ export function craftIn(inventory: Inventory, recipe: Recipe): 'lacking' | 'full
   if (addItems(after, recipe.output, recipe.count) < recipe.count) return 'full'
   after.slots.forEach((slot, i) => setSlot(inventory.slots[i], slot.item, slot.count, slot.data))
   return undefined
+}
+
+// What a fire cooks, from data/machines.json: the campfire's list is "fire"; the oven is a station of its own, "oven",
+// `{ "speed": 2, "includes": ["fire"], "recipes": [...] }`: its own recipes and everything a campfire cooks besides. The
+// kiln is one too, "kiln", which includes "bricks" (the firing of bricks). As with the work stations (see stations.ts),
+// a fire's own recipes take their own `seconds`, and those it includes take theirs ÷ its `speed` (the campfire and a
+// stack of bricks are speed 1). One `input` at a time in its cook slot becomes `into`, once the fire is at least
+// `heat`, taking `ticks` at that heat (quicker the hotter it is); `inputCount` (`need`) of the input at a time, if more
+// than one (two logs for a charcoal), waiting until that many are in. `oven`: an oven's own (only an oven cooks it). `smoke`: it makes nothing, but
+// burns away into smoke (leaves), and the fire smokes while it cooks (see `isSmoking`: it calms angry bees). What
+// needs more heat than logs give (the kiln's firing) needs charcoal. `intoData`: what what it makes carries (the molten
+// metal in a crucible the kiln melts: see `meltRecipe` in crucible.ts).
+export type FireRecipe = {
+  index: number
+  input: ItemId
+  need: number
+  into: ItemId
+  intoData?: ItemData
+  heat: number
+  ticks: number
+  oven: boolean
+  smoke: boolean
 }

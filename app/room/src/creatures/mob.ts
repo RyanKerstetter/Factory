@@ -1,5 +1,4 @@
 import { statIndex, TPS, type AnimalDef, type GolemActKind, type MobDef, type MonsterAct, type MonsterDef, type Sex } from '@factory/shared'
-import type { BeeState } from './bees.ts'
 import type { Windup } from './hunting.ts'
 import type { Path } from './steering.ts'
 
@@ -9,6 +8,33 @@ import type { Path } from './steering.ts'
 // bee's flying about (`bee`). And what the parts of what an animal does share about it (whether it is on a rope, its
 // stats, whether it is grown up).
 
+// What a worker or a queen out of its hive is about (see bees.ts).
+export type BeeJob = 'out' | 'gather' | 'back' | 'chase' | 'follow' | 'seek' | 'drift'
+
+// What a bee out of its hive is doing.
+export type BeeState = {
+  queen: boolean
+  // Its hive (an entity ID; 0: none, its home gone), and whether it is moving in there (with its queen) rather than
+  // coming home (a bee moving in is one more in the hive when it gets there).
+  home: number
+  joining: boolean
+  // The queen it follows while it has no home (her monster ID; 0: none).
+  swarm: number
+  job: BeeJob
+  // A worker foraging: its sunflower, until when it gathers there, and whether it has (it brings honey home).
+  flower: number
+  until: number
+  gathered: boolean
+  // A queen looking for a home: the hive she is going to (0: none found yet), and the one she left (never back to it).
+  to: number
+  left: number
+  // Where it was angered (its leash is from there); where it drifts round. (Its sting goes by `stepBlow`, on the
+  // monster: a hit during its windup stops it, see Monsters.damage.)
+  fromX: number
+  fromY: number
+  driftX: number
+  driftY: number
+}
 export type Goal =
   | { k: 'idle' }
   | { k: 'walk'; x: number; y: number; pace: number }

@@ -2,13 +2,14 @@ import weaponsData from '../../../../data/weapons.json' with { type: 'json' }
 import { BUILDINGS } from '../buildings/buildings.ts'
 import { SUB, TPS } from '../core/constants.ts'
 import { failIn, fieldsOf, numberField, onlyFields, secondsField, speedField, ticksField, tilesField, type Fail, type Fields } from '../core/data-check.ts'
-import { floorDiv, tileMiddle } from '../core/geometry.ts'
+import { floorDiv, tileMiddle, type PlayerPosition } from '../core/geometry.ts'
 import { dungeonBlocks } from '../world/dungeon.ts'
 import { isHittable, type Entity } from '../sim/entity.ts'
 import type { FactoryWorld } from '../sim/factory-world.ts'
-import { PUSH_MAX, PUSH_STEP, type PlayerPosition } from './movement.ts'
+import { PUSH_MAX, PUSH_STEP } from './movement.ts'
 import type { Inventory } from '../items/inventory.ts'
-import { getItem, itemByKey, itemFromKey, NO_ITEM, type ItemId } from '../items/items.ts'
+import { getItem, itemByKey, itemFromKey } from '../items/items.ts'
+import { NO_ITEM, type ItemId } from '../core/item-id.ts'
 
 // Weapons, from data/weapons.json (where to tweak them): what a player attacks with, by what is in the picked hotbar
 // slot (an item with an entry there), or their fists ("hand") with anything else, or with nothing picked (Q). In the

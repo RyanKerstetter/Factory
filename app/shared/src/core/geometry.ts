@@ -91,3 +91,9 @@ export function distanceToTileSquared(px: number, py: number, x: number, y: numb
   const dy = y * SUB + SUB / 2 - py
   return dx * dx + dy * dy
 }
+
+export type PlayerPosition = { x: number; y: number }
+
+// A solid part of a tile, in units from the tile's top left corner: [left, top, right, bottom), so [0, 0, SUB, SUB] is
+// the whole tile.
+export type Box = readonly [number, number, number, number]

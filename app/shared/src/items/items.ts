@@ -1,15 +1,14 @@
 import armorData from '../../../../data/armor.json' with { type: 'json' }
 import foodData from '../../../../data/food.json' with { type: 'json' }
 import itemsData from '../../../../data/items.json' with { type: 'json' }
-import { isBuildingKind, type BuildingKind } from '../buildings/buildings.ts'
 import { crucibleSetup, type CrucibleSetup } from '../crafting/crucible-setup.ts'
 import { machineEntry, machineFail } from '../crafting/machine-data.ts'
 import { METAL_PALETTES } from './metals.ts'
 import { failIn, fieldsOf, numberField, onlyFields, secondsField, textField, wholeField, type Fail, type Fields } from '../core/data-check.ts'
+import { isBuildingKind, type BuildingKind } from '../buildings/kinds.ts'
+import type { ItemId } from '../core/item-id.ts'
 
-// The items in the game. In the simulation an item is its number (`ItemId`); 0 is no item.
-export type ItemId = number
-export const NO_ITEM: ItemId = 0
+// The items in the game, each known by its number (see item-id.ts).
 
 export type ItemDef = {
   id: ItemId

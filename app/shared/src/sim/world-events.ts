@@ -1,10 +1,10 @@
 import { chunkOfTile } from '../core/geometry.ts'
 import type { ItemData } from '../items/item-data.ts'
-import type { ItemId } from '../items/items.ts'
 import { chunkOfDrop, dropFromState, type DropState } from './drops.ts'
 import { addToBuilding, entityFromState, hasInventory, isHeated, takeFromBuilding, type EntityState } from './entity.ts'
 import type { FactoryWorld } from './factory-world.ts'
 import { linkFromState, type LinkState } from './links.ts'
+import type { ItemId } from '../core/item-id.ts'
 
 // A change to the factory made by a command, at the start of a tick. The server works out what a command does,
 // writes it down as these, and applies them to its own world with `applyWorldEvent`, the same function every client

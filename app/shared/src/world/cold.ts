@@ -1,7 +1,6 @@
 import { SUB, TPS } from '../core/constants.ts'
-import { floorDiv } from '../core/geometry.ts'
+import { floorDiv, type PlayerPosition } from '../core/geometry.ts'
 import { isFireKind } from '../buildings/buildings.ts'
-import type { PlayerPosition } from '../player/movement.ts'
 import type { FactoryWorld } from '../sim/factory-world.ts'
 import { airTemperatureAt, type Terrain } from './terrain.ts'
 

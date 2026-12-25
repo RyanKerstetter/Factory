@@ -1,5 +1,5 @@
 import { BEES } from '../creatures/bees.ts'
-import { BUILDINGS, type BuildingKind, type FireKind } from '../buildings/buildings.ts'
+import { BUILDINGS, type FireKind } from '../buildings/buildings.ts'
 import { CHEST_SLOTS, FEEDER_SLOTS } from '../core/constants.ts'
 import { FARMLAND, PLANT_GROWTH, SAPLING_STAGES, SPROUT_STAGES } from '../world/plants.ts'
 import { getCrop } from '../world/crops.ts'
@@ -20,7 +20,7 @@ import {
   type InventoryData,
 } from '../items/inventory.ts'
 import { hashData, sameKind, type ItemData, type Thing } from '../items/item-data.ts'
-import { ARMOR_SLOTS, getItem, NO_ITEM, stackLimit, type ItemId } from '../items/items.ts'
+import { ARMOR_SLOTS, getItem, stackLimit } from '../items/items.ts'
 import {
   ANY_LIQUID,
   BARREL_CAPACITY,
@@ -52,8 +52,10 @@ import { CASTING_SLOTS, holdsMetal, stepMold } from '../crafting/crucible.ts'
 import { isStationKind, STATION_LAYOUT, STATION_TANKS, stationSlotsFor, type StationKind, type StationTank } from '../crafting/stations.ts'
 import { BOILER, LOOM, LOOM_INPUTS, LOOM_SLOTS, loomTakes, stepBoiler, stepLoom } from '../crafting/steam.ts'
 import { stepLane, type BeltShape, type LaneItem } from './belt.ts'
-import type { Hasher } from './hash.ts'
+import type { Hasher } from '../core/hash.ts'
 import type { KeyedList } from '../world/data-keys.ts'
+import { type BuildingKind } from '../buildings/kinds.ts'
+import { NO_ITEM, type ItemId } from '../core/item-id.ts'
 
 // A building or a plant in the simulation. Its state is plain data, so it can be hashed, sent and copied.
 type EntityBase = { id: number; x: number; y: number; dir: Direction }

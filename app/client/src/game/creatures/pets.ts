@@ -1,9 +1,8 @@
 import { petDef, SUB, TICK_MS, type PetInfo } from '@factory/shared'
 import type { PetView, PlayerView } from '../../render3d/frame.ts'
-import type { Game } from '../context.ts'
+import type { Game, TrackedPet } from '../context.ts'
 
 // A pet as the page keeps it (see CreatureTracks: a pet has no health to lose, so it is always 0).
-export type TrackedPet = PetInfo & { hp: number }
 
 // How near the mouse has to be to a pet to be over it (tiles, for a pet a tile tall).
 const HOVER_REACH = 0.6

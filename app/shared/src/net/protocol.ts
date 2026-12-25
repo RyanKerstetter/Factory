@@ -1,6 +1,6 @@
 import type { MobInfo } from '../creatures/mobs.ts'
 import type { LichSpell } from '../creatures/monsters.ts'
-import type { Command, Refusal } from './commands.ts'
+import type { Command } from './commands.ts'
 import type { Clock } from '../world/daylight.ts'
 import type { InfoChange } from '../core/info-change.ts'
 import type { InventoryData } from '../items/inventory.ts'
@@ -16,6 +16,7 @@ import type { DropState } from '../sim/drops.ts'
 import type { WaystoneInfo } from '../buildings/waystones.ts'
 import type { LinkState } from '../sim/links.ts'
 import type { WorldEvent } from '../sim/world-events.ts'
+import type { Refusal } from '../core/refusals.ts'
 
 // What goes between the server and a page. There are two kinds of traffic on the one Geckos channel:
 //

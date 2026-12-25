@@ -1,7 +1,9 @@
-import { BUILDINGS, type BuildingKind } from './buildings.ts'
+import { BUILDINGS } from './buildings.ts'
 import { gateIsOpen, isWallKind } from './fences.ts'
 import type { Entity } from '../sim/entity.ts'
 import type { FactoryWorld } from '../sim/factory-world.ts'
+import type { Rgb } from './buildings.ts'
+import { type BuildingKind } from './kinds.ts'
 
 // The light of fires and torches, tile by tile. Each light spreads from its tile out to its reach, the way round
 // whatever stops light (walls, the dungeon's ice door, a wooden door while it is shut), falling off with the distance it
@@ -14,7 +16,6 @@ import type { FactoryWorld } from '../sim/factory-world.ts'
 // or a door put up or taken down, a door opening or shutting. The page draws the night by it (see the client's
 // lighting.ts); being shared, the server can work out the same, for anything in the game that comes to depend on it.
 
-export type Rgb = readonly [number, number, number]
 // A light: its tile, how far it reaches and its colour; and, for one that moves (a torch carried), just where it is
 // (`at`, in tiles: its distance to each tile is from there, so it moves smoothly, not a tile at a time).
 export type LightSource = { x: number; y: number; reach: number; color: Rgb; at?: { x: number; y: number } }

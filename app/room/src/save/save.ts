@@ -40,7 +40,6 @@ import type { PlayerSaveSchema, SavedDropSchema, SavedEntitySchema, SavedLinkSch
 //
 // A save has shapes of its own (SavedEntity, SavedDrop, SavedLink: written and read only here), not the ones the pages
 // are sent (EntityState and the rest), so what is sent can change without changing the saves, and the other way round.
-export const SAVE_VERSION = 6
 
 // How often a running world is saved: by the hosted server to its saves folder, and by the page to the browser's
 // storage for a world played offline.

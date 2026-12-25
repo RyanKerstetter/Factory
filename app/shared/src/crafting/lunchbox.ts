@@ -1,6 +1,7 @@
 import { createInventory, isFood, type Inventory } from '../items/inventory.ts'
 import type { ItemData, LunchStack, Thing } from '../items/item-data.ts'
-import { getItem, LUNCHBOX_SETUP, NO_ITEM, type ItemId } from '../items/items.ts'
+import { getItem, LUNCHBOX_SETUP } from '../items/items.ts'
+import { NO_ITEM, type ItemId } from '../core/item-id.ts'
 
 // The lunchbox: a box of LUNCHBOX_SETUP.slots slots, each a stack of food, opened with a right click holding it (as the
 // crucible is). The attack button, holding it, eats everything in it, from the left slot to the right (see the

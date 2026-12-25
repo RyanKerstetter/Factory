@@ -1,5 +1,5 @@
 import { failIn, fieldsOf, onlyFields, wholeField } from '../core/data-check.ts'
-import type { ItemDef, ItemId } from '../items/items.ts'
+import type { ItemId } from '../core/item-id.ts'
 
 // The crucible, from data/machines.json ("crucible"). What a crucible holds is what its item carries (see
 // item-data.ts), so it keeps it wherever it goes; the rules (what melts, and casting) are in crucible.ts.
@@ -19,12 +19,15 @@ export type CrucibleSetup = {
   alloys: ReadonlyArray<{ ingot: ItemId; of: ReadonlyMap<ItemId, number> }>
 }
 
-export function crucibleSetup(items: readonly ItemDef[], data: unknown): CrucibleSetup {
+// What the setup needs of each item (see ItemDef in items.ts).
+type CrucibleItem = { readonly id: ItemId; readonly key: string; readonly stack?: number }
+
+export function crucibleSetup(items: readonly CrucibleItem[], data: unknown): CrucibleSetup {
   const fail = failIn('data/machines.json, crucible')
   const raw = fieldsOf(data, 'it', fail)
   onlyFields(raw, ['item', 'slots', 'metals', 'worth', 'alloys', 'heat', 'seconds'], fail)
   const byKey = new Map(items.map((item) => [item.key, item]))
-  const item = (key: unknown, where: string): ItemDef =>
+  const item = (key: unknown, where: string): CrucibleItem =>
     (typeof key === 'string' ? byKey.get(key) : undefined) ?? fail(`${where}there is no item "${String(key)}"`)
   const base = item(raw.item, '"item": ')
   if (base.stack !== 1) fail(`"item": ${base.key} must not stack ("stack": 1 in items.json), as each crucible holds its own`)

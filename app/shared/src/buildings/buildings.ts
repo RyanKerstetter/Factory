@@ -1,12 +1,14 @@
 import buildingsData from '../../../../data/buildings.json' with { type: 'json' }
-import type { Refusal } from '../net/commands.ts'
 import { TPS } from '../core/constants.ts'
 import { failIn, fieldsOf, onlyFields, wholeField } from '../core/data-check.ts'
 import type { DropList, DropTables } from '../world/drops-data.ts'
 import type { ToolKind } from '../items/items.ts'
-import type { Rgb } from './light.ts'
 import { hashInts } from '../core/rng.ts'
+import type { BuildingKind } from './kinds.ts'
+import type { Refusal } from '../core/refusals.ts'
 
+// A colour, each channel 0 to 1 (see `light`).
+export type Rgb = readonly [number, number, number]
 // Everything that stands on a tile: the factory's buildings; what is found in the world (trees, bushes, rocks, grass,
 // flint, and the saplings and berry sprouts planted from acorns and berries; on the meadow sunflowers, clay, copper rocks
 // and beehives; in the desert cacti, sand and tin rocks; the cobwebs spiders spin); what players put up (fences, gates,
@@ -15,78 +17,6 @@ import { hashInts } from '../core/rng.ts'
 // dungeon's ice door; and what keeps each camp (the skeletons' tent, the goblins' lean-to, the mummies' tomb: see
 // `isCampKind`). Each takes one tile, but for a wooden floor, which lies under whatever stands on its tile (see
 // `isFloorKind`).
-export type BuildingKind =
-  | 'extractor'
-  | 'belt'
-  | 'chest'
-  | 'tree'
-  | 'bush'
-  | 'sapling'
-  | 'sprout'
-  | 'rock'
-  | 'grass'
-  | 'fence'
-  | 'gate'
-  | 'stump'
-  | 'plot'
-  | 'feeder'
-  | 'workbench'
-  | 'campfire'
-  | 'oven'
-  | 'barrel'
-  | 'rack'
-  | 'loose'
-  | 'bed'
-  | 'door'
-  | 'well'
-  | 'altar'
-  | 'pedestal'
-  | 'waystone'
-  | 'worker'
-  | 'dummy'
-  | 'sunflower'
-  | 'clay'
-  | 'copper-rock'
-  | 'tin-rock'
-  | 'cactus'
-  | 'young-cactus'
-  | 'palm-tree'
-  | 'young-palm'
-  | 'sand'
-  | 'cobweb'
-  | 'frostgrass'
-  | 'mushroom'
-  | 'sandstone-wall'
-  | 'hive'
-  | 'beebox'
-  | 'wood-wall'
-  | 'wood-door'
-  | 'wood-floor'
-  | 'stone-floor'
-  | 'carpenter'
-  | 'pottery'
-  | 'kiln'
-  | 'bricks'
-  | 'mold'
-  | 'table'
-  | 'chair'
-  | 'low-table'
-  | 'round-table'
-  | 'alchemy-table'
-  | 'skeleton-camp'
-  | 'goblin-camp'
-  | 'tomb'
-  | 'anvil'
-  | 'pipe'
-  | 'heater'
-  | 'boiler'
-  | 'loom'
-  | 'stone-wall'
-  | 'brick-wall'
-  | 'armor-stand'
-  | 'straw-mat'
-  | 'wood-bed'
-  | 'torch'
 
 export type BuildingDef = {
   kind: BuildingKind
@@ -796,7 +726,3 @@ export function isFireKind(kind: string): kind is FireKind {
 // The factory's buildings (`factory`), which are what a `build` command can make, while item spawning is on (as
 // `give`): no item puts a belt or an extractor down yet, but the simulation and the server run them, ready for later.
 export const FACTORY_KINDS: readonly BuildingKind[] = (Object.keys(BUILDING_DEFS) as BuildingKind[]).filter((kind) => BUILDING_DEFS[kind].factory)
-
-export function isBuildingKind(value: unknown): value is BuildingKind {
-  return typeof value === 'string' && Object.hasOwn(BUILDINGS, value)
-}

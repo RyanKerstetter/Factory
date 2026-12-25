@@ -1,9 +1,10 @@
 import { ALTAR_RECIPES } from '../crafting/altar.ts'
 import { CROPS } from './crops.ts'
-import { getItem, ITEMS, type ItemId } from '../items/items.ts'
+import { getItem, ITEMS } from '../items/items.ts'
 import { BARREL_RECIPES, LIQUIDS } from '../crafting/machines.ts'
 import { STATION_KINDS, STATION_RECIPES } from '../crafting/stations.ts'
 import { LOOM_RECIPES } from '../crafting/steam.ts'
+import { type ItemId } from '../core/item-id.ts'
 
 // The lists of the game's data that the world names things in by number: the items, the liquids, the crops, and the
 // recipes of each work station, of the loom, of the altar and of the barrel. A number is a place in its list plus one

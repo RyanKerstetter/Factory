@@ -25,9 +25,8 @@ import {
   type StateMessage,
   type StreamEvent,
   type Terrain,
+  dungeonExit,
 } from '@factory/shared'
-import type { Told } from '../chunk-sync.ts'
-import { Dungeons } from '../world/dungeons.ts'
 import type { ActiveEffect } from '../combat/effects.ts'
 import type { FishingLine } from './fishing.ts'
 import type { PlayerSave } from '../save/save.ts'
@@ -35,6 +34,8 @@ import type { PlayerSave } from '../save/save.ts'
 // A player as the server keeps them (see GameRoom): who they are, where, what they have, and what their page has been
 // told.
 
+// What a player's page was last told of a creature (see chunk-sync.ts): the version of its info, and where it was.
+export type Told = { version: number; x: number; y: number; movedAt: number }
 // How a room reaches one player. The Geckos channel in index.ts, or a pipe straight into a client in the tests.
 export type PlayerTransport = {
   sendLog(message: LogMessage): void
@@ -222,7 +223,7 @@ export function gearOf(player: ServerPlayer): Gear {
 export function playerSave(player: ServerPlayer, terrain: Terrain): PlayerSave {
   const dungeon = dungeonKindAt(tileOfUnits(player.position.x), tileOfUnits(player.position.y))
   const inDungeon = dungeon !== undefined
-  const where = (inDungeon ? Dungeons.outside(terrain, dungeon) : undefined) ?? player.position
+  const where = (inDungeon ? dungeonExit(terrain, dungeon) : undefined) ?? player.position
   return {
     x: where.x,
     y: where.y,

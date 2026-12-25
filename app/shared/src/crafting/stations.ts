@@ -1,9 +1,10 @@
 import stationsData from '../../../../data/stations.json' with { type: 'json' }
 import { failIn, fieldsOf, onlyFields, secondsField, textField, wholeField, type Fail, type Fields } from '../core/data-check.ts'
 import { countIn, fitsIn, inventoryTotals, putIn, takeIn, type Inventory } from '../items/inventory.ts'
-import { getItem, itemFromKey, ITEMS, matches, matchesOf, TOOL_KINDS, type ItemId, type Match, type ToolKind } from '../items/items.ts'
+import { getItem, itemFromKey, ITEMS, matches, matchesOf, TOOL_KINDS, type Match, type ToolKind } from '../items/items.ts'
 import { LIQUID_NONE, LIQUID_STEAM, LIQUIDS } from './machines.ts'
 import { PLAYER_CRAFT_SPEED, RECIPES } from './recipes.ts'
+import { type ItemId } from '../core/item-id.ts'
 
 // Work stations, from data/stations.json: the stump and the workbench, which work the same way (and are the same kind
 // of building in the simulation: see entity.ts). Each has a slot for a tool, slots for what it works from, and one for

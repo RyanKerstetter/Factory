@@ -27,14 +27,9 @@ import {
   type AnimalDef,
   type AnimalInfo,
   type Entity,
-  type FactoryWorld,
-  type Inventory,
   type IsSolid,
-  type ItemId,
   type PlayerPosition,
   type Sex,
-  type Terrain,
-  type WorldEvent,
 } from '@factory/shared'
 import type { z } from 'zod'
 import type { AnimalSaveSchema } from '../../save/save-schema.ts'
@@ -45,10 +40,11 @@ import type { Body } from '../bodies.ts'
 import type { CommandContext, CommandOutcome } from '../../commands/command-context.ts'
 import type { Dropped } from '../../combat/drops.ts'
 import { looksNow, type HitEffects } from '../creatures.ts'
-import type { MobStore } from '../mobs.ts'
 import { HerdLife } from './herd-life.ts'
 import type { Foe } from '../pets.ts'
 import { followTo, stepToward } from '../steering.ts'
+import type { MobStore } from '../mob-store.ts'
+import { type AnimalContext, type Herd } from './animal-context.ts'
 
 // The animals: chickens and deer in the forest, wolves in the mountains, cows on the meadow, spiders in the desert (see
 // data/mobs), run by the server only (the skeletons and the frost lich are monsters: see monsters.ts). They are not part of the factory's
@@ -96,48 +92,6 @@ const WILD_BABIES = 20
 // each is doing, sliding or running from is not kept (it starts again standing), nor ropes players hold (players come
 // back as new players, so a rope is put back in its leader's things: see GameRoom); one tied to a fence stays tied.
 export type AnimalSave = z.infer<typeof AnimalSaveSchema>
-
-// What the animals need from the room on a tick.
-export type AnimalContext = {
-  world: FactoryWorld
-  seed: number
-  // The land (water, and which biome is where).
-  terrain: Terrain
-  tick: number
-  emit: (event: WorldEvent) => void
-  // A new building's ID (a spider's cobweb).
-  nextEntityId: () => number
-  // Drops `count` of an item on the ground round a point.
-  drop: (middle: PlayerPosition, salt: number, item: ItemId, count: number) => void
-  // The players, whose positions the ropes pull on.
-  // `rope`: how fast a rope is pulling them along (units a tick), while one is (see AnimalRopes.pull).
-  players: ReadonlyArray<{ id: number; position: PlayerPosition; inventory: Inventory; rope?: { x: number; y: number }; aboard?: unknown }>
-  // Whether a chunk has been grown yet; animals keep to ground that has.
-  isGrown: (chunk: number) => boolean
-  // Whether the animals in a chunk are run this tick: near a player, or where a player has built something (a farm keeps
-  // going while they are away). Elsewhere they wait as they are.
-  isActive: (chunk: number) => boolean
-  // What players cannot walk into, for where a rope pulls a player.
-  solidForPlayers: IsSolid
-  // Hurts a player (bitten), from a point, pushing them `knockback` units away.
-  hurtPlayer: (id: number, damage: number, from: PlayerPosition, knockback: number) => void
-}
-
-// What the parts of what an animal does (herd-life.ts, animal-hunting.ts, animal-ropes.ts) have of the rest of them:
-// every animal (by ID, and in ID order), the animals' random numbers, the tick being run, what an animal cannot walk
-// into, walking somewhere (straight, or round what is in the way), giving up what it is doing, and a new one.
-export type Herd = {
-  get(id: number): Animal | undefined
-  list(): Animal[]
-  readonly rng: Rng
-  random(): number
-  tick(): number
-  blockedFor(animal: Animal, context: AnimalContext): IsSolid
-  moveToward(context: AnimalContext, animal: Animal, x: number, y: number, pace: number, near: number): boolean
-  pursue(context: AnimalContext, animal: Animal, x: number, y: number, pace: number, near: number): boolean
-  giveUp(animal: Animal): void
-  spawn(def: AnimalDef, x: number, y: number, options: { sex?: Sex; stats?: number[]; baby?: boolean }): Animal
-}
 
 export class Animals {
   private readonly rng: Rng

@@ -3,10 +3,11 @@ import { bugOfItem } from '../creatures/bugs.ts'
 import { coastAround, isShelf } from '../world/coast.ts'
 import { SUB, TPS } from '../core/constants.ts'
 import { failIn, fieldsOf, numberField, onlyFields, secondsField, tilesField, type Fail, type Fields } from '../core/data-check.ts'
-import { itemFromKey, type ItemId } from '../items/items.ts'
-import type { PlayerPosition } from './movement.ts'
+import { itemFromKey } from '../items/items.ts'
 import { biomeSiteAt, type Terrain } from '../world/terrain.ts'
 import { waterAt } from '../world/world-gen.ts'
+import type { PlayerPosition } from '../core/geometry.ts'
+import { type ItemId } from '../core/item-id.ts'
 
 // Fishing, from data/fishing.json (the room runs it: see its fishing.ts). Holding a rod, a click casts the line toward
 // the mouse, the rod's `castDistance` tiles, into the water there, from no further than `shoreReach` tiles from the

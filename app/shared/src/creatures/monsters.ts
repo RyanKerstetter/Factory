@@ -1,5 +1,4 @@
-import type { ItemId } from '../items/items.ts'
-import type { MobInfo } from './mobs.ts'
+import type { ItemId } from '../core/item-id.ts'
 
 // What the monsters are (see mobs.ts for how each is read from its file in data/mobs, and what is in it): their attacks,
 // what each is doing that the pages show, and what the pages are told of each. They are not animals (they do not eat,
@@ -127,6 +126,3 @@ export const BOSS_MASS = 1000
 
 // The frost lich's spells (see the room's frost-lich.ts).
 export type LichSpell = 'icicles' | 'shards' | 'blizzard' | 'wisps' | 'summon'
-
-// What a page is told about a monster (see MobInfo).
-export type MonsterInfo = MobInfo & { act?: MonsterAct }

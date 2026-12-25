@@ -104,7 +104,7 @@ import { handCraft, isRoomCommand, runCommand, type RoomCommand } from './comman
 import { scatterAt } from './combat/drops.ts'
 import { Pipes } from './buildings/pipes.ts'
 import { armorFromEffects, effectsEvent, stepEffects } from './combat/effects.ts'
-import { linkFromSave, linkToSave, remapPlayer, remapsFrom, SAVE_VERSION, type PlayerSave, type WorldSave } from './save/save.ts'
+import { linkFromSave, linkToSave, remapPlayer, remapsFrom, type PlayerSave, type WorldSave } from './save/save.ts'
 import { flush, gearOf, newPlayer, playerSave, PUSH_ALLOWANCE, PUSH_REFILL, tellAll, type PlayerTransport, type ServerPlayer } from './players/server-player.ts'
 import { ChunkGrowth, type RoomIds } from './world/chunk-growth.ts'
 import { WildGrowth } from './world/wild-growth.ts'
@@ -116,6 +116,7 @@ import { Digging } from './players/digging.ts'
 import { PlayerMoves } from './players/player-moves.ts'
 import { Warps } from './players/warps.ts'
 import { Fishing } from './players/fishing.ts'
+import { SAVE_VERSION } from './save/save-schema.ts'
 
 // An attack waits for the input it was made at (its `at`) to be played, but no longer than this many ticks past its own
 // tick (an input lost for good, or a page sending nonsense).

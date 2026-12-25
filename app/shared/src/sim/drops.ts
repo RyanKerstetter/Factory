@@ -1,8 +1,8 @@
 import { SUB } from '../core/constants.ts'
 import { chunkOfTile, floorDiv } from '../core/geometry.ts'
 import { hashData, type ItemData } from '../items/item-data.ts'
-import type { ItemId } from '../items/items.ts'
-import type { Hasher } from './hash.ts'
+import type { Hasher } from '../core/hash.ts'
+import type { ItemId } from '../core/item-id.ts'
 
 // An item lying on the ground: what it is, how many, where (in units, anywhere in a tile, not on a grid), the tick it
 // landed on, and what it carries (see item-data.ts). Drops belong to the chunk they lie in, like buildings, but any

@@ -1,5 +1,4 @@
 import { LEAD_LENGTH, ROPE_FRICTION, ROPE_MAX_SPEED, ROPE_MIN_MASS, ROPE_PULL, SUB } from '../core/constants.ts'
-import type { AnimalAct, MobInfo } from './mobs.ts'
 
 // What the animals are (see mobs.ts for how each is read from its file in data/mobs, and what is in it): their hunting,
 // what the pages are told of each, and the ropes they are led on. Animals are not part of the factory's simulation:
@@ -42,9 +41,6 @@ export type Guard = {
 }
 // A roller's roll, now and then in place of a bite (see `roll` in mobs.ts): units, ticks, and units a tick.
 export type Roll = { chaseMin: number; chaseMax: number; windup: number; past: number; distance: number; speed: number; width: number; damage: number }
-
-// What a page is told about an animal (see MobInfo): all of an animal's own.
-export type AnimalInfo = MobInfo & Required<Pick<MobInfo, 'sex' | 'stats' | 'growth' | 'hunger' | 'fed' | 'leader' | 'milk' | 'doing'>> & { act?: AnimalAct }
 
 // Tying to a fence (an animal or a raft, on a rope: see the room's commands.ts): the rope goes from the fence's post
 // (`fencePost`, units: the middle of its tile), and can only be tied to something within TIE_REACH of it. Tied, it is

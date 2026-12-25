@@ -1,6 +1,4 @@
-import type { Entity, FactoryWorld, HiveEntity, ItemId, PlayerPosition, Refusal, Terrain, WorldEvent } from '@factory/shared'
-import type { Animals } from '../creatures/animals/animals.ts'
-import type { Combat } from '../combat/combat.ts'
+import type { Command, Entity, FactoryWorld, HiveEntity, ItemId, PlayerPosition, Refusal, Terrain, WorldEvent } from '@factory/shared'
 import type { DropPlacing } from '../combat/drops.ts'
 import type { PlayerState } from '../players/server-player.ts'
 
@@ -45,10 +43,10 @@ export type CommandContext = {
   nextLinkId: () => number
   // How what a punch knocks loose lands on the ground round what was hit (see drops.ts).
   drops: DropPlacing
-  // The animals, for the commands that act on them.
-  animals: Animals
-  // Attacks and what is in flight.
-  combat: Combat
+  // The animals, for the commands that act on them (the room's Animals: see CommandAnimals).
+  animals: CommandAnimals
+  // Attacks and what is in flight (the room's Combat: see CommandCombat).
+  combat: CommandCombat
   // The rafts (the room's): putting one down with its middle at a point (units), on the rope of the player who asked
   // (false if it does not fit there: see `raftFits`); an oar's stroke by the player who asked, pushing the raft they
   // are aboard (if any) the way `angle` points; a rope on a raft's post (or off it again); tying one to a fence,
@@ -68,3 +66,15 @@ export type CommandContext = {
 }
 
 export type CommandOutcome = { ok: true; moved?: number } | { ok: false; why: Refusal }
+
+// What the commands ask of the animals (leading, milking and tying them: the room's Animals, animals.ts) and of combat
+// (an attack: the room's Combat, combat.ts). Declared here, so the context needs neither module.
+export type CommandAnimals = {
+  interact(context: CommandContext, id: number, slot: number): CommandOutcome
+  tie(context: CommandContext, id: number, fence: { id: number; x: number; y: number }): CommandOutcome
+  tiedTo(fence: number): object | undefined
+  untie(context: CommandContext, fence: number): boolean
+}
+export type CommandCombat = {
+  attack(context: CommandContext, command: Extract<Command, { k: 'attack' }>): CommandOutcome
+}

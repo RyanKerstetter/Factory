@@ -1,6 +1,7 @@
 import cropsData from '../../../../data/crops.json' with { type: 'json' }
 import { failIn, fieldsOf, numberField, onlyFields, textField, wholeField } from '../core/data-check.ts'
-import { getItem, itemFromKey, type ItemId } from '../items/items.ts'
+import { getItem, itemFromKey } from '../items/items.ts'
+import { type ItemId } from '../core/item-id.ts'
 
 // What grows in farmland, from data/crops.json. A seed is planted in a plot with a right click (an item names its
 // crop with `crop`); the crop grows a step on each of the plot's random ticks (about 11 seconds each, on average), and

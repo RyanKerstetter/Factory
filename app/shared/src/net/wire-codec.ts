@@ -1,6 +1,7 @@
 import type { LogMessage, StateMessage } from './protocol.ts'
-import { BUILDINGS, type BuildingKind } from '../buildings/buildings.ts'
+import { BUILDINGS } from '../buildings/buildings.ts'
 import { recordOf } from '../sim/entity.ts'
+import { type BuildingKind } from '../buildings/kinds.ts'
 
 // What the server sends a page over the network, as bytes rather than JSON text: the state message every tick (see
 // StateMessage) and the log (see LogMessage), which are nearly all a page is sent. So every field can have a name that

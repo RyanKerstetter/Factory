@@ -14,11 +14,12 @@ import {
   type Fail,
   type Fields,
 } from '../core/data-check.ts'
-import { ITEMS, itemFromKey, type EffectKind, type ItemId } from '../items/items.ts'
-import { HUNGER_MAX, type AnimalInfo, type Guard, type Hunt, type Roll, type Sex, type StatDef, type Temper } from './animals.ts'
+import { ITEMS, itemFromKey, type EffectKind } from '../items/items.ts'
+import { HUNGER_MAX, type Guard, type Hunt, type Roll, type Sex, type StatDef, type Temper } from './animals.ts'
 import { attackOf } from './mob-attacks.ts'
 import { MOB_FILES } from './mob-files.ts'
-import type { GolemAttacks, LichSpells, MonsterAct, MonsterAttack, MonsterInfo } from './monsters.ts'
+import type { GolemAttacks, LichSpells, MonsterAct, MonsterAttack } from './monsters.ts'
+import { type ItemId } from '../core/item-id.ts'
 
 // The mobs: every creature the server runs but the pets and the bugs, each in its own file in data/mobs (its kind is the
 // file's name; see mob-files.ts). A mob either lives with a herd (an animal: chickens and deer in the forest, wolves in
@@ -125,6 +126,10 @@ export type MobInfo = {
 // back to bite (`windup`): which way, for how many ticks from tick `at` (which also tells one from the next).
 export type AnimalAct = { k: 'curl' | 'roll' | 'windup'; angle: number; ticks: number; at: number }
 export type MobAct = AnimalAct | MonsterAct
+// What a page is told about an animal (see MobInfo): all of an animal's own.
+export type AnimalInfo = MobInfo & Required<Pick<MobInfo, 'sex' | 'stats' | 'growth' | 'hunger' | 'fed' | 'leader' | 'milk' | 'doing'>> & { act?: AnimalAct }
+// What a page is told about a monster (see MobInfo).
+export type MonsterInfo = MobInfo & { act?: MonsterAct }
 
 // Whether a mob a page is told of is an animal (it lives with a herd), or a monster.
 export function isAnimalInfo(info: MobInfo): info is AnimalInfo {

@@ -1,7 +1,7 @@
 import { addItems, firstItem, removeItems, roomFor } from '../items/inventory.ts'
-import { NO_ITEM, type ItemId } from '../items/items.ts'
 import { entryPosition, insertIntoLane, laneHasRoomAt, takeWaiting, waitingItem, type Entry } from './belt.ts'
 import type { Entity } from './entity.ts'
+import { NO_ITEM, type ItemId } from '../core/item-id.ts'
 
 // A building's ports: the only way anything gets from one building to another. Each building has an output port
 // (what it offers to whatever it is linked to) and an input port (what it will take in). A link moves one item from

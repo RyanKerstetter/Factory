@@ -1,6 +1,6 @@
-import type { BuildingKind } from './buildings.ts'
 import { ANY_LIQUID, LIQUID_NONE, LIQUID_STEAM, type Tank } from '../crafting/machines.ts'
 import { tanksOf } from '../sim/entity.ts'
+import type { BuildingKind } from './kinds.ts'
 
 // Liquids in buildings. Every liquid a building keeps is in a tank (its `tanks`, in its record in sim/entity.ts: see
 // `tanksOf`; what a tank is, Tank in machines.ts), and everything that moves liquid in or out goes through these: the

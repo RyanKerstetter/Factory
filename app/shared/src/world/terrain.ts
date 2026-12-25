@@ -1,11 +1,10 @@
 import { hashInts, valueNoise } from '../core/rng.ts'
 import { organicNoise } from '../core/noise.ts'
-import { DUNGEON_AIR, dungeonKindAt } from './dungeon.ts'
+import { DUNGEON_AIR, dungeonKindAt, type DungeonKind } from './dungeon.ts'
 import { WORLD_GEN } from './world-gen-data.ts'
 import { CHUNK_SIZE, SUB } from '../core/constants.ts'
-import { chunkId } from '../core/geometry.ts'
+import { chunkId, type Box, tileMiddle } from '../core/geometry.ts'
 import { TileFacts } from './tile-facts.ts'
-import type { Box } from '../player/movement.ts'
 
 // The land: a chain of biomes, one per step of progression, each an island of its own (a rough, bumpy disc) in a sea
 // that goes on for ever. Each lies a short way over the sea from the one before it in the chain (`islands` in
@@ -593,6 +592,13 @@ export function campSites(terrain: Terrain): ReadonlyArray<{ x: number; y: numbe
 export function pyramidSite(terrain: Terrain): { x: number; y: number } | undefined {
   return landmarksOf(terrain).pyramid
 }
+// Where a player comes out of a dungeon of a kind: two tiles in front of (south of) its way in, so they do not walk
+// straight back in.
+export function dungeonExit(terrain: Terrain, kind: DungeonKind = 'crypt'): { x: number; y: number } | undefined {
+  const way = kind === 'pyramid' ? pyramidDoorway(terrain) : dungeonEntrance(terrain)
+  return way ? tileMiddle(way.x, way.y + 2) : undefined
+}
+
 export function pyramidDoorway(terrain: Terrain): { x: number; y: number } | undefined {
   const pyramid = landmarksOf(terrain).pyramid
   return pyramid ? { x: pyramid.x, y: pyramid.y + PYRAMID_HALF } : undefined

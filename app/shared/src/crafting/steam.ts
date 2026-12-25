@@ -1,7 +1,8 @@
 import { fieldsOf, onlyFields, secondsField, textField, wholeField, type Fail, type Fields } from '../core/data-check.ts'
 import { countIn, fitsIn, putIn, takeIn, type Inventory } from '../items/inventory.ts'
-import { itemFromKey, matches, matchesOf, type ItemId, type Match } from '../items/items.ts'
+import { itemFromKey, matches, matchesOf, type Match } from '../items/items.ts'
 import { machineEntry, machineFail } from './machine-data.ts'
+import { type ItemId } from '../core/item-id.ts'
 
 // Steam: the bronze boiler boils water into it, and the mechanical loom works on it (see buildings.ts). What each does
 // every tick is here, in the simulation, so every page that simulates its chunk does the same. Water is piped into a

@@ -16,11 +16,11 @@ import {
   type MobInfo,
   type PipeNetInfo,
   type WaystoneInfo,
+  type PetInfo,
 } from '@factory/shared'
 import type { Sounds } from '../audio/sounds.ts'
 import type { Connection } from '../net/connection.ts'
 import type { CreatureTracks } from '../net/creature-tracks.ts'
-import type { TrackedPet } from './creatures/pets.ts'
 import type { FactoryMirror, RoomSettings } from '../net/factory-mirror.ts'
 import type { LocalPlayer } from '../net/local-player.ts'
 import type { Prediction } from '../net/prediction.ts'
@@ -33,6 +33,9 @@ import type { PauseMenu } from '../ui/pause-menu-view.ts'
 
 // A running game as its parts (the files in this folder) see it: what they share. startGame (game.ts) makes it and the
 // parts, and ties them to the server's messages, the player's input and each frame.
+// A pet near the player, as the page tracks it (see creatures/pets.ts): what the server says of it, and its health.
+export type TrackedPet = PetInfo & { hp: number }
+
 export type Game = {
   // The name the player asked for, the game's code, and whether the world is run in this browser (singleplayer).
   readonly name: string

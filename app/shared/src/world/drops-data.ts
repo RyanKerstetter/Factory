@@ -1,6 +1,7 @@
 import dropsData from '../../../../data/drops.json' with { type: 'json' }
 import { failIn, fieldsOf, numberField, onlyFields, rangeFields, wholeField, type Fail } from '../core/data-check.ts'
-import { itemFromKey, type ItemId } from '../items/items.ts'
+import { itemFromKey } from '../items/items.ts'
+import { type ItemId } from '../core/item-id.ts'
 
 // What plants and rocks drop, from data/drops.json (where to tweak it; the animals' and monsters' drops are in their
 // own files). Each list is of items, each `min` to `max` of it (both included), `chance` percent of the time (always,

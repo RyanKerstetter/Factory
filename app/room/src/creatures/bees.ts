@@ -21,7 +21,7 @@ import {
 import type { z } from 'zod'
 import type { SwarmSaveSchema } from '../save/save-schema.ts'
 import { stepBlow } from './hunting.ts'
-import type { Monster } from './mob.ts'
+import type { BeeState, Monster } from './mob.ts'
 import type { Monsters } from './monsters/monsters.ts'
 import { stepToward } from './steering.ts'
 
@@ -61,33 +61,6 @@ const DRIFT = Math.round(SUB * 0.6)
 const GATHER_DRIFT = Math.round(SUB * 0.25)
 // Bees fly: nothing stands in their way.
 const OPEN: IsSolid = () => false
-
-type Job = 'out' | 'gather' | 'back' | 'chase' | 'follow' | 'seek' | 'drift'
-
-// What a bee out of its hive is doing.
-export type BeeState = {
-  queen: boolean
-  // Its hive (an entity ID; 0: none, its home gone), and whether it is moving in there (with its queen) rather than
-  // coming home (a bee moving in is one more in the hive when it gets there).
-  home: number
-  joining: boolean
-  // The queen it follows while it has no home (her monster ID; 0: none).
-  swarm: number
-  job: Job
-  // A worker foraging: its sunflower, until when it gathers there, and whether it has (it brings honey home).
-  flower: number
-  until: number
-  gathered: boolean
-  // A queen looking for a home: the hive she is going to (0: none found yet), and the one she left (never back to it).
-  to: number
-  left: number
-  // Where it was angered (its leash is from there); where it drifts round. (Its sting goes by `stepBlow`, on the
-  // monster: a hit during its windup stops it, see Monsters.damage.)
-  fromX: number
-  fromY: number
-  driftX: number
-  driftY: number
-}
 
 export type Bee = Monster & { bee: BeeState }
 

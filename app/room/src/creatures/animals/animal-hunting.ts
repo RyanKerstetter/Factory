@@ -1,8 +1,8 @@
 import { moveBox, PLAYER_HALF_SIZE, SUB, TPS, type Hunt, type PlayerPosition, type Roll } from '@factory/shared'
 import { isAdult, onRope, type Animal } from '../mob.ts'
-import type { AnimalContext, Herd } from './animals.ts'
 import { callOthers, lookRound, stepBlow, type LookRules } from '../hunting.ts'
 import { sightClear, straightClear } from '../steering.ts'
+import type { AnimalContext, Herd } from './animal-context.ts'
 
 // How the hostile animals hunt players (a wolf, a spider, a scarab: see `hunt` in its file in data/mobs), as every hunter
 // does (see hunting.ts), their own way: a hostile one goes for a player who comes onto its ground (one it can see,

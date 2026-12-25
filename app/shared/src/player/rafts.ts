@@ -1,7 +1,8 @@
 import { PLAYER_HALF_SIZE, SUB, TPS } from '../core/constants.ts'
-import { floorDiv } from '../core/geometry.ts'
-import { getItem, NO_ITEM, type ItemId } from '../items/items.ts'
-import { walkDelta, type PlayerPosition } from './movement.ts'
+import { floorDiv, type PlayerPosition } from '../core/geometry.ts'
+import { getItem } from '../items/items.ts'
+import { walkDelta } from './movement.ts'
+import { NO_ITEM, type ItemId } from '../core/item-id.ts'
 
 // Rafts: a square deck of logs RAFT_SIZE a side, put down on water (see `raftFits`), that drifts, turns and is rowed
 // with an oar (see the room's rafts.ts, which moves them: only the server does). Players walk onto one from the

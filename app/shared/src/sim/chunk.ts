@@ -4,7 +4,7 @@ import { localTileIndex } from '../core/geometry.ts'
 import { hashInts } from '../core/rng.ts'
 import { firingSpeed, heatFrom } from '../crafting/machines.ts'
 import { hashEntity, isHeated, randomTick, stepEntity, stepsEachTick, type Entity } from './entity.ts'
-import { Hasher } from './hash.ts'
+import { Hasher } from '../core/hash.ts'
 
 // Inserts an entity into a list kept in ID order.
 function insertById(list: Entity[], entity: Entity): void {

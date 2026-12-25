@@ -1,4 +1,4 @@
-import type { Hasher } from '../sim/hash.ts'
+import type { Hasher } from '../core/hash.ts'
 
 // What one item carries besides its kind (its number): what a crucible holds, what a lunchbox holds. It is kept with
 // the item, on the slot it is in (and with it on the ground), so it goes wherever the item goes: into a chest or a

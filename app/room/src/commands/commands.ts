@@ -26,10 +26,8 @@ import {
   getItem,
   getRecipe,
   hasInventory,
-  weaponIn,
   inventoryTotals,
   isBeltLike,
-  isClosed,
   isHittable,
   isNatural,
   isRaftItem,
@@ -42,13 +40,10 @@ import {
   linkSpecsFor,
   linkToState,
   NO_ITEM,
-  PUNCH_COOLDOWN_TICKS,
-  RACK_OUTPUT,
   BRICKS_SLOT,
   putIn,
   SUB,
   takeFromSlot,
-  transferItems,
   toolIn,
   type BuildingKind,
   type Command,
@@ -78,12 +73,13 @@ import {
 } from '@factory/shared'
 import type { CommandContext, CommandOutcome } from './command-context.ts'
 import { byRule, poursOn } from './building-rules.ts'
-import { dropSpot, giveDrops } from '../combat/drops.ts'
+import { dropSpot } from '../combat/drops.ts'
 import { eat, useLunchbox } from '../players/food.ts'
-import { hammerAt, hit } from '../combat/hits.ts'
+import { hammerAt } from '../combat/hits.ts'
 import { useCrucible } from '../buildings/metalwork.ts'
 import { useWrench } from '../buildings/pipes.ts'
 import { stoppedFor } from '../buildings/rituals.ts'
+import { closedRefusal, moveItems, punchAt } from './building-acts.ts'
 
 // The commands the room runs itself (see GameRoom.runRoomCommand), not on the world: what the player holds, going
 // back to the spawn or their bed, their pet, flying, and the room's settings. Every other command is a WorldCommand,
@@ -95,13 +91,6 @@ export type RoomCommand = Extract<Command, { k: (typeof ROOM_COMMANDS)[number] }
 export type WorldCommand = Exclude<Command, RoomCommand>
 export function isRoomCommand(command: Command): command is RoomCommand {
   return (ROOM_COMMANDS as ReadonlyArray<string>).includes(command.k)
-}
-
-// Why nothing can be taken out of a building or put into it by hand now, if it is closed (see `isClosed`): a sealed
-// barrel, an altar in the middle of a ritual, or an ingot mold (only a right click works one: see `cast`).
-function closedRefusal(entity: Entity): Refusal | undefined {
-  if (!isClosed(entity)) return undefined
-  return entity.kind === 'barrel' ? 'sealed' : entity.kind === 'mold' ? 'noDeposit' : 'busy'
 }
 
 // One side of a move between slots: the player's inventory (`id` 0), or a copy of a building's, handed back to the
@@ -441,52 +430,6 @@ export function runCommand(context: CommandContext, command: WorldCommand): Comm
 
 // How many hand recipes a player can have waiting at once.
 const HAND_CRAFT_QUEUE = 100
-
-// Items moved between the player's inventory and a building's (in reach, open to it: see `take` and `put`, and the
-// building rules that put one thing in: building-uses.ts): up to `max` of `item` (0: every kind), from slot `slot`
-// first. Worked out on a copy of the building; the moves are sent, and change the real one the same way.
-export function moveItems(
-  context: CommandContext,
-  entity: Entity & { inv: Inventory },
-  way: 'take' | 'put',
-  item: ItemId,
-  max: number,
-  slot?: number,
-): CommandOutcome {
-  const closed = closedRefusal(entity)
-  if (closed) return { ok: false, why: closed }
-  const moves = transferItems(context.player.inventory, { ...entity, inv: cloneInventory(entity.inv) } as Entity, item, max, way, slot)
-  let moved = 0
-  for (const [what, count, data] of moves) {
-    context.emit({
-      t: 'inv',
-      id: entity.id,
-      item: what,
-      delta: way === 'take' ? -count : count,
-      ...(data ? { data } : {}),
-      // (Out of the slot clicked first, as `transferItems` took it.)
-      ...(way === 'take' && slot !== undefined ? { slot } : {}),
-    })
-    moved += count
-    // A tool put into a work station by hand, or taken out, is the player's to look after: it is no longer one Craft
-    // lent it.
-    if (isStation(entity) && getItem(what).tool) context.onToolHandled?.(entity.id)
-  }
-  return moved > 0 ? { ok: true, moved } : { ok: false, why: 'nothing' }
-}
-
-// A hit with what is in slot `slot` on something hittable in reach (see hits.ts), what it drops landing round it.
-// Picking crops is not a punch: a whole field can be harvested as fast as the mouse goes over it. Nor is taking a dried
-// hide off a drying rack (done with a right click as well as a hit).
-export function punchAt(context: CommandContext, entity: Entity, slot: number): CommandOutcome {
-  const { player } = context
-  const harvest = (entity.kind === 'plot' && entity.crop !== 0) || (entity.kind === 'rack' && entity.inv.slots[RACK_OUTPUT].count > 0)
-  if (!harvest && context.tick - player.lastPunchTick < PUNCH_COOLDOWN_TICKS) return { ok: false, why: 'tooSoon' }
-  const result = hit(context, entity, toolIn(player.inventory, slot), weaponIn(player.inventory, slot))
-  if ('refused' in result) return { ok: false, why: result.refused }
-  if (!harvest) player.lastPunchTick = context.tick
-  return { ok: true, moved: giveDrops(context, tileMiddle(entity.x, entity.y), entity.id, result.drops) }
-}
 
 // A tick of a player's hand crafting, which only goes on while their inventory is open (`crafting.open`; closing it calls
 // the lot off: see 'use'): the first recipe waiting is made once its time (`ticks`, at PLAYER_CRAFT_SPEED) has gone into it, from
