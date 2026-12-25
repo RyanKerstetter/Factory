@@ -23,8 +23,8 @@ export default defineConfig(
     },
   },
   {
-    files: ['packages/shared/src/**/*.ts'],
-    ignores: ['packages/shared/src/reliable-stream.ts'],
+    files: ['app/shared/src/**/*.ts'],
+    ignores: ['app/shared/src/reliable-stream.ts'],
     rules: {
       'no-restricted-properties': [
         'error',

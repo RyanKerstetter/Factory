@@ -25,7 +25,7 @@ import type { GolemAttacks, LichSpells, MonsterAct, MonsterAttack, MonsterInfo }
 // the mountains, cows on the meadow, spiders and scarabs in the desert; its file has `life`) or fights from where it
 // keeps (a monster: the skeletons that keep the mountains' camps and guard the dungeon, the frost lich and what it calls
 // up, the goblins that keep the meadow's camps and the mummies the desert's tombs, the golem, and the bees; its file
-// has `attack`). Neither is part of the factory's simulation: the server runs them (packages/room/src/animals.ts and
+// has `attack`). Neither is part of the factory's simulation: the server runs them (app/room/src/animals.ts and
 // monsters.ts) and sends where they are with the players, and what they are whenever that changes.
 //
 // In every mob's file:

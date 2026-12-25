@@ -1,5 +1,5 @@
 import { GameRoom, type PlayerTransport, type ServerPlayer } from '@factory/room'
-import { FactoryMirror, type CommandResult } from '../apps/client/src/net/factory-mirror.ts'
+import { FactoryMirror, type CommandResult } from '../app/client/src/net/factory-mirror.ts'
 import {
   decodeFrame,
   encodeFrame,

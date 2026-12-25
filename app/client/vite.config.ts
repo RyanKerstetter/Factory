@@ -2,7 +2,7 @@ import { defineConfig } from 'vite'
 
 // In development (`npm run dev`) the page comes from here, and the game API and the Geckos signalling are forwarded to
 // the game server's one web port (PORT, as the game server has it). Built (`npm run build`), the game server serves the
-// page itself: see apps/server/src/static-files.ts.
+// page itself: see app/server/src/static-files.ts.
 const serverPort = process.env.PORT ?? '9300'
 const webPort = Number(process.env.CLIENT_PORT ?? 5173)
 

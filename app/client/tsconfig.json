@@ -17,5 +17,5 @@
     "noFallthroughCasesInSwitch": true,
     "types": ["vite/client"]
   },
-  "include": ["src", "../../packages/shared/src", "../../packages/room/src"]
+  "include": ["src", "../shared/src", "../room/src"]
 }

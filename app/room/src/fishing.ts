@@ -22,7 +22,7 @@ import {
   type Terrain,
 } from '@factory/shared'
 
-// Fishing (see packages/shared/src/fishing.ts for how it plays, and data/fishing.json for its numbers), run here alone:
+// Fishing (see app/shared/src/fishing.ts for how it plays, and data/fishing.json for its numbers), run here alone:
 // each player's line, from the cast to the fish landed or the line snapped or reeled in. The player is rooted while
 // fishing (see the room's movement step), and pulls by holding the mouse button (the `reel` command, sent as it
 // changes: the side pulled to, or let go). Everyone near is sent each line (the state message's `fishing`).

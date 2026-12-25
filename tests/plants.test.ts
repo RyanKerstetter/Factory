@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { GameRoom, STICK_EVERY } from '@factory/room'
-import { Settings } from '../apps/client/src/settings.ts'
+import { Settings } from '../app/client/src/settings.ts'
 import {
   BUILDINGS,
   BUSH_SPEED_PERCENT,

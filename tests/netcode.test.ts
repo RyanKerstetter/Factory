@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { GameRoom } from '@factory/room'
-import { LocalPlayer } from '../apps/client/src/net/local-player.ts'
+import { LocalPlayer } from '../app/client/src/net/local-player.ts'
 import { RequestMessageSchema } from '@factory/shared/protocol-schemas'
 import {
   CHUNK_SIZE,

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { GameRoom } from '@factory/room'
-import { DEPTH_BORDER, DEPTH_SIDE, FOG_BELOW, FOG_REACH, fogDepth, fogDepthAt } from '../apps/client/src/render3d/fog-depth.ts'
+import { DEPTH_BORDER, DEPTH_SIDE, FOG_BELOW, FOG_REACH, fogDepth, fogDepthAt } from '../app/client/src/render3d/fog-depth.ts'
 import {
   DROP_TABLES,
   ALTAR_RECIPES,

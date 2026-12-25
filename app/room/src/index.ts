@@ -1,5 +1,5 @@
 // The game room: one world, run authoritatively (see game-room.ts), and everything in it the server alone runs: the
-// players, the creatures, combat, the commands, saving. The hosted server (apps/server) runs rooms for the players who
+// players, the creatures, combat, the commands, saving. The hosted server (app/server) runs rooms for the players who
 // join over the network; the page runs one in a Web Worker for a singleplayer world. Nothing here touches the disk or
 // the network: a room is handed each player's transport (see PlayerTransport), and a save as data (see save.ts).
 export * from './mob.ts'

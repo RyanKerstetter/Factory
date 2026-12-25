@@ -27,7 +27,7 @@ import { serveFile } from './static-files.ts'
 const host = process.env.HOST || undefined
 const port = readPort('PORT', 9300)
 const udpPort = readPort('UDP_PORT', 10_000)
-// The page as built (by `npm run build`): apps/client/dist, beside this server's own folder (in its source or as built).
+// The page as built (by `npm run build`): app/client/dist, beside this server's own folder (in its source or as built).
 const clientDir = process.env.CLIENT_DIR ?? fileURLToPath(new URL('../../client/dist/', import.meta.url))
 // A STUN server lets the server find its public address behind NAT (most clouds). Empty turns it off.
 const iceServers = (process.env.WEBRTC_ICE_SERVERS ?? 'stun:stun.l.google.com:19302')

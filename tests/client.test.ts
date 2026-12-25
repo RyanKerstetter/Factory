@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { existsSync } from 'node:fs'
-import { diffChunkSnapshots } from '../apps/client/src/net/desync-diff.ts'
-import { Session } from '../apps/client/src/game/context.ts'
-import { Prediction } from '../apps/client/src/net/prediction.ts'
+import { diffChunkSnapshots } from '../app/client/src/net/desync-diff.ts'
+import { Session } from '../app/client/src/game/context.ts'
+import { Prediction } from '../app/client/src/net/prediction.ts'
 import {
   countOf,
   createEntity,
@@ -85,8 +85,8 @@ test('the pickup feed counts a crucible taking in copper as the same crucible, a
 })
 
 test('a W let go while Ctrl is down (zooming) is let go with Ctrl, as the browser may keep its letting go to itself', async () => {
-  const { HeldKeys } = await import('../apps/client/src/input.ts')
-  const { Settings } = await import('../apps/client/src/settings.ts')
+  const { HeldKeys } = await import('../app/client/src/input.ts')
+  const { Settings } = await import('../app/client/src/settings.ts')
   const { KEY_UP, KEY_RIGHT } = await import('@factory/shared')
   const keys = new HeldKeys(new Settings())
   keys.press('KeyW')

@@ -3,7 +3,7 @@ import type { AnimalAct, MobInfo } from './mobs.ts'
 
 // What the animals are (see mobs.ts for how each is read from its file in data/mobs, and what is in it): their hunting,
 // what the pages are told of each, and the ropes they are led on. Animals are not part of the factory's simulation:
-// they wander across chunk edges, so the server runs them (packages/room/src/animals.ts) and sends where they are with
+// they wander across chunk edges, so the server runs them (app/room/src/animals.ts) and sends where they are with
 // the players, and what they are (kind, sex, stats, hunger) on the log whenever it changes.
 
 export type Sex = 'm' | 'f'

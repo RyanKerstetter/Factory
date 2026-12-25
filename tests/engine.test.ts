@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as THREE from 'three'
-import { bake, bakeMoving, unbake } from '../apps/client/src/render3d/bake.ts'
-import * as models from '../apps/client/src/render3d/models.ts'
-import { ANIMAL_MODELS, MONSTER_MODELS } from '../apps/client/src/render3d/creature-looks.ts'
-import { CREATURE_SOUNDS } from '../apps/client/src/audio/creature-sounds.ts'
+import { bake, bakeMoving, unbake } from '../app/client/src/render3d/bake.ts'
+import * as models from '../app/client/src/render3d/models.ts'
+import { ANIMAL_MODELS, MONSTER_MODELS } from '../app/client/src/render3d/creature-looks.ts'
+import { CREATURE_SOUNDS } from '../app/client/src/audio/creature-sounds.ts'
 import { applyWorldEvent, ANIMALS, chunkOfTile, createEntity, entityToState, FactoryWorld, MONSTERS, NO_ITEM, type Entity } from '@factory/shared'
 
 // ---- the buildings by kind (FactoryWorld.ofKind), which what wants every waystone, altar or hive uses

@@ -1,4 +1,4 @@
-// Runs the render benchmark (apps/client/render-bench.html: the game's 3D view drawing scenes that stress it) in a
+// Runs the render benchmark (app/client/render-bench.html: the game's 3D view drawing scenes that stress it) in a
 // headless Chrome, and prints what it measured. `npm run bench:render`, or with options after `--`:
 //   --software      draw without the graphics card (SwiftShader): about what a computer with no graphics card to
 //                   speak of manages, the slowest case there is
@@ -36,7 +36,7 @@ if (!chrome) {
   process.exit(1)
 }
 
-const root = resolve(import.meta.dirname, '../apps/client')
+const root = resolve(import.meta.dirname, '../app/client')
 const server = await createServer({ root, configFile: join(root, 'vite.config.ts'), logLevel: 'error', server: { port: 0, strictPort: false } })
 await server.listen()
 const address = server.httpServer?.address()

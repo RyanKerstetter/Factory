@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { WorldSave } from '@factory/room'
-import { FactoryMirror } from '../apps/client/src/net/factory-mirror.ts'
+import { FactoryMirror } from '../app/client/src/net/factory-mirror.ts'
 import { ReliableReceiver, type LogMessage, type SavedWorldInfo, type StateMessage } from '@factory/shared'
-import type { FromLocalServer, ToLocalServer } from '../apps/client/src/net/local-server.worker.ts'
-import type { WorldStore } from '../apps/client/src/net/offline-worlds.ts'
+import type { FromLocalServer, ToLocalServer } from '../app/client/src/net/local-server.worker.ts'
+import type { WorldStore } from '../app/client/src/net/offline-worlds.ts'
 
 // The singleplayer server is a Web Worker; here its global scope is stood in for, so the very module the page loads
 // runs in the test: it is started, ticks on its own, and answers as a network server would. The browser's storage it
@@ -32,7 +32,7 @@ async function startWorker(): Promise<{ send: (data: ToLocalServer) => void; rec
     worlds,
   })
   ;(globalThis as unknown as { self: typeof scope }).self = scope
-  await import(`../apps/client/src/net/local-server.worker.ts?worker=${++workers}`)
+  await import(`../app/client/src/net/local-server.worker.ts?worker=${++workers}`)
   return { send: (data) => scope.onmessage!({ data }), received }
 }
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { GameRoom } from '@factory/room'
 import { countOf, getItem, itemId, RECIPES, SLEEP_TICKS, STATION_RECIPES, SUB } from '@factory/shared'
-import type { NowHandlers } from '../apps/client/src/net/factory-mirror.ts'
+import type { NowHandlers } from '../app/client/src/net/factory-mirror.ts'
 import { differingChunks, run, TestClient } from './helpers.ts'
 
 const center = (x: number, y: number): { x: number; y: number } => ({ x: x * SUB + SUB / 2, y: y * SUB + SUB / 2 })

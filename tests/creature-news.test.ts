@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { GameRoom, isAnimal } from '@factory/room'
-import { RemotePlayers } from '../apps/client/src/net/remote-players.ts'
+import { RemotePlayers } from '../app/client/src/net/remote-players.ts'
 import { animalDef, infoChange, tileMiddle, withChange, type AnimalInfo, type StateMessage } from '@factory/shared'
 import { run, TestClient } from './helpers.ts'
 

@@ -6,13 +6,13 @@
 // 16 ms on the page; on a slow computer everything takes several times longer than here, so the aim is for each
 // number to be a small fraction of that. `npm run bench -- --json` prints the results as JSON (for comparing runs).
 //
-// It runs bundled (by esbuild, as the server is built: see apps/server/package.json), not through tsx, which slows some
+// It runs bundled (by esbuild, as the server is built: see app/server/package.json), not through tsx, which slows some
 // code down several times over and would hide what is really slow.
 //
 // To see where the time goes: `npm run bench:profile -- <name>` writes a CPU profile to bench/profiles, and
 // `npx tsx bench/profile-summary.ts bench/profiles/<file>.cpuprofile` lists what took the time.
 import { GameRoom } from '@factory/room'
-import { groundChunk } from '../apps/client/src/render3d/ground-colors.ts'
+import { groundChunk } from '../app/client/src/render3d/ground-colors.ts'
 import {
   addItems,
   applyWorldEvent,

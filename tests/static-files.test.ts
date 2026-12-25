@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { serveFile } from '../apps/server/src/static-files.ts'
+import { serveFile } from '../app/server/src/static-files.ts'
 
 // The game server serves the built page itself (so one web port is all a host needs): a folder of files, with
 // index.html at /, the hashed assets kept by the browser, and nothing outside the folder.

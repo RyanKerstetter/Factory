@@ -83,7 +83,7 @@ function smoke(scenario) {
 export async function servePage({ port = 5234, scenario, api } = {}) {
   if (api) Object.assign(process.env, { PORT: String(api.port) })
   const { createServer } = await import(pathToFileURL(join(repo, 'node_modules/vite/dist/node/index.js')).href)
-  const root = join(repo, 'apps/client')
+  const root = join(repo, 'app/client')
   const vite = await createServer({
     root,
     configFile: join(root, 'vite.config.ts'),
@@ -106,7 +106,7 @@ export async function startGameServer({ port = 9411, udp = 9413 } = {}) {
     WEBRTC_ICE_SERVERS: '',
     DATA_DIR: saves,
   }
-  const server = spawn(process.execPath, [join(repo, 'node_modules/tsx/dist/cli.mjs'), join(repo, 'apps/server/src/index.ts')], {
+  const server = spawn(process.execPath, [join(repo, 'node_modules/tsx/dist/cli.mjs'), join(repo, 'app/server/src/index.ts')], {
     env,
     cwd: repo,
     stdio: ['ignore', 'pipe', 'pipe'],

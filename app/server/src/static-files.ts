@@ -3,7 +3,7 @@ import { stat } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { extname, join, normalize, sep } from 'node:path'
 
-// The page itself (the client, as Vite builds it into apps/client/dist), served by the game server, so that one web
+// The page itself (the client, as Vite builds it into app/client/dist), served by the game server, so that one web
 // port is all a host needs: whatever is not the API, /health or Geckos' signalling. The files under assets/ have a hash
 // in their names and never change, so a browser keeps them; the rest (index.html) it asks for afresh each time, and so
 // gets a new version as soon as it is out.

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { GameRoom, entityFromSave, entityToSave, type WorldSave } from '@factory/room'
 import { checkSave } from '@factory/room/save-schema'
-import { fromBytes, SaveFolder, toBytes } from '../apps/server/src/save-folder.ts'
+import { fromBytes, SaveFolder, toBytes } from '../app/server/src/save-folder.ts'
 import {
   animalDef,
   BUILDINGS,

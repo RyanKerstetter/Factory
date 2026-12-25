@@ -55,8 +55,8 @@ import {
   CAMPFIRE_FUEL,
   transferItems,
 } from '@factory/shared'
-import { Crafting } from '../apps/client/src/game/crafting.ts'
-import type { Game } from '../apps/client/src/game/context.ts'
+import { Crafting } from '../app/client/src/game/crafting.ts'
+import type { Game } from '../app/client/src/game/context.ts'
 import { differingChunks, run, TestClient } from './helpers.ts'
 
 const center = (x: number, y: number): { x: number; y: number } => ({ x: x * SUB + SUB / 2, y: y * SUB + SUB / 2 })

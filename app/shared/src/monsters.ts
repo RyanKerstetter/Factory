@@ -3,7 +3,7 @@ import type { MobInfo } from './mobs.ts'
 
 // What the monsters are (see mobs.ts for how each is read from its file in data/mobs, and what is in it): their attacks,
 // what each is doing that the pages show, and what the pages are told of each. They are not animals (they do not eat,
-// breed or grow up), and the server runs them in packages/room/src/monsters.ts, sending where they are with the players
+// breed or grow up), and the server runs them in app/room/src/monsters.ts, sending where they are with the players
 // and what they are (kind, health, what they are doing) whenever that changes.
 
 export type BladeSwing = { reach: number; arc: number; windup: number; damage: number; knockback: number }
