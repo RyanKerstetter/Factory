@@ -684,7 +684,7 @@ export function isBedKind(kind: string | undefined): kind is BedKind {
   return kind === 'bed' || kind === 'straw-mat' || kind === 'wood-bed'
 }
 
-// What keeps a camp of monsters (see the room's monsters.ts): the skeletons' tent (grown in the mountains, or put down
+// What keeps a camp of monsters (see the room's camps.ts): the skeletons' tent (grown in the mountains, or put down
 // from a skeleton camp made at an altar), the goblins' lean-to, the mummies' tomb. While it stands its monsters come
 // back after they are killed, and its rocks with them; broken, the camp is gone.
 export type CampKind = 'skeleton-camp' | 'goblin-camp' | 'tomb'

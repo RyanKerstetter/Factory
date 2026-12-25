@@ -343,7 +343,7 @@ export const CAMP_ROCKS: Readonly<Record<CampKind, { rock: CampRock; count: numb
 // Where a camp's rocks lie, round what keeps it (at its middle): CAMP_ROCK_SPOTS spots two tiles out to the sides and
 // back of it (the front, towards the camera, has the fire), never next to it, so it can always be got at. A camp takes
 // the first `count` of them in an order of its own (by a hash of the seed and where it is), and its rocks are put back on
-// those same spots as its monsters come back (see the room's monsters.ts). Its frostgrass grows on the next ones in
+// those same spots as its monsters come back (see the room's camps.ts). Its frostgrass grows on the next ones in
 // that order (see `campFrostgrassSpots`).
 const ROCK_OFFSETS: ReadonlyArray<readonly [number, number]> = [
   [-2, 0],

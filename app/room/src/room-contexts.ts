@@ -73,7 +73,7 @@ export type RoomParts = {
   // A world event done and logged on a tick (see GameRoom.logWorldEvent).
   logWorldEvent(event: WorldEvent, tick: number): void
   hurtPlayer(id: number, damage: number, from: PlayerPosition, knockback: number, pierce?: boolean): void
-  // A player put somewhere else at once (see GameRoom.moveTo), and where one was `ago` ticks back.
+  // A player put somewhere else at once (see RoomPlayers.moveTo), and where one was `ago` ticks back.
   moveTo(player: ServerPlayer, position: PlayerPosition): void
   playerWas(id: number, ago: number): PlayerPosition | undefined
   // Whether a chunk is where something is going on, and the chunks where something has been built.

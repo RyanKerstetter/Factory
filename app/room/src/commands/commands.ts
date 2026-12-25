@@ -81,7 +81,7 @@ import { useWrench } from '../buildings/pipes.ts'
 import { stoppedFor } from '../buildings/rituals.ts'
 import { closedRefusal, moveItems, punchAt } from './building-acts.ts'
 
-// The commands the room runs itself (see GameRoom.runRoomCommand), not on the world: what the player holds, going
+// The commands the room runs itself (see RoomCommands.runRoomCommand), not on the world: what the player holds, going
 // back to the spawn or their bed, their pet, flying, and the room's settings. Every other command is a WorldCommand,
 // run by `runCommand`.
 const ROOM_COMMANDS = ['hold', 'respawn', 'pet', 'fly', 'cast', 'reel', 'pvp', 'items', 'dayNight', 'setTime', 'clockSpeed'] as const satisfies ReadonlyArray<

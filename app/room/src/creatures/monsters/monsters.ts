@@ -3,12 +3,7 @@ import {
   itemId,
   attackClear,
   BUILDINGS,
-  CAMP_KINDS,
   CAMPS,
-  CAMP_ROCKS,
-  campFrostgrassSpots,
-  campFrostgrass,
-  campRockSpots,
   chunkOfTile,
   dungeonBlocks,
   floorDiv,
@@ -17,15 +12,11 @@ import {
   groundBlocks,
   inSwing,
   isInsideWorld,
-  monsterDef,
   moveBox,
   PLAYER_HALF_SIZE,
   Rng,
   SUB,
-  tileMiddle,
   TPS,
-  type CampKind,
-  type Entity,
   type FactoryWorld,
   type IsSolid,
   type ItemId,
@@ -44,8 +35,9 @@ import { callOthers, lookRound, stepBlow, type LookRules } from '../hunting.ts'
 import type { Foe } from '../pets.ts'
 import { pursue, sightClear, stepToward, straightClear } from '../steering.ts'
 import type { MobStore } from '../mob-store.ts'
+import { Camps } from './camps.ts'
 
-// The monsters (see data/mobs): the skeletons that keep the mountains' camps (see `tendCamps`) and guard the
+// The monsters (see data/mobs): the skeletons that keep the mountains' camps (see camps.ts) and guard the
 // dungeons' rooms (see dungeons.ts), the bosses (the frost lich and what it calls up, see frost-lich.ts, and the golem, see golem.ts), the goblins (and their
 // archers and shamans) that keep the meadow's camps and the mummies the desert's tombs, and the bees out of their hives
 // (what they do is bees.ts's: here they are only kept, and hit). Like the animals,
@@ -81,19 +73,7 @@ const ARROW_FLIGHT = 1.5
 // A wisp bursting against a player knocks them back this far (units).
 const WISP_KNOCKBACK = Math.round(0.4 * SUB)
 
-// The camps: one round each skeletons' tent, goblins' lean-to and mummies' tomb standing in the world (see `isCampKind`:
-// the seed grows them, and a camp made or spawned can be put down in its own land). Each keeps the monsters its kind
-// has in data/camps.json (see CAMPS), first put CAMP_POST tiles out from what keeps it. One that is killed comes back
-// its camp's `respawnSeconds` later, once a player is within CAMP_ACTIVE tiles of the camp and none is within
-// CAMP_UNSEEN tiles (so they never appear in front of anyone); and as one comes back, the camp's rocks that have been
-// broken come back too, and its frostgrass that was picked (see `refillRocks`). Broken, what keeps a camp is gone, and so is the camp: its monsters still
-// standing stay, but none comes back. Looked after every CAMP_EVERY ticks.
-const CAMP_POST = 2.2
-// A camp's middle, where its monsters keep to (its fire), is this many tiles in front of (south of) what keeps it, which
-// stands in the way.
-const CAMP_FRONT = 2
-const CAMP_ACTIVE = 64
-const CAMP_UNSEEN = 14
+// The camps are looked after every CAMP_EVERY ticks (see camps.ts).
 const CAMP_EVERY = TPS
 // A camp's monsters patrol: each walks (at PATROL_PACE of its chasing speed) to a spot within its camp's `patrolRadius`
 // tiles of the camp's fire (PATROL_RADIUS for one with no camp), stands there PATROL_WAIT_MIN to PATROL_WAIT_MAX ticks,
@@ -131,31 +111,14 @@ export type MonsterContext = {
   lob: (item: ItemId, x: number, y: number, toX: number, toY: number, ticks: number, peak: number, radius: number, damage: number) => void
   // Where a player was `ago` ticks before (or is, if that is not known), for aiming behind them.
   playerWas: (id: number, ago: number) => PlayerPosition | undefined
-  // Puts a camp's rock, or its frostgrass, back on a tile (see `refillRocks`).
+  // Puts a camp's rock, or its frostgrass, back on a tile (see Camps in camps.ts).
   addRock?: (kind: 'rock' | 'tin-rock' | 'copper-rock' | 'frostgrass', x: number, y: number) => void
-}
-
-// A camp: what keeps it (its ID, kind and tile), its middle (units: the fire, CAMP_FRONT tiles in front of what keeps
-// it), how far round it they patrol (tiles), how long one killed takes to come back (ticks), and its places (each with
-// the monster that keeps it).
-type Camp = {
-  id: number
-  kind: CampKind
-  tileX: number
-  tileY: number
-  x: number
-  y: number
-  patrol: number
-  respawn: number
-  // Each place round it and the monster in it (0 while it waits to come back); `extra`, one still standing from before
-  // the camp's numbers were rolled again, fewer, which nothing takes the place of once it is gone (see `rollPlaces`).
-  places: Array<{ id: number; respawnAt: number; def: MonsterDef; extra?: boolean }>
 }
 
 export class Monsters {
   private readonly rng: Rng
-  // By the ID of what keeps each.
-  private readonly camps = new Map<number, Camp>()
+  // The camps they keep (see camps.ts).
+  private readonly camps: Camps
 
   // `keepCamps`: whether the camps are kept (off for tests that want the mountains empty).
   constructor(
@@ -164,6 +127,14 @@ export class Monsters {
     private readonly keepCamps = true,
   ) {
     this.rng = new Rng((seed ^ 0x5ce1e7) >>> 0)
+    this.camps = new Camps(
+      {
+        has: (id) => this.store.has(id),
+        list: () => this.list(),
+        spawn: (def, x, y, options) => this.spawn(def, x, y, options),
+      },
+      this.rng,
+    )
   }
 
   // ---- what there is
@@ -242,7 +213,7 @@ export class Monsters {
 
   // The camps' middles (units), for tests and the debug view.
   campMiddles(): ReadonlyArray<{ x: number; y: number }> {
-    return [...this.camps.values()]
+    return this.camps.middles()
   }
 
   // ---- making them
@@ -341,7 +312,7 @@ export class Monsters {
   // ---- each tick
 
   step(context: MonsterContext): void {
-    if (this.keepCamps && context.tick % CAMP_EVERY === 0) this.tendCamps(context)
+    if (this.keepCamps && context.tick % CAMP_EVERY === 0) this.camps.tend(context, this.blockedFor(context))
     const blocked = this.blockedFor(context)
     for (const monster of this.list()) {
       if (!this.store.has(monster.id)) continue
@@ -690,7 +661,7 @@ export class Monsters {
 
   // How far round its camp a camp's monster patrols (tiles).
   private patrolOf(monster: Monster): number {
-    return monster.fight.post !== undefined ? (this.camps.get(monster.fight.post.camp)?.patrol ?? PATROL_RADIUS) : PATROL_RADIUS
+    return monster.fight.post !== undefined ? (this.camps.patrolOf(monster.fight.post.camp) ?? PATROL_RADIUS) : PATROL_RADIUS
   }
 
   // The way from a monster to where a player was `lead` ticks ago (so a player who keeps moving is not where it aims).
@@ -877,135 +848,6 @@ export class Monsters {
   }
 
   // ---- the camps
-
-  // Each camp keeps its monsters: a place whose one was killed waits its camp's `respawn` (`respawnSeconds` in
-  // data/camps.json), then gets a new one, once a player is near enough for it to matter and
-  // none near enough to see it appear; and with it the camp's rocks that were broken come back. A camp is kept for as
-  // long as what keeps it stands.
-  private tendCamps(context: MonsterContext): void {
-    const standing = new Set<number>()
-    for (const kind of CAMP_KINDS) {
-      for (const entity of context.world.ofKind(kind)) {
-        standing.add(entity.id)
-        if (!this.camps.has(entity.id)) this.camps.set(entity.id, this.makeCamp(entity))
-      }
-    }
-    for (const id of [...this.camps.keys()]) if (!standing.has(id)) this.camps.delete(id)
-    const blocked = this.blockedFor(context)
-    for (const camp of [...this.camps.values()].sort((a, b) => a.id - b.id)) {
-      const near = (radius: number): boolean =>
-        context.players.some((player) => Math.hypot(player.position.x - camp.x, player.position.y - camp.y) <= radius * SUB)
-      // One gone that was left over from before the numbers were rolled again: nothing takes its place.
-      camp.places = camp.places.filter((place) => !place.extra || this.store.has(place.id))
-      let due: number[] = []
-      for (const [slot, place] of camp.places.entries()) {
-        if (place.id !== 0) {
-          if (this.store.has(place.id)) continue
-          place.id = 0
-          place.respawnAt = context.tick + camp.respawn
-        }
-        if (context.tick < place.respawnAt || !near(CAMP_ACTIVE) || near(CAMP_UNSEEN)) continue
-        if (!context.isGrown(chunkOfTile(camp.tileX, camp.tileY))) continue
-        due.push(slot)
-      }
-      // Coming back: how many of each kind keep it is rolled again (see `rollPlaces`), those still standing kept on, and
-      // every place left empty filled now. The rocks first (on their own spots, clear of anyone), then the monsters
-      // (clear of the rocks).
-      if (due.length > 0) {
-        this.rollPlaces(camp, context.tick)
-        due = camp.places.flatMap((place, slot) => (place.id === 0 ? [slot] : []))
-        this.refillRocks(context, camp)
-      }
-      for (const slot of due) {
-        const place = camp.places[slot]
-        // Its post on the ring round the camp (or a little round from it, where that is in the way).
-        let spot: { x: number; y: number } | undefined
-        for (let turn = 0; turn < 8 && !spot; turn++) {
-          const angle = (slot / camp.places.length) * Math.PI * 2 + camp.id + turn * 0.4
-          const x = Math.round(camp.x + Math.cos(angle) * CAMP_POST * SUB)
-          const y = Math.round(camp.y + Math.sin(angle) * CAMP_POST * SUB)
-          if (blocked(floorDiv(x, SUB), floorDiv(y, SUB)) === false) spot = { x, y }
-        }
-        if (!spot) continue
-        const guard = this.spawn(place.def, spot.x, spot.y, { post: { camp: camp.id, slot } })
-        // It keeps to the camp as a whole: it patrols round it, and chases a player no further than its leash from it.
-        guard.fight.homeX = camp.x
-        guard.fight.homeY = camp.y
-        place.id = guard.id
-      }
-    }
-  }
-
-  // A camp round what keeps it, its places as many as it rolls (see `campRoll`).
-  private makeCamp(keeper: Entity): Camp {
-    const { x, y } = keeper
-    const kind = keeper.kind as CampKind
-    const def = CAMPS[kind]
-    return {
-      id: keeper.id,
-      kind,
-      tileX: x,
-      tileY: y,
-      ...tileMiddle(x, y + CAMP_FRONT),
-      patrol: def.patrolRadius,
-      respawn: def.respawn,
-      places: this.campRoll(kind).map((place) => ({ id: 0, respawnAt: 0, def: place })),
-    }
-  }
-
-  // How many of each kind keep a camp, rolled afresh each time (each kind `min` to `max`, see CAMPS): the first
-  // kind's places round the ring, and the others' spread evenly between them.
-  private campRoll(kind: CampKind): MonsterDef[] {
-    const counts = CAMPS[kind].monsters.map((monster) => ({
-      def: monsterDef(monster.kind),
-      count: monster.min + this.rng.nextInt(monster.max - monster.min + 1),
-    }))
-    const [first, ...rest] = counts
-    const others = rest.flatMap(({ def: other, count }) => Array.from({ length: count }, () => other))
-    const total = first.count + others.length
-    const defs = Array.from({ length: total }, () => first.def)
-    others.forEach((other, i) => (defs[Math.floor(((i + 0.5) * total) / others.length)] = other))
-    return defs
-  }
-
-  // A camp's numbers rolled again as it comes back (see `campRoll`): each of those still standing keeps a place of its
-  // kind, the rest of the places are empty and filled at once; one still standing that the new numbers have no room
-  // for stays on (`extra`), but nothing takes its place once it is gone.
-  private rollPlaces(camp: Camp, tick: number): void {
-    const standing = camp.places.filter((place) => place.id !== 0 && this.store.has(place.id))
-    const places: Camp['places'] = this.campRoll(camp.kind).map((def) => {
-      const kept = standing.findIndex((place) => place.def === def)
-      if (kept < 0) return { id: 0, respawnAt: tick, def }
-      const [place] = standing.splice(kept, 1)
-      return { id: place.id, respawnAt: 0, def }
-    })
-    for (const place of standing) places.push({ id: place.id, respawnAt: 0, def: place.def, extra: true })
-    camp.places = places
-  }
-
-  // A camp's rocks (see CAMP_ROCKS and campRockSpots in world-gen.ts) and its frostgrass (see `frostgrass` in
-  // data/camps.json and campFrostgrassSpots), each put back on its spot if it was broken or picked: where that is open
-  // ground, with nothing on it and nobody standing there.
-  private refillRocks(context: MonsterContext, camp: Camp): void {
-    const add = context.addRock
-    if (!add) return
-    const { rock, count } = CAMP_ROCKS[camp.kind]
-    const refill = (kind: 'rock' | 'tin-rock' | 'copper-rock' | 'frostgrass', spots: ReadonlyArray<{ x: number; y: number }>): void => {
-      for (const spot of spots) {
-        if (context.world.entityAt(spot.x, spot.y) || context.world.floorAt(spot.x, spot.y) || groundBlocks(context.terrain, spot.x, spot.y)) continue
-        const middle = tileMiddle(spot.x, spot.y)
-        const on = (at: { x: number; y: number }): boolean => Math.abs(at.x - middle.x) < SUB && Math.abs(at.y - middle.y) < SUB
-        if (this.list().some(on) || context.players.some((player) => on(player.position))) continue
-        add(kind, spot.x, spot.y)
-      }
-    }
-    refill(rock, campRockSpots(context.seed, camp.tileX, camp.tileY, count))
-    // (Frostgrass only by a camp in the snow: see campFrostgrass.)
-    refill(
-      'frostgrass',
-      campFrostgrassSpots(context.seed, camp.tileX, camp.tileY, count, campFrostgrass(context.terrain, { kind: camp.kind, x: camp.tileX, y: camp.tileY })),
-    )
-  }
 }
 
 // Whether a monster is a bee (a worker or a queen), which bees.ts moves.
