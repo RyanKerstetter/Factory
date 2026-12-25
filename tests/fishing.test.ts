@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { GameRoom, type ServerPlayer } from '@factory/room'
 import { LocalPlayer } from '../app/client/src/net/local-player.ts'
-import { FULL_SIDE_TILES, reelSide } from '../app/client/src/game/reeling.ts'
-import { creakEvery } from '../app/client/src/game/fishing-sounds.ts'
+import { FULL_SIDE_TILES, reelSide } from '../app/client/src/game/player/reeling.ts'
+import { creakEvery } from '../app/client/src/game/player/fishing-sounds.ts'
 import {
   biomeSiteAt,
   biteTicks,

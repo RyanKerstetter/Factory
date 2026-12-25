@@ -20,7 +20,7 @@ import {
 import type { Sounds } from '../audio/sounds.ts'
 import type { Connection } from '../net/connection.ts'
 import type { CreatureTracks } from '../net/creature-tracks.ts'
-import type { TrackedPet } from './pets.ts'
+import type { TrackedPet } from './creatures/pets.ts'
 import type { FactoryMirror, RoomSettings } from '../net/factory-mirror.ts'
 import type { LocalPlayer } from '../net/local-player.ts'
 import type { Prediction } from '../net/prediction.ts'

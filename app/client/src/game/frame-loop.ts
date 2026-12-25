@@ -14,11 +14,11 @@ import type { Snowstorm } from '../ui/snowstorm-view.ts'
 import type { Game } from './context.ts'
 import type { Controls } from './controls.ts'
 import type { DebugInfo } from './debug.ts'
-import { LightTracker } from './light-tracker.ts'
-import { overlayView } from './overlay.ts'
+import { LightTracker } from './player/light-tracker.ts'
+import { overlayView } from './player/overlay.ts'
 import type { PageUi } from './page-ui.ts'
 import type { GameParts } from './parts.ts'
-import { ropeEnd } from './ropes.ts'
+import { ropeEnd } from './creatures/ropes.ts'
 
 // How often the page's own elements are brought up to date, and the debug text.
 const UI_MS = 100

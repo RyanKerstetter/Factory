@@ -24,7 +24,7 @@ export default defineConfig(
   },
   {
     files: ['app/shared/src/**/*.ts'],
-    ignores: ['app/shared/src/reliable-stream.ts'],
+    ignores: ['app/shared/src/net/reliable-stream.ts'],
     rules: {
       'no-restricted-properties': [
         'error',

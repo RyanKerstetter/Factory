@@ -21,8 +21,8 @@ import {
   type StateMessage,
   type StreamEvent,
 } from '@factory/shared'
-import type { Creature, CreatureSet } from './creatures.ts'
-import type { ServerPlayer } from './server-player.ts'
+import type { Creature, CreatureSet } from './creatures/creatures.ts'
+import type { ServerPlayer } from './players/server-player.ts'
 
 // Which pages simulate which chunks, and what they are sent of them: a chunk's snapshot when a page starts simulating
 // it (or gets it wrong), what changes in it as it changes, its hash now and then to check against, and the creatures

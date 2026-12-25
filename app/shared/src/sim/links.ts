@@ -1,4 +1,4 @@
-import { DIR_X, DIR_Y, opposite } from '../geometry.ts'
+import { DIR_X, DIR_Y, opposite } from '../core/geometry.ts'
 import { entryFor, type Entry } from './belt.ts'
 import { hasInventory, isBeltLike, type Entity } from './entity.ts'
 

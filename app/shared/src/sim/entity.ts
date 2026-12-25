@@ -1,9 +1,9 @@
-import { BEES } from '../bees.ts'
-import { BUILDINGS, type BuildingKind, type FireKind } from '../buildings.ts'
-import { CHEST_SLOTS, FEEDER_SLOTS } from '../constants.ts'
-import { FARMLAND, PLANT_GROWTH, SAPLING_STAGES, SPROUT_STAGES } from '../plants.ts'
-import { getCrop } from '../crops.ts'
-import type { Direction } from '../geometry.ts'
+import { BEES } from '../creatures/bees.ts'
+import { BUILDINGS, type BuildingKind, type FireKind } from '../buildings/buildings.ts'
+import { CHEST_SLOTS, FEEDER_SLOTS } from '../core/constants.ts'
+import { FARMLAND, PLANT_GROWTH, SAPLING_STAGES, SPROUT_STAGES } from '../world/plants.ts'
+import { getCrop } from '../world/crops.ts'
+import type { Direction } from '../core/geometry.ts'
 import {
   addItems,
   countOf,
@@ -18,9 +18,9 @@ import {
   takeFromSlot,
   type Inventory,
   type InventoryData,
-} from '../inventory.ts'
-import { hashData, sameKind, type ItemData, type Thing } from '../item-data.ts'
-import { ARMOR_SLOTS, getItem, NO_ITEM, stackLimit, type ItemId } from '../items.ts'
+} from '../items/inventory.ts'
+import { hashData, sameKind, type ItemData, type Thing } from '../items/item-data.ts'
+import { ARMOR_SLOTS, getItem, NO_ITEM, stackLimit, type ItemId } from '../items/items.ts'
 import {
   ANY_LIQUID,
   BARREL_CAPACITY,
@@ -46,14 +46,14 @@ import {
   LIQUID_STEAM,
   LIQUID_WATER,
   type Tank,
-} from '../machines.ts'
-import { ALTAR_CORE, ALTAR_CORE_ITEMS } from '../altar.ts'
-import { CASTING_SLOTS, holdsMetal, stepMold } from '../crucible.ts'
-import { isStationKind, STATION_LAYOUT, STATION_TANKS, stationSlotsFor, type StationKind, type StationTank } from '../stations.ts'
-import { BOILER, LOOM, LOOM_INPUTS, LOOM_SLOTS, loomTakes, stepBoiler, stepLoom } from '../steam.ts'
+} from '../crafting/machines.ts'
+import { ALTAR_CORE, ALTAR_CORE_ITEMS } from '../crafting/altar.ts'
+import { CASTING_SLOTS, holdsMetal, stepMold } from '../crafting/crucible.ts'
+import { isStationKind, STATION_LAYOUT, STATION_TANKS, stationSlotsFor, type StationKind, type StationTank } from '../crafting/stations.ts'
+import { BOILER, LOOM, LOOM_INPUTS, LOOM_SLOTS, loomTakes, stepBoiler, stepLoom } from '../crafting/steam.ts'
 import { stepLane, type BeltShape, type LaneItem } from './belt.ts'
 import type { Hasher } from './hash.ts'
-import type { KeyedList } from '../data-keys.ts'
+import type { KeyedList } from '../world/data-keys.ts'
 
 // A building or a plant in the simulation. Its state is plain data, so it can be hashed, sent and copied.
 type EntityBase = { id: number; x: number; y: number; dir: Direction }

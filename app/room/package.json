@@ -5,7 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./save-schema": "./src/save-schema.ts"
+    "./save-schema": "./src/save/save-schema.ts"
   },
   "dependencies": {
     "@factory/shared": "*",

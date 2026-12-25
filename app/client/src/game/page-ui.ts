@@ -19,7 +19,7 @@ import {
   tileOfUnits,
   type Entity,
 } from '@factory/shared'
-import { machineView, pipeView } from './machine-views.ts'
+import { machineView, pipeView } from './buildings/machine-views.ts'
 import { HOTBAR_ACTIONS } from '../settings.ts'
 import type { BossBar } from '../ui/boss-bar-view.ts'
 import type { HotbarView } from '../ui/hotbar-view.ts'
@@ -27,11 +27,11 @@ import type { InventoryPanels, PanelsView } from '../ui/inventory-view.ts'
 import type { MapView } from '../ui/map-view.ts'
 import type { WaystonePanel } from '../ui/waystone-view.ts'
 import { tilesOf, type Game, type Predicted } from './context.ts'
-import { surroundingsOf, type Crafting } from './crafting.ts'
-import type { Crucible } from './crucible.ts'
-import type { Lunchbox } from './lunchbox.ts'
-import type { Use } from './use.ts'
-import type { Travel } from './waystones.ts'
+import { surroundingsOf, type Crafting } from './buildings/crafting.ts'
+import type { Crucible } from './buildings/crucible.ts'
+import type { Lunchbox } from './buildings/lunchbox.ts'
+import type { Use } from './player/use.ts'
+import type { Travel } from './buildings/waystones.ts'
 
 // How far past reach (as a share of it) the player can walk from what they have open before it closes.
 const CLOSE_AWAY = 1

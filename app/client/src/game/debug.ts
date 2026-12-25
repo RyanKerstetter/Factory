@@ -17,7 +17,7 @@ import {
   type Link,
 } from '@factory/shared'
 import type { FrameTimer } from '../frame-timer.ts'
-import { hitboxMarks } from './ground-marks.ts'
+import { hitboxMarks } from './combat/ground-marks.ts'
 import type { DebugView, GroundMark } from '../render3d/frame.ts'
 import { tilesOf, type Game } from './context.ts'
 

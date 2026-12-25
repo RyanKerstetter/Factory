@@ -1,5 +1,5 @@
-import { addItems, firstItem, removeItems, roomFor } from '../inventory.ts'
-import { NO_ITEM, type ItemId } from '../items.ts'
+import { addItems, firstItem, removeItems, roomFor } from '../items/inventory.ts'
+import { NO_ITEM, type ItemId } from '../items/items.ts'
 import { entryPosition, insertIntoLane, laneHasRoomAt, takeWaiting, waitingItem, type Entry } from './belt.ts'
 import type { Entity } from './entity.ts'
 

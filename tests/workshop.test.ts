@@ -55,7 +55,7 @@ import {
   CAMPFIRE_FUEL,
   transferItems,
 } from '@factory/shared'
-import { Crafting } from '../app/client/src/game/crafting.ts'
+import { Crafting } from '../app/client/src/game/buildings/crafting.ts'
 import type { Game } from '../app/client/src/game/context.ts'
 import { differingChunks, run, TestClient } from './helpers.ts'
 

@@ -2,10 +2,10 @@ import { SUB } from '@factory/shared'
 import type { PanelHandlers } from '../ui/inventory-view.ts'
 import type { WaystoneHandlers } from '../ui/waystone-view.ts'
 import type { Game } from './context.ts'
-import { CRUCIBLE_PANEL } from './crucible.ts'
-import { LUNCHBOX_PANEL } from './lunchbox.ts'
+import { CRUCIBLE_PANEL } from './buildings/crucible.ts'
+import { LUNCHBOX_PANEL } from './buildings/lunchbox.ts'
 import type { GameParts } from './parts.ts'
-import type { Travel } from './waystones.ts'
+import type { Travel } from './buildings/waystones.ts'
 
 // What the player does in the inventory panels (see ui/inventory-view.ts): sent to the server, with its sound. What goes
 // into or out of a crucible or lunchbox the player holds goes by its own command (see crucible.ts and lunchbox.ts: their

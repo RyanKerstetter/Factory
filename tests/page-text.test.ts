@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createEntity, getItem, itemId, LOOM_RECIPES, petDef, playerInventory, type Entity, type Inventory } from '@factory/shared'
-import { machineView } from '../app/client/src/game/machine-views.ts'
+import { machineView } from '../app/client/src/game/buildings/machine-views.ts'
 import { itemTip } from '../app/client/src/ui/item-tip.ts'
 
 // What the page says about things: an item's tip, and what a machine's recipes show.

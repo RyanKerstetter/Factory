@@ -1,6 +1,6 @@
-import { BELT_CAPACITY, BELT_GAP, BELT_LENGTH, BELT_SIDE_ENTRY, BELT_SPEED } from '../constants.ts'
-import { opposite, rotateCCW, rotateCW, type Direction } from '../geometry.ts'
-import { NO_ITEM, type ItemId } from '../items.ts'
+import { BELT_CAPACITY, BELT_GAP, BELT_LENGTH, BELT_SIDE_ENTRY, BELT_SPEED } from '../core/constants.ts'
+import { opposite, rotateCCW, rotateCW, type Direction } from '../core/geometry.ts'
+import { NO_ITEM, type ItemId } from '../items/items.ts'
 
 // One item on a belt: what it is, how far along the belt it is (0 to BELT_LENGTH), and where it was a tick ago.
 // `prev` is only for drawing it moving smoothly between ticks: it is not part of the hash or of a snapshot.

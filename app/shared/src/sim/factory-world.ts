@@ -1,5 +1,5 @@
-import { chunkOfTile } from '../geometry.ts'
-import { NO_ITEM, type ItemId } from '../items.ts'
+import { chunkOfTile } from '../core/geometry.ts'
+import { NO_ITEM, type ItemId } from '../items/items.ts'
 import { shapeFor, type Entry } from './belt.ts'
 import { Chunk } from './chunk.ts'
 import { chunkOfDrop, dropFromState, dropToState, hashDrop, type Drop, type DropState } from './drops.ts'

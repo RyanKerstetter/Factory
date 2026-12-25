@@ -4,13 +4,13 @@ import { HOTBAR_ACTIONS } from '../settings.ts'
 import type { InventoryPanels } from '../ui/inventory-view.ts'
 import type { MapView } from '../ui/map-view.ts'
 import type { PetMenu } from '../ui/pet-menu-view.ts'
-import type { Attacks } from './attacks.ts'
+import type { Attacks } from './combat/attacks.ts'
 import type { Game } from './context.ts'
 import type { DebugInfo } from './debug.ts'
 import type { PageUi } from './page-ui.ts'
-import type { Pets } from './pets.ts'
-import type { Reeling } from './reeling.ts'
-import type { Use } from './use.ts'
+import type { Pets } from './creatures/pets.ts'
+import type { Reeling } from './player/reeling.ts'
+import type { Use } from './player/use.ts'
 
 // A notch of the mouse wheel, in pixels (about what browsers call one): a hotbar slot.
 const WHEEL_NOTCH = 100

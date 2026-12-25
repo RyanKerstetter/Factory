@@ -1,8 +1,8 @@
-import { isFireKind, isFloorKind } from '../buildings.ts'
-import { CHUNK_SIZE, RANDOM_TICKS_PER_CHUNK } from '../constants.ts'
-import { localTileIndex } from '../geometry.ts'
-import { hashInts } from '../rng.ts'
-import { firingSpeed, heatFrom } from '../machines.ts'
+import { isFireKind, isFloorKind } from '../buildings/buildings.ts'
+import { CHUNK_SIZE, RANDOM_TICKS_PER_CHUNK } from '../core/constants.ts'
+import { localTileIndex } from '../core/geometry.ts'
+import { hashInts } from '../core/rng.ts'
+import { firingSpeed, heatFrom } from '../crafting/machines.ts'
 import { hashEntity, isHeated, randomTick, stepEntity, stepsEachTick, type Entity } from './entity.ts'
 import { Hasher } from './hash.ts'
 

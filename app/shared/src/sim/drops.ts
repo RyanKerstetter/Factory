@@ -1,7 +1,7 @@
-import { SUB } from '../constants.ts'
-import { chunkOfTile, floorDiv } from '../geometry.ts'
-import { hashData, type ItemData } from '../item-data.ts'
-import type { ItemId } from '../items.ts'
+import { SUB } from '../core/constants.ts'
+import { chunkOfTile, floorDiv } from '../core/geometry.ts'
+import { hashData, type ItemData } from '../items/item-data.ts'
+import type { ItemId } from '../items/items.ts'
 import type { Hasher } from './hash.ts'
 
 // An item lying on the ground: what it is, how many, where (in units, anywhere in a tile, not on a grid), the tick it
