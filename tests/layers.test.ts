@@ -1,10 +1,13 @@
 // The code's layers: no import cycles anywhere (type imports included), and in the shared package and the room every
-// import points down the layer order below. A module's layer is its folder's, unless LAYER_OF names it (see
-// docs/architecture.md, "Layers"). Dynamic imports (import('…')) are left out: they load later, on purpose.
+// import points down the layer order below. A module's layer is its folder's, unless SHARED_MODULES or ROOM_MODULES
+// names it (see docs/architecture.md, "Layers"). Imports are read with TypeScript's own parser: every import and export
+// from a module, and a type written as import('…').Name, count; an import('…') called at run time is left out (it loads
+// later, on purpose).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
+import ts from 'typescript'
 
 const ROOT = resolve(import.meta.dirname, '..')
 const PACKAGES = ['shared', 'room', 'client', 'server']
@@ -100,15 +103,40 @@ function importGraph(): Graph {
   for (const file of files) {
     const from = repoPath(file)
     const targets = new Set<string>()
-    const source = readFileSync(file, 'utf8')
-    for (const match of source.matchAll(/^(?:import|export)\s(?:[^;'"]*?\sfrom\s)?['"]([^'"]+)['"]/gm)) {
-      const spec = match[1]
+    for (const spec of importsOf(file, readFileSync(file, 'utf8'))) {
       const target = spec.startsWith('.') ? repoPath(resolve(dirname(file), spec)) : entries.get(spec)
       if (target && target.endsWith('.ts') && existsSync(join(ROOT, target))) targets.add(target)
     }
     graph.set(from, targets)
   }
   return graph
+}
+
+// What a module imports from: every import and export from a module (`import type` too), and every type written as
+// import('…') (as in `type X = import('./y.ts').Z`). An import('…') called at run time is a call, not a type, and is
+// left out.
+function importsOf(file: string, source: string): string[] {
+  const specs: string[] = []
+  const visit = (node: ts.Node): void => {
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
+      specs.push(node.moduleSpecifier.text)
+    } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) {
+      specs.push(node.argument.literal.text)
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(ts.createSourceFile(file, source, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS))
+  return specs
+}
+
+// The modules and folders a layer map names that are not there: a module renamed or deleted since, its entry left
+// behind.
+function missingFromMap(pkg: string, folders: Record<string, string>, modules: Record<string, string>): string[] {
+  const src = join(ROOT, 'app', pkg, 'src')
+  return [
+    ...Object.keys(folders).filter((folder) => !existsSync(join(src, folder))),
+    ...Object.keys(modules).filter((module) => !existsSync(join(src, `${module}.ts`))),
+  ]
 }
 
 // Strongly connected components with more than one module, or a module importing itself (Tarjan's algorithm).
@@ -191,4 +219,12 @@ test("the shared package's imports point down its layers", () => {
 test("the room's imports point down its layers", () => {
   const problems = upwardImports(graph, 'room', ROOM_LAYERS, ROOM_FOLDERS, ROOM_MODULES)
   assert.deepEqual(problems, [], problems.join('\n'))
+})
+
+test('every module and folder the layer maps name is there', () => {
+  const missing = [
+    ...missingFromMap('shared', SHARED_FOLDERS, SHARED_MODULES).map((name) => `shared: ${name}`),
+    ...missingFromMap('room', ROOM_FOLDERS, ROOM_MODULES).map((name) => `room: ${name}`),
+  ]
+  assert.deepEqual(missing, [], `named in the layer maps but not there:\n${missing.join('\n')}`)
 })
