@@ -1,8 +1,8 @@
 import type { Command } from '@factory/shared'
-import { PositionHistory } from './creatures/creatures.ts'
-import type { ServerPlayer } from './players/server-player.ts'
-import type { PlayerSave } from './save/save.ts'
-import type { RoomIds } from './world/chunk-growth.ts'
+import { PositionHistory } from '../creatures/creatures.ts'
+import type { ServerPlayer } from '../players/server-player.ts'
+import type { PlayerSave } from '../save/save.ts'
+import type { RoomIds } from '../world/chunk-growth.ts'
 import { RoomSettings } from './room-settings.ts'
 
 // A command off the wire, waiting for its tick (see RoomCommands). `late`: it came after its tick, too far behind to

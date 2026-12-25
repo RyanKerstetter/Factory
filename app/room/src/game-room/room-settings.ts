@@ -1,5 +1,5 @@
 import { clockFrom, isNight, timeOfDay, type Clock } from '@factory/shared'
-import type { RoomCommand } from './commands/commands.ts'
+import type { RoomCommand } from '../commands/commands.ts'
 
 // A host's change to one of the settings (see RoomCommand).
 export type SettingCommand = Extract<RoomCommand, { k: 'pvp' | 'items' | 'dayNight' | 'setTime' | 'clockSpeed' }>

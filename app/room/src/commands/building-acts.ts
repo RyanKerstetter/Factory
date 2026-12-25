@@ -20,6 +20,7 @@ import { giveDrops } from '../combat/drops.ts'
 
 // What a player does to a building by hand that both the commands (commands.ts) and the building rules
 // (building-rules.ts) need: moving items in or out of it, and hitting it.
+
 // Why nothing can be taken out of a building or put into it by hand now, if it is closed (see `isClosed`): a sealed
 // barrel, an altar in the middle of a ritual, or an ingot mold (only a right click works one: see `cast`).
 export function closedRefusal(entity: Entity): Refusal | undefined {

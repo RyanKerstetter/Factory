@@ -14,13 +14,13 @@ import {
   type StateMessage,
   type StreamEvent,
 } from '@factory/shared'
-import type { Pipes } from './buildings/pipes.ts'
-import type { Combat } from './combat/combat.ts'
-import type { Fishing } from './players/fishing.ts'
-import type { PlayerMoves } from './players/player-moves.ts'
-import { flush, gearOf, tellAll, type ServerPlayer } from './players/server-player.ts'
-import type { ChunkGrowth } from './world/chunk-growth.ts'
-import type { Dungeons } from './world/dungeons.ts'
+import type { Pipes } from '../buildings/pipes.ts'
+import type { Combat } from '../combat/combat.ts'
+import type { Fishing } from '../players/fishing.ts'
+import type { PlayerMoves } from '../players/player-moves.ts'
+import { flush, gearOf, tellAll, type ServerPlayer } from '../players/server-player.ts'
+import type { ChunkGrowth } from '../world/chunk-growth.ts'
+import type { Dungeons } from '../world/dungeons.ts'
 import { tellCreatures, type ChunkSync, type CreatureFeed } from './chunk-sync.ts'
 import type { RoomState } from './room-state.ts'
 

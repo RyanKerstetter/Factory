@@ -31,11 +31,11 @@ import type { Settings } from '../settings.ts'
 import type { HudView } from '../ui/hud-view.ts'
 import type { PauseMenu } from '../ui/pause-menu-view.ts'
 
-// A running game as its parts (the files in this folder) see it: what they share. startGame (game.ts) makes it and the
-// parts, and ties them to the server's messages, the player's input and each frame.
-// A pet near the player, as the page tracks it (see creatures/pets.ts): what the server says of it, and its health.
+// A pet as the page keeps it (see creatures/pets.ts and CreatureTracks): a pet has no health to lose, so `hp` is 0.
 export type TrackedPet = PetInfo & { hp: number }
 
+// A running game as its parts (the files in this folder) see it: what they share. startGame (game.ts) makes it and the
+// parts, and ties them to the server's messages, the player's input and each frame.
 export type Game = {
   // The name the player asked for, the game's code, and whether the world is run in this browser (singleplayer).
   readonly name: string

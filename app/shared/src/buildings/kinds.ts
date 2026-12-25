@@ -1,5 +1,13 @@
-// The name of every kind of building (see BUILDINGS in buildings.ts for what each is). The list sits below the
-// buildings' definitions so that what only needs the names (an item's `places`) does not depend on them.
+// Everything that stands on a tile: the factory's buildings; what is found in the world (trees, bushes, rocks, grass,
+// flint, and the saplings and berry sprouts planted from acorns and berries; on the meadow sunflowers, clay, copper
+// rocks and beehives; in the desert cacti, sand and tin rocks; the cobwebs spiders spin); what players put up (fences,
+// gates, the stations and machines, farmland, feed troughs, beds (sleeping bags, straw mats, beds), bee boxes, wooden,
+// stone and brick walls, wooden doors and floors, stacks of bricks, copper pipes, armour stands); and the dungeon's ice
+// door; and what keeps each camp (the skeletons' tent, the goblins' lean-to, the mummies' tomb: see `isCampKind` in
+// buildings.ts). Each takes one tile, but for a wooden floor, which lies under whatever stands on its tile (see
+// `isFloorKind`).
+// The names are listed here, below the buildings' definitions (BUILDINGS in buildings.ts), so that what only needs the
+// names (an item's `places`) does not depend on them.
 export const BUILDING_KINDS = [
   'extractor',
   'belt',

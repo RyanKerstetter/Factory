@@ -13,7 +13,7 @@ All the code is in `app/`, as four packages:
 
 Tests drive a real room with real page-side clients over a pretend, lossy network. They read their numbers from the data files, so tuning never breaks a test, and they play by the game's rules (a dropped item must be picked up as a player would).
 
-Code: `app/shared/src`, `app/room/src/game-room.ts` (`GameRoom`), beside it `room-players.ts`, `session.ts`, `room-commands.ts`, `room-save.ts` and `room-state.ts`, `app/server/src/index.ts`, `app/client/src/game.ts` and `app/client/src/game`, `app/client/src/render3d`, `tests/helpers.ts`.
+Code: `app/shared/src`, `app/room/src/game-room/game-room.ts` (`GameRoom`), beside it in `game-room/` `room-players.ts`, `session.ts`, `room-commands.ts`, `room-save.ts`, `room-settings.ts` and `room-state.ts`, `app/server/src/index.ts`, `app/client/src/game.ts` and `app/client/src/game`, `app/client/src/render3d`, `tests/helpers.ts`.
 
 ## Layers
 
@@ -21,13 +21,13 @@ Each package's code sits in topic folders, and in the shared package and the roo
 
 - **The shared package**, bottom to top:
   - core: numbers, geometry, random numbers, data checking, an item's number, why a command is refused;
-  - items: items, inventories, tools, and the names of the building kinds and pets;
+  - items: items, inventories, tools, building kind and pet names, the crucible's setup and the machines' data entries (filed in `crafting/`);
   - content: what buildings, recipes, machines, crops, plants and creatures are;
   - sim: the simulation of chunks, buildings, links and items on the ground;
   - rules: the world and the rules that work on it (terrain, world generation, the cold, light, pipes, weapons, movement, rafts, fishing, bugs);
   - net: the protocol, the commands and the wire codec;
   - and the package's index on top.
-- **The room**, bottom to top: what every creature shares (bodies, steering, hunting, effects, drops); its parts (the players' pieces, combat, buildings, the world's growth, saving, the command context); the creatures (animals, monsters, pets, bees, bugs, the dungeons); the commands; and the room itself.
+- **The room**, bottom to top: what every creature shares (bodies, steering, hunting, effects, drops); its parts (the players' pieces, combat, buildings, the world's growth, saving, the command context); the creatures (animals, monsters, pets, bees, bugs, the dungeons); the commands; and the room itself (`game-room/`).
 
 When a new module needs something from a layer above, the thing it needs usually belongs lower down: move it, or declare the little it needs as an interface beside it (as the command context does for animals and combat).
 

@@ -21,8 +21,8 @@ import {
   type StateMessage,
   type StreamEvent,
 } from '@factory/shared'
-import type { Creature, CreatureSet } from './creatures/creatures.ts'
-import type { ServerPlayer } from './players/server-player.ts'
+import type { Creature, CreatureSet } from '../creatures/creatures.ts'
+import type { ServerPlayer } from '../players/server-player.ts'
 
 // Which pages simulate which chunks, and what they are sent of them: a chunk's snapshot when a page starts simulating
 // it (or gets it wrong), what changes in it as it changes, its hash now and then to check against, and the creatures
@@ -172,9 +172,6 @@ export class ChunkSync {
 const POSITION_BAND = 2
 const POSITION_REPEAT = 4
 const POSITION_REFRESH = 30
-
-// What a player's page has been told of a creature near it: which version of what it is (see CreatureNews), where it
-// is (units), and the tick it was last told it had moved (or came near).
 
 // A creature as the pages are told of it on a tick: what it is (a copy of its info, kept as it was) and which version
 // of that, the version it changed from on this tick and what changed (none if it is new, or the same as on the last

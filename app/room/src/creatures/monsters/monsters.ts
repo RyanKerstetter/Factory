@@ -846,8 +846,6 @@ export class Monsters {
       return BUILDINGS[entity.kind].solid || BUILDINGS[entity.kind].blocksAnimals
     }
   }
-
-  // ---- the camps
 }
 
 // Whether a monster is a bee (a worker or a queen), which bees.ts moves.

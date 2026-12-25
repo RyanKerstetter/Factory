@@ -592,7 +592,8 @@ export function campSites(terrain: Terrain): ReadonlyArray<{ x: number; y: numbe
 export function pyramidSite(terrain: Terrain): { x: number; y: number } | undefined {
   return landmarksOf(terrain).pyramid
 }
-// Where a player comes out of a dungeon of a kind: two tiles in front of (south of) its way in, so they do not walk
+// The tile a player leaving a dungeon's copy comes back out on: two tiles in front of (south of) its way in, the ice
+// crypt's mausoleum doorway or the pyramid's (in its clearing, kept clear: see CRYPT_GROUNDS), so they do not walk
 // straight back in.
 export function dungeonExit(terrain: Terrain, kind: DungeonKind = 'crypt'): { x: number; y: number } | undefined {
   const way = kind === 'pyramid' ? pyramidDoorway(terrain) : dungeonEntrance(terrain)

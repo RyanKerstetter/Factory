@@ -34,7 +34,8 @@ import type { PlayerSave } from '../save/save.ts'
 // A player as the server keeps them (see GameRoom): who they are, where, what they have, and what their page has been
 // told.
 
-// What a player's page was last told of a creature (see chunk-sync.ts): the version of its info, and where it was.
+// What a player's page has been told of a creature near it (see chunk-sync.ts): which version of what it is (see
+// CreatureNews), where it is (units), and the tick it was last told it had moved (or came near).
 export type Told = { version: number; x: number; y: number; movedAt: number }
 // How a room reaches one player. The Geckos channel in index.ts, or a pipe straight into a client in the tests.
 export type PlayerTransport = {

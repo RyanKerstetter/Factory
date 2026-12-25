@@ -20,12 +20,12 @@ export function isHammered(kind: BuildingKind): boolean {
   return BUILDINGS[kind].breakable || isCampKind(kind)
 }
 
-// How much a hit with a weapon (`tool`, the kind of tool it is, if any) wears something down: by its rule (see
-// its `breaks`); for anything a player put down, 1 with the building hammer and nothing else; a wild beehive anything but
-// a fist (a punch knocks a honeycomb out of it without hurting it); anything else, 1.
 // What `resourceDamage` needs of the weapon a hit is made with (see Weapon in weapons.ts).
 type Striking = { readonly key: string; readonly harvest: number }
 
+// How much a hit with a weapon (`tool`, the kind of tool it is, if any) wears something down: by its rule (see
+// its `breaks`); for anything a player put down, 1 with the building hammer and nothing else; a wild beehive anything but
+// a fist (a punch knocks a honeycomb out of it without hurting it); anything else, 1.
 export function resourceDamage(kind: BuildingKind, weapon: Striking, tool: ToolKind | undefined): number {
   const rule = BUILDINGS[kind].breaks
   if (rule) {

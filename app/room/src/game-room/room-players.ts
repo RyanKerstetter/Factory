@@ -44,19 +44,29 @@ import {
   type Terrain,
   type WorldEvent,
 } from '@factory/shared'
-import type { Upkeep } from './buildings/upkeep.ts'
-import { scatterAt } from './combat/drops.ts'
-import { armorFromEffects, effectsEvent, stepEffects } from './combat/effects.ts'
-import { handCraft } from './commands/commands.ts'
-import type { Mobs } from './creatures/mobs.ts'
-import type { Pets } from './creatures/pets.ts'
-import type { Digging } from './players/digging.ts'
-import type { Fishing } from './players/fishing.ts'
-import type { PlayerMoves } from './players/player-moves.ts'
-import type { Rafts } from './players/rafts.ts'
-import { flush, gearOf, newPlayer, playerSave, PUSH_ALLOWANCE, PUSH_REFILL, tellAll, type PlayerTransport, type ServerPlayer } from './players/server-player.ts'
-import type { Warps } from './players/warps.ts'
-import type { Dungeons } from './world/dungeons.ts'
+import type { Upkeep } from '../buildings/upkeep.ts'
+import { scatterAt } from '../combat/drops.ts'
+import { armorFromEffects, effectsEvent, stepEffects } from '../combat/effects.ts'
+import { handCraft } from '../commands/commands.ts'
+import type { Mobs } from '../creatures/mobs.ts'
+import type { Pets } from '../creatures/pets.ts'
+import type { Digging } from '../players/digging.ts'
+import type { Fishing } from '../players/fishing.ts'
+import type { PlayerMoves } from '../players/player-moves.ts'
+import type { Rafts } from '../players/rafts.ts'
+import {
+  flush,
+  gearOf,
+  newPlayer,
+  playerSave,
+  PUSH_ALLOWANCE,
+  PUSH_REFILL,
+  tellAll,
+  type PlayerTransport,
+  type ServerPlayer,
+} from '../players/server-player.ts'
+import type { Warps } from '../players/warps.ts'
+import type { Dungeons } from '../world/dungeons.ts'
 import type { ChunkSync } from './chunk-sync.ts'
 import type { RoomContexts } from './room-contexts.ts'
 import { attackWaiting, type RoomState } from './room-state.ts'

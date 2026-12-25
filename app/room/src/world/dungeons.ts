@@ -131,8 +131,6 @@ export class Dungeons {
     this.rng = new Rng((seed ^ 0xd06e0) >>> 0)
   }
 
-  // The tile a player leaving a copy comes back out on: two tiles in front of (south of) the way in, the ice crypt's
-  // mausoleum doorway or the pyramid's (in its clearing, kept clear: see CRYPT_GROUNDS).
   step(context: DungeonContext, players: ReadonlyArray<{ id: number; position: PlayerPosition }>): void {
     this.tick = context.tick
     const ways: Array<{ kind: DungeonKind; at: { x: number; y: number } | undefined }> = [

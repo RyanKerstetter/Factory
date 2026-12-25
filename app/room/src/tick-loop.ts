@@ -1,5 +1,5 @@
 import { TICK_MS } from '@factory/shared'
-import type { GameRoom } from './game-room.ts'
+import type { GameRoom } from './game-room/game-room.ts'
 
 // The rooms' ticks, on time: TPS times a second, on a timer that makes up for its own lateness, catching up (up to five
 // ticks at a time) when it was held up, and skipping ahead after more than a second behind (the machine slept, the tab
