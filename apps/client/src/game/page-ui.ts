@@ -10,7 +10,7 @@ import {
   isMolten,
   isStation,
   isWithinReach,
-  monsterDef,
+  mobDef,
   nearWaystone,
   NO_ITEM,
   PLAYER_REACH,
@@ -18,8 +18,8 @@ import {
   SUB,
   tileOfUnits,
   type Entity,
-} from '../../../../packages/shared/src/index.ts'
-import { machineView, pipeView } from '../machine-views.ts'
+} from '@factory/shared'
+import { machineView, pipeView } from './machine-views.ts'
 import { HOTBAR_ACTIONS } from '../settings.ts'
 import type { BossBar } from '../ui/boss-bar-view.ts'
 import type { HotbarView } from '../ui/hotbar-view.ts'
@@ -63,15 +63,19 @@ export class PageUi {
             title,
             players: [...session.roster.entries()]
               .sort((a, b) => a[1].localeCompare(b[1]))
-              .map(([id, playerName]) => ({ name: playerName, you: id === mirror.playerId, host: playerName.toLowerCase() === session.room.host.toLowerCase() })),
+              .map(([id, playerName]) => ({
+                name: playerName,
+                you: id === mirror.playerId,
+                host: playerName.toLowerCase() === session.room.host.toLowerCase(),
+              })),
           }
         : undefined,
     )
     hud.update({ code: title, players: [...session.roster.values()], pingMs: connection.clock.ready ? connection.clock.rttMs : undefined })
     const predicted = this.game.predicted()
     // A boss that is after someone: its name and health over the top of the screen.
-    const boss = [...this.game.monsterTracks.info.values()].find((info) => monsterDef(info.kind).boss && info.angry)
-    this.views.bossBar.show(boss ? { name: monsterDef(boss.kind).name, hp: boss.hp, maxHp: boss.maxHp } : undefined)
+    const boss = [...this.game.mobTracks.info.values()].find((info) => mobDef(info.kind).fight?.boss && info.angry)
+    this.views.bossBar.show(boss ? { name: mobDef(boss.kind).name, hp: boss.hp, maxHp: boss.maxHp } : undefined)
     // The server is told which slot the player holds, so the others see it in their hand.
     const slot = this.game.selection.slot
     if (session.welcomed && this.holdSent !== slot) {
@@ -84,7 +88,6 @@ export class PageUi {
       keys: HOTBAR_ACTIONS.map((action) => settings.keyLabel(action)),
       health: session.health,
       maxHealth: playerMaxHealth(predicted.player, session.truesight),
-      body: session.bodyTenths / 10,
       potion: predicted.player.slots[POTION_SLOT] ?? { item: NO_ITEM, count: 0 },
       potionKey: settings.keyLabel('eat'),
       potionReady: use.potionReady(performance.now()),
@@ -94,7 +97,9 @@ export class PageUi {
     })
     this.closeWhatIsGone(predicted)
     const opened = open.building !== undefined ? mirror.world.entity(open.building) : undefined
-    this.views.panels.show(open.inventory || opened || open.crucible !== undefined || open.lunchbox !== undefined ? this.panelsView(opened, predicted) : undefined)
+    this.views.panels.show(
+      open.inventory || opened || open.crucible !== undefined || open.lunchbox !== undefined ? this.panelsView(opened, predicted) : undefined,
+    )
     const stone = open.waystone !== undefined ? mirror.world.entity(open.waystone) : undefined
     this.views.waystonePanel.show(stone?.kind === 'waystone' ? travel.panel(stone) : undefined)
     crafting.tellOpen(opened && (isStation(opened) || opened.kind === 'pipe') ? opened.id : 0, open.inventory)
@@ -112,7 +117,7 @@ export class PageUi {
     }
     if (open.crucible !== undefined) {
       const crucible = predicted.player.slots[open.crucible]
-      if (!crucible || crucible.count === 0 || !crucibleHolds(crucible.item) || isMolten(crucible.item)) open.close()
+      if (!crucible || crucible.count === 0 || !crucibleHolds(crucible) || isMolten(crucible)) open.close()
     }
     if (open.lunchbox !== undefined) {
       const lunchbox = predicted.player.slots[open.lunchbox]
@@ -156,7 +161,15 @@ export class PageUi {
       const net = session.pipeNet?.id === opened.id ? session.pipeNet.net : undefined
       return {
         ...shown,
-        building: { id: opened.id, kind: 'pipe', title: BUILDINGS.pipe.name, slots: [], machine: pipeView(net), acceptsDeposits: false, inReach: isWithinReach(local.position, opened.x, opened.y) },
+        building: {
+          id: opened.id,
+          kind: 'pipe',
+          title: BUILDINGS.pipe.name,
+          slots: [],
+          machine: pipeView(net),
+          acceptsDeposits: false,
+          inReach: isWithinReach(local.position, opened.x, opened.y),
+        },
       }
     }
     if (!opened || !hasInventory(opened)) {
@@ -174,7 +187,6 @@ export class PageUi {
         title: def.name,
         ...(opened.kind === 'chest' && opened.name ? { name: opened.name } : {}),
         slots: inv.slots,
-        ...(opened.kind === 'miner' ? { mining: { item: opened.ore } } : {}),
         ...(machine ? { machine } : {}),
         acceptsDeposits: def.acceptsDeposits,
         inReach: isWithinReach(local.position, opened.x, opened.y),

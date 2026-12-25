@@ -109,6 +109,9 @@ export function createFrostView(container: HTMLElement): FrostView {
       shown = level
       context.setTransform(1, 0, 0, 1, 0, 0)
       context.clearRect(0, 0, canvas.width, canvas.height)
+      // With nothing on it, the canvas is left out of the page's picture altogether (as it is the whole size of the
+      // view, the browser would otherwise lay it over every frame for nothing).
+      canvas.style.visibility = level <= 0.002 ? 'hidden' : ''
       if (level <= 0.002) return
       context.globalCompositeOperation = 'source-over'
       context.globalAlpha = Math.min(1, level * 2.2)

@@ -6,13 +6,15 @@ import type { FactoryWorld } from './sim/factory-world.ts'
 import { airTemperatureAt, type Terrain } from './terrain.ts'
 
 // The cold. A player's body has a temperature of its own, which drifts towards the temperature round them (the air's:
-// see airTemperatureAt in terrain.ts): down in the mountains' cold (less far in warm armour), up by a campfire. How cold
+// see airTemperatureAt in terrain.ts): down in the mountains' cold (less far the more insulation they wear), up by a
+// campfire. Nothing on the page shows how warm the body is but the frost creeping over the view as it cools (see
+// `frostOf`): a player learns what their armour is worth by how fast the cold gets to them. How cold
 // their body is, not the air, is what slows and hurts them, so a quick run through the cold is safe and a long stay is
 // not. The server keeps each body's temperature and sends it to the player's page (which slows its player by it, as the
 // server does, and frosts the view over as it falls).
 
-// The numbers. A body warms and cools towards the temperature round it: the air's, plus the warmth of the armour worn,
-// or, by a lit campfire (within CAMPFIRE_WARMTH_RADIUS tiles), that CAMPFIRE_WARMTH degrees warmer and never less than
+// The numbers. A body warms and cools towards the temperature round it: the air's, plus INSULATION_WARMTH degrees for
+// each level of insulation worn (each piece of armour's own, added together), or, by a lit campfire (within CAMPFIRE_WARMTH_RADIUS tiles), that CAMPFIRE_WARMTH degrees warmer and never less than
 // CAMPFIRE_COMFORT. It starts at BODY_NORMAL and never goes above BODY_MAX. It cools by BODY_COOLING degrees a second, plus
 // BODY_COOLING_GAP percent of how much colder the air is than the body (so bitter cold bites faster), and warms
 // likewise by BODY_WARMING and BODY_WARMING_GAP percent.
@@ -34,6 +36,9 @@ export const BODY_WARMING_GAP = 12
 export const CAMPFIRE_WARMTH = 30
 export const CAMPFIRE_COMFORT = 18
 export const CAMPFIRE_WARMTH_RADIUS = 3
+// Three levels (a whole set of the first armour, a level a piece) keep the body as warm as the frost lich's hall is cold
+// when its fight starts (see BOSS_AIR): not slowed until the hall gets colder.
+export const INSULATION_WARMTH = 40 / 3
 
 export type ColdLevel = 'warm' | 'cold' | 'freezing' | 'deadly'
 
@@ -57,21 +62,21 @@ export function byFire(world: FactoryWorld, tileX: number, tileY: number): boole
   return false
 }
 
-// The temperature a body drifts towards at a spot: the air's, plus the `warmth` of what the player wears; or, by a
-// fire, warmer still.
+// The temperature a body drifts towards at a spot: the air's, warmer by the `insulation` the player wears (see
+// INSULATION_WARMTH); or, by a fire, warmer still.
 export function warmthAround(
   terrain: Terrain,
   world: FactoryWorld,
   position: PlayerPosition,
-  warmth = 0,
-  // The air where it is not the terrain's (a lich's hall in a fight: see the server's dungeons.ts).
+  insulation = 0,
+  // The air where it is not the terrain's (a lich's hall in a fight: see the room's dungeons.ts).
   airHere?: number,
 ): { air: number; target: number; byFire: boolean } {
   const tileX = floorDiv(position.x, SUB)
   const tileY = floorDiv(position.y, SUB)
   const air = airHere ?? airTemperatureAt(terrain, position.x / SUB, position.y / SUB)
   const fire = byFire(world, tileX, tileY)
-  const dressed = air + warmth
+  const dressed = air + insulation * INSULATION_WARMTH
   const target = Math.min(BODY_MAX, fire ? Math.max(dressed + CAMPFIRE_WARMTH, CAMPFIRE_COMFORT) : dressed)
   return { air, target, byFire: fire }
 }

@@ -1,5 +1,5 @@
 import { ACTIONS, keyName, RESERVED_KEYS, VOLUME_CHANNELS, type Action, type Settings, type VolumeChannel } from '../settings.ts'
-import { DAY_TICKS, FLY_PERCENT_MAX, FLY_PERCENT_MIN, MAX_CLOCK_SPEED, TPS } from '../../../../packages/shared/src/index.ts'
+import { DAY_TICKS, FLY_PERCENT_MAX, FLY_PERCENT_MIN, MAX_CLOCK_SPEED, TPS } from '@factory/shared'
 import { button, element } from './dom.ts'
 
 export type SettingsView = {
@@ -160,9 +160,21 @@ export function createSettingsView(settings: Settings, onBack: () => void, game?
     }
   }
   const time = slider(0, DAY_TICKS - TPS, TPS, (value) => game?.setTime(value), clockText)
-  const speed = slider(1, MAX_CLOCK_SPEED, 1, (value) => game?.setClockSpeed(value), (value) => `×${value}`)
+  const speed = slider(
+    1,
+    MAX_CLOCK_SPEED,
+    1,
+    (value) => game?.setClockSpeed(value),
+    (value) => `×${value}`,
+  )
   // How fast to fly, in percent of walking speed (shown as times as fast): it is sent while flying.
-  const flySpeed = slider(FLY_PERCENT_MIN, FLY_PERCENT_MAX, 25, (value) => game?.setFly(game.get().fly > 0, value), (value) => `×${value / 100}`)
+  const flySpeed = slider(
+    FLY_PERCENT_MIN,
+    FLY_PERCENT_MAX,
+    25,
+    (value) => game?.setFly(game.get().fly > 0, value),
+    (value) => `×${value / 100}`,
+  )
   const hostNote = element('p', 'settings-note')
   const gamePanel = element(
     'div',
@@ -228,7 +240,9 @@ export function createSettingsView(settings: Settings, onBack: () => void, game?
       pvpBox.disabled = !isHost
       itemsBox.checked = items
       itemsBox.disabled = !isHost
-      hostNote.textContent = isHost ? 'You are the host: this is up to you, for everyone in the game.' : `Only the host${host ? ` (${host})` : ''} can change this.`
+      hostNote.textContent = isHost
+        ? 'You are the host: this is up to you, for everyone in the game.'
+        : `Only the host${host ? ` (${host})` : ''} can change this.`
     }
   }
 

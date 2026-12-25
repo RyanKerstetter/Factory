@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { CHUNK_SIZE, chunkId, isFoggedAt, type Terrain } from '../../../../packages/shared/src/index.ts'
+import { CHUNK_SIZE, chunkId, isFoggedAt, type Terrain } from '@factory/shared'
 
 // How far inside the far islands' fog each tile is (see fog.ts), for the fog and for the sea under it (see
 // ground-colors.ts), so the two agree.

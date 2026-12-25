@@ -1,26 +1,24 @@
-import stationsData from '../../../data/stations.json' with { type: 'json' }
-import { failIn, fieldsOf, onlyFields, secondsField, textField, wholeField, type Fail, type Fields } from './data-check.ts'
+import { fieldsOf, onlyFields, secondsField, textField, wholeField, type Fail, type Fields } from './data-check.ts'
 import { countIn, fitsIn, putIn, takeIn, type Inventory } from './inventory.ts'
 import { itemFromKey, matches, matchesOf, type ItemId, type Match } from './items.ts'
+import { machineEntry, machineFail } from './machine-data.ts'
 
 // Steam: the bronze boiler boils water into it, and the mechanical loom works on it (see buildings.ts). What each does
 // every tick is here, in the simulation, so every page that simulates its chunk does the same. Water is piped into a
 // boiler (or poured in by the bucket) and steam out of it, and steam into a loom, by the pipes' networks, which only the
-// server runs (see pipes.ts and the server's pipes.ts): each bucket that goes in or out reaches the pages as a result in
+// server runs (see pipes.ts and the room's pipes.ts): each bucket that goes in or out reaches the pages as a result in
 // phase B (`pipeFlow`). What pipes may put into and take out of each building is its tanks' say (see tanks.ts). The bronze
 // heater beside a boiler is a fire like a campfire (see machines.ts), whose fuel lasts longer.
 
-const stationLists = stationsData as Record<string, unknown>
-
 // ---- the boiler
 
-// From data/stations.json ("boiler"): it holds up to `water` buckets of water and `steam` buckets of steam, and while
+// From data/machines.json ("boiler"): it holds up to `water` buckets of water and `steam` buckets of steam, and while
 // it is at least `heat` hot (from a fire beside it, as a barrel gets its heat: a bronze heater), it boils a bucket of its
 // water into a bucket of steam every `seconds`.
 export type BoilerSetup = { heat: number; ticks: number; water: number; steam: number }
 export const BOILER: BoilerSetup = (() => {
-  const fail = failIn('data/stations.json, boiler')
-  const raw = fieldsOf(stationLists.boiler, 'it', fail)
+  const fail = machineFail('boiler')
+  const raw = fieldsOf(machineEntry('boiler'), 'it', fail)
   onlyFields(raw, ['heat', 'seconds', 'water', 'steam'], fail)
   return {
     heat: wholeField(raw, 'heat', fail, 1),
@@ -62,13 +60,15 @@ export const LOOM_INPUTS: readonly number[] = [0, 1, 2, 3]
 export const LOOM_OUTPUT = 4
 export const LOOM_SLOTS = 5
 
-// What a loom makes, from data/stations.json ("loom": `steam`, how many buckets of steam it holds, and its `recipes`):
+// What a loom makes, from data/machines.json ("loom": `steam`, how many buckets of steam it holds, and its `recipes`):
 // each takes its `inputs` (items, or "#tag" for any item with the tag) and `steam` buckets of steam, and makes `count`
 // of `output` in `seconds`. The player picks one and presses Craft (what it takes for one more goes in from their
 // inventory, as at a station); then it makes it again and again, by itself, while what is in it is enough and it has the
 // steam, whoever is there or not.
 export type LoomRecipe = {
-  index: number
+  // Its number: its place in the list plus one (what a `work` command at a loom names, and what a loom weaving it keeps;
+  // 0 is none).
+  number: number
   category: string
   inputs: ReadonlyArray<readonly [Match, number]>
   output: ItemId
@@ -78,8 +78,8 @@ export type LoomRecipe = {
 }
 
 export const LOOM: { steam: number; recipes: readonly LoomRecipe[] } = (() => {
-  const fail = failIn('data/stations.json, loom')
-  const raw = fieldsOf(stationLists.loom, 'it', fail)
+  const fail = machineFail('loom')
+  const raw = fieldsOf(machineEntry('loom'), 'it', fail)
   onlyFields(raw, ['steam', 'recipes'], fail)
   if (!Array.isArray(raw.recipes)) fail('"recipes" must be a list of recipes')
   return { steam: wholeField(raw, 'steam', fail, 1), recipes: (raw.recipes as unknown[]).map(loomRecipe) }
@@ -87,7 +87,7 @@ export const LOOM: { steam: number; recipes: readonly LoomRecipe[] } = (() => {
 export const LOOM_RECIPES: readonly LoomRecipe[] = LOOM.recipes
 
 function loomRecipe(entry: unknown, index: number): LoomRecipe {
-  const fail: Fail = failIn(`data/stations.json, loom recipe ${index + 1}`)
+  const fail: Fail = machineFail('loom', `recipe ${index + 1}`)
   const raw: Fields = fieldsOf(entry, 'it', fail)
   onlyFields(raw, ['category', 'inputs', 'output', 'count', 'seconds', 'steam'], fail)
   const inputs = matchesOf(raw.inputs, fail)
@@ -95,7 +95,7 @@ function loomRecipe(entry: unknown, index: number): LoomRecipe {
   if (inputs.length > LOOM_INPUTS.length) fail(`a loom recipe takes at most ${LOOM_INPUTS.length} kinds of input`)
   const steam = wholeField(raw, 'steam', fail, 0, 1)
   return {
-    index,
+    number: index + 1,
     category: textField(raw, 'category', fail, 'Recipes'),
     inputs,
     output: itemFromKey(raw.output, fail),

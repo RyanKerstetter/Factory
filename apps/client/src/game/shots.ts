@@ -1,15 +1,17 @@
-import { GOLEM_ATTACKS, itemByKey, MONSTERS, SUB, TICK_MS, TPS, WEAPONS, type StateMessage } from '../../../../packages/shared/src/index.ts'
+import { GOLEM_ATTACKS, itemByKey, MONSTERS, SUB, TICK_MS, TPS, WEAPONS, type StateMessage } from '@factory/shared'
 import type { Sounds } from '../audio/sounds.ts'
-import { frostGathering } from '../clouds.ts'
-import { rockShadow } from '../ground-marks.ts'
-import { RemotePlayers } from '../remote-players.ts'
+import { frostGathering } from './clouds.ts'
+import { rockShadow } from './ground-marks.ts'
+import { RemotePlayers } from '../net/remote-players.ts'
 import type { AttackView } from '../render3d/frame.ts'
 import { tilesOf } from './context.ts'
 import { ROCK_WAVE_QUAKE, type Effects } from './effects.ts'
 
 // What a monster lobs (a goblin shaman's hex), by item: how far round where it lands it hurts (tiles), its poison
 // billowing out that far.
-const HEX_REACH: ReadonlyMap<number, number> = new Map(MONSTERS.flatMap((def) => (def.attack.kind === 'lob' ? [[def.attack.item, def.attack.radius / SUB] as const] : [])))
+const HEX_REACH: ReadonlyMap<number, number> = new Map(
+  MONSTERS.flatMap((def) => (def.fight.attack.kind === 'lob' ? [[def.fight.attack.item, def.fight.attack.radius / SUB] as const] : [])),
+)
 // What falls from above, by item: the frost lich's icicles, a staff's ice spear (see `blast` in weapons.ts), and the
 // golem's rocks. How long one takes to fall, and how far round where it lands it hurts (tiles), shown by cold mist
 // gathering there (a rock shows only its shadow, darkening as it comes, and a small clump of dust where it lands).
@@ -25,7 +27,9 @@ const FALLING: ReadonlyMap<number, { ms: number; ring: number }> = new Map([
   [ROCK, { ms: GOLEM_ATTACKS.rockfall.warning * TICK_MS, ring: GOLEM_ATTACKS.rockfall.radius / SUB }],
   ...[...WEAPONS.values()].flatMap((weapon) => {
     const charged = weapon.charged
-    return charged?.kind === 'blast' && charged.projectile ? [[charged.projectile, { ms: ((charged.delay ?? 0) * 1000) / TPS, ring: (charged.radius ?? 0) / SUB }] as const] : []
+    return charged?.kind === 'blast' && charged.projectile
+      ? [[charged.projectile, { ms: ((charged.delay ?? 0) * 1000) / TPS, ring: (charged.radius ?? 0) / SUB }] as const]
+      : []
   }),
 ])
 
@@ -49,8 +53,12 @@ export class Shots {
   ) {}
 
   // What a state message says is in flight on its tick.
-  update(tick: number, shots: NonNullable<StateMessage['j']>): void {
-    this.tracks.update(tick, shots.map(([id, , x, y]): [number, number, number] => [id, x, y]), -1)
+  update(tick: number, shots: NonNullable<StateMessage['shots']>): void {
+    this.tracks.update(
+      tick,
+      shots.map(([id, , x, y]): [number, number, number] => [id, x, y]),
+      -1,
+    )
     for (const [id, item, , , stopped, lift] of shots) {
       this.items.set(id, item)
       if (stopped && !this.stopped.has(id)) this.stopped.set(id, tick)
@@ -90,7 +98,13 @@ export class Shots {
         if (item !== undefined && FALLING.has(item) && !this.shattered.has(shot.id)) {
           this.shattered.add(shot.id)
           const at = tilesOf(shot)
-          this.effects.burst({ kind: item === ROCK ? 'dust' : 'frost', ...at, at: now, reach: item === ROCK ? ROCK_SIZE : FALLING.get(item)!.ring, seed: shot.id })
+          this.effects.burst({
+            kind: item === ROCK ? 'dust' : 'frost',
+            ...at,
+            at: now,
+            reach: item === ROCK ? ROCK_SIZE : FALLING.get(item)!.ring,
+            seed: shot.id,
+          })
           this.sounds.play(item === ROCK ? 'attack/slam' : 'punch/stone', at)
         }
         continue
@@ -112,7 +126,13 @@ export class Shots {
         view.shots.push({ id: shot.id, item, x: landX, y: landY, angle: 0, fall })
         continue
       }
-      view.shots.push({ id: shot.id, item, ...tilesOf(shot), angle: Math.atan2(shot.dy, shot.dx), ...(this.lifts.has(shot.id) ? { lift: this.liftAt(shot.id, tick) / SUB } : {}) })
+      view.shots.push({
+        id: shot.id,
+        item,
+        ...tilesOf(shot),
+        angle: Math.atan2(shot.dy, shot.dx),
+        ...(this.lifts.has(shot.id) ? { lift: this.liftAt(shot.id, tick) / SUB } : {}),
+      })
     }
     for (const id of this.items.keys()) {
       if (present.has(id)) continue

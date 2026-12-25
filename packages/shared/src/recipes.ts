@@ -1,6 +1,6 @@
 import stationsData from '../../../data/stations.json' with { type: 'json' }
 import { failIn, fieldsOf, onlyFields, secondsField, textField, wholeField, type Fail } from './data-check.ts'
-import { addItems, cloneInventory, countTakeable, removeItems, type Inventory } from './inventory.ts'
+import { addItems, cloneInventory, countTakeable, removeItems, setSlot, type Inventory } from './inventory.ts'
 import { itemFromKey, type ItemId } from './items.ts'
 
 // What a player can make by hand from their inventory: the "player" station in data/stations.json. Made by hand it is
@@ -8,7 +8,7 @@ import { itemFromKey, type ItemId } from './items.ts'
 // make quicker (see `includes` and `speed` in stations.ts). A recipe's number (`id`) is its place in the list plus one,
 // and is part of the protocol (a `craft` command names it), so a new one goes at the end. In the file, items are named
 // by their keys, and `count` (how many it makes) can be left out (1).
-export type Recipe = { id: number; category: string; output: ItemId; count: number; inputs: ReadonlyArray<readonly [ItemId, number]>; ticks: number }
+export type Recipe = { number: number; category: string; output: ItemId; count: number; inputs: ReadonlyArray<readonly [ItemId, number]>; ticks: number }
 
 // The player's speed at making things (see `speed` in stations.ts).
 export const PLAYER_CRAFT_SPEED: number = parsePlayer(stationsData).speed
@@ -24,7 +24,7 @@ function parsePlayer(data: unknown): { speed: number; recipes: Recipe[] } {
     const raw = fieldsOf(item, 'it', fail)
     onlyFields(raw, ['category', 'output', 'count', 'inputs', 'seconds'], fail)
     return {
-      id: index + 1,
+      number: index + 1,
       category: textField(raw, 'category', fail, 'Other'),
       output: itemFromKey(raw.output, fail),
       count: wholeField(raw, 'count', fail, 1, 1),
@@ -42,8 +42,8 @@ export function ingredientsOf(value: unknown, fail: Fail): Array<readonly [ItemI
   return list.length > 0 ? list : fail('"inputs" must name at least one item')
 }
 
-export function getRecipe(id: number): Recipe | undefined {
-  return RECIPES.find((candidate) => candidate.id === id)
+export function getRecipe(number: number): Recipe | undefined {
+  return RECIPES[number - 1]
 }
 
 // Whether an inventory holds what a recipe takes, where it can be taken from (not what is worn: see `countTakeable`).
@@ -58,6 +58,6 @@ export function craftIn(inventory: Inventory, recipe: Recipe): 'lacking' | 'full
   const after = cloneInventory(inventory)
   for (const [item, count] of recipe.inputs) if (removeItems(after, item, count) < count) return 'lacking'
   if (addItems(after, recipe.output, recipe.count) < recipe.count) return 'full'
-  after.slots.forEach((slot, i) => Object.assign(inventory.slots[i], slot))
+  after.slots.forEach((slot, i) => setSlot(inventory.slots[i], slot.item, slot.count, slot.data))
   return undefined
 }

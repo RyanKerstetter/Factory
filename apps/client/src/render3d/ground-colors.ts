@@ -1,5 +1,6 @@
 import {
   COAST_REACH,
+  isSnowAt,
   coastAround,
   isShelf,
   airTemperatureAt,
@@ -12,15 +13,12 @@ import {
   DUNGEON_TRAPS,
   hashInts,
   inDungeonDark,
-  NO_ITEM,
-  oreAt,
+  organicNoise,
   waterAt,
   type DungeonKind,
   type DungeonPart,
   type Terrain,
-} from '../../../../packages/shared/src/index.ts'
-import { organicNoise } from '../noise.ts'
-import { isSnowAt } from '../snow.ts'
+} from '@factory/shared'
 
 // What the ground looks like: a picture of each chunk, a few pixels to a tile. Every tile is drawn as
 // what it is, edge to edge (sea or land, forest or mountain, beach, pond, shelf or deep ocean, the dungeon's flagstones
@@ -65,7 +63,6 @@ const FOG_LIGHT = rgb(0xf3f5f7)
 // A pond: one flat blue (it lies a little below the ground, its banks drawn by the 3D view: see ground.ts).
 export const POND_COLOR = 0x3a74b0
 const POND = rgb(POND_COLOR)
-const ORE = rgb(0x7b7568)
 const ROCK = rgb(0x8b8f96)
 const ROCK_DARK = rgb(0x676c75)
 const SNOW = rgb(0xf0f5ff)
@@ -97,7 +94,9 @@ const DUNGEON_LOOKS: Readonly<Record<DungeonKind, DungeonLook>> = {
 // What a tile of the ground is, for the 3D view's heights and walls.
 // Land says whether it is the mountains' rock (for the colour of the bank where it meets water).
 // (`fogged`: a far island's, under its fog.)
-export type GroundKind = Readonly<{ kind: 'sea' } | { kind: 'pond' } | { kind: 'land'; rocky: boolean; fogged?: boolean } | { kind: 'dungeon'; part: DungeonPart; look: DungeonKind }>
+export type GroundKind = Readonly<
+  { kind: 'sea' } | { kind: 'pond' } | { kind: 'land'; rocky: boolean; fogged?: boolean } | { kind: 'dungeon'; part: DungeonPart; look: DungeonKind }
+>
 // One of each, shared by every tile (a chunk has a thousand tiles, and is painted as the player walks).
 const SEA_TILE: GroundKind = { kind: 'sea' }
 const POND_TILE: GroundKind = { kind: 'pond' }
@@ -140,7 +139,6 @@ export function groundChunk(terrain: Terrain, cx: number, cy: number, perTile: n
   const fm = FIELD_MARGIN
   const n = CHUNK_SIZE + 2 * fm
   const near = (x: number, y: number): number => (y - top + fm) * n + (x - left + fm)
-  const ore = new Uint8Array(n * n)
   // 1: the meadow's grass, 2: the desert's sand, 3: fog.
   const look = new Uint8Array(n * n)
   const kinds = new Array<GroundKind>(n * n)
@@ -163,7 +161,6 @@ export function groundChunk(terrain: Terrain, cx: number, cy: number, perTile: n
       }
       look[i] = site.biome.key === 'meadow' ? 1 : site.biome.ground === 'sand' ? 2 : 0
       kinds[i] = waterAt(terrain, x, y) ? POND_TILE : site.biome.key === 'mountain' ? ROCK_TILE : LAND_TILE
-      ore[i] = oreAt(seed, x, y) !== NO_ITEM ? 1 : 0
     }
   }
   // ---- smooth noise, on the corners of tiles (the pixels blend between them)
@@ -264,7 +261,6 @@ export function groundChunk(terrain: Terrain, cx: number, cy: number, perTile: n
             else if (speckle < 0.003) mixInto(color, FLOWER_WHITE, FLOWER_WHITE, 0)
           } else {
             mixInto(color, GRASS_DARK, GRASS_LIGHT, across(grassPatch, c00, c10, c01, c11, fx, fy) * 0.75 + speckle * 0.25)
-            if (ore[near(tx, ty)]) mixInto(color, color, ORE, 0.85)
           }
           put(x0 + px, y0 + py)
         }

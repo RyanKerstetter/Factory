@@ -9,7 +9,6 @@
     { "category": "Materials", "inputs": { "fiber": 3 }, "output": "rope", "count": 1, "seconds": 4 }
   ] },
   "stump": { "speed": 2, "includes": ["player"], "recipes": [
-    
     { "category": "Tools", "inputs": { "oak-plank": 5 }, "output": "oar", "count": 1, "seconds": 4 },
     { "category": "Tools", "inputs": { "stick": 5, "rope": 1, "stone": 5 }, "output": "building-hammer", "count": 1, "seconds": 4 },
     { "category": "Materials", "tool": "axe", "inputs": { "oak-log": 1 }, "output": "oak-plank", "count": 2, "seconds": 2 },
@@ -118,70 +117,5 @@
     { "category": "Materials", "inputs": { "grog": 1, "clay": 1 }, "output": "fire-clay", "count": 1, "seconds": 2 },
     { "category": "Tools", "inputs": { "fire-clay": 4 }, "output": "unfired-crucible", "count": 1, "seconds": 5 },
     { "category": "Tools", "inputs": { "clay": 1 }, "output": "unfired-ingot-mold", "count": 1, "seconds": 2 }
-  ] },
-  "barrel": [
-    { "category": "Sealed", "liquid": "tannin", "liquidPerSolid": 1, "solids": { "dried-hide": 1 }, "output": "leather", "count": 1, "seconds": 120 },
-    { "category": "Sealed", "liquid": "water", "perBucket": { "bark": 1 }, "heat": 250, "liquidInto": "tannin", "seconds": 90 },
-    { "category": "Open", "sealed": false, "dry": true, "solids": { "#organic": 8 }, "output": "compost", "count": 1, "seconds": 60 },
-    { "category": "Open", "sealed": false, "liquid": "salt water", "liquidUse": 1, "heat": 250, "output": "salt", "count": 1, "seconds": 30 },
-    { "category": "Open", "sealed": false, "liquid": "water", "liquidUse": 1, "solids": { "flour": 1 }, "output": "dough", "count": 1, "seconds": 10 },
-    { "category": "Sealed", "solids": { "#meat": 1 }, "heat": 200, "liquidOut": "blood", "seconds": 30 },
-    { "category": "Open", "sealed": false, "solids": { "honeycomb": 1 }, "heat": 150, "liquidOut": "honey", "seconds": 20 },
-    { "category": "Open", "sealed": false, "liquid": "water", "perBucket": { "frostgrass": 4 }, "heat": 250, "liquidInto": "frostgrass soup", "seconds": 60 },
-    { "category": "Open", "sealed": false, "liquid": "frostgrass soup", "liquidUse": 1, "solids": { "wood-bowl": 1 }, "output": "bowl-frostgrass-soup", "count": 1, "seconds": 1 },
-    { "category": "Open", "sealed": false, "liquid": "water", "liquidUse": 8, "solids": { "hot-scarab-shell": 1 }, "output": "tempered-scarab-shell", "count": 1, "seconds": 2 }
-  ],
-  "altar": [
-    { "onAltar": { "bone": 8}, "inputs": { "fang": 4, "leather": 4, "essence": 8, "oak-plank": 8, "charcoal": 4, "bread": 4, "compost": 4, "feather": 8 }, "liquids": { "blood": 4 }, "output": "lich-core", "count": 1, "seconds": 15 },
-    { "onAltar": { "lich-core": 1 }, "inputs": { "essence": 20, "bone": 20, "meat": 20, "raw-chicken": 20 }, "liquids": { "blood": 16 }, "output": "truesight-flesh", "count": 1, "seconds": 15 },
-    { "onAltar": { "lich-core": 1 }, "inputs": { "leather": 12, "essence": 30, "bone": 20 }, "output": "skeleton-camp", "count": 1, "seconds": 15 },
-    { "onAltar": { "lich-core": 1 }, "inputs": { "bone": 8, "leather": 4 }, "liquids": { "blood": 4 }, "output": "bone-helmet", "count": 1, "seconds": 15 },
-    { "onAltar": { "lich-core": 1 }, "inputs": { "bone": 15, "leather": 8 }, "liquids": { "blood": 8 }, "output": "bone-chestplate", "count": 1, "seconds": 15 },
-    { "onAltar": { "lich-core": 1 }, "inputs": { "bone": 10, "leather": 6 }, "liquids": { "blood": 6 }, "output": "bone-greaves", "count": 1, "seconds": 15 },
-    { "onAltar": { "mushroom": 1 }, "inputs": { "essence": 2 }, "output": "poisonous-mushroom", "count": 1, "seconds": 5 },
-    { "onAltar": { "lich-core": 1 }, "inputs": { "fang": 10, "hide": 10 }, "output": "pet-wolf", "count": 1, "seconds": 15 }
-  ],
-  "fire": [
-    { "input": "meat", "output": "cooked-meat", "heat": 200, "seconds": 8 },
-    { "input": "raw-chicken", "output": "cooked-chicken", "heat": 200, "seconds": 6 },
-    { "input": "egg", "output": "fried-egg", "heat": 150, "seconds": 4 },
-    { "input": "leaves", "smoke": true, "heat": 100, "seconds": 15 }
-  ],
-  "oven": { "speed": 2, "includes": ["fire"], "recipes": [
-    { "input": "dough", "output": "bread", "heat": 250, "seconds": 5 }
-  ] },
-  "kiln": { "speed": 12, "includes": ["bricks"], "recipes": [
-    { "input": "unfired-crucible", "output": "crucible", "heat": 600, "seconds": 90 },
-    { "input": "unfired-ingot-mold", "output": "ingot-mold", "heat": 600, "seconds": 10 },
-    { "input": "scarab-shell", "output": "hot-scarab-shell", "heat": 700, "seconds": 90 },
-    { "input": "sand", "output": "molten-glass", "heat": 700, "seconds": 15 },
-    { "input": "oak-log", "inputCount": 2, "output": "charcoal", "heat": 800, "seconds": 15 }
-  ] },
-  "heater": { "fuelLasts": 2 },
-  "boiler": { "heat": 600, "seconds": 2, "water": 8, "steam": 8 },
-  "loom": { "steam": 8, "recipes": [
-    { "category": "Materials", "inputs": { "string": 4 }, "output": "thread", "count": 1, "seconds": 6, "steam": 1 },
-    { "category": "Materials", "inputs": { "thread": 4 }, "output": "sheet", "count": 1, "seconds": 6, "steam": 2 },
-    { "category": "Fishing", "inputs": { "thread": 4 }, "output": "fishing-line", "count": 1, "seconds": 6, "steam": 3 }
-  ] },
-  "well": { "seconds": 1 },
-  "lunchbox": { "item": "lunchbox", "slots": 5 },
-  "crucible": {
-    "item": "crucible",
-    "slots": 4,
-    "metals": {
-      "copper-ingot": ["copper-chunk", "copper-ingot", "copper-rod", "copper-plate", "copper-gear"],
-      "tin-ingot": ["tin-chunk", "tin-ingot", "tin-rod", "tin-plate", "tin-gear"],
-      "bronze-ingot": ["bronze-ingot", "bronze-rod", "bronze-plate", "bronze-gear"]
-    },
-    "worth": { "copper-plate": 2, "tin-plate": 2, "bronze-plate": 2, "copper-gear": 4, "tin-gear": 4, "bronze-gear": 4 },
-    "alloys": { "bronze-ingot": { "copper-ingot": 3, "tin-ingot": 1 } },
-    "heat": 600,
-    "seconds": 30
-  },
-  "casting": { "hardenSeconds": 15 },
-  "bricks": { "input": "unfired-brick", "output": "brick", "seconds": 180, "most": 12, "heat": 600 },
-  "rack": [
-    { "input": "hide", "output": "dried-hide", "seconds": 120, "heatDouble": 200 }
-  ]
+  ] }
 }

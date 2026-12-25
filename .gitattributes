@@ -1,0 +1,4 @@
+# Text is LF in the repository and in the working copy on every machine, whatever core.autocrlf says.
+* text=auto eol=lf
+*.png binary
+*.gz binary

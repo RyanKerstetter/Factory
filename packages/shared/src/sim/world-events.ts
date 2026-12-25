@@ -1,4 +1,5 @@
 import { chunkOfTile } from '../geometry.ts'
+import type { ItemData } from '../item-data.ts'
 import type { ItemId } from '../items.ts'
 import { chunkOfDrop, dropFromState, type DropState } from './drops.ts'
 import { addToBuilding, entityFromState, hasInventory, isHeated, takeFromBuilding, type EntityState } from './entity.ts'
@@ -9,12 +10,14 @@ import { linkFromState, type LinkState } from './links.ts'
 // writes it down as these, and applies them to its own world with `applyWorldEvent`, the same function every client
 // that simulates the chunk applies them with. So a command is done by one piece of code everywhere.
 export type WorldEvent =
-  | { t: 'add'; e: EntityState }
+  | { t: 'add'; entity: EntityState }
   | { t: 'remove'; id: number }
   // A building's whole state put in place of what it was (same ID, same tile): a seed planted in a plot, a station
   // started.
-  | { t: 'set'; e: EntityState }
-  | { t: 'inv'; id: number; item: ItemId; delta: number }
+  | { t: 'set'; entity: EntityState }
+  // Some of an item put into (`delta` above 0) or taken out of a building's slots, as a take or a put moves them (see
+  // `addToBuilding`, `takeFromBuilding`), carrying `data` (or plain); taken out of `slot` first (the one clicked).
+  | { t: 'inv'; id: number; item: ItemId; delta: number; data?: ItemData; slot?: number }
   // A plant or rock was hit: the hits it has left.
   | { t: 'hp'; id: number; hp: number }
   // The heat a barrel, a drying rack or a boiler gets from a fire in another chunk (see BORDER_HEAT_STEP), or how fast
@@ -23,28 +26,33 @@ export type WorldEvent =
   // A tree was punched: the punches towards knocking the next stick (or bark) loose.
   | { t: 'punches'; id: number; punches: number }
   // An item landed on the ground; one was picked up (all of it); some of one was picked up, leaving `count`.
-  | { t: 'drop+'; d: DropState }
-  | { t: 'drop-'; id: number }
-  | { t: 'drop='; id: number; count: number }
-  | { t: 'link+'; l: LinkState }
-  | { t: 'link-'; id: number }
+  | { t: 'dropAdd'; drop: DropState }
+  | { t: 'dropRemove'; id: number }
+  | { t: 'dropCount'; id: number; count: number }
+  | { t: 'linkAdd'; link: LinkState }
+  | { t: 'linkRemove'; id: number }
+
+// The chunks a link's two ends are in (one, if both are in the same).
+function chunksOfLink(link: { fromChunk: number; toChunk: number }): number[] {
+  return link.fromChunk === link.toChunk ? [link.fromChunk] : [link.fromChunk, link.toChunk]
+}
 
 export function applyWorldEvent(world: FactoryWorld, event: WorldEvent): void {
   switch (event.t) {
     case 'add':
-      world.addEntity(entityFromState(event.e))
+      world.addEntity(entityFromState(event.entity))
       return
     case 'remove':
       world.removeEntity(event.id)
       return
     case 'set':
-      if (world.entity(event.e.id)) world.replaceEntity(entityFromState(event.e))
+      if (world.entity(event.entity.id)) world.replaceEntity(entityFromState(event.entity))
       return
     case 'inv': {
       const entity = world.entity(event.id)
       if (!entity || !hasInventory(entity)) return
-      if (event.delta > 0) addToBuilding(entity, event.item, event.delta)
-      else takeFromBuilding(entity, event.item, -event.delta)
+      if (event.delta > 0) addToBuilding(entity, event.item, event.delta, event.data)
+      else takeFromBuilding(entity, event.item, -event.delta, event.data, event.slot)
       return
     }
     case 'hp': {
@@ -62,21 +70,21 @@ export function applyWorldEvent(world: FactoryWorld, event: WorldEvent): void {
       if (entity?.kind === 'tree') entity.punches = event.punches
       return
     }
-    case 'drop+':
-      world.addDrop(dropFromState(event.d))
+    case 'dropAdd':
+      world.addDrop(dropFromState(event.drop))
       return
-    case 'drop-':
+    case 'dropRemove':
       world.removeDrop(event.id)
       return
-    case 'drop=': {
+    case 'dropCount': {
       const drop = world.drop(event.id)
       if (drop) drop.count = event.count
       return
     }
-    case 'link+':
-      world.addLink(linkFromState(event.l))
+    case 'linkAdd':
+      world.addLink(linkFromState(event.link))
       return
-    case 'link-':
+    case 'linkRemove':
       world.removeLink(event.id)
       return
   }
@@ -87,7 +95,7 @@ export function chunksOfWorldEvent(world: FactoryWorld, event: WorldEvent): numb
   switch (event.t) {
     case 'add':
     case 'set':
-      return [chunkOfTile(event.e.x, event.e.y)]
+      return [chunkOfTile(event.entity.x, event.entity.y)]
     case 'remove':
     case 'inv':
     case 'hp':
@@ -96,19 +104,18 @@ export function chunksOfWorldEvent(world: FactoryWorld, event: WorldEvent): numb
       const chunk = world.chunkOfEntity(event.id)
       return chunk === undefined ? [] : [chunk]
     }
-    case 'drop+':
-      return [chunkOfDrop({ x: event.d[3], y: event.d[4] })]
-    case 'drop-':
-    case 'drop=': {
+    case 'dropAdd':
+      return [chunkOfDrop(dropFromState(event.drop))]
+    case 'dropRemove':
+    case 'dropCount': {
       const drop = world.drop(event.id)
       return drop ? [chunkOfDrop(drop)] : []
     }
-    case 'link+':
-      return event.l[3] === event.l[4] ? [event.l[3]] : [event.l[3], event.l[4]]
-    case 'link-': {
+    case 'linkAdd':
+      return chunksOfLink(linkFromState(event.link))
+    case 'linkRemove': {
       const link = world.link(event.id)
-      if (!link) return []
-      return link.fromChunk === link.toChunk ? [link.fromChunk] : [link.fromChunk, link.toChunk]
+      return link ? chunksOfLink(link) : []
     }
   }
 }

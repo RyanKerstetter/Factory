@@ -31,7 +31,6 @@ export const BELT_SIDE_ENTRY = BELT_LENGTH / 2
 
 // Inventories.
 export const STACK_SIZE = 50
-export const MINER_SLOTS = 1
 export const CHEST_SLOTS = 23
 // The longest name a chest (or a waystone) can be given.
 export const CHEST_NAME_LENGTH = 24
@@ -58,13 +57,10 @@ export const POTION_COOLDOWN_TICKS = 10 * TPS
 // a stage. A tile is picked about every 11 seconds. How many of those a sapling takes to become a tree, a berry sprout a
 // bush, a young cactus a cactus, and a mushroom a bulb, is in data/plants.json (see plants.ts).
 export const RANDOM_TICKS_PER_CHUNK = 3
-// A sunflower seedling grows into a sunflower over this many random ticks (about a minute). (Sunflower seeds are sown in
-// farmland now: a seedling is only one an older world still has.)
-export const SEEDLING_STAGES = 6
 
 // A rope (leading an animal or a raft, or tying one to a fence) is a spring: slack up to LEAD_LENGTH, and past it it pulls
 // both its ends towards each other, ROPE_PULL for each unit it is stretched (see `ropeForce` in animals.ts). Each end
-// is sped up by that over its weight (`mass` in animals.json, against PLAYER_MASS; anything lighter than ROPE_MIN_MASS
+// is sped up by that over its weight (`mass` in its file in data/mobs, against PLAYER_MASS; anything lighter than ROPE_MIN_MASS
 // counts as that, so a chicken does not whip about), loses ROPE_FRICTION of its rope speed each tick (so nothing slides
 // on past the other), and never goes faster than ROPE_MAX_SPEED on it (units a tick) (see `ropeStep`). So a deer
 // (heavy) running off barely slows, and drags its player along faster than they could walk; a cow (lighter than a
@@ -91,12 +87,11 @@ export const PUNCH_COOLDOWN_TICKS = 8
 // (100 is no slower; lower is slower). The server and the page both read it, so changing it here changes both.
 export const BUSH_SPEED_PERCENT = 30
 
-// Items on the ground. What a punch knocks loose is dropped around the plant (unless a game turns this off, when it
-// goes straight into the puncher's inventory), and a player who walks within PICKUP_RADIUS of an item picks it up, once
+// Items on the ground. What a punch knocks loose is dropped around the plant, and a player who walks within
+// PICKUP_RADIUS of an item picks it up, once
 // it has been on the ground PICKUP_DELAY_TICKS (so it is seen popping out). An item nobody picks up is gone after
 // DROP_LIFETIME_TICKS (two minutes). A player drops an item DROP_THROW tiles off, towards the mouse, so it is not
 // picked straight back up.
-export const DROP_ITEMS_ON_GROUND = true
 export const PICKUP_RADIUS = SUB
 export const PICKUP_DELAY_TICKS = 5
 export const DROP_LIFETIME_TICKS = TPS * 60 * 2
@@ -149,17 +144,3 @@ export const MAX_COMMAND_LEAD = TPS * 5
 
 // The longest message (in characters of JSON) the server puts on the wire. Bigger batches are split.
 export const MAX_PACKET_CHARS = 12_000
-
-// ---- the camera's zoom (the page's camera.ts uses these)
-//
-// Zoom is how big things are drawn: 1 is normal, 2 twice as big (zoomed in), 0.5 half (zoomed out).
-export const ZOOM_MIN = 2
-export const ZOOM_MAX = 3
-// A game starts zoomed all the way out.
-export const DEFAULT_ZOOM = ZOOM_MIN
-// How much one notch of the mouse wheel zooms: 1.15 is 15% in or out a notch. A touchpad's small scrolls zoom a
-// matching bit less.
-export const ZOOM_PER_NOTCH = 1.15
-// How long the zoom takes to catch up with the wheel, in milliseconds (roughly to two thirds of the way). 0 is instant;
-// bigger is floatier.
-export const ZOOM_SMOOTHING_MS = 90

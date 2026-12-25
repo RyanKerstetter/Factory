@@ -98,8 +98,7 @@ export const VOLUME_CHANNELS: ReadonlyArray<{ channel: VolumeChannel; label: str
 
 export const DEFAULT_VOLUMES: Readonly<Volumes> = { master: 0.5, effects: 1, footsteps: 0.8, others: 0.5 }
 
-// `volume` is the single volume of earlier versions, read as the master volume.
-type Stored = { bindings?: Partial<Record<string, unknown>>; volumes?: Partial<Record<string, unknown>>; volume?: unknown; muted?: unknown }
+type Stored = { bindings?: Partial<Record<string, unknown>>; volumes?: Partial<Record<string, unknown>>; muted?: unknown }
 
 export class Settings {
   private bindings: Bindings = cloneBindings(DEFAULT_BINDINGS)
@@ -194,7 +193,6 @@ export class Settings {
     }
     if (!stored || typeof stored !== 'object') return
     const volume = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? clamp01(value) : undefined)
-    this.volumes.master = volume(stored.volume) ?? this.volumes.master
     for (const { channel } of VOLUME_CHANNELS) this.volumes[channel] = volume(stored.volumes?.[channel]) ?? this.volumes[channel]
     if (typeof stored.muted === 'boolean') this.muted = stored.muted
     const saved = stored.bindings

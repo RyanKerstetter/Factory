@@ -1,10 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { Combat } from '../apps/server/src/combat.ts'
-import { BOSS_HP_PER_PLAYER } from '../apps/server/src/dungeons.ts'
-import { GameRoom } from '../apps/server/src/game-room.ts'
-import { GolemFight, type GolemContext } from '../apps/server/src/golem.ts'
-import { Monsters, type Monster } from '../apps/server/src/monsters.ts'
+import { type Combat, BOSS_HP_PER_PLAYER, GameRoom, GolemFight, type GolemContext, Mobs, type Monster } from '@factory/room'
 import {
   biomeAt,
   dungeonBlocks,
@@ -32,7 +28,7 @@ import {
   TPS,
   type ItemId,
   type PlayerPosition,
-} from '../packages/shared/src/index.ts'
+} from '@factory/shared'
 import { run, TestClient } from './helpers.ts'
 
 const center = (x: number, y: number): { x: number; y: number } => ({ x: x * SUB + SUB / 2, y: y * SUB + SUB / 2 })
@@ -52,7 +48,8 @@ function inPyramid(code: string, name = 'Delver'): { room: GameRoom; client: Tes
 }
 
 const killAll = (room: GameRoom, which: (monster: Monster) => boolean): void => {
-  for (const monster of room.monsters!.list()) if (which(monster)) room.monsters!.damage(monster.id, 1_000_000, monster, room.tick, { knockback: 0, stun: 0 }, 0)
+  for (const monster of room.mobs.monsters.list())
+    if (which(monster)) room.mobs.monsters.damage(monster.id, 1_000_000, monster, room.tick, { knockback: 0, stun: 0 }, 0)
 }
 
 test('the pyramid stands in the desert on 3 by 3 tiles nobody can walk onto but its doorway, the middle of its south side, with nothing growing round it', () => {
@@ -78,13 +75,16 @@ test("stepping into the pyramid's doorway takes a player into a copy of its own,
   const start = dungeonTile(slot, PYRAMID_LAYOUT.start)
   assert.deepEqual(client.player.position, center(start.x, start.y))
   run(room, [client], 2)
-  const monsters = room.monsters!.list().filter((monster) => monster.dungeon === slot)
+  const monsters = room.mobs.monsters.list().filter((monster) => monster.fight.dungeon === slot)
   for (const kind of ['mummy', 'dust-elemental']) {
     const posts = PYRAMID_LAYOUT.posts.filter((post) => post.monster === kind).length
     assert.ok(posts > 0, `some ${kind}s`)
     assert.equal(monsters.filter((monster) => monster.def.kind === kind).length, posts)
   }
-  assert.ok(monsters.some((monster) => monster.def.kind === 'golem'), 'the golem is in its hall')
+  assert.ok(
+    monsters.some((monster) => monster.def.kind === 'golem'),
+    'the golem is in its hall',
+  )
   // Its hall is square: every tile PYRAMID_HALL_SIDE a side round the golem is its floor, and none round that (but the
   // way out cut into the wall at its top, and its mouth at the bottom).
   const boss = dungeonTile(slot, PYRAMID_LAYOUT.boss)
@@ -140,7 +140,12 @@ test("every way between the pyramid's rooms is walled off with sandstone three t
     while (queue.length > 0) {
       const at = queue.shift()!
       if (at.x === door.x && at.y === door.y) return true
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      for (const [dx, dy] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ]) {
         const next = { x: at.x + dx, y: at.y + dy }
         const key = `${next.x},${next.y}`
         const tile = dungeonTile(slot, next)
@@ -162,7 +167,9 @@ test("every way between the pyramid's rooms is walled off with sandstone three t
     assert.ok(bottom - top + 1 >= 3, `three thick at ${at.x}, ${at.y}`)
   }
   // The lowest wall, from the way in.
-  const lowest = walls.reduce((low, at) => (at.y > low.y || (at.y === low.y && Math.abs(at.x - PYRAMID_LAYOUT.start.x) < Math.abs(low.x - PYRAMID_LAYOUT.start.x)) ? at : low))
+  const lowest = walls.reduce((low, at) =>
+    at.y > low.y || (at.y === low.y && Math.abs(at.x - PYRAMID_LAYOUT.start.x) < Math.abs(low.x - PYRAMID_LAYOUT.start.x)) ? at : low,
+  )
   const block = dungeonTile(slot, lowest)
   client.player.position = center(block.x, block.y + 1)
   client.player.health = 1_000_000
@@ -174,7 +181,11 @@ test("every way between the pyramid's rooms is walled off with sandstone three t
   for (const slot_ of [0, 1, 5]) {
     client.command({ k: 'punch', id: target.id, slot: slot_ })
     run(room, [client], PUNCH_COOLDOWN_TICKS + 1)
-    assert.equal(client.results.at(-1)?.why, 'needsBronzePickaxe', `not with ${slot_ === 5 ? 'bare hands' : getItem(client.player.inventory.slots[slot_].item).name}`)
+    assert.equal(
+      client.results.at(-1)?.why,
+      'needsBronzePickaxe',
+      `not with ${slot_ === 5 ? 'bare hands' : getItem(client.player.inventory.slots[slot_].item).name}`,
+    )
   }
   for (let hit = 1; hit <= 3; hit++) {
     assert.ok(room.world.entity(target.id), `standing before hit ${hit}`)
@@ -201,9 +212,9 @@ test('mummies drop their bandages, dust elementals essence, and the golem its co
   assert.ok(keys('golem').includes('golem-core'))
 })
 
-test("hitting any one guard in the pyramid wakes every guard in its room", () => {
+test('hitting any one guard in the pyramid wakes every guard in its room', () => {
   const { room, client, slot } = inPyramid('PYRWAKE')
-  const guards = room.monsters!.list().filter((monster) => monster.dungeon === slot && !monster.def.boss)
+  const guards = room.mobs.monsters.list().filter((monster) => monster.fight.dungeon === slot && !monster.def.fight.boss)
   const rooms: Monster[][] = []
   for (const guard of guards) {
     const near = rooms.find((list) => list.some((other) => Math.hypot(other.x - guard.x, other.y - guard.y) < 14 * SUB))
@@ -214,7 +225,7 @@ test("hitting any one guard in the pyramid wakes every guard in its room", () =>
   for (const list of rooms) {
     for (const hit of list) {
       for (const guard of list) guard.target = 0
-      room.monsters!.damage(hit.id, 1, hit, room.tick, { knockback: 0, stun: 0 }, client.player.id)
+      room.mobs.monsters.damage(hit.id, 1, hit, room.tick, { knockback: 0, stun: 0 }, client.player.id)
       for (const guard of list) assert.equal(guard.target, client.player.id, `hitting the ${hit.def.kind} wakes the ${guard.def.kind}`)
     }
   }
@@ -228,7 +239,7 @@ test("the golem's fight: the door to its rooms opens once every guard is dead; c
   run(room, [client, friend], 2)
   const door = dungeonTile(slot, PYRAMID_LAYOUT.door)
   assert.equal(room.world.entityAt(door.x, door.y)?.kind, 'door', 'shut while guards stand')
-  killAll(room, (monster) => monster.dungeon === slot && !monster.def.boss)
+  killAll(room, (monster) => monster.fight.dungeon === slot && !monster.def.fight.boss)
   run(room, [client, friend], 2)
   assert.equal(room.world.entityAt(door.x, door.y), undefined, 'open once they are dead')
   const line = dungeonTile(slot, { x: PYRAMID_LAYOUT.door.x, y: PYRAMID_LAYOUT.line - 1 })
@@ -238,12 +249,12 @@ test("the golem's fight: the door to its rooms opens once every guard is dead; c
   run(room, [client, friend], 2)
   assert.ok(room.dungeons.fighting(slot), 'the fight is on')
   assert.equal(room.world.entityAt(door.x, door.y)?.kind, 'door', 'the door shut behind them')
-  const golem = room.monsters!.list().find((monster) => monster.dungeon === slot && monster.def.kind === 'golem')!
+  const golem = room.mobs.monsters.list().find((monster) => monster.fight.dungeon === slot && monster.def.kind === 'golem')!
   assert.equal(golem.maxHp, Math.round(monsterDef('golem').hp * (1 + BOSS_HP_PER_PLAYER)))
   assert.equal(room.dungeons.airAt(line.x, line.y), undefined, 'no cold of its own')
   const exit = dungeonTile(slot, PYRAMID_LAYOUT.hallExit)
   assert.equal(room.world.entityAt(exit.x, exit.y)?.kind, 'door', 'the way out at the back sealed')
-  room.monsters!.damage(golem.id, 100_000_000, client.player.position, room.tick, {}, client.player.id)
+  room.mobs.monsters.damage(golem.id, 100_000_000, client.player.position, room.tick, {}, client.player.id)
   run(room, [client, friend], 5)
   assert.equal(room.world.entityAt(door.x, door.y), undefined, 'the door open')
   assert.equal(room.world.entityAt(exit.x, exit.y), undefined, 'the back stairs unsealed')
@@ -255,14 +266,28 @@ test("the golem's fight: the door to its rooms opens once every guard is dead; c
 // ---- the golem's attacks, on their own: a golem in the first pyramid's hall, with a fight of its own, and what it
 // shoots and brings down kept rather than flown.
 
-type Fired = { kind: 'boulder' | 'rock'; item: ItemId; x: number; y: number; at: number; ttl: number; damage: number; angle?: number; width?: number; radius?: number }
+type Fired = {
+  kind: 'boulder' | 'rock'
+  item: ItemId
+  x: number
+  y: number
+  at: number
+  ttl: number
+  damage: number
+  angle?: number
+  width?: number
+  radius?: number
+}
 type Hurt = { id: number; damage: number; from: PlayerPosition; at: number }
 type Player = { id: number; position: PlayerPosition }
 
 // (`room`: how far east of it, in tiles, the fight needs to keep in the hall: the golem starts that much west of the
 // hall's middle, as far as it has to, so a player that far east of it is still in the hall.)
-function golemFight(seed: number, room = 0): { golem: Monster; fight: GolemFight; step: (tick: number, players: Player[]) => void; fired: Fired[]; hurt: Hurt[] } {
-  const monsters = new Monsters(seed, false)
+function golemFight(
+  seed: number,
+  room = 0,
+): { golem: Monster; fight: GolemFight; step: (tick: number, players: Player[]) => void; fired: Fired[]; hurt: Hurt[] } {
+  const monsters = new Mobs(seed, false).monsters
   const slot = dungeonSlotsOf('pyramid')[0]
   const tile = dungeonTile(slot, PYRAMID_LAYOUT.boss)
   const middle = center(tile.x, tile.y)
@@ -273,8 +298,10 @@ function golemFight(seed: number, room = 0): { golem: Monster; fight: GolemFight
   const hurt: Hurt[] = []
   let now = 0
   const combat = {
-    hostileShot: (item: ItemId, x: number, y: number, angle: number, _speed: number, damage: number, ttl: number, width?: number) => fired.push({ kind: 'boulder', item, x, y, at: now, ttl, damage, angle, width }),
-    icicle: (item: ItemId, x: number, y: number, ttl: number, radius: number, damage: number) => fired.push({ kind: 'rock', item, x, y, at: now, ttl, damage, radius }),
+    hostileShot: (item: ItemId, x: number, y: number, angle: number, _speed: number, damage: number, ttl: number, width?: number) =>
+      fired.push({ kind: 'boulder', item, x, y, at: now, ttl, damage, angle, width }),
+    icicle: (item: ItemId, x: number, y: number, ttl: number, radius: number, damage: number) =>
+      fired.push({ kind: 'rock', item, x, y, at: now, ttl, damage, radius }),
   } as unknown as Combat
   const step = (tick: number, players: Player[]): void => {
     now = tick
@@ -303,7 +330,7 @@ const eastOf = (golem: Monster, tiles: number, id = 1): Player => ({ id, positio
 function untilAttack(step: (tick: number, players: Player[]) => void, golem: Monster, players: Player[], from: number, most = 10 * TPS): number {
   for (let tick = from; tick < from + most; tick++) {
     step(tick, players)
-    if (golem.act) return tick
+    if (golem.fight.act) return tick
   }
   return -1
 }
@@ -315,13 +342,16 @@ test('close in the golem stomps or swings, further off it throws boulders or lea
   const away = FAR
   assert.ok(away < PYRAMID_HALL_SIDE - 3, 'room for it in the hall')
   for (let seed = 1; seed <= 24; seed++) {
-    for (const [tiles, seen] of [[near, close], [away, far]] as const) {
+    for (const [tiles, seen] of [
+      [near, close],
+      [away, far],
+    ] as const) {
       const { golem, step } = golemFight(seed, tiles)
       const began = untilAttack(step, golem, [eastOf(golem, tiles)], 0)
       assert.equal(began, GOLEM_ATTACKS.firstAttack, 'its first attack when it is ready')
-      seen.add(golem.act!.k)
-      const windup = { stomp: STOMP.windup, pound: SWING.windup, launch: LAUNCH.windup, leap: LEAP.windup }[golem.act!.k as 'stomp']
-      assert.equal(golem.act!.until - golem.act!.at, windup, `${golem.act!.k} winds up for its windup`)
+      seen.add(golem.fight.act!.k)
+      const windup = { stomp: STOMP.windup, pound: SWING.windup, launch: LAUNCH.windup, leap: LEAP.windup }[golem.fight.act!.k as 'stomp']
+      assert.equal(golem.fight.act!.until - golem.fight.act!.at, windup, `${golem.fight.act!.k} winds up for its windup`)
     }
   }
   assert.deepEqual([...close].sort(), ['pound', 'stomp'])
@@ -334,7 +364,7 @@ function opening(kind: string, tiles: number): ReturnType<typeof golemFight> & {
     const made = golemFight(seed, tiles)
     const players = [eastOf(made.golem, tiles)]
     const began = untilAttack(made.step, made.golem, players, 0)
-    if (made.golem.act?.k === kind) return { ...made, began, players }
+    if (made.golem.fight.act?.k === kind) return { ...made, began, players }
   }
   throw new Error(`no seed opens with ${kind}`)
 }
@@ -347,13 +377,17 @@ test("the golem's stomp hurts everyone round it once its foot comes down, not be
   for (let tick = began + 1; tick < began + STOMP.windup; tick++) step(tick, [inside, outside])
   assert.equal(hurt.length, 0, 'nothing while it winds up')
   step(began + STOMP.windup, [inside, outside])
-  assert.deepEqual(hurt.map((blow) => [blow.id, blow.damage]), [[1, STOMP.damage]], 'only the one within its reach')
-  assert.equal(golem.act, undefined, 'done')
+  assert.deepEqual(
+    hurt.map((blow) => [blow.id, blow.damage]),
+    [[1, STOMP.damage]],
+    'only the one within its reach',
+  )
+  assert.equal(golem.fight.act, undefined, 'done')
 })
 
 test("the golem's swing: a straight blow (lunging, hurting along a strip in front), a sweep (round it), then at random another straight one, each after the first aimed afresh at the player", () => {
   const { golem, step, hurt, began, players } = opening('pound', 1.2)
-  const first = golem.act!
+  const first = golem.fight.act!
   const startX = golem.x
   for (let tick = began + 1; tick < first.until; tick++) step(tick, players)
   assert.equal(hurt.length, 0, 'nothing while it winds up')
@@ -363,14 +397,18 @@ test("the golem's swing: a straight blow (lunging, hurting along a strip in fron
   // edge, its width across.
   const along = players[0].position.x - golem.x
   const side = Math.abs(players[0].position.y - golem.y)
-  const reached = along >= -PLAYER_HALF_SIZE && along <= monsterDef('golem').halfSize + SWING.reach + PLAYER_HALF_SIZE && side <= SWING.width / 2 + PLAYER_HALF_SIZE
+  const reached =
+    along >= -PLAYER_HALF_SIZE && along <= monsterDef('golem').halfSize + SWING.reach + PLAYER_HALF_SIZE && side <= SWING.width / 2 + PLAYER_HALF_SIZE
   assert.equal(hurt.length, reached ? 1 : 0)
   // The next, a sweep, aimed at the player; it does not lunge, and hurts everyone close round it.
-  const second = golem.act!
+  const second = golem.fight.act!
   assert.equal(second.k, 'sweep')
   assert.equal(second.until - second.at, SWING.between)
   assert.equal(second.to, undefined, 'nothing shown on the ground')
-  assert.ok(Math.abs(second.angle - Math.atan2(players[0].position.y - golem.y, players[0].position.x - golem.x)) < 0.01, 'aimed where the player was as the first landed')
+  assert.ok(
+    Math.abs(second.angle - Math.atan2(players[0].position.y - golem.y, players[0].position.x - golem.x)) < 0.01,
+    'aimed where the player was as the first landed',
+  )
   const x = golem.x
   const sweep = SWING.sweep
   const reach = (sweep.radius + PLAYER_HALF_SIZE) / SUB
@@ -384,15 +422,22 @@ test("the golem's swing: a straight blow (lunging, hurting along a strip in fron
   assert.equal(hurt.length, before, 'nothing while it winds up')
   step(second.until, around)
   assert.equal(golem.x, x, 'no lunge')
-  assert.deepEqual(hurt.slice(before).map((blow) => [blow.id, blow.damage]), [[1, sweep.damage], [2, sweep.damage]], 'everyone close round it, behind it too')
+  assert.deepEqual(
+    hurt.slice(before).map((blow) => [blow.id, blow.damage]),
+    [
+      [1, sweep.damage],
+      [2, sweep.damage],
+    ],
+    'everyone close round it, behind it too',
+  )
   // Then, at random, a third (straight again), or done.
   const kinds = ['pound', 'sweep']
-  if (golem.act) {
-    kinds.push(golem.act.k)
-    const third = golem.act
+  if (golem.fight.act) {
+    kinds.push(golem.fight.act.k)
+    const third = golem.fight.act
     for (let tick = third.at + 1; tick <= third.until; tick++) step(tick, players)
   }
-  assert.equal(golem.act, undefined, 'done')
+  assert.equal(golem.fight.act, undefined, 'done')
   assert.ok(kinds.length >= SWING.blows.min && kinds.length <= SWING.blows.max, `${kinds.length} blows`)
   assert.deepEqual(kinds, ['pound', 'sweep', 'pound'].slice(0, kinds.length))
 })
@@ -402,27 +447,27 @@ test("the golem's swing comes with 2 blows some of the time, and 3 the rest", ()
   for (let seed = 1; seed < 100 && counts.size < 2; seed++) {
     const made = golemFight(seed)
     const players = [eastOf(made.golem, 1.2)]
-    if (untilAttack(made.step, made.golem, players, 0) < 0 || made.golem.act?.k !== 'pound') continue
+    if (untilAttack(made.step, made.golem, players, 0) < 0 || made.golem.fight.act?.k !== 'pound') continue
     let blows = 1
-    for (let tick = made.golem.act.at + 1; made.golem.act && tick < 20 * TPS; tick++) {
-      const was: typeof made.golem.act = made.golem.act
+    for (let tick = made.golem.fight.act.at + 1; made.golem.fight.act && tick < 20 * TPS; tick++) {
+      const was: typeof made.golem.fight.act = made.golem.fight.act
       made.step(tick, players)
-      if (made.golem.act && made.golem.act !== was) blows++
+      if (made.golem.fight.act && made.golem.fight.act !== was) blows++
     }
     counts.add(blows)
   }
   assert.deepEqual([...counts].sort(), [SWING.blows.min, SWING.blows.max])
 })
 
-test("the golem throws boulders at the player after drawing one back: one after another, each aimed at them and off by up to its miss", () => {
+test('the golem throws boulders at the player after drawing one back: one after another, each aimed at them and off by up to its miss', () => {
   const { golem, step, fired, began, players } = opening('launch', FAR)
-  assert.equal(golem.act!.to, undefined, 'nothing shown on the ground')
-  const act = golem.act!
+  assert.equal(golem.fight.act!.to, undefined, 'nothing shown on the ground')
+  const act = golem.fight.act!
   for (let tick = began + 1; tick < act.until; tick++) step(tick, players)
   assert.equal(fired.length, 0, 'not while it draws back')
   let tick = act.until
   step(tick, players)
-  while (golem.act && tick < act.until + LAUNCH.count * Math.max(1, LAUNCH.between) + 5) step(++tick, players)
+  while (golem.fight.act && tick < act.until + LAUNCH.count * Math.max(1, LAUNCH.between) + 5) step(++tick, players)
   assert.equal(fired.length, LAUNCH.count, `${LAUNCH.count} boulders`)
   for (const [i, boulder] of fired.entries()) {
     assert.equal(boulder.kind, 'boulder')
@@ -434,7 +479,7 @@ test("the golem throws boulders at the player after drawing one back: one after 
     if (i > 0) assert.equal(boulder.at - fired[i - 1].at, Math.max(1, LAUNCH.between), 'one after another')
   }
   assert.ok(new Set(fired.map((boulder) => boulder.angle)).size > 1, 'not all the same way')
-  assert.equal(golem.act, undefined, 'done after the last')
+  assert.equal(golem.fight.act, undefined, 'done after the last')
 })
 
 test('the golem brings the rocks down sooner each time, down to its fastest', () => {
@@ -444,8 +489,11 @@ test('the golem brings the rocks down sooner each time, down to its fastest', ()
   const starts: number[] = []
   const end = ROCKFALL.first + 6 * ROCKFALL.every
   for (let tick = 0; tick < end; tick++) {
-    step(tick, players.map((player) => ({ ...player })))
-    if (golem.act?.k === 'rockfall' && golem.act.at === tick) starts.push(tick)
+    step(
+      tick,
+      players.map((player) => ({ ...player })),
+    )
+    if (golem.fight.act?.k === 'rockfall' && golem.fight.act.at === tick) starts.push(tick)
   }
   assert.ok(starts.length >= 4, `${starts.length} rockfalls`)
   for (let i = 1; i < starts.length; i++) {
@@ -464,8 +512,11 @@ test('the rockfall comes in between two attacks: it never cuts one short, and th
   let before: string | undefined
   for (let tick = 0; tick < ROCKFALL.first + 4 * ROCKFALL.every && seen < 3; tick++) {
     const ready = readyAt()
-    step(tick, players.map((player) => ({ ...player })))
-    const act = golem.act
+    step(
+      tick,
+      players.map((player) => ({ ...player })),
+    )
+    const act = golem.fight.act
     if (act?.k === 'rockfall' && act.at === tick) {
       seen++
       assert.equal(before, undefined, 'not in the middle of an attack')
@@ -473,35 +524,41 @@ test('the rockfall comes in between two attacks: it never cuts one short, and th
       // Once it is done, the next attack comes when it would have, or (held up) at once.
       let next = tick + 1
       for (; next < tick + 10 * TPS; next++) {
-        step(next, players.map((player) => ({ ...player })))
-        if (golem.act && golem.act.k !== 'rockfall') break
+        step(
+          next,
+          players.map((player) => ({ ...player })),
+        )
+        if (golem.fight.act && golem.fight.act.k !== 'rockfall') break
       }
       assert.equal(next, Math.max(ready, act.until + 1), 'the next attack, when it was due or as the pounding ends')
       tick = next
     }
-    before = golem.act?.k
+    before = golem.fight.act?.k
   }
   assert.ok(seen >= 2, `${seen} rockfalls`)
 })
 
-test("the golem leaps at the player, crashing down where it aimed and hurting everyone round there, and can attack again sooner after a leap", () => {
+test('the golem leaps at the player, crashing down where it aimed and hurting everyone round there, and can attack again sooner after a leap', () => {
   const { golem, step, hurt, began, players } = opening('leap', FAR)
-  const act = golem.act!
+  const act = golem.fight.act!
   assert.deepEqual(act.to, players[0].position, 'where the player is')
   for (let tick = began + 1; tick <= act.until; tick++) step(tick, players)
-  const air = golem.act!
+  const air = golem.fight.act!
   assert.equal(air.k, 'airborne')
   assert.equal(air.until - air.at, LEAP.air)
   for (let tick = air.at + 1; tick < air.until; tick++) step(tick, players)
   assert.equal(hurt.length, 0, 'nothing in the air')
   step(air.until, players)
   assert.ok(Math.hypot(golem.x - act.to!.x, golem.y - act.to!.y) < SUB / 4, 'landed where it aimed')
-  assert.deepEqual(hurt.map((blow) => [blow.id, blow.damage]), [[1, LEAP.damage]])
+  assert.deepEqual(
+    hurt.map((blow) => [blow.id, blow.damage]),
+    [[1, LEAP.damage]],
+  )
   const landed = air.until
   const next = untilAttack(step, golem, players, landed + 1)
   assert.equal(next, landed + Math.max(1, GOLEM_ATTACKS.afterLeap), 'sooner than after anything else')
   assert.ok(next - landed < GOLEM_ATTACKS.cooldown || GOLEM_ATTACKS.afterLeap >= GOLEM_ATTACKS.cooldown)
-  assert.ok(golem.act!.k === 'stomp' || golem.act!.k === 'pound', 'a close attack, the player being right there')
+  assert.ok(golem.fight.act!.k === 'stomp' || golem.fight.act!.k === 'pound', 'a close attack, the player being right there')
 })
 
 test('now and then the golem brings rocks down in waves: one where each player stands and more all over its hall, each shown before it lands', () => {
@@ -510,8 +567,11 @@ test('now and then the golem brings rocks down in waves: one where each player s
   let rockfallAt = -1
   const end = ROCKFALL.first + 12 * TPS + ROCKFALL.windup + ROCKFALL.waves.max * ROCKFALL.between + TPS
   for (let tick = 0; tick < end; tick++) {
-    step(tick, players.map((player) => ({ ...player })))
-    if (rockfallAt < 0 && golem.act?.k === 'rockfall') rockfallAt = tick
+    step(
+      tick,
+      players.map((player) => ({ ...player })),
+    )
+    if (rockfallAt < 0 && golem.fight.act?.k === 'rockfall') rockfallAt = tick
   }
   assert.ok(rockfallAt >= ROCKFALL.first, `not before it is due (${rockfallAt})`)
   // (Only this rockfall's: the next may have begun by the end.)

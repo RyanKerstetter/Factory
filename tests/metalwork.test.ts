@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { GameRoom } from '../apps/server/src/game-room.ts'
-import { HIT_KNOCKBACK } from '../apps/server/src/combat.ts'
+import { GameRoom, HIT_KNOCKBACK } from '@factory/room'
 import {
   animalDef,
   attackTicks,
@@ -23,7 +22,7 @@ import {
   withPush,
   type Entity,
   type StationKind,
-} from '../packages/shared/src/index.ts'
+} from '@factory/shared'
 import { differingChunks, run, TestClient } from './helpers.ts'
 
 const center = (x: number, y: number): { x: number; y: number } => ({ x: x * SUB + SUB / 2, y: y * SUB + SUB / 2 })
@@ -33,7 +32,7 @@ const keys = (...names: string[]): Set<number> => new Set(names.map(itemId))
 
 // Bare ground (and animals only where put), a smith at the spawn carrying what was asked for (slot by slot).
 function smithy(code: string, items: Record<string, number>): { room: GameRoom; client: TestClient } {
-  const room = new GameRoom(code, 11, { dropsOnGround: false, wildAnimals: false, plants: false, animals: true })
+  const room = new GameRoom(code, 11, { wildAnimals: false, plants: false, animals: true })
   const client = new TestClient(room, 'Smith')
   run(room, [client], 5)
   Object.entries(items).forEach(([key, count], slot) => (client.player.inventory.slots[slot] = { item: itemId(key), count }))
@@ -53,7 +52,9 @@ test('the anvil works every metal: an ingot into a rod, ingots into a plate, a p
     }
   }
   // Every one of its recipes needs the hammer in its tool slot (but the hammer's own).
-  assert.ok(STATION_RECIPES.anvil.length > 0 && STATION_RECIPES.anvil.every((recipe) => recipe.tool === (recipe.output === itemId('hammer') ? undefined : 'hammer')))
+  assert.ok(
+    STATION_RECIPES.anvil.length > 0 && STATION_RECIPES.anvil.every((recipe) => recipe.tool === (recipe.output === itemId('hammer') ? undefined : 'hammer')),
+  )
 })
 
 test('the anvil is made at the workbench; the hammer (needing none itself), the wrench, copper pipes, bronze armour and bronze weapons at the anvil', () => {
@@ -88,13 +89,13 @@ test('an anvil only works with a hammer in its tool slot: Craft puts one in from
   const plate = recipeFor('anvil', 'bronze-plate')!
   // No hammer anywhere: it will not start.
   client.command({ k: 'put', id: anvil.id, item: itemId('bronze-ingot'), max: 2 })
-  client.command({ k: 'work', id: anvil.id, recipe: plate.index })
+  client.command({ k: 'work', id: anvil.id, recipe: plate.number })
   run(room, [client], 3)
   assert.equal(client.results.at(-1)?.why, 'needsTool')
   // With one: in it goes, and it makes a plate.
   client.player.inventory.slots[10] = { item: itemId('hammer'), count: 1 }
-  client.command({ k: 'use', id: anvil.id })
-  client.command({ k: 'work', id: anvil.id, recipe: plate.index })
+  client.command({ k: 'open', id: anvil.id })
+  client.command({ k: 'work', id: anvil.id, recipe: plate.number })
   run(room, [client], plate.ticks + 5)
   const slots = (room.world.entity(anvil.id) as Entity & { inv: { slots: Array<{ item: number; count: number }> } }).inv.slots
   assert.equal(slots[STATION_LAYOUT.anvil.tool].item, itemId('hammer'), 'the hammer is in its tool slot')
@@ -117,7 +118,7 @@ function chargedAttack(room: GameRoom, client: TestClient, slot: number, at: { x
   client.command({ k: 'attack', slot, x: at.x, y: at.y, charged: 1 })
   run(room, [client], 1)
   const steps = lungeOf(weapon, true, Math.hypot(at.x - from.x, at.y - from.y))
-  let seq = client.player.lastPlayedInput
+  let seq = client.player.input.lastPlayed
   for (let i = 0; i < (steps?.ticks ?? 0); i++) {
     room.receiveInputs(client.player, [[++seq, withPush(0, angle, steps!.distance / steps!.ticks)]])
     run(room, [client], 1)
@@ -130,8 +131,8 @@ test('the bronze sword rushes to the spot aimed at and swipes all round where it
   assert.equal(sword.kind, 'rush')
   const cow = animalDef('cow')
   const start = { ...client.player.position }
-  const behind = room.animals!.spawn(cow, start.x - 1.2 * SUB, start.y)
-  const there = room.animals!.spawn(cow, start.x + 3.6 * SUB, start.y + 0.8 * SUB)
+  const behind = room.mobs.animals.spawn(cow, start.x - 1.2 * SUB, start.y)
+  const there = room.mobs.animals.spawn(cow, start.x + 3.6 * SUB, start.y + 0.8 * SUB)
   for (const animal of [behind, there]) animal.stunnedUntil = Number.MAX_SAFE_INTEGER
   chargedAttack(room, client, 0, { x: start.x + 3 * SUB, y: start.y })
   run(room, [client], 4)
@@ -149,21 +150,21 @@ test('the bronze hammer comes down in a big circle after its windup (if it has o
   const cow = animalDef('cow')
   const start = { ...client.player.position }
   // The plain blow: nothing until the windup is over, then what is in the circle ahead is hurt.
-  const ahead = room.animals!.spawn(cow, start.x + SUB, start.y)
+  const ahead = room.mobs.animals.spawn(cow, start.x + SUB, start.y)
   ahead.stunnedUntil = Number.MAX_SAFE_INTEGER
   client.command({ k: 'attack', slot: 0, x: start.x + 2 * SUB, y: start.y })
   run(room, [client], 2)
   if (hammer.windup > 2) assert.equal(ahead.hp, cow.hp, 'not yet')
   run(room, [client], hammer.windup + 2)
   assert.ok(ahead.hp < cow.hp, 'it came down')
-  room.animals!.remove(ahead.id)
+  room.mobs.animals.remove(ahead.id)
   run(room, [client], hammer.cooldown + 5)
   // The leap: up and over to the spot, and down among them, knocking them away.
   const leap = hammer.charged!
   assert.equal(leap.kind, 'leap')
   const from = { ...client.player.position }
   const landing = { x: from.x + 3 * SUB, y: from.y }
-  const near = room.animals!.spawn(cow, landing.x + 0.9 * SUB, landing.y)
+  const near = room.mobs.animals.spawn(cow, landing.x + 0.9 * SUB, landing.y)
   // Too sturdy for the leap to kill, whatever its damage (a dead one is not knocked anywhere).
   near.hp = 1_000_000
   const nearAt = near.x
@@ -178,8 +179,7 @@ test('the bronze hammer comes down in a big circle after its windup (if it has o
 test('nothing hurts a player leaping with the hammer, rushing with the sword or dashing with the skewer, until they are there', () => {
   for (const key of ['bronze-hammer', 'bronze-sword', 'skewer']) {
     const { room, client } = smithy(`SAFE${key}`, { [key]: 1 })
-    const hurt = (): void =>
-      (room as unknown as { hurtPlayer(id: number, damage: number, from: { x: number; y: number }, knockback: number): void }).hurtPlayer(client.player.id, 30, client.player.position, 0)
+    const hurt = (): void => room.testing.hurtPlayer(client.player.id, 30, client.player.position)
     const at = { x: client.player.position.x + 3 * SUB, y: client.player.position.y }
     // Held down, let go, and (the attack made) on the way there.
     client.command({ k: 'charge', slot: 0 })
@@ -198,7 +198,10 @@ test('nothing hurts a player leaping with the hammer, rushing with the sword or 
 
 test('scarab shells: dropped by scarabs, heated in the kiln (charcoal, not wood, is hot enough), quenched in a full barrel of water (all of it used up), and the tempered shells go into the bronze armour', () => {
   const scarab = animalDef('scarab')
-  assert.ok(scarab.drops.some((drop) => drop.item === itemId('scarab-shell')), 'a scarab drops them')
+  assert.ok(
+    scarab.drops.some((drop) => drop.item === itemId('scarab-shell')),
+    'a scarab drops them',
+  )
   const heating = fireRecipes('kiln').find((recipe) => recipe.input === itemId('scarab-shell'))!
   assert.equal(heating.into, itemId('hot-scarab-shell'))
   assert.ok(heating.heat > getItem(itemId('oak-log')).fuel!.heat, 'wood is not hot enough')
@@ -218,9 +221,9 @@ test('the bronze crossbow shoots like a bow; drawn and let go, its bolt goes thr
   assert.equal(crossbow.charged?.pierce, true)
   const cow = animalDef('cow')
   const start = { ...client.player.position }
-  const line = (): Array<ReturnType<NonNullable<GameRoom['animals']>['spawn']>> =>
+  const line = (): Array<ReturnType<GameRoom['mobs']['animals']['spawn']>> =>
     [3, 5, 7].map((tiles) => {
-      const animal = room.animals!.spawn(cow, start.x + tiles * SUB, start.y)
+      const animal = room.mobs.animals.spawn(cow, start.x + tiles * SUB, start.y)
       animal.stunnedUntil = Number.MAX_SAFE_INTEGER
       return animal
     })
@@ -228,8 +231,12 @@ test('the bronze crossbow shoots like a bow; drawn and let go, its bolt goes thr
   const first = line()
   client.command({ k: 'attack', slot: 0, x: start.x + 10 * SUB, y: start.y })
   run(room, [client], crossbow.windup + 20)
-  assert.deepEqual(first.map((animal) => animal.hp < cow.hp), [true, false, false], 'the plain shot stops in the first')
-  for (const animal of first) room.animals!.remove(animal.id)
+  assert.deepEqual(
+    first.map((animal) => animal.hp < cow.hp),
+    [true, false, false],
+    'the plain shot stops in the first',
+  )
+  for (const animal of first) room.mobs.animals.remove(animal.id)
   run(room, [client], crossbow.cooldown + 5)
   // Charged: all three.
   const second = line()
@@ -237,7 +244,11 @@ test('the bronze crossbow shoots like a bow; drawn and let go, its bolt goes thr
   run(room, [client], crossbow.charged!.charge + 2)
   client.command({ k: 'attack', slot: 0, x: start.x + 10 * SUB, y: start.y, charged: 1 })
   run(room, [client], 30)
-  assert.deepEqual(second.map((animal) => animal.hp < cow.hp), [true, true, true], 'the charged one goes through them all')
+  assert.deepEqual(
+    second.map((animal) => animal.hp < cow.hp),
+    [true, true, true],
+    'the charged one goes through them all',
+  )
 })
 
 test('bolts are made at the anvil, several at a time, from a bronze ingot, a stick and a feather; the crossbow shoots them, and nothing else', () => {
@@ -293,13 +304,13 @@ test('the alchemy table is a station: four slots and a tool slot; with a glass b
   assert.deepEqual(new Map(potions.inputs), new Map([[itemId('molten-glass'), 1]]))
   // No blowpipe: it will not start.
   client.command({ k: 'put', id: table.id, item: itemId('molten-glass'), max: 1 })
-  client.command({ k: 'work', id: table.id, recipe: potions.index })
+  client.command({ k: 'work', id: table.id, recipe: potions.number })
   run(room, [client], 3)
   assert.equal(client.results.at(-1)?.why, 'needsTool')
   // With one: in it goes, and it makes the potions.
   client.player.inventory.slots[10] = { item: itemId('glass-blowpipe'), count: 1 }
-  client.command({ k: 'use', id: table.id })
-  client.command({ k: 'work', id: table.id, recipe: potions.index })
+  client.command({ k: 'open', id: table.id })
+  client.command({ k: 'work', id: table.id, recipe: potions.number })
   run(room, [client], potions.ticks + 5)
   const slots = (room.world.entity(table.id) as Entity & { inv: { slots: Array<{ item: number; count: number }> } }).inv.slots
   assert.equal(slots[STATION_LAYOUT['alchemy-table'].tool].item, itemId('glass-blowpipe'), 'the blowpipe is in its tool slot')

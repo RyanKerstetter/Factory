@@ -1,22 +1,23 @@
 import {
+  BUILDINGS,
   isHammered,
   BUGS,
   bugOfItem,
+  rodOf,
   CATCHABLE_BEES,
   dugGroundAt,
   tileMiddle,
-  bricksRefusal,
+  handPut,
   castingStage,
   checkPlace,
   crucibleHolds,
   floorDiv,
   getItem,
   hasInventory,
-  isBedKind,
-  isGateKind,
   isFood,
   isLunchbox,
   isMolten,
+  lunchOf,
   isPotion,
   isRaftItem,
   isWithinReach,
@@ -30,7 +31,6 @@ import {
   pourOut,
   RACK_OUTPUT,
   rackRecipe,
-  rackRefusal,
   raftAt,
   raftFits,
   REFUSALS,
@@ -46,9 +46,9 @@ import {
   type ItemId,
   type RaftPose,
   type Refusal,
-} from '../../../../packages/shared/src/index.ts'
+  type Slot,
+} from '@factory/shared'
 import type { Game } from './context.ts'
-import { lunchboxContents } from './lunchbox.ts'
 import { tiedFences } from './ropes.ts'
 
 // Which side of tile x, y a point (tiles) is nearest: the end of a pipe there that a wrench sets.
@@ -133,7 +133,7 @@ export class Use {
     const held = this.game.predictedInventory().slots[slot]
     if (slot < 0 || !held || held.count === 0) return false
     if (isLunchbox(held.item)) {
-      this.eatLunchbox(slot, held.item)
+      this.eatLunchbox(slot, held)
       return true
     }
     if (!isFood(held.item)) return false
@@ -159,6 +159,10 @@ export class Use {
     }
     if (bugOfItem(held.item) || CATCHABLE_BEES.includes(getItem(held.item).key)) {
       this.release(slot)
+      return true
+    }
+    if (rodOf(held.item)) {
+      this.cast(slot)
       return true
     }
     return false
@@ -213,9 +217,19 @@ export class Use {
     sounds.play('move')
   }
 
+  // A fishing rod (in slot `slot`): the line cast toward where the mouse is, or, with a line out, reeled in (see the
+  // room's fishing.ts; the server says if it cannot be). (With a fish on, the press pulls it instead: see reeling.ts.)
+  private cast(slot: number): void {
+    const { pointer, sounds, view } = this.game
+    if (!pointer.at) return
+    const point = view.pick(pointer.at)
+    this.game.send({ k: 'cast', slot, x: Math.round(point.x * SUB), y: Math.round(point.y * SUB) })
+    sounds.play('attack/swing')
+  }
+
   // Eats everything in the lunchbox in a slot, from its left slot to its right, as the server would (see its
   // `eatLunchbox`): what cannot be eaten now stays in it. As near as the page can tell: the server has the last word.
-  private eatLunchbox(slot: number, item: ItemId): void {
+  private eatLunchbox(slot: number, lunchbox: Slot): void {
     const { hud, session, sounds } = this.game
     const now = performance.now()
     let health = session.health
@@ -223,7 +237,7 @@ export class Use {
     let potionReady = now >= this.potionReadyAt
     let eaten = 0
     let sight = false
-    for (const stack of lunchboxContents(item).slots) {
+    for (const stack of lunchOf(lunchbox).slots) {
       for (let i = 0; i < stack.count; i++) {
         const food = getItem(stack.item)
         if (food.hurts !== undefined) {
@@ -300,20 +314,10 @@ export class Use {
     if (!this.game.session.welcomed || this.game.inFog(x, y)) return
     const slot = this.game.selection.slot
     const there = mirror.world.entityAt(x, y)
-    // A gate or a wooden door: kept open, or shut.
-    if (there && isGateKind(there.kind)) {
-      if (!quiet) send({ k: 'toggle', id: there.id })
-      return
-    }
-    if (there?.kind === 'fence') {
-      if (!quiet) this.fenceClicked(there.id)
-      return
-    }
-    // An ingot mold put down has no panel: a right click pours into it, or takes the ingot out of it.
-    if (there?.kind === 'mold') {
-      if (!quiet) this.castAt(there)
-      return
-    }
+    // A building that takes a right click (see `use` in buildings.ts): its own rule, on the server (see the room's
+    // building-uses.ts). What is checked here is only to say why not at once, and to pass quietly over what a drag
+    // cannot go on.
+    if (there && BUILDINGS[there.kind].use) return this.useOn(there, quiet)
     // A bucket or compost is used on what it is pointed at: a pond, a barrel, farmland.
     const using = this.game.predictedInventory().slots[slot]
     const tool = using && using.count > 0 ? getItem(using.item) : undefined
@@ -321,13 +325,15 @@ export class Use {
     // boiler, a well), fills at a pond (fresh water) or the sea (salt water), waters a plot, or is emptied out on bare
     // ground.
     const dumps = tool?.bucket !== undefined && tool.bucket !== 'empty' && !there
-    if (tool && tool.bucket && (takesBuckets(there?.kind) || there?.kind === 'plot' || (!there && mirror.terrain !== undefined && waterAt(mirror.terrain, x, y)) || dumps)) {
+    // Compost composts a plot (see the room's building-rules.ts).
+    const composts = tool?.key === 'compost' && there?.kind === 'plot'
+    if (
+      tool &&
+      (composts ||
+        (tool.bucket &&
+          (takesBuckets(there?.kind) || there?.kind === 'plot' || (!there && mirror.terrain !== undefined && waterAt(mirror.terrain, x, y)) || dumps)))
+    ) {
       if (!quiet) send({ k: 'apply', x, y, slot })
-      return
-    }
-    // A bed (a sleeping bag, a straw mat, a bed): sleep in it, to wake up here next time you are knocked out.
-    if (isBedKind(there?.kind)) {
-      if (!quiet) this.sleepIn(there.id)
       return
     }
     // A waystone: its panel, to name it and travel from it, from within WAYSTONE_REACH of it.
@@ -336,19 +342,6 @@ export class Use {
       if (!quiet) open.show({ k: 'waystone', id: there.id })
       return
     }
-    // A drying rack has no panel: what is held (a hide) is hung on it, if nothing is on it yet (also while the button is
-    // held down and dragged across racks, as seeds are planted, passing quietly over those it cannot go on). What has
-    // dried on it pops off onto the ground, with a right click or a hit, as a grown crop does (see the server's `hit`).
-    if (there?.kind === 'rack') {
-      if (there.inv.slots[RACK_OUTPUT].count > 0) {
-        if (!quiet) send({ k: 'punch', id: there.id, slot })
-        return
-      }
-      return this.putOne(there.id, there.inv, (inv, item) => rackRefusal({ ...there, inv }, item), quiet)
-    }
-    // A stack of bricks has no panel either: an unfired brick held is stacked on it (also dragged across stacks, passing
-    // quietly over those it cannot go on), up to its height. A punch takes the whole stack back (see the server's `hit`).
-    if (there?.kind === 'bricks') return this.putOne(there.id, there.inv, (inv, item) => bricksRefusal({ inv }, item), quiet)
     // A pipe: holding a wrench, its end on the side of the tile under the mouse goes on to the next it can be (see
     // `nextEnd`); with anything else, its panel opens, showing what its whole network holds.
     if (there?.kind === 'pipe') {
@@ -375,9 +368,9 @@ export class Use {
       return
     }
     // Holding a crucible, a right click anywhere else opens it (see crucible.ts): not while its metal is molten.
-    if (held && held.count > 0 && crucibleHolds(held.item)) {
+    if (held && held.count > 0 && crucibleHolds(held)) {
       if (quiet) return
-      if (isMolten(held.item)) return void hud.toast(REFUSALS.molten, 'error')
+      if (isMolten(held)) return void hud.toast(REFUSALS.molten, 'error')
       open.show({ k: 'crucible', slot })
       return
     }
@@ -408,16 +401,58 @@ export class Use {
     sounds.play('plant')
   }
 
-  // One of what is held put on a building with no panel (a drying rack, a stack of bricks), unless it would refuse it
-  // as it will be once what was just put on it arrives (so a drag back over it does not put on another): then why not
-  // is said, unless `quiet`.
-  private putOne(id: number, inv: Inventory, refusal: (inv: Inventory, item: ItemId) => Refusal | undefined, quiet: boolean): void {
-    const slot = this.game.selection.slot
-    const held = this.game.predictedInventory().slots[slot]
+  // A right click on a building that takes one (see `place`): the `use` command, holding the picked slot. A drag
+  // (`quiet`) goes on only over a drying rack or a stack of bricks, hanging or stacking what is held.
+  private useOn(there: Entity, quiet: boolean): void {
+    const use = (): void => void this.game.send({ k: 'use', id: there.id, slot: this.game.selection.slot })
+    switch (there.kind) {
+      // A gate or a wooden door: kept open, or shut.
+      case 'gate':
+      case 'wood-door':
+        if (!quiet) use()
+        return
+      // A fence: untie what is tied to it, or start tying something to it (an animal or a raft, right clicked next).
+      case 'fence':
+        if (quiet) return
+        this.tyingTo = undefined
+        if (tiedFences(this.game).has(there.id)) return use()
+        this.tyingTo = there.id
+        this.game.hud.toast('Now right click an animal or a raft to tie it to this fence.')
+        return
+      // A bed (a sleeping bag, a straw mat, a bed): sleep in it, to wake up here next time you are knocked out.
+      case 'bed':
+      case 'straw-mat':
+      case 'wood-bed':
+        if (!quiet) this.sleepIn(there, use)
+        return
+      // An ingot mold put down: a right click pours into it, or takes the ingot out of it.
+      case 'mold':
+        if (!quiet) this.castAt(there, use)
+        return
+      // A drying rack: what has dried on it pops off onto the ground (as a hit does); else what is held (a hide) is hung
+      // on it, if nothing is on it yet (also dragged across racks, as seeds are planted). A stack of bricks: an unfired
+      // brick held is stacked on it, up to its height (also dragged across stacks; a punch takes the whole stack back:
+      // see the server's `hit`).
+      case 'rack':
+        if (there.inv.slots[RACK_OUTPUT].count > 0) {
+          if (!quiet) use()
+          return
+        }
+        return this.putOne(there, quiet, use)
+      case 'bricks':
+        return this.putOne(there, quiet, use)
+    }
+  }
+
+  // One of what is held put on a building with no panel (a drying rack, a stack of bricks: see `handPut`), unless it
+  // would refuse it as it will be once what was just put on it arrives (so a drag back over it does not put on another):
+  // then why not is said, unless `quiet`.
+  private putOne(there: Entity & { inv: Inventory }, quiet: boolean, use: () => void): void {
+    const held = this.game.predictedInventory().slots[this.game.selection.slot]
     if (!held || held.count === 0) return
-    const refused = refusal(this.game.predicted().buildings.get(id) ?? inv, held.item)
-    if (refused) return void (quiet ? undefined : this.game.hud.toast(REFUSALS[refused], 'error'))
-    this.game.send({ k: 'put', id, item: held.item, max: 1, slot })
+    const put = handPut({ ...there, inv: this.game.predicted().buildings.get(there.id) ?? there.inv } as Entity, held.item)
+    if (put !== 'puts') return void (quiet || !put ? undefined : this.game.hud.toast(REFUSALS[put], 'error'))
+    use()
     this.game.sounds.play('move')
   }
 
@@ -429,17 +464,6 @@ export class Use {
     if (there?.kind !== 'dummy') return false
     if (roomFor(this.game.predictedInventory(), itemId('target-dummy'), 1) > 0) this.game.send({ k: 'lift', id: there.id })
     return true
-  }
-
-  // A right click on a fence: untie what is tied to it, or start tying something to it.
-  private fenceClicked(id: number): void {
-    this.tyingTo = undefined
-    if (tiedFences(this.game).has(id)) {
-      this.game.send({ k: 'untie', fence: id })
-      return
-    }
-    this.tyingTo = id
-    this.game.hud.toast('Now right click an animal or a raft to tie it to this fence.')
   }
 
   // The raft under the mouse, as it is drawn, if there is one.
@@ -464,28 +488,26 @@ export class Use {
 
   // A right click on an ingot mold put down (see the server's `cast`): the ingot taken out once it has hardened; or a
   // crucible's molten metal poured into it, at once.
-  private castAt(mold: Extract<Entity, { kind: 'mold' }>): void {
+  private castAt(mold: Extract<Entity, { kind: 'mold' }>, use: () => void): void {
     const { hud, sounds } = this.game
-    const slot = this.game.selection.slot
-    const held = this.game.predictedInventory().slots[slot]
-    const holding = held && held.count > 0 ? held.item : NO_ITEM
+    const held = this.game.predictedInventory().slots[this.game.selection.slot]
+    const holding = held && held.count > 0 ? held : { item: NO_ITEM }
     const { stage } = castingStage(mold)
-    const refuse = (why: Refusal): void => hud.toast(REFUSALS[why], 'error')
-    const cast = (): void => void this.game.send({ k: 'cast', id: mold.id, slot: Math.max(0, slot) })
-    if (stage === 'hardening') return refuse('hardening')
+    if (stage === 'hardening') return hud.toast(REFUSALS.hardening, 'error')
     if (stage === 'done') {
-      cast()
+      use()
       return void sounds.play('pickup')
     }
     // Holding anything but molten metal, nothing happens.
     if (!pourOut(holding)) return
-    cast()
+    use()
     sounds.play('move')
   }
 
-  // Sleeps in a bed: the screen dims for a moment, and the player will wake up here.
-  private sleepIn(id: number): void {
-    this.game.send({ k: 'sleep', id })
+  // Sleeps in a bed, in reach: the screen dims for a moment, and the player will wake up here.
+  private sleepIn(bed: Entity, use: () => void): void {
+    if (!isWithinReach(this.game.local.position, bed.x, bed.y)) return void this.game.hud.toast(REFUSALS.reach, 'error')
+    use()
     this.game.sounds.play('sleep')
     const dim = document.createElement('div')
     dim.className = 'sleep-fade'

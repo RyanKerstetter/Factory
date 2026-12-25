@@ -1,0 +1,30 @@
+{
+  "name": "Wolf",
+  "hp": 70,
+  "armor": 3,
+  "speed": 1.5,
+  "size": 0.9,
+  "halfSize": 0.3,
+  "unclump": 1.5,
+  "mass": 0.5,
+  "foods": ["#meat"],
+  "herd": [3, 5],
+  "population": 5,
+  "biomes": ["mountain"],
+  "temper": "hostile",
+  "grazes": false,
+  "hunt": { "aggroRadius": 6, "packRadius": 14, "pace": 4.6, "windup": 0.05, "damage": 20, "reach": 0.2, "cooldown": 1.1, "flank": true, "territory": 36, "recoil": 1.2 },
+  "drops": [
+    { "item": "hide", "min": 1, "max": 2 },
+    { "item": "fang", "min": 1, "max": 2 }
+  ],
+  "life": {
+    "hungerMinutes": 12,
+    "hungryAt": 40,
+    "wellFedMinutes": 5,
+    "breedCooldownMinutes": 12
+  },
+  "stats": {
+    "growth": { "label": "Growth time (s)", "base": 1200, "spread": 240, "min": 300, "max": 3600 }
+  }
+}

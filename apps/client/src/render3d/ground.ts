@@ -1,13 +1,6 @@
 import * as THREE from 'three'
-import { CHUNK_SIZE, chunkCoords, chunkId, dugGroundAt, DUNGEON_TRAPS, dungeonTrapAt, floorDiv, isFoggedAt, tileOfKey, type Terrain } from '../../../../packages/shared/src/index.ts'
-import {
-  DUNGEON_WALLS,
-  groundChunk,
-  paintDug,
-  PIXELS_PER_TILE_3D,
-  SEA_SHELF_COLOR,
-  type GroundKind,
-} from './ground-colors.ts'
+import { CHUNK_SIZE, chunkCoords, chunkId, dugGroundAt, DUNGEON_TRAPS, dungeonTrapAt, floorDiv, isFoggedAt, tileOfKey, type Terrain } from '@factory/shared'
+import { DUNGEON_WALLS, groundChunk, paintDug, PIXELS_PER_TILE_3D, SEA_SHELF_COLOR, type GroundKind } from './ground-colors.ts'
 import type { TileBounds } from '../camera.ts'
 import type { DugTiles } from './frame.ts'
 import { TILE_LIGHT, TILE_LIGHT_GLSL, withTileLight } from './tile-light.ts'
@@ -262,7 +255,8 @@ export class Ground {
     if (tiles.length === 0 && !picture.base) return
     if (!picture.base) picture.base = picture.pixels.slice()
     else picture.pixels.set(picture.base)
-    if (tiles.length > 0) paintDug(terrain.seed, picture.pixels, picture.size, PIXELS_PER_TILE_3D, left, top, tiles, (x, y) => dugGroundAt(terrain, x, y) !== undefined)
+    if (tiles.length > 0)
+      paintDug(terrain.seed, picture.pixels, picture.size, PIXELS_PER_TILE_3D, left, top, tiles, (x, y) => dugGroundAt(terrain, x, y) !== undefined)
     picture.texture.needsUpdate = true
   }
 
@@ -362,7 +356,12 @@ function surfOf(
 ): THREE.Mesh | undefined {
   // How far from the land's edge a corner of tiles is (0 where it touches land).
   const cornerDistance = (x: number, y: number): number => {
-    const round = [[x - 1, y - 1], [x, y - 1], [x - 1, y], [x, y]]
+    const round = [
+      [x - 1, y - 1],
+      [x, y - 1],
+      [x - 1, y],
+      [x, y],
+    ]
     if (round.some(([tx, ty]) => tileAt(tx, ty).kind !== 'sea')) return 0
     return Math.max(0, round.reduce((sum, [tx, ty]) => sum + seaDistance(tx, ty), 0) / 4 - 0.5)
   }
@@ -374,7 +373,14 @@ function surfOf(
       if (tileAt(x, y).kind !== 'sea' || seaDistance(x, y) > SURF_REACH + 1.5 || hidden(x, y)) continue
       const c = [cornerDistance(x, y), cornerDistance(x + 1, y), cornerDistance(x, y + 1), cornerDistance(x + 1, y + 1)]
       const h = 0.01 - WATER_DEPTH
-      for (const [cx, cy] of [[0, 0], [0, 1], [1, 0], [1, 0], [0, 1], [1, 1]]) {
+      for (const [cx, cy] of [
+        [0, 0],
+        [0, 1],
+        [1, 0],
+        [1, 0],
+        [0, 1],
+        [1, 1],
+      ]) {
         positions.push(x + cx, h, y + cy)
         corners.push(...c)
         local.push(cx, cy)
@@ -466,9 +472,25 @@ function cryptWalls(left: number, top: number, tileAt: (x: number, y: number) =>
       const colors = DUNGEON_WALLS[tile.look]
       const lid = tile.part === 'wall' ? colors.wall : colors.void
       const h = WALL_HEIGHT
-      faces.add([[x, h, y], [x, h, y + 1], [x + 1, h, y + 1], [x + 1, h, y]], [lid, lid, lid, lid])
+      faces.add(
+        [
+          [x, h, y],
+          [x, h, y + 1],
+          [x + 1, h, y + 1],
+          [x + 1, h, y],
+        ],
+        [lid, lid, lid, lid],
+      )
       const face = (ax: number, ay: number, bx: number, by: number): void =>
-        faces.add([[ax, h, ay], [ax, 0, ay], [bx, 0, by], [bx, h, by]], [colors.face, colors.foot, colors.foot, colors.face])
+        faces.add(
+          [
+            [ax, h, ay],
+            [ax, 0, ay],
+            [bx, 0, by],
+            [bx, h, by],
+          ],
+          [colors.face, colors.foot, colors.foot, colors.face],
+        )
       if (isFloor(tileAt(x, y - 1))) face(x, y, x + 1, y)
       if (isFloor(tileAt(x + 1, y))) face(x + 1, y, x + 1, y + 1)
       if (isFloor(tileAt(x, y + 1))) face(x + 1, y + 1, x, y + 1)

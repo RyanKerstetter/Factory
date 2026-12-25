@@ -1,23 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { GameRoom } from '../apps/server/src/game-room.ts'
-import {
-  BUGS,
-  dugGroundAt,
-  getItem,
-  isSandAt,
-  isSeaAt,
-  itemId,
-  LOOM_RECIPES,
-  STATION_RECIPES,
-  SUB,
-  tileMiddle,
-  WEAPONS,
-} from '../packages/shared/src/index.ts'
+import { GameRoom } from '@factory/room'
+import { BUGS, dugGroundAt, getItem, isSandAt, isSeaAt, itemId, LOOM_RECIPES, STATION_RECIPES, SUB, tileMiddle, WEAPONS } from '@factory/shared'
 import { run, TestClient } from './helpers.ts'
 
 function arena(code: string, items: Record<string, number> = {}, options: { animals?: boolean } = {}): { room: GameRoom; client: TestClient } {
-  const room = new GameRoom(code, 11, { wildAnimals: false, plants: false, animals: options.animals ?? false, dropsOnGround: false })
+  const room = new GameRoom(code, 11, { wildAnimals: false, plants: false, animals: options.animals ?? false })
   const client = new TestClient(room, 'Digger')
   run(room, [client], 5)
   Object.entries(items).forEach(([key, count], slot) => (client.player.inventory.slots[slot] = { item: itemId(key), count }))
@@ -28,7 +16,13 @@ function arena(code: string, items: Record<string, number> = {}, options: { anim
 function diggable(room: GameRoom, client: TestClient): { x: number; y: number } {
   const px = Math.floor(client.player.position.x / SUB)
   const py = Math.floor(client.player.position.y / SUB)
-  for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1]]) {
+  for (const [dx, dy] of [
+    [1, 0],
+    [0, 1],
+    [-1, 0],
+    [0, -1],
+    [1, 1],
+  ]) {
     const x = px + dx
     const y = py + dy
     if (dugGroundAt(room.terrain, x, y) && !room.world.entityAt(x, y)) return { x, y }
@@ -57,7 +51,7 @@ test('thread, sheets and fishing line at the loom; the spade, reel, hook and rod
   for (const key of ['earthworm', 'beetle', 'sand-worm']) assert.ok(BUGS.bugs.get(key)!.bait > 0, `${key} has a bait value`)
 })
 
-test('a spade digs grass and the desert\'s sand, not a beach', () => {
+test("a spade digs grass and the desert's sand, not a beach", () => {
   const room = new GameRoom('BEACH', 11, { wildAnimals: false, plants: false, animals: false })
   const forest = room.terrain.sites[0]
   let x = forest.x
@@ -123,7 +117,10 @@ test('digging turns up bugs by the ground; they crawl about, only a bug net catc
   client.command({ k: 'attack', slot: 1, x: bug.x, y: bug.y })
   run(room, [client], 3)
   assert.equal(room.bugs.get(bug.id), undefined, 'caught')
-  assert.ok(client.player.inventory.slots.some((slot) => slot.item === bug.kind.item && slot.count === 1), 'into the inventory')
+  assert.ok(
+    client.player.inventory.slots.some((slot) => slot.item === bug.kind.item && slot.count === 1),
+    'into the inventory',
+  )
   // Let go again, near the player: it crawls off, and goes away when its time is up.
   const slot = client.player.inventory.slots.findIndex((one) => one.item === bug.kind.item)
   client.command({ k: 'release', slot, x: client.player.position.x + SUB, y: client.player.position.y })
@@ -138,18 +135,21 @@ test('digging turns up bugs by the ground; they crawl about, only a bug net catc
 test('a bug net catches a bee, and it is let go as a bee again', () => {
   const { room, client } = arena('BEE1', { 'bug-net': 1 }, { animals: true })
   const at = { x: client.player.position.x + SUB, y: client.player.position.y }
-  room.bees!.release(false, at)
+  room.bees.release(false, at)
   run(room, [client], 1)
-  const bee = room.monsters!.list().find((monster) => monster.def.kind === 'bee')!
+  const bee = room.mobs.monsters.list().find((monster) => monster.def.kind === 'bee')!
   assert.ok(bee)
   client.command({ k: 'attack', slot: 0, x: bee.x, y: bee.y })
   run(room, [client], 3)
-  assert.equal(room.monsters!.get(bee.id), undefined, 'caught')
+  assert.equal(room.mobs.monsters.get(bee.id), undefined, 'caught')
   const slot = client.player.inventory.slots.findIndex((one) => one.item === itemId('bee'))
   assert.ok(slot >= 0, 'a bee in the inventory')
   const middle = tileMiddle(Math.floor(client.player.position.x / SUB) + 1, Math.floor(client.player.position.y / SUB))
   client.command({ k: 'release', slot, x: middle.x, y: middle.y })
   run(room, [client], 3)
   assert.ok(client.results.at(-1)?.ok)
-  assert.ok(room.monsters!.list().some((monster) => monster.def.kind === 'bee'), 'a bee again')
+  assert.ok(
+    room.mobs.monsters.list().some((monster) => monster.def.kind === 'bee'),
+    'a bee again',
+  )
 })

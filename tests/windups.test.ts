@@ -1,27 +1,27 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { GameRoom } from '../apps/server/src/game-room.ts'
-import { animalDef, itemId, monsterDef, PET_SLOT, SUB } from '../packages/shared/src/index.ts'
+import { GameRoom } from '@factory/room'
+import { animalDef, itemId, monsterDef, PET_SLOT, SUB } from '@factory/shared'
 import { run, TestClient } from './helpers.ts'
 
 function arena(code: string): { room: GameRoom; client: TestClient } {
-  const room = new GameRoom(code, 11, { wildAnimals: false, plants: false, animals: true, dropsOnGround: false })
+  const room = new GameRoom(code, 11, { wildAnimals: false, plants: false, animals: true })
   const client = new TestClient(room, 'Boxer')
   run(room, [client], 2)
   client.player.health = 100_000
   return { room, client }
 }
 
-test("a mummy winds up its plain blow first; a hit meanwhile stops it, and knocks the mummy back", () => {
+test('a mummy winds up its plain blow first; a hit meanwhile stops it, and knocks the mummy back', () => {
   const { room, client } = arena('MUMMYWIND')
-  const mummy = room.monsters!.spawn(monsterDef('mummy'), client.player.position.x + SUB, client.player.position.y)
+  const mummy = room.mobs.monsters.spawn(monsterDef('mummy'), client.player.position.x + SUB, client.player.position.y)
   mummy.target = client.player.id
   for (let i = 0; i < 60 && !mummy.windup; i++) run(room, [client], 1)
   assert.ok(mummy.windup, 'winding up its blow')
-  assert.equal(room.monsters!.info(mummy).act?.k, 'jab', 'and the pages are told')
+  assert.equal(room.mobs.monsters.info(mummy).act?.k, 'jab', 'and the pages are told')
   assert.equal(client.player.health, 100_000, 'not hit yet')
   const before = { x: mummy.x, y: mummy.y }
-  room.monsters!.damage(mummy.id, 1, client.player.position, room.tick, { knockback: SUB, stun: 10 }, client.player.id)
+  room.mobs.monsters.damage(mummy.id, 1, client.player.position, room.tick, { knockback: SUB, stun: 10 }, client.player.id)
   assert.equal(mummy.windup, undefined, 'the blow is stopped')
   run(room, [client], 5)
   assert.ok(Math.hypot(mummy.x - before.x, mummy.y - before.y) > SUB / 4, 'knocked back')
@@ -30,24 +30,24 @@ test("a mummy winds up its plain blow first; a hit meanwhile stops it, and knock
 
 test('a wolf draws back before it bites; a hit meanwhile stops the bite', () => {
   const { room, client } = arena('WOLFWIND')
-  const wolf = room.animals!.spawn(animalDef('wolf'), client.player.position.x + SUB / 2, client.player.position.y)
-  room.animals!.damage(wolf.id, 0, client.player.position, room.tick, {}, client.player.id)
+  const wolf = room.mobs.animals.spawn(animalDef('wolf'), client.player.position.x + SUB / 2, client.player.position.y)
+  room.mobs.animals.damage(wolf.id, 0, client.player.position, room.tick, {}, client.player.id)
   wolf.readyAt = 0
-  wolf.recoilUntil = 0
+  wolf.hunt.recoilUntil = 0
   for (let i = 0; i < 90 && !wolf.windup; i++) run(room, [client], 1)
   assert.ok(wolf.windup, 'drawing back to bite')
-  assert.equal(room.animals!.info(wolf).act?.k, 'windup', 'and the pages are told')
-  room.animals!.damage(wolf.id, 1, client.player.position, room.tick, { knockback: SUB, stun: 10 }, client.player.id)
+  assert.equal(room.mobs.animals.info(wolf).act?.k, 'windup', 'and the pages are told')
+  room.mobs.animals.damage(wolf.id, 1, client.player.position, room.tick, { knockback: SUB, stun: 10 }, client.player.id)
   assert.equal(wolf.windup, undefined, 'the bite is stopped')
 })
 
 test("a mummy's plain blow, begun with the player in reach, goes through even if they step out of reach before it lands", () => {
   const { room, client } = arena('MUMMYTHROUGH')
-  const mummy = room.monsters!.spawn(monsterDef('mummy'), client.player.position.x + SUB, client.player.position.y)
+  const mummy = room.mobs.monsters.spawn(monsterDef('mummy'), client.player.position.x + SUB, client.player.position.y)
   mummy.target = client.player.id
   for (let i = 0; i < 60 && !mummy.windup; i++) run(room, [client], 1)
   assert.ok(mummy.windup, 'winding up its blow')
-  assert.equal(room.monsters!.info(mummy).act?.k, 'jab', 'and the pages are told')
+  assert.equal(room.mobs.monsters.info(mummy).act?.k, 'jab', 'and the pages are told')
   // Stepped back, out of its reach, as it winds up.
   client.player.position = { x: client.player.position.x - Math.round(1.2 * SUB), y: client.player.position.y }
   for (let i = 0; i < 30 && client.player.health === 100_000; i++) run(room, [client], 1)
@@ -56,10 +56,10 @@ test("a mummy's plain blow, begun with the player in reach, goes through even if
 
 test('a wolf that has begun to bite bites even if the player gets out of reach before it lands', () => {
   const { room, client } = arena('WOLFTHROUGH')
-  const wolf = room.animals!.spawn(animalDef('wolf'), client.player.position.x + SUB / 2, client.player.position.y)
-  room.animals!.damage(wolf.id, 0, client.player.position, room.tick, {}, client.player.id)
+  const wolf = room.mobs.animals.spawn(animalDef('wolf'), client.player.position.x + SUB / 2, client.player.position.y)
+  room.mobs.animals.damage(wolf.id, 0, client.player.position, room.tick, {}, client.player.id)
   wolf.readyAt = 0
-  wolf.recoilUntil = 0
+  wolf.hunt.recoilUntil = 0
   for (let i = 0; i < 90 && !wolf.windup; i++) run(room, [client], 1)
   assert.ok(wolf.windup, 'drawing back to bite')
   client.player.position = { x: client.player.position.x - Math.round(1.5 * SUB), y: client.player.position.y }
@@ -73,9 +73,9 @@ test('a pet chasing something on the move hits it as soon as it gets to it', () 
   client.command({ k: 'pet', act: 'aggressive' })
   run(room, [client], 3)
   const at = client.player.position
-  const skeleton = room.monsters!.spawn(monsterDef('skeleton'), at.x + Math.round(1.5 * SUB), at.y)
+  const skeleton = room.mobs.monsters.spawn(monsterDef('skeleton'), at.x + Math.round(1.5 * SUB), at.y)
   skeleton.hp = skeleton.maxHp = 100_000
-  skeleton.calmUntil = Number.MAX_SAFE_INTEGER
+  skeleton.fight.calmUntil = Number.MAX_SAFE_INTEGER
   skeleton.stunnedUntil = Number.MAX_SAFE_INTEGER
   // It walks steadily away at half the pet's speed (fast enough that by the next tick it is a step out of the reach the
   // pet closed to), and the pet goes after it.

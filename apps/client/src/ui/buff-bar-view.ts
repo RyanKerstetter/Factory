@@ -1,4 +1,4 @@
-import { getItem, type EffectKind, type ItemId } from '../../../../packages/shared/src/index.ts'
+import { getItem, type EffectKind, type ItemId } from '@factory/shared'
 import { element, pixelImage } from './dom.ts'
 import { showIcon } from './icons.ts'
 
@@ -23,7 +23,9 @@ export function cooldownPicture(className: string): CooldownPicture {
       if (`${percent}${filling}` === shown) return
       shown = `${percent}${filling}`
       // Greying out clockwise from the top; or, `filling`, grey to start with and the colour coming back clockwise.
-      const mask = filling ? `conic-gradient(transparent 0 ${percent}%, #000 ${percent}% 100%)` : `conic-gradient(#000 0 ${percent}%, transparent ${percent}% 100%)`
+      const mask = filling
+        ? `conic-gradient(transparent 0 ${percent}%, #000 ${percent}% 100%)`
+        : `conic-gradient(#000 0 ${percent}%, transparent ${percent}% 100%)`
       grey.style.maskImage = mask
       grey.style.setProperty('-webkit-mask-image', mask)
     },

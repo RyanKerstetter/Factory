@@ -1,4 +1,4 @@
-import { petDef, SUB, TICK_MS, type PetInfo } from '../../../../packages/shared/src/index.ts'
+import { petDef, SUB, TICK_MS, type PetInfo } from '@factory/shared'
 import type { PetView, PlayerView } from '../render3d/frame.ts'
 import type { Game } from './context.ts'
 
@@ -8,11 +8,9 @@ export type TrackedPet = PetInfo & { hp: number }
 // How near the mouse has to be to a pet to be over it (tiles, for a pet a tile tall).
 const HOVER_REACH = 0.6
 
-// The pets near the player, as the server tells of them (see `onPet` in factory-mirror.ts) and as they are drawn: the
+// The pets near the player, as the server tells of them (see `onCreature` in factory-mirror.ts) and as they are drawn: the
 // player's own one under the mouse is the one the menu over it opens for (see PetMenu).
 export class Pets {
-  // When the page heard of what each pet is doing, to tell how far through it is.
-  private readonly actHeard = new Map<number, { at: number; heardAt: number }>()
   // This player's pet under the mouse on the last frame, if it was.
   hovered: number | undefined
 
@@ -20,14 +18,11 @@ export class Pets {
 
   // What a pet is now, as the server says whenever it changes.
   heard(info: PetInfo): void {
-    const now = performance.now()
-    this.game.petTracks.told({ ...info, hp: 0 }, now)
-    if (info.act && this.actHeard.get(info.id)?.at !== info.act.at) this.actHeard.set(info.id, { at: info.act.at, heardAt: now })
+    this.game.petTracks.told({ ...info, hp: 0 }, performance.now())
   }
 
   // A pet gone from near the player (or put away).
   gone(id: number): void {
-    this.actHeard.delete(id)
     this.game.petTracks.gone(id, undefined, performance.now())
   }
 
@@ -50,8 +45,7 @@ export class Pets {
       const { info } = track
       const def = petDef(info.kind)
       const act = info.act
-      const heard = act ? this.actHeard.get(info.id) : undefined
-      const since = heard ? now - heard.heardAt : 0
+      const since = petTracks.actSince(info.id, now)
       const pet: PetView = {
         id: track.id,
         kind: info.kind,

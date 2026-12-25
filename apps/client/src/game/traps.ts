@@ -1,4 +1,4 @@
-import { DUNGEON_TRAPS, dungeonCorner, TICK_MS } from '../../../../packages/shared/src/index.ts'
+import { DUNGEON_TRAPS, dungeonCorner, TICK_MS } from '@factory/shared'
 import type { Sounds } from '../audio/sounds.ts'
 import type { TrapView } from '../render3d/frame.ts'
 

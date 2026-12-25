@@ -11,10 +11,7 @@ import { accepts, offered, receive, takeOffered } from './ports.ts'
 
 // What happened on a link in phase B, which the server sends to every client that simulates only one end of it.
 // An item handed over is sent every time; whether the link is blocked is sent only when it changes.
-export type LinkResult =
-  | { link: number; kind: 'accepted'; item: ItemId }
-  | { link: number; kind: 'blocked' }
-  | { link: number; kind: 'unblocked' }
+export type LinkResult = { link: number; kind: 'accepted'; item: ItemId } | { link: number; kind: 'blocked' } | { link: number; kind: 'unblocked' }
 
 // The results the server sent for one tick, for the links whose other end this copy does not simulate.
 export type RemoteLinkResults = {
@@ -31,14 +28,19 @@ export type ChunkSnapshot = { chunk: number; entities: EntityState[]; links: Lin
 // chunks it simulates, and the links with at least one end in them.
 //
 // A tick is two phases (commands are applied before them, by whoever runs the world):
-//   A) `stepInterior`: each chunk, in chunk ID order, moves its own buildings on (belts move items, miners dig) and
-//      gives a few of its tiles a random tick (saplings grow), reading nothing outside itself. Whatever is to leave a
-//      building waits in its output port.
+//   A) `stepInterior`: each chunk, in chunk ID order, moves its own buildings on (belts move items, the machines that
+//      run in lockstep work: the server alone runs the rest, see `server` in entity.ts) and gives a few of its tiles a
+//      random tick (saplings grow), reading nothing outside itself. Whatever is to leave a building waits in its output
+//      port.
 //   B) `exchange`: the links, in link ID order, each move at most one item from an output port to an input port,
 //      if the receiving end takes it. A client resolves the links whose ends it both simulates itself, and takes
 //      the server's word for the links where it simulates only one end.
 export class FactoryWorld {
   private readonly chunks = new Map<number, Chunk>()
+  // The last chunk `entityAt` or `floorAt` looked for (undefined if it is not held), to hand: what walks asks about the
+  // tiles round it, one after another. Forgotten whenever a chunk comes or goes.
+  private lastChunkId = Number.NaN
+  private lastChunk: Chunk | undefined
   private chunkOrder: number[] = []
   private readonly entityChunk = new Map<number, number>()
   // The buildings by kind (see `ofKind`).
@@ -71,6 +73,7 @@ export class FactoryWorld {
     if (!chunk) {
       chunk = new Chunk(id)
       this.chunks.set(id, chunk)
+      this.lastChunkId = Number.NaN
       this.chunkOrder = insertSorted(this.chunkOrder, id)
     }
     return chunk
@@ -87,6 +90,7 @@ export class FactoryWorld {
     }
     for (const drop of this.dropsInChunk(id)) this.removeDrop(drop.id)
     this.chunks.delete(id)
+    this.lastChunkId = Number.NaN
     this.chunkOrder = this.chunkOrder.filter((other) => other !== id)
     for (const linkId of [...this.linkOrder]) {
       const link = this.links.get(linkId)
@@ -103,12 +107,22 @@ export class FactoryWorld {
 
   // What stands on a tile (never its floor: see `floorAt`).
   entityAt(x: number, y: number): Entity | undefined {
-    return this.chunks.get(chunkOfTile(x, y))?.at(x, y)
+    return this.chunkAt(x, y)?.at(x, y)
   }
 
   // The floor laid on a tile, under whatever stands on it (see Chunk).
   floorAt(x: number, y: number): Entity | undefined {
-    return this.chunks.get(chunkOfTile(x, y))?.floorAt(x, y)
+    return this.chunkAt(x, y)?.floorAt(x, y)
+  }
+
+  // The chunk a tile is in, if it is held.
+  private chunkAt(x: number, y: number): Chunk | undefined {
+    const id = chunkOfTile(x, y)
+    if (id !== this.lastChunkId) {
+      this.lastChunkId = id
+      this.lastChunk = this.chunks.get(id)
+    }
+    return this.lastChunk
   }
 
   chunkOfEntity(id: number): number | undefined {
@@ -261,10 +275,12 @@ export class FactoryWorld {
 
   // ---- the tick
 
-  // Phase A, for tick `tick` of the world made from `seed` (which pick the random ticks).
+  // Phase A, for tick `tick` of the world made from `seed` (which pick the random ticks). A plant that grows into
+  // something else (a sapling into a tree) is a new kind on the same ID, which the buildings by kind are told of.
   stepInterior(tick: number, seed: number): void {
-    for (const id of this.chunkOrder) this.chunks.get(id)!.step(tick, seed)
+    for (const id of this.chunkOrder) this.chunks.get(id)!.step(tick, seed, this.grown)
   }
+  private readonly grown = (old: Entity, entity: Entity): void => this.kinds.replace(old, entity)
 
   // Phase B. A link whose two ends are both here is resolved here; one with only one end here takes the result the
   // server sent (`remote`). What happened on each link resolved here is put in `results`, if given.
@@ -329,7 +345,7 @@ export class FactoryWorld {
   // Puts a chunk in as the snapshot says, in place of whatever this copy had for it.
   loadChunk(snapshot: ChunkSnapshot): void {
     const chunk = this.chunks.get(snapshot.chunk)
-    const kept = new Set(snapshot.links.map((state) => state[0]))
+    const kept = new Set(snapshot.links.map((state) => state.id))
     if (chunk) {
       for (const entity of [...chunk.entities]) {
         for (const linkId of [...(this.linksAt.get(entity.id) ?? [])]) {
@@ -350,7 +366,7 @@ export class FactoryWorld {
     for (const drop of this.dropsInChunk(snapshot.chunk)) this.removeDrop(drop.id)
     for (const state of snapshot.drops) this.addDrop(dropFromState(state))
     for (const state of snapshot.links) this.addLink(linkFromState(state))
-    for (const state of snapshot.links) this.refreshShape(state[2])
+    for (const state of snapshot.links) this.refreshShape(state.to)
     for (const entity of target.entities) this.refreshShape(entity.id)
   }
 }

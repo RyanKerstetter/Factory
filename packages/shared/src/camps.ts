@@ -2,13 +2,13 @@ import campsData from '../../../data/camps.json' with { type: 'json' }
 import { CAMP_KINDS, type CampKind } from './buildings.ts'
 import { TPS } from './constants.ts'
 import { failIn, fieldsOf, numberField, onlyFields, rangeFields, wholeField, type Fail } from './data-check.ts'
-import { MONSTERS } from './monsters.ts'
+import { MONSTERS } from './mobs.ts'
 import { CAMP_ROCK_SPOTS } from './world-gen-data.ts'
 
 // What keeps each kind of camp, from data/camps.json (where to tweak it), by what keeps the camp: a skeletons' tent
 // ("skeleton-camp"), a goblins' lean-to ("goblin-camp"), a mummies' tomb ("tomb"). (Where camps grow is in
 // data/world-gen.json.)
-// - `monsters`: what keeps it: `min` to `max` of each `kind` of monster (see monsters.json), how many picked for
+// - `monsters`: what keeps it: `min` to `max` of each `kind` of monster (see data/mobs), how many picked for
 //   each camp by the seed and where it is. The first kind's stand round the camp, and the others' between them, spread
 //   evenly.
 // - `respawnSeconds`: how long after one is killed it comes back (so long as what keeps the camp stands, and only while

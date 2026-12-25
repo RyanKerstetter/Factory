@@ -12,8 +12,7 @@ import { itemFromKey, type ItemId } from './items.ts'
 //   is punched.
 // - `bush`, `rock`: `broken` when it is gone; and so on the meadow and in the desert `clay`, `copper-rock`, `tin-rock`,
 //   `sand`, `cactus` (a young cactus `dug` back up gives its `dug`), a `palm-tree` (a young palm `dug` back up gives its
-//   `dug`) and a `sunflower` (a sunflower seedling `dug` back up gives the sunflower's `dug`), a spider's
-//   `cobweb`, and the `frostgrass` growing wild at the skeletons' camps.
+//   `dug`), a `sunflower`, a spider's `cobweb`, and the `frostgrass` growing wild at the skeletons' camps.
 // - `grass`: `pulled` by hand, `cut` with a knife.
 // - `sapling`, `sprout`: `dug` back up.
 // - `skeleton-camp`, `goblin-camp`, `tomb`: `broken`, what keeps a camp (and the camp with it).
@@ -34,7 +33,7 @@ export type DropTables = {
   sand: { broken: DropList }
   cactus: { broken: DropList; dug: DropList }
   'palm-tree': { broken: DropList; dug: DropList }
-  sunflower: { broken: DropList; dug: DropList }
+  sunflower: { broken: DropList }
   cobweb: { broken: DropList }
   frostgrass: { broken: DropList }
   'skeleton-camp': { broken: DropList }
@@ -55,7 +54,7 @@ const SHAPE: Readonly<Record<keyof DropTables, readonly string[]>> = {
   sand: ['broken'],
   cactus: ['broken', 'dug'],
   'palm-tree': ['broken', 'dug'],
-  sunflower: ['broken', 'dug'],
+  sunflower: ['broken'],
   cobweb: ['broken'],
   frostgrass: ['broken'],
   'skeleton-camp': ['broken'],

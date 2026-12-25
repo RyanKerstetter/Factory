@@ -1,4 +1,4 @@
-import type { PetMode } from '../../../../packages/shared/src/index.ts'
+import type { PetMode } from '@factory/shared'
 import { element } from './dom.ts'
 
 // The menu over the player's own pet, held open with the right mouse button (pressed over the pet): a ring round where
@@ -20,9 +20,19 @@ export type PetMenu = {
 // The choices, each the way its wedge lies from the middle (radians: 0 to the right, going round clockwise on screen),
 // with its name and a picture (outlines on a 24 by 24 grid): a sword, a shield, a pair of scales, a heart.
 const CHOICES: ReadonlyArray<{ choice: PetChoice; angle: number; name: string; icon: string }> = [
-  { choice: 'aggressive', angle: -Math.PI / 2, name: 'Aggressive', icon: '<path d="M19 3 9 13"/><path d="M15 3h4v4"/><path d="m6 14 4 4"/><path d="m4 20 4-4"/>' },
+  {
+    choice: 'aggressive',
+    angle: -Math.PI / 2,
+    name: 'Aggressive',
+    icon: '<path d="M19 3 9 13"/><path d="M15 3h4v4"/><path d="m6 14 4 4"/><path d="m4 20 4-4"/>',
+  },
   { choice: 'defensive', angle: 0, name: 'Defensive', icon: '<path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6z"/>' },
-  { choice: 'neutral', angle: Math.PI / 2, name: 'Neutral', icon: '<path d="M12 4v16"/><path d="M7 20h10"/><path d="M5 7h14"/><path d="m5 7-3 6h6z"/><path d="m19 7-3 6h6z"/>' },
+  {
+    choice: 'neutral',
+    angle: Math.PI / 2,
+    name: 'Neutral',
+    icon: '<path d="M12 4v16"/><path d="M7 20h10"/><path d="M5 7h14"/><path d="m5 7-3 6h6z"/><path d="m19 7-3 6h6z"/>',
+  },
   { choice: 'pet', angle: Math.PI, name: 'Pet', icon: '<path d="M12 20s-7-4.4-7-9.5A3.8 3.8 0 0 1 12 8a3.8 3.8 0 0 1 7 2.5C19 15.6 12 20 12 20z"/>' },
 ]
 // The ring: its outer and inner radius (CSS pixels; the mouse has to be out past the inner one for a wedge to light),

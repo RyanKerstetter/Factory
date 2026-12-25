@@ -1,0 +1,23 @@
+{
+  "name": "Skeleton",
+  "hp": 80,
+  "armor": 5,
+  "speed": 4.4,
+  "size": 1.0,
+  "halfSize": 0.3,
+  "unclump": 3,
+  "mass": 1.2,
+  "aggroRadius": 6,
+  "leash": 36,
+  "attack": {
+    "kind": "blade",
+    "swing": { "reach": 1.5, "arc": 150, "windup": 0.7, "damage": 28, "knockback": 1 },
+    "charge": { "from": 5, "near": 2.5, "windup": 1, "lead": 0.2, "distance": 5.5, "speed": 18, "width": 0.7, "damage": 30, "knockback": 1.4, "cooldown": 4, "chance": 0.5 },
+    "recover": 0.7,
+    "cooldown": 0.5
+  },
+  "drops": [
+    { "item": "bone", "min": 1, "max": 2 },
+    { "item": "essence", "min": 1, "max": 2 }
+  ]
+}

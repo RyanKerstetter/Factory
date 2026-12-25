@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { GameRoom } from '../apps/server/src/game-room.ts'
+import { GameRoom } from '@factory/room'
 import {
   biomeSiteAt,
   campFrostgrassSpots,
@@ -25,11 +25,11 @@ import {
   terrainOf,
   tileMiddle,
   type MushroomEntity,
-} from '../packages/shared/src/index.ts'
+} from '@factory/shared'
 import { differingChunks, run, TestClient } from './helpers.ts'
 
 function bare(code: string): { room: GameRoom; client: TestClient } {
-  const room = new GameRoom(code, 11, { dropsOnGround: false, plants: false, animals: false })
+  const room = new GameRoom(code, 11, { plants: false, animals: false })
   const client = new TestClient(room, 'Grower')
   run(room, [client], 5)
   return { room, client }
@@ -48,7 +48,10 @@ test('mushrooms grow wild in the forest, one bulb on each clump; a clump grows m
     }
   }
   assert.ok(found.length > 0, 'some in the forest')
-  assert.ok(found.every((biome) => biome === 'forest'), 'only in the forest')
+  assert.ok(
+    found.every((biome) => biome === 'forest'),
+    'only in the forest',
+  )
   const clump = createEntity(1, 'mushroom', 0, 0, 0, 0) as MushroomEntity
   assert.equal(clump.bulbs, 1, 'one bulb to start')
   const { growTicksPerBulb, bulbs } = PLANT_GROWTH.mushroom
@@ -88,11 +91,12 @@ test('a mushroom is planted on any ground with soil (no farmland), not on sand; 
   client.command({ k: 'punch', id: clump.id, slot: 5 })
   run(room, [client], PUNCH_COOLDOWN_TICKS + 1)
   assert.equal(room.world.entity(clump.id), undefined, 'broken')
+  client.gather()
   assert.equal(countOf(client.player.inventory, itemId('mushroom')) - had, 3, 'every mushroom on it')
 })
 
 test("half the skeletons' camps are in the snow, and frostgrass grows wild only at those (as many patches as camps.json says); it breaks for frostgrass and its seeds", () => {
-  const room = new GameRoom('FROST', 3, { dropsOnGround: false, animals: false })
+  const room = new GameRoom('FROST', 3, { animals: false })
   const camps = campSites(room.terrain)
   assert.ok(camps.length > 1)
   const snowy = camps.filter((camp) => campInSnow(room.terrain, camp))
@@ -102,7 +106,8 @@ test("half the skeletons' camps are in the snow, and frostgrass grows wild only 
   for (const camp of camps) {
     const spots = campFrostgrassSpots(room.seed, camp.x, camp.y, CAMPS['skeleton-camp'].rocks.count, patches)
     const inSnow = snowy.includes(camp)
-    for (const spot of spots) assert.equal(room.world.entityAt(spot.x, spot.y)?.kind === 'frostgrass', inSnow, `frostgrass ${inSnow ? '' : 'not '}by the camp at ${camp.x}, ${camp.y}`)
+    for (const spot of spots)
+      assert.equal(room.world.entityAt(spot.x, spot.y)?.kind === 'frostgrass', inSnow, `frostgrass ${inSnow ? '' : 'not '}by the camp at ${camp.x}, ${camp.y}`)
   }
   const spot = campFrostgrassSpots(room.seed, snowy[0].x, snowy[0].y, CAMPS['skeleton-camp'].rocks.count, patches)[0]
   const client = new TestClient(room, 'Picker')
@@ -113,6 +118,7 @@ test("half the skeletons' camps are in the snow, and frostgrass grows wild only 
   client.command({ k: 'punch', id: frostgrass.id, slot: 5 })
   run(room, [client], PUNCH_COOLDOWN_TICKS + 1)
   assert.equal(room.world.entity(frostgrass.id), undefined, 'broken at a hit')
+  client.gather()
   const drops = DROP_TABLES.frostgrass.broken
   for (const drop of drops) {
     const got = countOf(client.player.inventory, drop.item)
@@ -159,6 +165,7 @@ test('frostgrass seeds are sown only in farmland where snow lies, and grow there
   const seeds = countOf(client.player.inventory, itemId('frostgrass-seed'))
   client.command({ k: 'punch', id: plot.id, slot: 5 })
   run(room, [client], PUNCH_COOLDOWN_TICKS + 1)
+  client.gather()
   const frostgrass = countOf(client.player.inventory, itemId('frostgrass'))
   assert.ok(frostgrass >= crop.produceMin && frostgrass <= crop.produceMax, `${frostgrass} frostgrass`)
   const back = countOf(client.player.inventory, itemId('frostgrass-seed')) - seeds

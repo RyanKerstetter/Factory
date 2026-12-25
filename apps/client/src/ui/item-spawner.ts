@@ -1,4 +1,4 @@
-import { ITEMS, STACK_SIZE, stackLimit, type ItemCategory, type ItemId } from '../../../../packages/shared/src/index.ts'
+import { ITEMS, STACK_SIZE, stackLimit, type ItemCategory, type ItemId } from '@factory/shared'
 import { element, pixelImage } from './dom.ts'
 import { showIcon } from './icons.ts'
 import { itemTip } from './item-tip.ts'
@@ -38,8 +38,7 @@ export function createItemSpawner(give: (item: ItemId, count: number) => void): 
   const tiles: Array<{ tile: HTMLButtonElement; name: string }> = []
   const groups: Array<{ heading: HTMLElement; grid: HTMLElement; items: number[] }> = []
   for (const [category, title] of KINDS) {
-    // (Not the crucibles that hold something: each is the crucible, with what is in it.)
-    const items = ITEMS.filter((item) => item.category === category && item.variantOf === undefined)
+    const items = ITEMS.filter((item) => item.category === category)
     if (items.length === 0) continue
     const grid = element('div', 'recipe-grid')
     const heading = element('h3', 'recipe-category', title)

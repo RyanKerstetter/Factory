@@ -5,7 +5,7 @@ import { getItem, itemByKey, NO_ITEM, type ItemId } from './items.ts'
 
 // Pets, from data/pets.json (where to tweak them), each by the key of the item that is the pet: put in the player's pet
 // slot (see PET_SLOT), the pet is out, at their side; taken out, it is gone. A pet follows its owner about, and fights
-// for them (see the server's pets.ts): it never takes any harm.
+// for them (see the room's pets.ts): it never takes any harm.
 //
 // - `flies`: whether it flies (over and through everything) or walks (round what is in its way, like a monster);
 // - `speed`: how fast it goes (tiles a second), and `size` how big it is drawn (tiles, its height about);
@@ -75,10 +75,27 @@ export type PetInfo = {
   mode: PetMode
   act?: { k: PetActKind; at: number; ticks: number; angle: number }
 }
-// Where a pet is: [ID, x, y] in units.
-export type PetPosition = [number, number, number]
 
-const PET_FIELDS = ['flies', 'speed', 'size', 'style', 'damage', 'cooldown', 'reach', 'knockback', 'poison', 'stalk', 'wander', 'settle', 'catchUp', 'fastest', 'range', 'leash', 'teleport', 'stuck']
+const PET_FIELDS = [
+  'flies',
+  'speed',
+  'size',
+  'style',
+  'damage',
+  'cooldown',
+  'reach',
+  'knockback',
+  'poison',
+  'stalk',
+  'wander',
+  'settle',
+  'catchUp',
+  'fastest',
+  'range',
+  'leash',
+  'teleport',
+  'stuck',
+]
 
 export const PETS: ReadonlyMap<string, PetDef> = parsePets(petsData)
 

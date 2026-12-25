@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { GameRoom } from '../apps/server/src/game-room.ts'
+import { GameRoom } from '@factory/room'
 import {
   biomeAt,
   chunkCoords,
@@ -15,7 +15,6 @@ import {
   islandChunks,
   isSandAt,
   isSeaAt,
-  itemByKey,
   itemId,
   PLANT_GROWTH,
   plantsInChunk,
@@ -27,7 +26,7 @@ import {
   tileMiddle,
   WORLD_GEN,
   type Terrain,
-} from '../packages/shared/src/index.ts'
+} from '@factory/shared'
 import { desertTile, run, TestClient } from './helpers.ts'
 
 const SEED = 7
@@ -42,7 +41,7 @@ function palmsOf(terrain: Terrain): Array<{ x: number; y: number }> {
   return found
 }
 
-test('palm trees grow here and there near the desert\'s shore, and nowhere else', () => {
+test("palm trees grow here and there near the desert's shore, and nowhere else", () => {
   for (const seed of [1, SEED, 11]) {
     const terrain = terrainOf(seed)
     const palms = palmsOf(terrain)
@@ -53,12 +52,19 @@ test('palm trees grow here and there near the desert\'s shore, and nowhere else'
     }
     // Sparse: never two side by side.
     const at = new Set(palms.map((palm) => `${palm.x},${palm.y}`))
-    for (const palm of palms) for (const [ox, oy] of [[1, 0], [0, 1], [1, 1], [-1, 1]]) assert.ok(!at.has(`${palm.x + ox},${palm.y + oy}`), 'not side by side')
+    for (const palm of palms)
+      for (const [ox, oy] of [
+        [1, 0],
+        [0, 1],
+        [1, 1],
+        [-1, 1],
+      ])
+        assert.ok(!at.has(`${palm.x + ox},${palm.y + oy}`), 'not side by side')
   }
 })
 
 test('a palm tree only comes down to a bronze axe, for palm logs and coconuts (no leaves, no sticks)', () => {
-  const room = new GameRoom('PALM', SEED, { dropsOnGround: false, wildAnimals: false, animals: false })
+  const room = new GameRoom('PALM', SEED, { wildAnimals: false, animals: false })
   const client = new TestClient(room, 'Logger')
   run(room, [client], 5)
   const palm = palmsOf(room.terrain)[0]
@@ -79,13 +85,14 @@ test('a palm tree only comes down to a bronze axe, for palm logs and coconuts (n
     run(room, [client], PUNCH_COOLDOWN_TICKS + 1)
   }
   assert.equal(room.world.entity(tree.id), undefined, 'felled')
+  client.gather()
   assert.ok(countOf(client.player.inventory, itemId('palm-log')) >= 2, 'palm logs')
   assert.ok(countOf(client.player.inventory, itemId('coconut')) >= 1, 'coconuts')
   for (const key of ['leaves', 'stick', 'oak-log']) assert.equal(countOf(client.player.inventory, itemId(key)), 0, `no ${key}`)
 })
 
 test('a coconut is planted on sand (not grass) as a young palm, which grows into a palm tree; dug up, it gives its coconut back', () => {
-  const room = new GameRoom('COCONUT', 11, { dropsOnGround: false, plants: false, animals: false })
+  const room = new GameRoom('COCONUT', 11, { plants: false, animals: false })
   const client = new TestClient(room, 'Planter')
   run(room, [client], 5)
   client.player.inventory.slots[0] = { item: itemId('coconut'), count: 3 }
@@ -101,7 +108,7 @@ test('a coconut is planted on sand (not grass) as a young palm, which grows into
   run(room, [client], 3)
   client.command({ k: 'place', x, y: forest.y, slot: 0 })
   run(room, [client], 3)
-  assert.equal(client.results.at(-1)?.why, 'palmOnlySand', 'not on a beach: only the desert\'s sand')
+  assert.equal(client.results.at(-1)?.why, 'palmOnlySand', "not on a beach: only the desert's sand")
   // The desert's sand.
   const sand = desertTile(room)
   client.player.truesight = true
@@ -114,6 +121,7 @@ test('a coconut is planted on sand (not grass) as a young palm, which grows into
   client.command({ k: 'punch', id: young.id, slot: -1 })
   run(room, [client], PUNCH_COOLDOWN_TICKS + 1)
   assert.equal(room.world.entityAt(sand.x, sand.y), undefined)
+  client.gather()
   assert.equal(countOf(client.player.inventory, itemId('coconut')), 3, 'dug back up')
   // It grows as long as plants.json says.
   assert.equal(GROWS_INTO['young-palm'].stages, PLANT_GROWTH.palm.growTicks)
@@ -123,7 +131,7 @@ test('a coconut is planted on sand (not grass) as a young palm, which grows into
   assert.equal(grown?.kind, 'palm-tree')
 })
 
-test('palm logs make palm planks at the workbench (not the stump), with an axe of tier 2 or better (a bronze axe, not the makeshift one); logs and planks are oak logs and oak planks now (older saves keep theirs)', () => {
+test('palm logs make palm planks at the workbench (not the stump), with an axe of tier 2 or better (a bronze axe, not the makeshift one); logs and planks are oak logs and oak planks', () => {
   assert.ok(!STATION_RECIPES.stump.some((entry) => entry.output === itemId('palm-plank')), 'not at the stump')
   const recipe = STATION_RECIPES.workbench.find((entry) => entry.output === itemId('palm-plank'))!
   assert.deepEqual(new Map(recipe.inputs), new Map([[itemId('palm-log'), 1]]))
@@ -140,7 +148,4 @@ test('palm logs make palm planks at the workbench (not the stump), with an axe o
   assert.ok(stationHasTool('workbench', bench, recipe))
   assert.equal(getItem(itemId('oak-log')).name, 'Oak log')
   assert.equal(getItem(itemId('oak-plank')).name, 'Oak plank')
-  assert.equal(itemByKey('log')?.key, 'oak-log', 'a save from before still has its logs')
-  assert.equal(itemByKey('plank')?.key, 'oak-plank')
 })
-

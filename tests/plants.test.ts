@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { GameRoom } from '../apps/server/src/game-room.ts'
-import { STICK_EVERY } from '../apps/server/src/commands.ts'
+import { GameRoom, STICK_EVERY } from '@factory/room'
 import { Settings } from '../apps/client/src/settings.ts'
 import {
   BUILDINGS,
   BUSH_SPEED_PERCENT,
   flintInChunk,
-  NATURAL_DROP_BORN,
   RECIPES,
   WEAPONS,
   countOf,
@@ -19,7 +17,6 @@ import {
   FactoryWorld,
   hpOf,
   itemId,
-  oreAt,
   overlapsSolid,
   plantAt,
   plantsInChunk,
@@ -35,16 +32,14 @@ import {
   type Terrain,
   boundsOf,
   type Box,
-} from '../packages/shared/src/index.ts'
+} from '@factory/shared'
 import { differingChunks, run, TestClient } from './helpers.ts'
 
 const center = (x: number, y: number): { x: number; y: number } => ({ x: x * SUB + SUB / 2, y: y * SUB + SUB / 2 })
 
 // A plant of a kind in the server's world, and the player moved next to it (within reach).
 function besidePlant(room: GameRoom, client: TestClient, kind: 'tree' | 'bush' | 'rock', skip: readonly number[] = []): Entity {
-  const plant = room.world.chunkIds
-    .flatMap((id) => [...room.world.chunk(id)!.entities])
-    .find((entity) => entity.kind === kind && !skip.includes(entity.id))
+  const plant = room.world.chunkIds.flatMap((id) => [...room.world.chunk(id)!.entities]).find((entity) => entity.kind === kind && !skip.includes(entity.id))
   assert.ok(plant, `there is a ${kind} near the spawn`)
   client.player.position = center(plant.x, plant.y + 1)
   return plant
@@ -73,9 +68,8 @@ function mountainChunks(terrain: Terrain, around = 2): Array<[number, number]> {
   return chunks
 }
 
-test('the world grows no ore, keeps the spawn clear, and grows the same plants from the same seed', () => {
+test('the world keeps the spawn clear, and grows the same plants from the same seed', () => {
   const terrain = terrainOf(7)
-  for (let y = -40; y <= 40; y += 3) for (let x = -40; x <= 40; x += 3) assert.equal(oreAt(7, x, y), 0)
   for (let y = -5; y <= 5; y++) for (let x = -5; x <= 5; x++) assert.equal(plantAt(terrain, x, y), undefined)
   const plants = plantsInChunk(terrain, 1, 1)
   assert.ok(plants.some((plant) => plant.kind === 'tree') || plantsInChunk(terrain, 2, 1).some((plant) => plant.kind === 'tree'))
@@ -112,7 +106,16 @@ test('bushes grow in patches: most bushes have another bush beside them', () => 
       for (const plant of plantsInChunk(terrainOf(3), cx, cy)) {
         if (plant.kind !== 'bush') continue
         bushes++
-        const near = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, 1], [-1, 1], [1, -1]].some(([dx, dy]) => plantAt(terrainOf(3), plant.x + dx, plant.y + dy) === 'bush')
+        const near = [
+          [-1, 0],
+          [1, 0],
+          [0, -1],
+          [0, 1],
+          [-1, -1],
+          [1, 1],
+          [-1, 1],
+          [1, -1],
+        ].some(([dx, dy]) => plantAt(terrainOf(3), plant.x + dx, plant.y + dy) === 'bush')
         if (near) together++
       }
     }
@@ -131,7 +134,7 @@ test('the server grows plants near a player, and the page has the same ones', ()
 })
 
 test('punching a tree only knocks sticks loose, one every STICK_EVERY punches, without ever running out', () => {
-  const room = new GameRoom('PLANT2', 11, { dropsOnGround: false })
+  const room = new GameRoom('PLANT2', 11, {})
   const client = new TestClient(room, 'Lumberjack')
   run(room, [client], 5)
   const tree = besidePlant(room, client, 'tree')
@@ -140,12 +143,15 @@ test('punching a tree only knocks sticks loose, one every STICK_EVERY punches, w
     client.command({ k: 'punch', id: tree.id, slot: 0 })
     run(room, [client], PUNCH_COOLDOWN_TICKS)
   }
-  run(room, [client], 5)
+  client.gather()
   assert.equal(countOf(client.player.inventory, itemId('stick')), wanted - 1, 'one short of the last stick')
   client.command({ k: 'punch', id: tree.id, slot: 0 })
-  run(room, [client], 5)
+  client.gather()
   assert.equal(countOf(client.player.inventory, itemId('stick')), wanted)
-  assert.ok(client.results.every((result) => result.ok), 'no punch was turned down')
+  assert.ok(
+    client.results.every((result) => result.ok),
+    'no punch was turned down',
+  )
   const after = room.world.entity(tree.id)
   assert.ok(after?.kind === 'tree', 'the tree still stands')
   assert.equal(after.hp, BUILDINGS.tree.maxHp, 'punching did not hurt it')
@@ -153,12 +159,13 @@ test('punching a tree only knocks sticks loose, one every STICK_EVERY punches, w
 })
 
 test('an axe chops a tree down, dropping its logs, acorns and a stick', () => {
-  const room = new GameRoom('PLANT7', 11, { dropsOnGround: false })
+  const room = new GameRoom('PLANT7', 11, {})
   const client = new TestClient(room, 'Lumberjack')
   run(room, [client], 5)
   const tree = besidePlant(room, client, 'tree')
   client.player.inventory.slots[1] = { item: itemId('axe'), count: 1 }
   assert.equal(punchDown(room, client, tree.id, 1), Math.ceil(BUILDINGS.tree.maxHp / WEAPONS.get('axe')!.harvest))
+  client.gather()
   const inventory = client.player.inventory
   assert.equal(countOf(inventory, itemId('stick')), 1)
   assert.ok(countOf(inventory, itemId('oak-log')) >= 2 && countOf(inventory, itemId('oak-log')) <= 4)
@@ -168,12 +175,13 @@ test('an axe chops a tree down, dropping its logs, acorns and a stick', () => {
 })
 
 test('a bush drops its fiber and its berries when it is gone, nothing before; an axe breaks it twice as fast', () => {
-  const room = new GameRoom('PLANT3', 11, { dropsOnGround: false })
+  const room = new GameRoom('PLANT3', 11, {})
   const client = new TestClient(room, 'Forager')
   run(room, [client], 5)
   const max = BUILDINGS.bush.maxHp
   const bush = besidePlant(room, client, 'bush')
   assert.equal(punchDown(room, client, bush.id), max)
+  client.gather()
   const fiber = countOf(client.player.inventory, itemId('fiber'))
   const { min, max: most } = DROP_TABLES.bush.broken.find((drop) => drop.item === itemId('fiber'))!
   assert.ok(fiber >= min && fiber <= most, `${fiber} fiber`)
@@ -185,7 +193,7 @@ test('a bush drops its fiber and its berries when it is gone, nothing before; an
 })
 
 test('a rock cannot be broken by hand; a pickaxe breaks it into stone and flint', () => {
-  const room = new GameRoom('ROCK1', 11, { dropsOnGround: false, wildAnimals: false })
+  const room = new GameRoom('ROCK1', 11, { wildAnimals: false })
   const client = new TestClient(room, 'Mason')
   // Rocks are in the mountains: go to their warm edge, where the forest meets them.
   const [forest, mountain] = room.terrain.sites
@@ -214,7 +222,16 @@ test('rocks lie in groups', () => {
     for (const plant of plantsInChunk(terrain, cx, cy)) {
       if (plant.kind !== 'rock') continue
       rocks++
-      const near = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, 1], [-1, 1], [1, -1]].some(([dx, dy]) => plantAt(terrain, plant.x + dx, plant.y + dy) === 'rock')
+      const near = [
+        [-1, 0],
+        [1, 0],
+        [0, -1],
+        [0, 1],
+        [-1, -1],
+        [1, 1],
+        [-1, 1],
+        [1, -1],
+      ].some(([dx, dy]) => plantAt(terrain, plant.x + dx, plant.y + dy) === 'rock')
       if (near) together++
     }
   }
@@ -230,12 +247,12 @@ test('a stick, fiber and flint craft a tool, only while the inventory is open; t
   const axe = RECIPES.find((recipe) => recipe.output === itemId('axe'))!
   // Enough for two axes and one of each left over.
   axe.inputs.forEach(([item, count], slot) => (inventory.slots[slot] = { item, count: count * 2 + 1 }))
-  client.command({ k: 'craft', recipe: axe.id })
-  client.command({ k: 'craft', recipe: axe.id })
+  client.command({ k: 'craft', recipe: axe.number })
+  client.command({ k: 'craft', recipe: axe.number })
   // With the inventory shut, nothing is made.
   run(room, [client], axe.ticks * 2)
   assert.equal(countOf(client.player.inventory, itemId('axe')), 0, 'not made with the inventory shut')
-  client.command({ k: 'use', id: 0, hand: true })
+  client.command({ k: 'open', id: 0, hand: true })
   run(room, [client], 5)
   // Made by hand, each takes the recipe's time, one after the other.
   assert.equal(countOf(client.player.inventory, itemId('axe')), 0, 'not made yet')
@@ -247,16 +264,19 @@ test('a stick, fiber and flint craft a tool, only while the inventory is open; t
   assert.equal(after.slots.filter((slot) => slot.item === itemId('axe')).length, 2, 'each axe has a slot of its own')
   for (const [item] of axe.inputs) assert.equal(countOf(after, item), 1)
   after.slots[0] = { item: 0, count: 0 }
-  client.command({ k: 'craft', recipe: axe.id })
+  client.command({ k: 'craft', recipe: axe.number })
   run(room, [client], 5)
-  assert.deepEqual(client.results.map((result) => result.why ?? 'ok'), ['ok', 'ok', 'ok', 'lacking'])
+  assert.deepEqual(
+    client.results.map((result) => result.why ?? 'ok'),
+    ['ok', 'ok', 'ok', 'lacking'],
+  )
   // Closing the inventory calls off what is being made.
   axe.inputs.forEach(([item, count], slot) => (after.slots[slot] = { item, count: count * 3 }))
-  client.command({ k: 'craft', recipe: axe.id })
-  client.command({ k: 'craft', recipe: axe.id })
+  client.command({ k: 'craft', recipe: axe.number })
+  client.command({ k: 'craft', recipe: axe.number })
   run(room, [client], 5)
-  client.command({ k: 'use', id: 0 })
-  client.command({ k: 'use', id: 0, hand: true })
+  client.command({ k: 'open', id: 0 })
+  client.command({ k: 'open', id: 0, hand: true })
   run(room, [client], axe.ticks * 3)
   assert.equal(countOf(after, itemId('axe')), 2, 'none made after the inventory was closed')
   assert.equal(countOf(client.inventory!, itemId('axe')), 2, 'the page was told')
@@ -277,7 +297,10 @@ test('flint lies in the ground from the start, the same from the same seed, and 
   client.command({ k: 'punch', id: piece.id, slot: -1 })
   run(room, [client], 3)
   assert.equal(room.world.entity(piece.id), undefined, 'it was knocked loose')
-  assert.ok(room.world.allDrops().some((drop) => drop.item === itemId('flint')), 'and lies there to be picked up')
+  assert.ok(
+    room.world.allDrops().some((drop) => drop.item === itemId('flint')),
+    'and lies there to be picked up',
+  )
 })
 
 test('a punch too soon after the last does nothing', () => {
@@ -311,7 +334,10 @@ test('an acorn is planted as a sapling, and grows into a tree on its random tick
   client.command({ k: 'place', x: 3, y: 2, slot: 3 })
   client.command({ k: 'place', x: 2, y: 2, slot: 2 })
   run(room, [client], 5)
-  assert.deepEqual(client.results.slice(-2).map((result) => result.why), ['notPlaceable', 'occupied'])
+  assert.deepEqual(
+    client.results.slice(-2).map((result) => result.why),
+    ['notPlaceable', 'occupied'],
+  )
   // Growing takes random ticks; give it up to about five minutes of game time, checking the page keeps in step.
   for (let i = 0; i < 100 && room.world.entityAt(2, 2)?.kind !== 'tree'; i++) run(room, [client], 100)
   assert.equal(room.world.entityAt(2, 2)?.kind, 'tree')
@@ -361,13 +387,16 @@ test('a tree that grows on a player pushes the player out, on the server and on 
   const sapling = room.world.entityAt(0, 0)!
   assert.equal(sapling.kind, 'sapling')
   for (let i = 0; i < 100 && room.world.entityAt(0, 0)?.kind !== 'tree'; i++) {
-    room.receiveInputs(client.player, Array.from({ length: 100 }, (_, n): [number, number] => [i * 100 + n + 1, 0]))
+    room.receiveInputs(
+      client.player,
+      Array.from({ length: 100 }, (_, n): [number, number] => [i * 100 + n + 1, 0]),
+    )
     run(room, [client], 100)
   }
   assert.equal(room.world.entityAt(0, 0)?.kind, 'tree')
   room.receiveInputs(client.player, [[1_000_000, 0]])
   run(room, [client], 2)
-  // Clear of its trunk (what of a tree's tile stands in the way: see BUILDING_BOUNDS).
+  // Clear of its trunk (what of a tree's tile stands in the way: see its `bounds`).
   const solid = (x: number, y: number): readonly Box[] | false => (room.world.entityAt(x, y)?.kind === 'tree' ? boundsOf('tree')! : false)
   assert.ok(!overlapsSolid(client.player.position, solid), 'the player is clear of the tree')
 })
@@ -395,8 +424,8 @@ test('what a punch knocks loose lands on the ground round the plant, the page se
   // Stand well away, so nothing is picked up while it lands.
   client.player.position = center(bush.x, bush.y + 3)
   punchDown(room, client, bush.id)
-  // What the bush dropped (not the flint that was lying about already).
-  const drops = room.world.chunkIds.flatMap((id) => room.world.dropsInChunk(id)).filter((drop) => drop.born !== NATURAL_DROP_BORN)
+  // What the bush dropped.
+  const drops = room.world.chunkIds.flatMap((id) => room.world.dropsInChunk(id))
   const fiber = drops.filter((drop) => drop.item === itemId('fiber')).reduce((sum, drop) => sum + drop.count, 0)
   assert.equal(countOf(client.player.inventory, itemId('fiber')), 0, 'nothing went straight into the inventory')
   assert.ok(drops.some((drop) => drop.item === itemId('fiber')) && drops.some((drop) => drop.item === itemId('berries')))
@@ -413,8 +442,8 @@ test('what a punch knocks loose lands on the ground round the plant, the page se
   run(room, [client], 5)
   assert.equal(countOf(client.player.inventory, itemId('fiber')), fiber)
   assert.ok(countOf(client.player.inventory, itemId('berries')) >= 2)
-  assert.equal(room.world.allDrops().filter((drop) => drop.item !== itemId('flint')).length, 0)
-  assert.equal(client.mirror.world.allDrops().filter((drop) => drop.item !== itemId('flint')).length, 0)
+  assert.equal(room.world.allDrops().length, 0)
+  assert.equal(client.mirror.world.allDrops().length, 0)
   assert.equal(countOf(client.inventory!, itemId('fiber')), fiber, 'the page was told what it picked up')
   assert.deepEqual(differingChunks(room, client), [])
 })
@@ -427,7 +456,10 @@ test('items on the ground are not picked up the moment they land, and a full inv
   for (let slot = 0; slot < client.player.inventory.slots.length; slot++) client.player.inventory.slots[slot] = { item: itemId('oak-log'), count: 50 }
   punchDown(room, client, bush.id)
   run(room, [client], 30)
-  assert.ok(room.world.allDrops().some((drop) => drop.item === itemId('berries')), 'everything is still on the ground')
+  assert.ok(
+    room.world.allDrops().some((drop) => drop.item === itemId('berries')),
+    'everything is still on the ground',
+  )
 })
 
 test('berries are planted as a sprout, which grows into a bush; walking through a bush is slower', () => {
@@ -453,11 +485,19 @@ test('much less grows than before, and a game can be given its own rates', () =>
   let bushes = 0
   let lush = 0
   // Richer than the defaults, whatever they are.
-  const rich = { ...DEFAULT_PLANT_GENERATION, treeScatter: DEFAULT_PLANT_GENERATION.treeScatter * 4 + 40, forestDensity: DEFAULT_PLANT_GENERATION.forestDensity * 4, bushPatchChance: 60 }
+  const rich = {
+    ...DEFAULT_PLANT_GENERATION,
+    treeScatter: DEFAULT_PLANT_GENERATION.treeScatter * 4 + 40,
+    forestDensity: DEFAULT_PLANT_GENERATION.forestDensity * 4,
+    bushPatchChance: 60,
+  }
   for (let cy = -3; cy <= 3; cy++) {
     for (let cx = -3; cx <= 3; cx++) {
       // Grass is ground cover, not counted here.
-      for (const plant of plantsInChunk(terrainOf(5), cx, cy)) if (plant.kind !== 'grass') plant.kind === 'tree' ? trees++ : bushes++
+      for (const plant of plantsInChunk(terrainOf(5), cx, cy)) {
+        if (plant.kind === 'tree') trees++
+        else if (plant.kind !== 'grass') bushes++
+      }
       lush += plantsInChunk(terrainOf(5), cx, cy, rich).filter((plant) => plant.kind !== 'grass').length
     }
   }

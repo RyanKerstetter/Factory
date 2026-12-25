@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { GameRoom } from '../apps/server/src/game-room.ts'
-import type { WorldSave } from '../apps/server/src/save.ts'
+import { GameRoom, type WorldSave } from '@factory/room'
 import {
   BARREL_CAPACITY,
   BOILER,
@@ -35,7 +34,7 @@ import {
   WELL_PIPE_TICKS,
   type Direction,
   type Entity,
-} from '../packages/shared/src/index.ts'
+} from '@factory/shared'
 import { differingChunks, run, TestClient } from './helpers.ts'
 
 const EAST: Direction = 0
@@ -48,7 +47,7 @@ const throughFile = (save: WorldSave): WorldSave => JSON.parse(JSON.stringify(sa
 
 // Bare ground, nothing alive, a fitter at the spawn carrying what was asked for (slot by slot).
 function workshop(code: string, items: Record<string, number>): { room: GameRoom; client: TestClient } {
-  const room = new GameRoom(code, 11, { dropsOnGround: false, animals: false, plants: false })
+  const room = new GameRoom(code, 11, { animals: false, plants: false })
   const client = new TestClient(room, 'Fitter')
   run(room, [client], 5)
   Object.entries(items).forEach(([key, count], slot) => (client.player.inventory.slots[slot] = { item: itemId(key), count }))
@@ -185,7 +184,7 @@ test('water is piped from a well into a boiler a bucket a second, boiled into st
   // String put in and the recipe picked: it weaves thread, by itself, the fitter walking off.
   const sheet = LOOM_RECIPES.find((recipe) => recipe.output === itemId('thread'))!
   client.command({ k: 'put', id: loom.id, item: itemId('string'), max: 40 })
-  client.command({ k: 'work', id: loom.id, recipe: sheet.index })
+  client.command({ k: 'work', id: loom.id, recipe: sheet.number })
   run(room, [client], 3)
   client.player.position = center(-30, 3)
   run(room, [client], sheet.ticks * 3 + 200)
@@ -199,7 +198,7 @@ test('water is piped from a well into a boiler a bucket a second, boiled into st
 })
 
 test('a network over a chunk edge carries water to a boiler a page sees only one side of, and the page stays in step', () => {
-  const room = new GameRoom('PIPES2', 5, { dropsOnGround: false, animals: false, plants: false, terrain: { radius: 160 } })
+  const room = new GameRoom('PIPES2', 5, { animals: false, plants: false, terrain: { radius: 160 } })
   const builder = new TestClient(room, 'Builder')
   run(room, [builder], 2)
   // A page at the spawn simulates the chunks up to two away from it (tiles -64 to 95): the edge at x = 96 is the edge of
@@ -218,19 +217,19 @@ test('a network over a chunk edge carries water to a boiler a page sees only one
   assert.equal(end(room, edge - 1, 0, WEST), END_EXPORT)
   assert.equal(end(room, edge - 2, -1, SOUTH), END_EXPORT)
   wrench(room, builder, edge - 2, -1, SOUTH)
-  assert.equal(end(room, edge - 2, -1, SOUTH), END_INPUT, 'the steam side taking the boiler\'s steam out')
+  assert.equal(end(room, edge - 2, -1, SOUTH), END_INPUT, "the steam side taking the boiler's steam out")
   const heater = room.world.entityAt(edge - 2, 1)!
   builder.command({ k: 'put', id: heater.id, item: itemId('charcoal'), max: 20 })
   builder.command({ k: 'machine', id: heater.id, action: 'light' })
   run(room, [builder], 3)
   const watcher = new TestClient(room, 'Watcher')
-  assert.ok(watcher.player.chunks.has(chunkOfTile(edge - 1, 0)) && !watcher.player.chunks.has(chunkOfTile(edge, 0)), 'the watcher sees one side')
+  assert.ok(watcher.player.page.chunks.has(chunkOfTile(edge - 1, 0)) && !watcher.player.page.chunks.has(chunkOfTile(edge, 0)), 'the watcher sees one side')
   run(room, [builder, watcher], 600)
   for (const client of [builder, watcher]) assert.deepEqual(differingChunks(room, client), [], `${client.player.name} is in step`)
   assert.equal(watcher.desyncReports, 0)
   const boiler = watcher.mirror.world.entityAt(edge - 2, 0) as Extract<Entity, { kind: 'boiler' }>
   const loom = watcher.mirror.world.entityAt(edge - 4, -1) as Extract<Entity, { kind: 'loom' }>
-  assert.ok(boiler.water + boiler.steam > 0, 'water reached the boiler in the watcher\'s copy')
+  assert.ok(boiler.water + boiler.steam > 0, "water reached the boiler in the watcher's copy")
   assert.ok(loom.steam > 0, 'and steam the loom')
   assert.ok(watcher.pipeResults > 0)
 })
@@ -239,7 +238,7 @@ test('a pipe opened shows what its whole network holds, out of a bucket a pipe',
   const { room, client } = workshop('PIPES3', PLANT)
   plant(room, client)
   const pipe = pipeAt(room, 3, 3)
-  client.command({ k: 'use', id: pipe.id })
+  client.command({ k: 'open', id: pipe.id })
   run(room, [client], 12 * WELL_PIPE_TICKS)
   const net = client.pipeNets.get(pipe.id)
   assert.ok(net, 'the page was told')
@@ -288,7 +287,10 @@ test('a bronze heater burns fuel twice as long as a campfire, heats a boiler bes
 test('the mechanical loom is made at the workbench, takes only what its recipes work from, and weaves thread from string', () => {
   assert.ok(STATION_RECIPES.workbench.some((recipe) => recipe.output === itemId('mechanical-loom')))
   const sheet = LOOM_RECIPES.find((recipe) => recipe.output === itemId('thread'))!
-  assert.deepEqual(sheet.inputs.map(([item]) => item), [itemId('string')])
+  assert.deepEqual(
+    sheet.inputs.map(([item]) => item),
+    [itemId('string')],
+  )
   const { room, client } = workshop('LOOM', { 'mechanical-loom': 1, string: 8, 'oak-log': 5 })
   const loom = place(room, client, 'mechanical-loom', 2, 2)
   client.command({ k: 'put', id: loom.id, item: itemId('oak-log'), max: 5 })
@@ -296,7 +298,7 @@ test('the mechanical loom is made at the workbench, takes only what its recipes 
   run(room, [client], 3)
   assert.equal(countOf(client.player.inventory, itemId('oak-log')), 5, 'a log does not go in')
   assert.equal(countOf(client.player.inventory, itemId('string')), 0, 'string does')
-  client.command({ k: 'work', id: loom.id, recipe: sheet.index })
+  client.command({ k: 'work', id: loom.id, recipe: sheet.number })
   run(room, [client], sheet.ticks * 2)
   assert.equal((room.world.entity(loom.id) as Extract<Entity, { kind: 'loom' }>).inv.slots[LOOM_OUTPUT].count, 0, 'without steam, nothing is woven')
 })
@@ -346,16 +348,16 @@ test("pipes only put into a tank they fill and take out of one they drain: a boi
   assert.deepEqual(differingChunks(room, client), [])
 })
 
-test('pipes fill an open barrel with any one liquid (not steam), and take it back out of it: from a well into a barrel, and from the barrel on into a boiler; a sealed barrel is shut to them', () => {
+test('pipes fill an open barrel with any one liquid (not steam), and take it back out of it: from a well into a barrel, and from the barrel on into a boiler; sealed, the pipes still fill and drain it', () => {
   assert.deepEqual(endModesFor('barrel'), [END_EXPORT, END_INPUT])
   const honey = LIQUIDS.indexOf('honey')
   assert.equal(pipeTakes({ kind: 'barrel', liquid: LIQUID_NONE, amount: 0, sealed: 0 }, honey), true, 'an empty one takes anything')
   assert.equal(pipeTakes({ kind: 'barrel', liquid: honey, amount: 2, sealed: 0 }, LIQUID_WATER), false, 'not another liquid')
   assert.equal(pipeTakes({ kind: 'barrel', liquid: LIQUID_NONE, amount: 0, sealed: 0 }, LIQUID_STEAM), false, 'nor steam')
   assert.equal(pipeTakes({ kind: 'barrel', liquid: honey, amount: BARREL_CAPACITY, sealed: 0 }, honey), false, 'nor when full')
-  assert.equal(pipeTakes({ kind: 'barrel', liquid: LIQUID_NONE, amount: 0, sealed: 1 }, honey), false, 'nor sealed')
+  assert.equal(pipeTakes({ kind: 'barrel', liquid: LIQUID_NONE, amount: 0, sealed: 1 }, honey), true, 'sealed: pipes still fill it')
   assert.equal(pipeGives({ kind: 'barrel', liquid: honey, amount: 1, sealed: 0 }), honey)
-  assert.equal(pipeGives({ kind: 'barrel', liquid: honey, amount: 1, sealed: 1 }), LIQUID_NONE, 'sealed: nothing out')
+  assert.equal(pipeGives({ kind: 'barrel', liquid: honey, amount: 1, sealed: 1 }), honey, 'sealed: pipes still drain it')
   const drawn = { kind: 'barrel' as const, liquid: honey, amount: 1, sealed: 0 }
   pipeFlow(drawn, honey, -1)
   assert.deepEqual([drawn.liquid, drawn.amount], [LIQUID_NONE, 0], 'emptied, it holds nothing')
@@ -375,13 +377,13 @@ test('pipes fill an open barrel with any one liquid (not steam), and take it bac
   const water = (): number => (room.world.entity(boiler.id) as Extract<Entity, { kind: 'boiler' }>).water
   for (let i = 0; i < 40 * WELL_PIPE_TICKS && water() < 3; i++) run(room, [client], 1)
   assert.ok(water() >= 3, 'water from the well, through the barrel, into the boiler')
-  // Sealed, the barrel is shut to the pipes: nothing more goes in or out.
+  // Sealed, the barrel is shut to buckets, not to the pipes: water still goes through it to the boiler.
   client.command({ k: 'machine', id: barrel.id, action: 'seal' })
   run(room, [client], 2)
-  const held = { barrel: barrelNow().amount, boiler: water() }
-  run(room, [client], 10 * WELL_PIPE_TICKS)
-  assert.equal(barrelNow().amount, held.barrel, 'nothing in or out of it sealed')
-  assert.equal(water(), held.boiler, 'and nothing through to the boiler')
+  assert.equal(barrelNow().sealed, 1)
+  const held = water()
+  for (let i = 0; i < 40 * WELL_PIPE_TICKS && water() <= held; i++) run(room, [client], 1)
+  assert.ok(water() > held, 'still through the sealed barrel into the boiler')
   assert.deepEqual(differingChunks(room, client), [])
 })
 

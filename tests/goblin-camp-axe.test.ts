@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { BREAK_RULES, ONE_HIT, resourceDamage, WEAPONS, type BuildingKind } from '../packages/shared/src/index.ts'
+import { BUILDINGS, resourceDamage, WEAPONS, type BuildingKind } from '@factory/shared'
 
 test("the goblins' camps and the tombs only come down to the building hammer, a hit a swing: no axe or pickaxe touches them; the skeletons' statue only to a pickaxe", () => {
   const hand = WEAPONS.get('hand')!
@@ -19,9 +19,11 @@ test("the goblins' camps and the tombs only come down to the building hammer, a 
   assert.ok(resourceDamage('tree', WEAPONS.get('axe')!, 'axe') > 0, 'a tree still to any axe')
 })
 
-test('what goes at a single hit (BREAK_RULES `pops`) is what keeps no hits of its own (ONE_HIT), and every rule that turns a hit away says why', () => {
-  for (const [kind, rule] of Object.entries(BREAK_RULES)) {
-    assert.equal(ONE_HIT.includes(kind as BuildingKind), rule.pops === true, `${kind}: pops and ONE_HIT agree`)
+test("what goes at a single hit (its break rule `pops`) is what keeps no hits of its own (its `hits` 'one'), and every rule that turns a hit away says why", () => {
+  for (const kind of Object.keys(BUILDINGS) as BuildingKind[]) {
+    const rule = BUILDINGS[kind].breaks
+    if (!rule) continue
+    assert.equal(BUILDINGS[kind].hits === 'one', rule.pops === true, `${kind}: pops and one hit agree`)
     if (rule.by !== 'any' && !rule.pops && kind !== 'tree') assert.ok(rule.refuse, `${kind}: says what it takes`)
   }
 })

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import type { ItemId } from '../../../../packages/shared/src/index.ts'
+import type { ItemId } from '@factory/shared'
 import { iconUrl } from '../ui/icons.ts'
 
 // Items drawn in the world by their icons: lying on the ground and held (a sprite, always facing the camera), or
@@ -22,6 +22,10 @@ function itemTexture(item: number): THREE.Texture {
 // players hold, by the light where the player is. (What lies on the ground, or floats over a pedestal, has a picture of
 // its own, in the light where it is.)
 const pictureLight = new THREE.Color(1, 1, 1)
+// (A copy of it as it is now: see gear-preview.ts, which draws in a light of its own and puts it back.)
+export function pictureLightNow(): THREE.Color {
+  return pictureLight.clone()
+}
 export function setPictureLight(r: number, g: number, b: number): void {
   pictureLight.setRGB(r, g, b)
   for (const made of spriteMaterials.values()) made.color.copy(pictureLight)

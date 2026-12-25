@@ -1,4 +1,4 @@
-import type { BuildingKind } from './buildings.ts'
+import { BUILDINGS, type BuildingKind } from './buildings.ts'
 import { gateIsOpen, isWallKind } from './fences.ts'
 import type { Entity } from './sim/entity.ts'
 import type { FactoryWorld } from './sim/factory-world.ts'
@@ -19,22 +19,18 @@ export type Rgb = readonly [number, number, number]
 // (`at`, in tiles: its distance to each tile is from there, so it moves smoothly, not a tile at a time).
 export type LightSource = { x: number; y: number; reach: number; color: Rgb; at?: { x: number; y: number } }
 
-// What gives light: how far it reaches (in tiles, the way round), and its colour at full strength, on its own tile.
-export const LIGHTS = {
-  torch: { reach: 6, color: [1, 0.62, 0.32] },
-  campfire: { reach: 7.5, color: [1, 0.58, 0.28] },
-  oven: { reach: 6, color: [1, 0.55, 0.26] },
-  kiln: { reach: 6.5, color: [1, 0.55, 0.26] },
-} as const satisfies Partial<Record<BuildingKind, { reach: number; color: Rgb }>>
-export type LightKind = keyof typeof LIGHTS
-export const LIGHT_KINDS = Object.keys(LIGHTS) as LightKind[]
+// What gives light (its `light` in buildings.ts: how far it reaches, in tiles the way round, and its colour at full
+// strength, on its own tile), and what stops it (`stopsLight`: walls of every kind, wooden doors, the ice door).
+const KINDS = Object.keys(BUILDINGS) as BuildingKind[]
+export const LIGHT_KINDS: readonly BuildingKind[] = KINDS.filter((kind) => BUILDINGS[kind].light)
+export const LIGHT_STOPPERS: readonly BuildingKind[] = KINDS.filter((kind) => BUILDINGS[kind].stopsLight)
 // The furthest any light reaches.
-export const MOST_REACH = Math.ceil(Math.max(...LIGHT_KINDS.map((kind) => LIGHTS[kind].reach)))
-// The kinds that can stop light (walls of every kind, wooden doors, the ice door).
-export const LIGHT_STOPPERS: readonly BuildingKind[] = ['wood-wall', 'stone-wall', 'brick-wall', 'wood-door', 'door']
+export const MOST_REACH = Math.ceil(Math.max(...LIGHT_KINDS.map((kind) => BUILDINGS[kind].light!.reach)))
+// A torch's light, put down or carried.
+export const TORCH_LIGHT = BUILDINGS.torch.light!
 
 // What gives light held in a player's hand (by its item's key): a torch, as one put down.
-export const HELD_LIGHTS: Readonly<Record<string, { reach: number; color: Rgb }>> = { torch: LIGHTS.torch }
+export const HELD_LIGHTS: Readonly<Record<string, { reach: number; color: Rgb }>> = { torch: TORCH_LIGHT }
 
 // The light of what a player holds (its item's key), at where they are (tiles), if it gives any.
 export function heldLightOf(key: string, x: number, y: number): LightSource | undefined {
@@ -45,9 +41,11 @@ export function heldLightOf(key: string, x: number, y: number): LightSource | un
 // The light a building gives, if any: a torch always; a campfire, an oven or a kiln while it burns (lit, or put out but
 // still burning what it caught).
 export function lightSourceOf(entity: Entity): LightSource | undefined {
-  if (entity.kind === 'torch') return { x: entity.x, y: entity.y, ...LIGHTS.torch }
-  if ((entity.kind === 'campfire' || entity.kind === 'oven' || entity.kind === 'kiln') && (entity.lit !== 0 || entity.burn > 0)) return { x: entity.x, y: entity.y, ...LIGHTS[entity.kind] }
-  return undefined
+  const light = BUILDINGS[entity.kind].light
+  if (!light) return undefined
+  // (A fire only while it burns.)
+  if ('lit' in entity && entity.lit === 0 && entity.burn <= 0) return undefined
+  return { x: entity.x, y: entity.y, ...light }
 }
 
 // Whether what stands on a tile stops light: a wall, the ice door, or a wooden door while it is shut (as it is with

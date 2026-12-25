@@ -1,5 +1,5 @@
-import { BUGS, SUB, tileKey, type BugInfo, type BugPosition } from '../../../../packages/shared/src/index.ts'
-import { CreatureTracks } from '../creature-tracks.ts'
+import { BUGS, SUB, tileKey, type BugInfo, type Sighting } from '@factory/shared'
+import { CreatureTracks } from '../net/creature-tracks.ts'
 import type { BugView, DugTiles } from '../render3d/frame.ts'
 import type { Game } from './context.ts'
 
@@ -21,7 +21,7 @@ export class Bugs {
   }
 
   // Where they are, from the state message.
-  update(tick: number, positions: readonly BugPosition[]): void {
+  update(tick: number, positions: ReadonlyArray<Sighting>): void {
     this.tracks.update(tick, positions)
   }
 
@@ -44,7 +44,14 @@ export class Bugs {
     for (const track of this.tracks.at(tick)) {
       if (this.game.inFog(track.x / SUB, track.y / SUB)) continue
       const kind = BUGS.bugs.get(track.info.kind)
-      views.push({ id: track.id, kind: track.info.kind, x: track.x / SUB, y: track.y / SUB, size: kind?.size ?? 0.4, facing: this.tracks.facingOf(track.id, 0) })
+      views.push({
+        id: track.id,
+        kind: track.info.kind,
+        x: track.x / SUB,
+        y: track.y / SUB,
+        size: kind?.size ?? 0.4,
+        facing: this.tracks.facingOf(track.id, 0),
+      })
     }
     return views
   }

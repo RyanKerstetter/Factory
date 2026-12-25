@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { GameRoom } from '../apps/server/src/game-room.ts'
-import { countOf, getItem, itemId, RECIPES, SLEEP_TICKS, STATION_RECIPES, SUB } from '../packages/shared/src/index.ts'
+import { GameRoom } from '@factory/room'
+import { countOf, getItem, itemId, RECIPES, SLEEP_TICKS, STATION_RECIPES, SUB } from '@factory/shared'
+import type { NowHandlers } from '../apps/client/src/net/factory-mirror.ts'
 import { differingChunks, run, TestClient } from './helpers.ts'
 
 const center = (x: number, y: number): { x: number; y: number } => ({ x: x * SUB + SUB / 2, y: y * SUB + SUB / 2 })
 
 // Bare ground, a player at the spawn with what was asked for (slot by slot).
 function arena(code: string, items: Record<string, number> = {}): { room: GameRoom; client: TestClient } {
-  const room = new GameRoom(code, 11, { dropsOnGround: false, wildAnimals: false, plants: false, animals: false })
+  const room = new GameRoom(code, 11, { wildAnimals: false, plants: false, animals: false })
   const client = new TestClient(room, 'Sleeper')
   run(room, [client], 5)
   Object.entries(items).forEach(([key, count], slot) => (client.player.inventory.slots[slot] = { item: itemId(key), count }))
@@ -40,7 +41,7 @@ for (const [key, kind, code] of [
     run(room, [client], 3)
     const bed = room.world.entityAt(2, 0)!
     assert.equal(bed.kind, kind)
-    client.command({ k: 'sleep', id: bed.id })
+    client.command({ k: 'use', id: bed.id, slot: -1 })
     run(room, [client], 3)
     assert.ok(client.results.at(-1)?.ok, 'slept in')
     client.player.position = center(40, 40)
@@ -59,16 +60,21 @@ test('lying down in a bed puts the player on top of it, and every page is told (
   const { room, client } = arena('LIEDOWN', { 'straw-mat': 1 })
   const other = new TestClient(room, 'Watcher')
   const told: Array<{ id: number; x: number; y: number; ticks: number }> = []
-  ;(other.mirror as unknown as { callbacks: { onSleep?: (sleep: { id: number; x: number; y: number; ticks: number }) => void } }).callbacks.onSleep = (sleep) => told.push(sleep)
+  const handlers = (other.mirror as unknown as { callbacks: { on: NowHandlers } }).callbacks.on
+  handlers.sleep = (sleep) => told.push(sleep)
   client.command({ k: 'place', x: 2, y: 0, slot: 0 })
   run(room, [client, other], 3)
   const mat = room.world.entityAt(2, 0)!
   assert.notDeepEqual(client.player.position, center(2, 0), 'beside it to start with')
-  client.command({ k: 'sleep', id: mat.id })
+  client.command({ k: 'use', id: mat.id, slot: -1 })
   run(room, [client, other], 3)
   assert.ok(client.results.at(-1)?.ok, 'slept in')
   assert.deepEqual(client.player.position, center(2, 0), 'on top of it')
-  assert.deepEqual(told.map(({ id, x, y }) => [id, x, y]), [[client.player.id, 2, 0]], 'the other page was told')
+  assert.deepEqual(
+    told.map(({ id, x, y }) => [id, x, y]),
+    [[client.player.id, 2, 0]],
+    'the other page was told',
+  )
   assert.equal(told[0].ticks, SLEEP_TICKS)
   assert.deepEqual(differingChunks(room, client), [])
 })
@@ -85,6 +91,7 @@ test('broken with the building hammer, a straw mat comes apart (nothing comes ba
   client.hammerDown(bed.id, slotOf(client, 'building-hammer'))
   assert.equal(room.world.entity(mat.id), undefined, 'the mat is down')
   assert.equal(room.world.entity(bed.id), undefined, 'the bed is down')
+  client.gather()
   assert.equal(countOf(client.player.inventory, itemId('straw-mat')), 0, 'the mat is not given back')
   assert.equal(countOf(client.player.inventory, itemId('bed')), 1, 'the bed is')
   assert.deepEqual(differingChunks(room, client), [])

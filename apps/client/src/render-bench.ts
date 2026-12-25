@@ -6,19 +6,9 @@
 //
 // The scenes are real ground with what the world grows on it (see plantsInChunk), a player's base, and a player on a
 // raft in the fog over a far island (for someone without truesight).
-import {
-  CHUNK_SIZE,
-  DEFAULT_ZOOM,
-  floorDiv,
-  isFoggedAt,
-  isWallKind,
-  LightMap,
-  LIGHTS,
-  plantsInChunk,
-  terrainOf,
-  type LightSource,
-  type Terrain,
-} from '../../../packages/shared/src/index.ts'
+import { BUILDINGS, CHUNK_SIZE, floorDiv, isFoggedAt, isWallKind, LightMap, plantsInChunk, terrainOf, type LightSource, type Terrain } from '@factory/shared'
+import { DEFAULT_ZOOM } from './camera.ts'
+import { newBuildingView } from './render3d/building-looks.ts'
 import type { BuildingView, PlayerView, RaftView, WorldFrame } from './render3d/frame.ts'
 import { createThreeView } from './render3d/three-view.ts'
 
@@ -31,25 +21,34 @@ const warm = 40
 const zoom = Number(params.get('zoom') ?? DEFAULT_ZOOM)
 const terrain = terrainOf(Number(params.get('seed') ?? 11))
 
-// What the world grows over the chunks round a point (as the game shows them: see GameRoom's generatedIn).
+// What the world grows over the chunks round a point (as the game shows them: see `generatedIn` in the room's chunk-growth.ts).
 function grown(terrain: Terrain, x: number, y: number): BuildingView[] {
   const found: BuildingView[] = []
   const cx = floorDiv(x, CHUNK_SIZE)
   const cy = floorDiv(y, CHUNK_SIZE)
   for (let dy = -2; dy <= 2; dy++) {
     for (let dx = -2; dx <= 2; dx++) {
-      for (const plant of plantsInChunk(terrain, cx + dx, cy + dy)) found.push({ id: found.length + 1, kind: plant.kind, x: plant.x, y: plant.y, dir: 0 })
+      for (const plant of plantsInChunk(terrain, cx + dx, cy + dy)) found.push({ ...newBuildingView(plant.kind, plant.x, plant.y, 0), id: found.length + 1 })
     }
   }
   return found
 }
 
+// A building put down here: its kind, where, and what it is drawn from.
+type Placed = BuildingView extends infer V ? (V extends BuildingView ? Omit<V, 'id' | 'dir'> : never) : never
+
 // A player's base: a fenced yard of work stations, fires, barrels and chests.
 function base(x: number, y: number): BuildingView[] {
   const found: BuildingView[] = []
-  const add = (view: Omit<BuildingView, 'id' | 'dir'>): void => void found.push({ id: found.length + 1, dir: 0, ...view })
+  const add = (view: Placed): void => void found.push({ id: found.length + 1, dir: 0, ...view } as BuildingView)
   for (let i = -12; i <= 12; i++) {
-    for (const [fx, fy] of [[x + i, y - 12], [x + i, y + 12], [x - 12, y + i], [x + 12, y + i]]) add({ kind: 'fence', x: fx, y: fy, connect: 15 })
+    for (const [fx, fy] of [
+      [x + i, y - 12],
+      [x + i, y + 12],
+      [x - 12, y + i],
+      [x + 12, y + i],
+    ])
+      add({ kind: 'fence', x: fx, y: fy, connect: 15 })
   }
   for (let row = -10; row <= 10; row += 2) {
     for (let col = -10; col <= 10; col += 4) {
@@ -77,7 +76,10 @@ function scenes(): Scene[] {
   const island = terrain.sites.find((site) => site.biome.fogged)
   if (island) {
     const edge = Math.round(island.x / CHUNK_SIZE) * CHUNK_SIZE
-    for (const [name, x, out] of [['fog', island.x, 4], ['fog-wall', edge, 9]] as const) {
+    for (const [name, x, out] of [
+      ['fog', island.x, 4],
+      ['fog-wall', edge, 9],
+    ] as const) {
       let y = island.y
       while (isFoggedAt(terrain, x, y)) y++
       const buildings = grown(terrain, x, y + out).filter((building) => !isFoggedAt(terrain, building.x, building.y))
@@ -98,7 +100,7 @@ function lightOf(scene: Scene): LightMap {
     const walls = new Set<string>()
     for (const building of scene.buildings) {
       if (isWallKind(building.kind)) walls.add(`${building.x},${building.y}`)
-      const light = building.kind === 'torch' || building.lit ? LIGHTS[building.kind as keyof typeof LIGHTS] : undefined
+      const light = 'lit' in building && building.lit ? BUILDINGS[building.kind].light : undefined
       if (light) sources.push({ x: building.x, y: building.y, ...light })
     }
     map.fill(scene.x - 64, scene.y - 64, sources, (x, y) => walls.has(`${x},${y}`))
@@ -162,7 +164,13 @@ async function run(): Promise<void> {
     if (frame > warm + frames) {
       const mean = (pick: (sample: Sample) => number): number => samples.reduce((sum, sample) => sum + pick(sample), 0) / samples.length
       lines.push(
-        `${scene.name.padEnd(10)} ${(1000 / mean((s) => s.frameMs)).toFixed(0).padStart(5)} ${mean((s) => s.drawMs).toFixed(2).padStart(9)} ${mean((s) => s.renderMs).toFixed(2).padStart(10)} ${mean((s) => s.calls).toFixed(0).padStart(6)} ${(mean((s) => s.triangles) / 1000).toFixed(0).padStart(9)}k ${String(scene.buildings.length).padStart(10)}`,
+        `${scene.name.padEnd(10)} ${(1000 / mean((s) => s.frameMs)).toFixed(0).padStart(5)} ${mean((s) => s.drawMs)
+          .toFixed(2)
+          .padStart(9)} ${mean((s) => s.renderMs)
+          .toFixed(2)
+          .padStart(10)} ${mean((s) => s.calls)
+          .toFixed(0)
+          .padStart(6)} ${(mean((s) => s.triangles) / 1000).toFixed(0).padStart(9)}k ${String(scene.buildings.length).padStart(10)}`,
       )
       out.textContent = lines.join('\n')
       index++

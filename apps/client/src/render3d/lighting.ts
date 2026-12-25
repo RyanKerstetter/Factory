@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { isNight, lightFromAt, SUNRISE_LIGHT, type LightMap } from '../../../../packages/shared/src/index.ts'
+import { isNight, lightFromAt, SUNRISE_LIGHT, type LightMap } from '@factory/shared'
 import { setFogLight } from './fog.ts'
 import type { WorldFrame } from './frame.ts'
 import { setSurfLight } from './ground.ts'

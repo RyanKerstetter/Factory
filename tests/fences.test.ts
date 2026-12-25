@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createEntity, FactoryWorld, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_UP, solidIn, stepPlayer, SUB } from '../packages/shared/src/index.ts'
+import { createEntity, FactoryWorld, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_UP, solidIn, stepPlayer, SUB } from '@factory/shared'
 test('a player pushed into the side of a fence, anywhere along it (between tiles too), still slides along it', () => {
   const world = new FactoryWorld()
   for (let x = 0; x < 8; x++) world.addEntity(createEntity(x + 1, 'fence', x, 0, 0, 0))

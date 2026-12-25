@@ -1,4 +1,4 @@
-import { BUILDINGS, checkPlace, getItem, hpOf, isHittable, isRaftItem, isWithinReach, SUB, toolIn, type Entity } from '../../../../packages/shared/src/index.ts'
+import { BUILDINGS, checkPlace, getItem, hpOf, isHittable, isRaftItem, isWithinReach, SUB, toolIn, type Entity } from '@factory/shared'
 import type { BuildingView, GhostView, OverlayView } from '../render3d/frame.ts'
 import type { Attacks } from './attacks.ts'
 import type { Game } from './context.ts'
@@ -23,7 +23,12 @@ export function overlayView(game: Game, attacks: Attacks, use: Use, buildings: r
   const hammer = tool === 'building-hammer'
   const pointed = pointer.at && !pause.isOpen && attacks.heldWeapon().key === 'hand' ? pointer.tile() : undefined
   const hover = pointed && (!spade || use.canDig(pointed)) && (!hammer || use.hammerTarget(pointed)) ? pointed : undefined
-  const target = hover && hammer ? use.hammerTarget(hover) : hover && !spade && pointer.animal === undefined && !game.inFog(hover.x, hover.y) ? punchable(game, hover.x, hover.y) : undefined
+  const target =
+    hover && hammer
+      ? use.hammerTarget(hover)
+      : hover && !spade && pointer.animal === undefined && !game.inFog(hover.x, hover.y)
+        ? punchable(game, hover.x, hover.y)
+        : undefined
   // With something that can be put down in the picked slot, a ghost of it under the mouse, red where it cannot go.
   let ghost: GhostView | undefined
   let raftGhost: OverlayView['raftGhost']
@@ -37,7 +42,8 @@ export function overlayView(game: Game, attacks: Attacks, use: Use, buildings: r
       raftGhost = 'pose' in spot ? { x: spot.pose.x / SUB, y: spot.pose.y / SUB, valid: true } : { x: point.x, y: point.y, valid: false }
     }
     if (kind) {
-      const valid = !prediction.occupies(hover.x, hover.y) && checkPlace(mirror.world, local.position, inventory, selection.slot, hover.x, hover.y, mirror.terrain).ok
+      const valid =
+        !prediction.occupies(hover.x, hover.y) && checkPlace(mirror.world, local.position, inventory, selection.slot, hover.x, hover.y, mirror.terrain).ok
       ghost = { kind, x: hover.x, y: hover.y, dir: selection.facingFor(kind), valid }
     }
   }

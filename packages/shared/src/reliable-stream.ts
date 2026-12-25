@@ -22,7 +22,10 @@ export class ReliableSender<T extends object> {
   private readonly maxResendMs: number
   private readonly maxResendsPerCall: number
 
-  constructor(private readonly transmit: (message: Numbered<T>) => void, options: ReliableSenderOptions = {}) {
+  constructor(
+    private readonly transmit: (message: Numbered<T>) => void,
+    options: ReliableSenderOptions = {},
+  ) {
     this.resendMs = options.resendMs ?? 200
     this.maxResendMs = options.maxResendMs ?? 2_000
     this.maxResendsPerCall = options.maxResendsPerCall ?? 32

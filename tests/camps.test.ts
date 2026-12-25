@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { GameRoom } from '../apps/server/src/game-room.ts'
-import type { Monster } from '../apps/server/src/monsters.ts'
+import { GameRoom, type Monster } from '@factory/room'
 import {
   PUNCH_COOLDOWN_TICKS,
   ALTAR_RECIPES,
@@ -30,7 +29,7 @@ import {
   terrainOf,
   itemByKey,
   tombSites,
-} from '../packages/shared/src/index.ts'
+} from '@factory/shared'
 
 const itemDef = (key: string): NonNullable<ReturnType<typeof itemByKey>> => itemByKey(key)!
 const tombSitesOf = (seed: number): ReadonlyArray<{ x: number; y: number }> => tombSites(terrainOf(seed))
@@ -45,8 +44,8 @@ const keepers = (camp: keyof typeof CAMPS, kind?: string): { min: number; max: n
 const center = (x: number, y: number): { x: number; y: number } => ({ x: x * SUB + SUB / 2, y: y * SUB + SUB / 2 })
 
 // Bare ground (nothing grown), what was asked for in the player's slots, slot by slot.
-function arena(code: string, items: Record<string, number> = {}, options: { drops?: boolean; camps?: boolean } = {}): { room: GameRoom; client: TestClient } {
-  const room = new GameRoom(code, 11, { dropsOnGround: options.drops ?? false, wildAnimals: options.camps ?? false, plants: false, animals: true })
+function arena(code: string, items: Record<string, number> = {}, options: { camps?: boolean } = {}): { room: GameRoom; client: TestClient } {
+  const room = new GameRoom(code, 11, { wildAnimals: options.camps ?? false, plants: false, animals: true })
   const client = new TestClient(room, 'Fighter')
   run(room, [client], 5)
   Object.entries(items).forEach(([key, count], slot) => (client.player.inventory.slots[slot] = { item: itemId(key), count }))
@@ -56,7 +55,7 @@ function arena(code: string, items: Record<string, number> = {}, options: { drop
 // The frost lich, as something to hit that never moves or fights back outside its hall: a tile to the player's right.
 function lichBeside(room: GameRoom, client: TestClient, hp?: number): Monster {
   const at = client.player.position
-  return room.monsters!.spawn(monsterDef('frost-lich'), at.x + SUB, at.y, hp === undefined ? {} : { hp })
+  return room.mobs.monsters.spawn(monsterDef('frost-lich'), at.x + SUB, at.y, hp === undefined ? {} : { hp })
 }
 
 const chargedAttack = (room: GameRoom, client: TestClient, slot: number, at: { x: number; y: number }): void => {
@@ -66,11 +65,11 @@ const chargedAttack = (room: GameRoom, client: TestClient, slot: number, at: { x
 }
 
 const kill = (room: GameRoom, client: TestClient, which: (monster: Monster) => boolean): void => {
-  for (const monster of room.monsters!.list().filter(which)) room.monsters!.damage(monster.id, 1_000_000, client.player.position, room.tick)
+  for (const monster of room.mobs.monsters.list().filter(which)) room.mobs.monsters.damage(monster.id, 1_000_000, client.player.position, room.tick)
 }
 
 test('each camp is kept by a building in the world, with its rocks by it: broken (for nothing), the camp is gone and nothing comes back to it; its rocks (and frostgrass) come back as its monsters do', () => {
-  const room = new GameRoom('CAMPS', 7, { terrain: { radius: 70 }, dropsOnGround: false })
+  const room = new GameRoom('CAMPS', 7, { terrain: { radius: 70 } })
   const client = new TestClient(room, 'Raider')
   // A camp in the snow (only there does frostgrass grow by it), and another.
   const sites = campSites(room.terrain)
@@ -86,18 +85,18 @@ test('each camp is kept by a building in the world, with its rocks by it: broken
   assert.equal(grass.length, CAMPS['skeleton-camp'].frostgrass)
   for (const spot of grass) assert.equal(room.world.entityAt(spot.x, spot.y)?.kind, 'frostgrass', 'frostgrass by the tent')
   // It stands in the way.
-  const solid = (room as unknown as { solid: (x: number, y: number) => unknown }).solid(camp.x, camp.y)
+  const solid = room.testing.solid(camp.x, camp.y)
   assert.ok(solid !== false, 'solid')
 
   // A rock broken comes back when the camp's skeletons do.
   client.player.position = center(camp.x + 24, camp.y)
   client.player.health = 100_000
   run(room, [client], 2 * TPS)
-  const guards = (): Monster[] => room.monsters!.list().filter((monster) => monster.post?.camp === tent.id)
+  const guards = (): Monster[] => room.mobs.monsters.list().filter((monster) => monster.fight.post?.camp === tent.id)
   assert.ok(guards().length > 0, 'the camp is kept')
   room.world.removeEntity(room.world.entityAt(spots[0].x, spots[0].y)!.id)
   for (const spot of grass) room.world.removeEntity(room.world.entityAt(spot.x, spot.y)!.id)
-  kill(room, client, (monster) => monster.post?.camp === tent.id)
+  kill(room, client, (monster) => monster.fight.post?.camp === tent.id)
   run(room, [client], 2 * TPS)
   assert.equal(room.world.entityAt(spots[0].x, spots[0].y), undefined, 'not back at once')
   run(room, [client], CAMPS['skeleton-camp'].respawn + 2 * TPS)
@@ -106,7 +105,7 @@ test('each camp is kept by a building in the world, with its rocks by it: broken
   for (const spot of grass) assert.equal(room.world.entityAt(spot.x, spot.y)?.kind, 'frostgrass', 'and the frostgrass')
 
   // Its statue broken with a pickaxe (nothing else touches it): nothing dropped, and the camp is gone for good.
-  kill(room, client, (monster) => monster.post?.camp === tent.id)
+  kill(room, client, (monster) => monster.fight.post?.camp === tent.id)
   client.player.inventory.slots[0] = { item: itemId('pickaxe'), count: 1 }
   client.player.position = center(camp.x, camp.y - 1)
   for (let i = 0; i < 40 && room.world.entity(tent.id); i++) {
@@ -116,35 +115,44 @@ test('each camp is kept by a building in the world, with its rocks by it: broken
   run(room, [client], 5)
   assert.equal(room.world.entity(tent.id), undefined, 'broken')
   assert.equal(countOf(client.player.inventory, itemId('leather')), 0, 'nothing dropped')
-  kill(room, client, (monster) => monster.post?.camp === tent.id)
+  kill(room, client, (monster) => monster.fight.post?.camp === tent.id)
   client.player.position = center(camp.x + 24, camp.y)
   run(room, [client], CAMPS['skeleton-camp'].respawn + 4 * TPS)
   assert.equal(guards().length, 0, 'nothing comes back to it')
-  assert.ok(!room.monsters!.campMiddles().some((middle) => Math.abs(middle.x - center(camp.x, camp.y + 2).x) < SUB && Math.abs(middle.y - center(camp.x, camp.y + 2).y) < SUB), 'the camp is gone')
+  assert.ok(
+    !room.mobs.monsters
+      .campMiddles()
+      .some((middle) => Math.abs(middle.x - center(camp.x, camp.y + 2).x) < SUB && Math.abs(middle.y - center(camp.x, camp.y + 2).y) < SUB),
+    'the camp is gone',
+  )
   // Another camp is not.
   if (other) assert.equal(room.world.entityAt(other.x, other.y)?.kind, 'skeleton-camp')
 })
 
 test("goblins' camps keep goblins, an archer and a shaman round a lean-to, with the meadow's tin by it", () => {
   const seed = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].find((candidate) => goblinCampSites(terrainOf(candidate)).length > 0)!
-  const room = new GameRoom('GOBLINS', seed, { dropsOnGround: false })
+  const room = new GameRoom('GOBLINS', seed, {})
   const client = new TestClient(room, 'Wanderer')
   const camp = goblinCampSites(room.terrain)[0]
   const keeper = room.world.entityAt(camp.x, camp.y)!
   assert.equal(keeper.kind, 'goblin-camp')
-  for (const spot of campRockSpots(room.seed, camp.x, camp.y, CAMPS['goblin-camp'].rocks.count)) assert.equal(room.world.entityAt(spot.x, spot.y)?.kind, CAMPS['goblin-camp'].rocks.kind)
+  for (const spot of campRockSpots(room.seed, camp.x, camp.y, CAMPS['goblin-camp'].rocks.count))
+    assert.equal(room.world.entityAt(spot.x, spot.y)?.kind, CAMPS['goblin-camp'].rocks.kind)
   client.player.position = center(camp.x + 20, camp.y)
   client.player.health = 100_000
   run(room, [client], 2 * TPS)
-  const kinds = room.monsters!.list().filter((monster) => monster.post?.camp === keeper.id).map((monster) => monster.def.kind)
+  const kinds = room.mobs.monsters
+    .list()
+    .filter((monster) => monster.fight.post?.camp === keeper.id)
+    .map((monster) => monster.def.kind)
   const all = keepers('goblin-camp')
   assert.ok(kinds.length >= all.min && kinds.length <= all.max, `${kinds.length} goblins`)
   for (const kind of ['goblin-archer', 'goblin-shaman']) {
     const some = kinds.filter((which) => which === kind).length
     assert.ok(some >= keepers('goblin-camp', kind).min && some <= keepers('goblin-camp', kind).max, `${some} ${kind}`)
   }
-  assert.equal(monsterDef('goblin-archer').attack.kind, 'bow')
-  const hex = monsterDef('goblin-shaman').attack
+  assert.equal(monsterDef('goblin-archer').fight.attack.kind, 'bow')
+  const hex = monsterDef('goblin-shaman').fight.attack
   assert.ok(hex.kind === 'lob' && hex.item === itemId('hex-bolt'), 'a shaman lobs hexes')
 })
 
@@ -177,7 +185,7 @@ test('a skeleton camp is made at an altar, and put down (only in the mountains) 
   client.player.position = center(at.x + 24, at.y)
   client.player.health = 100_000
   run(room, [client], 2 * TPS)
-  const guards = room.monsters!.list().filter((monster) => monster.post?.camp === tent.id)
+  const guards = room.mobs.monsters.list().filter((monster) => monster.fight.post?.camp === tent.id)
   assert.ok(guards.length >= keepers('skeleton-camp').min && guards.length <= keepers('skeleton-camp').max, `${guards.length} skeletons`)
   for (const spot of campRockSpots(room.seed, at.x, at.y, CAMPS['skeleton-camp'].rocks.count)) assert.equal(room.world.entityAt(spot.x, spot.y)?.kind, 'rock')
 })
@@ -205,19 +213,26 @@ test('a goblin camp and a mummy camp are items too, each put down only in its ow
 })
 
 test('dust elementals keep the tombs with the mummies, and loose twisters that blow through a player and on past where they were aimed for a second', () => {
-  const room = new GameRoom('DUST', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].find((seed) => tombSitesOf(seed).length > 0)!, { dropsOnGround: false })
+  const room = new GameRoom(
+    'DUST',
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].find((seed) => tombSitesOf(seed).length > 0)!,
+    {},
+  )
   const client = new TestClient(room, 'Wanderer')
   const tomb = tombSitesOf(room.seed)[0]
   const keeper = room.world.entityAt(tomb.x, tomb.y)!
   client.player.position = center(tomb.x + 20, tomb.y)
   client.player.health = 100_000
   run(room, [client], 2 * TPS)
-  const kinds = room.monsters!.list().filter((monster) => monster.post?.camp === keeper.id).map((monster) => monster.def.kind)
+  const kinds = room.mobs.monsters
+    .list()
+    .filter((monster) => monster.fight.post?.camp === keeper.id)
+    .map((monster) => monster.def.kind)
   const elementals = kinds.filter((kind) => kind === 'dust-elemental').length
   assert.ok(elementals >= keepers('tomb', 'dust-elemental').min && elementals <= keepers('tomb', 'dust-elemental').max, `${elementals} dust elementals`)
   assert.ok(kinds.filter((kind) => kind === 'mummy').length >= keepers('tomb', 'mummy').min)
   // A twister: on through the player (hurting them once), to `past` beyond them, where it sits spinning for `linger`.
-  const twister = monsterDef('dust-elemental').attack
+  const twister = monsterDef('dust-elemental').fight.attack
   assert.ok(twister.kind === 'twister')
   const { room: arena_, client: visitor } = arena('TWISTER')
   const at = { ...visitor.player.position }
@@ -227,19 +242,27 @@ test('dust elementals keep the tombs with the mummies, and loose twisters that b
   const flight = Math.ceil((4 * SUB + twister.past) / twister.speed)
   run(arena_, [visitor], flight + 2)
   assert.equal(before - visitor.player.health, Math.max(1, twister.damage), 'hurt once, as it went through')
-  const sitting = arena_.combat.inChunks(visitor.player.chunks, arena_.tick).find(([, item, , , stopped]) => item === twister.item && stopped === 0)
+  const sitting = arena_.combat.inChunks(visitor.player.page.chunks, arena_.tick).find(([, item, , , stopped]) => item === twister.item && stopped === 0)
   assert.ok(sitting, 'still spinning, past them')
   assert.deepEqual([sitting[2], sitting[3]], [Math.round(stop.x), Math.round(stop.y)], 'where it stopped, past where it was aimed')
   run(arena_, [visitor], Math.round(twister.linger / 2))
-  assert.ok(arena_.combat.inChunks(visitor.player.chunks, arena_.tick).some(([, item, x, , stopped]) => item === twister.item && stopped === 0 && x === Math.round(stop.x)), 'sitting there')
+  assert.ok(
+    arena_.combat
+      .inChunks(visitor.player.page.chunks, arena_.tick)
+      .some(([, item, x, , stopped]) => item === twister.item && stopped === 0 && x === Math.round(stop.x)),
+    'sitting there',
+  )
   run(arena_, [visitor], twister.linger)
   assert.equal(before - visitor.player.health, Math.max(1, twister.damage), 'and only once')
-  assert.ok(!arena_.combat.inChunks(visitor.player.chunks, arena_.tick).some(([, item, , , stopped]) => item === twister.item && stopped === 0), 'then gone')
+  assert.ok(
+    !arena_.combat.inChunks(visitor.player.page.chunks, arena_.tick).some(([, item, , , stopped]) => item === twister.item && stopped === 0),
+    'then gone',
+  )
 })
 
 test('the monsters round a camp walk their rounds: none caught on a corner turning to and fro, or standing stuck short of where it is going', () => {
   for (const seed of [1, 3]) {
-    const room = new GameRoom('ROUNDS', seed, { dropsOnGround: false })
+    const room = new GameRoom('ROUNDS', seed, {})
     const sites = [...campSites(room.terrain), ...goblinCampSites(room.terrain), ...tombSites(room.terrain)].slice(0, 6)
     // Somebody near each camp (camps keep their monsters only while someone is about), but not near enough to be seen.
     const clients = sites.map((_, i) => {
@@ -256,8 +279,8 @@ test('the monsters round a camp walk their rounds: none caught on a corner turni
     for (let t = 0; t < 45 * TPS; t++) {
       stand()
       run(room, clients, 1)
-      for (const monster of room.monsters!.list()) {
-        if (monster.post === undefined) continue
+      for (const monster of room.mobs.monsters.list()) {
+        if (monster.fight.post === undefined) continue
         const was = last.get(monster.id)
         const dx = was ? monster.x - was.x : 0
         const dy = was ? monster.y - was.y : 0
@@ -268,18 +291,25 @@ test('the monsters round a camp walk their rounds: none caught on a corner turni
         assert.ok(turns.length <= 8, `seed ${seed}: a ${monster.def.kind} at ${(monster.x / SUB).toFixed(1)},${(monster.y / SUB).toFixed(1)} turns to and fro`)
         last.set(monster.id, { x: monster.x, y: monster.y, dx: dx || was?.dx || 0, dy: dy || was?.dy || 0, turns })
         // On its way to one spot (not waiting there, nor after anyone) for more than 20 seconds: stuck.
-        const spot = monster.patrol && monster.patrol.waitUntil === undefined && monster.target === 0 ? `${monster.patrol.x},${monster.patrol.y}` : ''
+        const spot =
+          monster.fight.patrol && monster.fight.patrol.waitUntil === undefined && monster.target === 0
+            ? `${monster.fight.patrol.x},${monster.fight.patrol.y}`
+            : ''
         const going = since.get(monster.id)
         if (spot === '') since.delete(monster.id)
         else if (going?.spot !== spot) since.set(monster.id, { spot, at: room.tick })
-        else assert.ok(room.tick - going.at <= 20 * TPS, `seed ${seed}: a ${monster.def.kind} at ${(monster.x / SUB).toFixed(1)},${(monster.y / SUB).toFixed(1)} stuck short of its spot`)
+        else
+          assert.ok(
+            room.tick - going.at <= 20 * TPS,
+            `seed ${seed}: a ${monster.def.kind} at ${(monster.x / SUB).toFixed(1)},${(monster.y / SUB).toFixed(1)} stuck short of its spot`,
+          )
       }
     }
   }
 })
 
 test('the frost lich leaves every player who hurt it one of its weapons, bound to them (even one who has gone): nobody else can pick it up; and one lich core', () => {
-  const { room, client: a } = arena('REWARD', { club: 1 }, { drops: true })
+  const { room, client: a } = arena('REWARD', { club: 1 })
   const b = new TestClient(room, 'Second')
   const thief = new TestClient(room, 'Thief')
   const all = [a, b, thief]
@@ -295,8 +325,8 @@ test('the frost lich leaves every player who hurt it one of its weapons, bound t
   b.player.position = { x: lich.x - SUB, y: lich.y }
   b.command({ k: 'attack', slot: 0, x: lich.x, y: lich.y })
   run(room, all, 3)
-  assert.equal(room.monsters!.get(lich.id), undefined, 'killed')
-  const rewards = new Set(monsterDef('frost-lich').rewards)
+  assert.equal(room.mobs.monsters.get(lich.id), undefined, 'killed')
+  const rewards = new Set(monsterDef('frost-lich').fight.rewards)
   assert.deepEqual([...rewards].sort(), [itemId('bone-longbow'), itemId('permafrost'), itemId('skewer')].sort())
   const lying = (): Array<{ id: number; item: number; x: number; y: number }> => room.world.allDrops().filter((drop) => rewards.has(drop.item))
   assert.equal(lying().length, 2, 'one for each who hurt it')
@@ -461,7 +491,8 @@ test('every island has at least its share of camps (3 on a small world, more by 
       ] as const) {
         assert.ok(sites.length >= leastCamps(terrain, least), `${size} world ${seed}: ${sites.length} ${kind}' camps`)
         for (let i = 0; i < sites.length; i++) {
-          for (let j = i + 1; j < sites.length; j++) assert.ok(Math.hypot(sites[i].x - sites[j].x, sites[i].y - sites[j].y) >= 14, `${size} world ${seed}: two ${kind}' camps clumped`)
+          for (let j = i + 1; j < sites.length; j++)
+            assert.ok(Math.hypot(sites[i].x - sites[j].x, sites[i].y - sites[j].y) >= 14, `${size} world ${seed}: two ${kind}' camps clumped`)
         }
       }
     }

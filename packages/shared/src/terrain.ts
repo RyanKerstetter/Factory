@@ -37,7 +37,7 @@ export type BiomeDef = {
   // smoothly between: `curve` above 1 keeps it near `edge` for longer and drops it faster towards the far side, so the
   // cold is deep in. The first biome is `edge` all over.
   temperature: { edge: number; core: number; curve: number }
-  // What grows back by itself here (see GameRoom.spreadWild), and whether ponds form.
+  // What grows back by itself here (see WildGrowth.spread), and whether ponds form.
   regrows: ReadonlyArray<'grass' | 'bush'>
   ponds: boolean
   // Whether plants take root in its ground (grass, berries, saplings: planted or spreading); not in the mountains'
@@ -55,11 +55,59 @@ export type BiomeDef = {
 }
 
 export const BIOMES: readonly BiomeDef[] = [
-  { key: 'forest', name: 'Forest', radiusPercent: 100, temperature: { edge: 16, core: 16, curve: 1 }, regrows: ['grass', 'bush'], ponds: false, soil: true, ground: 'grass', fogged: false, joins: false, turn: 0 },
-  { key: 'mountain', name: 'Mountains', radiusPercent: 95, temperature: { edge: 12, core: -58, curve: 2.2 }, regrows: [], ponds: false, soil: false, ground: 'rock', fogged: false, joins: false, turn: 0 },
+  {
+    key: 'forest',
+    name: 'Forest',
+    radiusPercent: 100,
+    temperature: { edge: 16, core: 16, curve: 1 },
+    regrows: ['grass', 'bush'],
+    ponds: false,
+    soil: true,
+    ground: 'grass',
+    fogged: false,
+    joins: false,
+    turn: 0,
+  },
+  {
+    key: 'mountain',
+    name: 'Mountains',
+    radiusPercent: 95,
+    temperature: { edge: 12, core: -58, curve: 2.2 },
+    regrows: [],
+    ponds: false,
+    soil: false,
+    ground: 'rock',
+    fogged: false,
+    joins: false,
+    turn: 0,
+  },
   // The same size as the mountains.
-  { key: 'meadow', name: 'Meadow', radiusPercent: 95, temperature: { edge: 16, core: 16, curve: 1 }, regrows: ['grass'], ponds: false, soil: true, ground: 'grass', fogged: true, joins: false, turn: 70 },
-  { key: 'desert', name: 'Desert', radiusPercent: 95, temperature: { edge: 16, core: 16, curve: 1 }, regrows: [], ponds: false, soil: false, ground: 'sand', fogged: true, joins: true, turn: 45 },
+  {
+    key: 'meadow',
+    name: 'Meadow',
+    radiusPercent: 95,
+    temperature: { edge: 16, core: 16, curve: 1 },
+    regrows: ['grass'],
+    ponds: false,
+    soil: true,
+    ground: 'grass',
+    fogged: true,
+    joins: false,
+    turn: 70,
+  },
+  {
+    key: 'desert',
+    name: 'Desert',
+    radiusPercent: 95,
+    temperature: { edge: 16, core: 16, curve: 1 },
+    regrows: [],
+    ponds: false,
+    soil: false,
+    ground: 'sand',
+    fogged: true,
+    joins: true,
+    turn: 45,
+  },
 ]
 
 // The islands, from data/world-gen.json: how ragged every coast is (`bumpiness`, 0 near round to 100 deep bays and long
@@ -98,24 +146,11 @@ export const DEFAULT_TERRAIN: Readonly<TerrainSettings> = { radius: WORLD_SIZES[
 export const MIN_RADIUS = 20
 export const MAX_RADIUS = 400
 
-// What older saves kept instead of a radius: a preset's name, which stood for these radii then (and a save from
-// before biomes, with no terrain at all, was made Medium: see `savedTerrain`).
-export const LEGACY_SIZE_RADIUS: Readonly<Record<string, number>> = { small: 70, medium: 110, large: 160, huge: 220 }
-
-// Settings put right: a whole radius in range; or, from an older save, the radius its size preset stood for then;
-// anything else (like the bumpiness older games chose: every world is as bumpy now) dropped, for the default.
-export function cleanTerrain(settings: { radius?: unknown; size?: unknown } | undefined): TerrainSettings {
+// Settings put right: a whole radius in range, or else the default.
+export function cleanTerrain(settings: { radius?: unknown } | undefined): TerrainSettings {
   const radius = settings?.radius
   if (typeof radius === 'number' && Number.isInteger(radius) && radius >= MIN_RADIUS && radius <= MAX_RADIUS) return { radius }
-  const size = settings?.size
-  if (typeof size === 'string' && Object.hasOwn(LEGACY_SIZE_RADIUS, size)) return { radius: LEGACY_SIZE_RADIUS[size] }
   return { ...DEFAULT_TERRAIN }
-}
-
-// A saved world's settings: as `cleanTerrain`, but a save with none (from before biomes) is as big as it was made
-// then, Medium as it was.
-export function savedTerrain(settings: { radius?: unknown; size?: unknown } | undefined): TerrainSettings {
-  return cleanTerrain(settings ?? { size: 'medium' })
 }
 
 // ---- the layout
@@ -528,14 +563,18 @@ export type Landmarks = {
   pyramid: { x: number; y: number } | undefined
 }
 const landmarksMade = new WeakMap<Terrain, Landmarks>()
+// The last world's, to hand (asked for again and again by whatever walks: see `pyramidBlocks`).
+let lastLandmarks: { terrain: Terrain; landmarks: Landmarks } | undefined
 
 // A world's landmarks (worked out once, from its terrain alone, so every page has them where the server does).
 export function landmarksOf(terrain: Terrain): Landmarks {
+  if (lastLandmarks?.terrain === terrain) return lastLandmarks.landmarks
   let found = landmarksMade.get(terrain)
   if (!found) {
     found = findLandmarks(terrain)
     landmarksMade.set(terrain, found)
   }
+  lastLandmarks = { terrain, landmarks: found }
   return found
 }
 
@@ -654,12 +693,17 @@ function pieceBox(piece: CryptPiece): { left: number; right: number; back: numbe
   if (piece.kind === 'coffin') return { left: -0.21, right: 0.21, back: -0.44, front: 0.42 }
   return piece.look === 0 ? { left: -0.49, right: 0.49, back: -0.04, front: 0.04 } : undefined
 }
-// What of the graveyards stands in anyone's way, by tile ("x,y"): the boxes of the pieces in the way over it (units
+// What of the graveyards stands in anyone's way, by tile (`graveKey`): the boxes of the pieces in the way over it (units
 // from the tile's top left corner, as a Solid's are); and the tiles any piece lies on at all (nothing is built there).
-// Worked out once for a world.
-type Graveyards = { boxes: Map<string, Box[]>; taken: Set<string> }
+// Worked out once for a world, and the last world's kept to hand (everything that walks asks about every tile it goes
+// over: see `graveyardBoxes`).
+type Graveyards = { boxes: Map<number, Box[]>; taken: Set<number> }
 const graveyardsMade = new WeakMap<Terrain, Graveyards>()
+let lastGraveyards: { terrain: Terrain; graveyards: Graveyards } | undefined
+// A tile as one number (the world is well within 65,536 tiles each way).
+const graveKey = (x: number, y: number): number => (x + 65_536) * 131_072 + (y + 65_536)
 function graveyards(terrain: Terrain): Graveyards {
+  if (lastGraveyards?.terrain === terrain) return lastGraveyards.graveyards
   let found = graveyardsMade.get(terrain)
   if (!found) {
     const made: Graveyards = { boxes: new Map(), taken: new Set() }
@@ -668,7 +712,7 @@ function graveyards(terrain: Terrain): Graveyards {
       for (const piece of pieces) {
         const mx = at.x + 0.5 + piece.dx
         const my = at.y + 0.5 + piece.dy
-        made.taken.add(`${Math.floor(mx)},${Math.floor(my)}`)
+        made.taken.add(graveKey(Math.floor(mx), Math.floor(my)))
         const box = pieceBox(piece)
         if (!box) continue
         // Turned a quarter (or three), its width runs along y and its length along x (as the page turns its model).
@@ -679,7 +723,7 @@ function graveyards(terrain: Terrain): Graveyards {
         const bottom = my + (turned ? box.right : box.front)
         for (let ty = Math.floor(top); ty < bottom; ty++) {
           for (let tx = Math.floor(left); tx < right; tx++) {
-            const key = `${tx},${ty}`
+            const key = graveKey(tx, ty)
             const list = made.boxes.get(key) ?? []
             list.push([
               Math.round(Math.max(0, left - tx) * SUB),
@@ -697,6 +741,7 @@ function graveyards(terrain: Terrain): Graveyards {
     found = made
     graveyardsMade.set(terrain, found)
   }
+  lastGraveyards = { terrain, graveyards: found }
   return found
 }
 function onMausoleum(terrain: Terrain, x: number, y: number): { doorway: boolean } | undefined {
@@ -711,15 +756,20 @@ function onMausoleum(terrain: Terrain, x: number, y: number): { doorway: boolean
 // the mausoleum stands on it (all of it but its doorway: nobody walks there); and the boxes of the graveyards' pieces in
 // the way on it, if any (a statue, a coffin, a railing still standing: see `graveyards`).
 export function onGraveyard(terrain: Terrain, x: number, y: number): boolean {
-  return onMausoleum(terrain, x, y) !== undefined || graveyards(terrain).taken.has(`${x},${y}`) || graveyards(terrain).boxes.has(`${x},${y}`)
+  return onMausoleum(terrain, x, y) !== undefined || graveyards(terrain).taken.has(graveKey(x, y)) || graveyards(terrain).boxes.has(graveKey(x, y))
 }
 export function graveyardBlocks(terrain: Terrain, x: number, y: number): boolean {
   const mausoleum = onMausoleum(terrain, x, y)
   return mausoleum !== undefined && !mausoleum.doorway
 }
 export function graveyardBoxes(terrain: Terrain, x: number, y: number): readonly Box[] | undefined {
-  return graveyards(terrain).boxes.get(`${x},${y}`)
+  // (Within reach of the islands, where every graveyard is, whether a tile has any is kept: everything that walks asks
+  // this of every tile it goes over.)
+  const box = terrain.reach
+  if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom && GRAVES.at(terrain, x, y) === 0) return undefined
+  return graveyards(terrain).boxes.get(graveKey(x, y))
 }
+const GRAVES = new TileFacts<Terrain>((terrain, x, y) => (graveyards(terrain).boxes.has(graveKey(x, y)) ? 1 : 0))
 
 // Whether a tile is in the clearing round a camp or the way into the dungeon, where nothing grows.
 export function inLandmarkClearing(terrain: Terrain, x: number, y: number): boolean {
@@ -767,7 +817,8 @@ function findLandmarks(terrain: Terrain): Landmarks {
         first ??= { x, y }
         if (!snowy && snowOnTile(terrain, x, y)) snowy = { x, y }
       }
-      if (first) cellSpots.push({ first, snowy, picked: counts && hashInts(terrain.seed, gx, gy, 711) % 100 < CAMP_CHANCE, order: hashInts(terrain.seed, gx, gy, 714) })
+      if (first)
+        cellSpots.push({ first, snowy, picked: counts && hashInts(terrain.seed, gx, gy, 711) % 100 < CAMP_CHANCE, order: hashInts(terrain.seed, gx, gy, 714) })
     }
   }
   const campOk = (x: number, y: number): boolean => {
@@ -890,7 +941,8 @@ function findPyramid(terrain: Terrain): { x: number; y: number } | undefined {
   if (!site) return undefined
   const reach = Math.ceil(PYRAMID_CLEARING) + 1
   const good = (x: number, y: number): boolean => {
-    for (let dy = -reach; dy <= reach; dy += reach) for (let dx = -reach; dx <= reach; dx += reach) if (biomeSiteAt(terrain, x + dx, y + dy) !== site) return false
+    for (let dy = -reach; dy <= reach; dy += reach)
+      for (let dx = -reach; dx <= reach; dx += reach) if (biomeSiteAt(terrain, x + dx, y + dy) !== site) return false
     return !seaWithin(terrain, x, y, reach + 4)
   }
   const aim = pointAtShare(terrain, site, PYRAMID_SHARE)

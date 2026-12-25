@@ -1,4 +1,4 @@
-import { SUB, tileOfUnits, toRaft } from '../../../../packages/shared/src/index.ts'
+import { SUB, tileOfUnits, toRaft } from '@factory/shared'
 import { footstep, surfaceAt } from '../audio/sounds.ts'
 import { tilesOf, type Game } from './context.ts'
 
@@ -26,7 +26,9 @@ export class Footsteps {
     const aboard = local.aboard
     const before = local.previousAboard
     const onRaft = aboard !== undefined && before?.raft === aboard.raft
-    const moved = onRaft ? Math.hypot(aboard.x - before.x, aboard.y - before.y) : Math.hypot(local.position.x - local.previous.x, local.position.y - local.previous.y)
+    const moved = onRaft
+      ? Math.hypot(aboard.x - before.x, aboard.y - before.y)
+      : Math.hypot(local.position.x - local.previous.x, local.position.y - local.previous.y)
     if (moved === 0) {
       // Stopping and starting again steps (and rustles) at once.
       this.walked = STEP_DISTANCE * 0.6

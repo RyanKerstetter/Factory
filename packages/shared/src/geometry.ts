@@ -26,8 +26,7 @@ export function floorDiv(value: number, divisor: number): number {
 }
 
 export function isInsideWorld(x: number, y: number): boolean {
-  return Number.isInteger(x) && Number.isInteger(y)
-    && x >= WORLD_MIN_TILE && x <= WORLD_MAX_TILE && y >= WORLD_MIN_TILE && y <= WORLD_MAX_TILE
+  return Number.isInteger(x) && Number.isInteger(y) && x >= WORLD_MIN_TILE && x <= WORLD_MAX_TILE && y >= WORLD_MIN_TILE && y <= WORLD_MAX_TILE
 }
 
 // A chunk's ID: one whole number for its two coordinates, which sort row by row, top to bottom. Every list of

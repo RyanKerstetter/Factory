@@ -20,7 +20,7 @@ export const DUNGEON_KINDS: readonly DungeonKind[] = ['crypt', 'pyramid']
 // The layouts, drawn by hand (edit them to change the dungeons). From the stairs at the bottom, the way goes through
 // every room in turn, then through the door to the boss's rooms. Each room's guards stand in it, and the rooms are far
 // enough apart that no guard notices a player in another room (a monster notices within its `aggroRadius`, see
-// monsters.json; tests/dungeon.test.ts checks it).
+// its file in data/mobs; tests/dungeon.test.ts checks it).
 //
 //   '#' rock                     '.' floor
 //   'S' where a player arrives   'E' the stairs out
@@ -283,7 +283,15 @@ function isRock(mark: string): boolean {
 // A dungeon worked out from its rows: its layout; each tile, floor, rock beside floor (a wall, drawn as one) or rock
 // further in (solid, and dark); its traps, and which trap each tile is part of (its floor, or the wall it shoots from),
 // by its index; -1 for none.
-type Plan = { layout: DungeonLayout; rows: readonly string[]; width: number; height: number; parts: readonly DungeonPart[]; traps: readonly DungeonTrap[]; trapAt: Int16Array }
+type Plan = {
+  layout: DungeonLayout
+  rows: readonly string[]
+  width: number
+  height: number
+  parts: readonly DungeonPart[]
+  traps: readonly DungeonTrap[]
+  trapAt: Int16Array
+}
 
 function plan(kind: DungeonKind, rows: readonly string[], guards: Readonly<Record<string, string>>, bossKind: string): Plan {
   const width = Math.max(...rows.map((row) => row.length))
@@ -361,7 +369,12 @@ function findTraps(cell: (x: number, y: number) => string, width: number, height
     while (queue.length > 0) {
       const at = queue.shift()!
       tiles.push(at)
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      for (const [dx, dy] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ]) {
         const nx = at.x + dx
         const ny = at.y + dy
         if (cell(nx, ny) !== mark || done.has(ny * width + nx)) continue

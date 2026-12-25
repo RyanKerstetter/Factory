@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { airTemperatureAt, BIOMES, BOSS_AIR, dungeonSlotAt, inBossRooms, SNOW_STARTS_AT, type Terrain } from '../../../../packages/shared/src/index.ts'
+import { airTemperatureAt, BIOMES, BOSS_AIR, dungeonSlotAt, inBossRooms, SNOW_STARTS_AT, type Terrain } from '@factory/shared'
 import type { TileBounds } from '../camera.ts'
 
 // Snow falling in the world: flakes in the air over the ground in view, each falling to the ground and blown along by
@@ -53,7 +53,7 @@ const GROUND = SIZE[1] / 2
 const STARTS_PER_FRAME = 2500
 // How long (seconds) a new flake takes to fade in, and one on the ground to melt away.
 const FADE_IN = 0.35
-const MELT = .2
+const MELT = 0.2
 // How much brighter a flake is than a white surface in the same light (as it catches the light from every side), so it
 // stands out against the snow on the ground as much at dusk as by day (full white at most).
 const FLAKE_BRIGHTER = 1.6
@@ -303,7 +303,14 @@ export class Snowfall {
   // How thick the snow is over the ground in view (0 to 1, a share of a full snowstorm's): on average, and at the
   // thickest, from THICKNESS_SAMPLES across it each way (worked out again only when the view has moved a tile, or the
   // frost lich's cold has changed).
-  private thicknessOver(terrain: Terrain, left: number, right: number, top: number, bottom: number, hallAir: number | undefined): { mean: number; most: number } {
+  private thicknessOver(
+    terrain: Terrain,
+    left: number,
+    right: number,
+    top: number,
+    bottom: number,
+    hallAir: number | undefined,
+  ): { mean: number; most: number } {
     const key = `${Math.floor(left)},${Math.floor(right)},${Math.floor(top)},${Math.floor(bottom)},${hallAir ?? ''}`
     if (this.thickness?.key === key) return this.thickness
     let total = 0

@@ -1,4 +1,4 @@
-import { KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_UP } from '../../../packages/shared/src/index.ts'
+import { KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_UP } from '@factory/shared'
 import type { Action, Settings } from './settings.ts'
 
 const MOVEMENT: Partial<Record<Action, number>> = { up: KEY_UP, down: KEY_DOWN, left: KEY_LEFT, right: KEY_RIGHT }

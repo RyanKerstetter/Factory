@@ -50,7 +50,10 @@ export class FrameTimer {
     let total = 0
     for (const ms of this.sums.values()) total += ms
     const parts = [...this.sums].map(([part, ms]) => `${part} ${(ms / frames).toFixed(2)}`)
-    this.report = [`frame         ${(total / frames).toFixed(2)} ms work (slowest ${this.worst.toFixed(1)}), ${Math.round(frames / seconds)} fps`, `  ms a frame  ${parts.join('  ')}`]
+    this.report = [
+      `frame         ${(total / frames).toFixed(2)} ms work (slowest ${this.worst.toFixed(1)}), ${Math.round(frames / seconds)} fps`,
+      `  ms a frame  ${parts.join('  ')}`,
+    ]
     this.sums.clear()
     this.frames = 0
     this.worst = 0

@@ -1,16 +1,20 @@
-import { ARMOR_SLOT, HURT_GRACE_TICKS, isBedKind, SUB, TICK_MS, toRaft, type BuildingKind } from '../../../../packages/shared/src/index.ts'
+import { ARMOR_SLOT, HURT_GRACE_TICKS, isBedKind, SUB, TICK_MS, toRaft } from '@factory/shared'
+import { bedTopOf } from '../render3d/building-looks.ts'
 import type { PlayerPose, PlayerView } from '../render3d/frame.ts'
 import type { Attacks } from './attacks.ts'
 import type { Game } from './context.ts'
 import { SHAKE_MS } from './effects.ts'
+import type { Reeling } from './reeling.ts'
 
 // How fast a player who was just hurt flickers (each half of a blink).
 const BLINK_MS = 70
+// How long a line is seen being cast (ms: see CAST_WIND).
+const CAST_MS = 650
 // Lying down in a bed: how much of the time getting down takes, and getting up again (each); how far from the bed's
-// middle (tiles) a player still lies in it (one moved off it stands); and how high the top of each kind is (tiles).
+// middle (tiles) a player still lies in it (one moved off it stands). (How high one lies on each kind is its look's
+// `bedTop`: see render3d/building-looks.ts.)
 const LIE_DOWN = 0.2
 const IN_BED = 0.75
-const BED_TOP: Partial<Record<BuildingKind, number>> = { bed: 0.14, 'straw-mat': 0.06, 'wood-bed': 0.36 }
 
 // A spin turns its player round and round.
 function spunFacing(facing: number, pose: PlayerPose | undefined): number {
@@ -31,9 +35,13 @@ export class PlayerViews {
   // Each player lying in a bed: its tile, and from when until when (page time).
   private readonly asleep = new Map<number, { x: number; y: number; at: number; until: number }>()
 
+  // When each line out was first heard of (page time, ms): it is seen being cast for CAST_MS from then.
+  private readonly castAt = new Map<number, number>()
+
   constructor(
     private readonly game: Game,
     private readonly attacks: Attacks,
+    private readonly reeling: Reeling,
   ) {}
 
   // A player hurt by another: it flashes red, and flickers while it cannot be hurt again.
@@ -73,7 +81,7 @@ export class PlayerViews {
     const lie = ease(Math.min(1, t / LIE_DOWN)) * ease(Math.min(1, (1 - t) / LIE_DOWN))
     // Head to the head of the bed: north, turned with it.
     const dir = 'dir' in bed ? bed.dir : 0
-    return { head: -Math.PI / 2 + (dir * Math.PI) / 2, lie, height: BED_TOP[bed.kind] ?? 0.1 }
+    return { head: -Math.PI / 2 + (dir * Math.PI) / 2, lie, height: bedTopOf(bed.kind) }
   }
 
   // What another player holds and wears now.
@@ -164,6 +172,23 @@ export class PlayerViews {
     }
     for (const id of this.facing.keys()) if (!present.has(id)) this.facing.delete(id)
     for (const id of this.onRaft.keys()) if (!present.has(id)) this.onRaft.delete(id)
+    // Fishing: facing their line, the rod held out over the water, pulled back and bent the more its tension, and turned
+    // to the side it is pulled to (this player's own as they pull it, not a round trip later); a line just heard of,
+    // seen being cast.
+    for (const view of list) {
+      const line = session.fishing.get(view.id)
+      if (!line) continue
+      const x = line.x / SUB
+      const y = line.y / SUB
+      let castAt = this.castAt.get(view.id)
+      if (castAt === undefined) this.castAt.set(view.id, (castAt = now))
+      const cast = (now - castAt) / CAST_MS
+      const side = view.id === mirror.playerId ? this.reeling.side : line.side
+      view.fishing = { x, y, tension: line.tension, hooked: line.hooked, ...(line.run !== undefined ? { run: line.run } : {}), ...(cast < 1 ? { cast } : {}) }
+      view.facing = Math.atan2(y - view.y, x - view.x)
+      view.pose ??= { kind: 'fish', progress: line.tension, ...(side !== undefined ? { side } : {}), ...(cast < 1 ? { cast } : {}) }
+    }
+    for (const id of this.castAt.keys()) if (!session.fishing.has(id)) this.castAt.delete(id)
     return list
   }
 

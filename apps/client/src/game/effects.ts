@@ -1,5 +1,5 @@
 import type { SoundId, Sounds } from '../audio/sounds.ts'
-import { dustBurst, frostBurst, poisonBurst, steamPuff } from '../clouds.ts'
+import { dustBurst, frostBurst, poisonBurst, steamPuff } from './clouds.ts'
 import type { AttackView, PuffView, Swish } from '../render3d/frame.ts'
 import { tilesOf } from './context.ts'
 
@@ -26,7 +26,8 @@ export type EnemySwish = Omit<Swish, 'progress' | 'tint'> & { at: number; ms: nu
 // ID, or the mold's).
 export type Burst = { kind: 'poison' | 'frost' | 'steam' | 'dust'; x: number; y: number; at: number; reach: number; seed: number }
 
-const burstMs = (kind: Burst['kind']): number => (kind === 'poison' ? HEX_BURST_MS : kind === 'steam' ? STEAM_MS : kind === 'dust' ? DUST_BURST_MS : FROST_BURST_MS)
+const burstMs = (kind: Burst['kind']): number =>
+  kind === 'poison' ? HEX_BURST_MS : kind === 'steam' ? STEAM_MS : kind === 'dust' ? DUST_BURST_MS : FROST_BURST_MS
 
 // What hits and landings leave for a moment: plants swaying, sparks, damage numbers rising, the enemies' attacks
 // traced in red, and clouds bursting out (a hex's poison, ice's frost, a mold's steam, a fallen rock's dust).
@@ -91,13 +92,13 @@ export class Effects {
 
   // A creature hurt (or killed) where it was drawn (units): the damage rising off it, a spark, and its cry, from there.
   // Poison only puts its number up.
-  creatureHurt(spot: { x: number; y: number }, amount: number, sound: SoundId, poison = false): void {
+  creatureHurt(spot: { x: number; y: number }, amount: number, sound: SoundId | undefined, poison = false): void {
     const now = performance.now()
     const at = tilesOf(spot)
     this.damage(at.x, at.y, amount, now, poison)
     if (poison) return
     this.spark(at.x, at.y, 0xd9483b, now)
-    this.sounds.play(sound, at)
+    if (sound) this.sounds.play(sound, at)
   }
 
   // How hard each hit plant still sways, from 1 at the hit down to 0, forgetting those that have stopped.
@@ -120,7 +121,8 @@ export class Effects {
     for (let i = swishes.length - 1; i >= 0; i--) if (now - swishes[i].at > swishes[i].ms) swishes.splice(i, 1)
     for (const { at, ms, ...swish } of swishes) view.swishes.push({ ...swish, tint: 0xff5a4a, progress: (now - at) / ms })
     for (const spark of this.sparks) view.sparks.push({ x: spark.x, y: spark.y, age: (now - spark.at) / SPARK_MS, color: spark.color })
-    for (const number of this.numbers) view.numbers.push({ x: number.x, y: number.y, text: number.text, age: (now - number.at) / NUMBER_MS, ...(number.color ? { color: number.color } : {}) })
+    for (const number of this.numbers)
+      view.numbers.push({ x: number.x, y: number.y, text: number.text, age: (now - number.at) / NUMBER_MS, ...(number.color ? { color: number.color } : {}) })
   }
 
   // Into a frame's puffs: each cloud bursting out (forgetting those that are over).

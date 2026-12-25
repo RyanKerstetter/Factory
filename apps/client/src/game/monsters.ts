@@ -1,7 +1,7 @@
-import { GOLEM_ATTACKS, LICH_SPELLS, monsterDef, PLAYER_HALF_SIZE, SUB, TICK_MS, type LichSpell, type MonsterInfo } from '../../../../packages/shared/src/index.ts'
-import { monsterSound } from '../audio/sounds.ts'
-import { blizzard } from '../clouds.ts'
-import { castMarks } from '../ground-marks.ts'
+import { GOLEM_ATTACKS, isMonsterInfo, LICH_SPELLS, monsterDef, PLAYER_HALF_SIZE, SUB, TICK_MS, type LichSpell, type MonsterInfo } from '@factory/shared'
+import { creatureSound } from '../audio/creature-sounds.ts'
+import { blizzard } from './clouds.ts'
+import { castMarks } from './ground-marks.ts'
 import type { AttackView, MonsterView } from '../render3d/frame.ts'
 import { tilesOf, type Game } from './context.ts'
 import { ROCKFALL_QUAKE, type Effects } from './effects.ts'
@@ -12,14 +12,15 @@ const DUST_EVERY_MS = 45
 // How long a goblin's jab or throw going (or a mummy's slam coming down) is drawn.
 const MONSTER_STRIKE_MS = 260
 
-// The monsters near the player, as the server tells of them (see `onMonster` in factory-mirror.ts) and as they are
+// The monsters near the player, as the server tells of them (see mobs.ts) and as they are
 // drawn; and the frost lich's spells.
 export class Monsters {
-  // When the page first heard of what each monster is doing (to draw how far through it is).
-  private readonly actHeard = new Map<number, { at: number; heardAt: number }>()
   // A goblin's jab or throw just made (the arm going, after its windup), or a mummy's slam coming down, or the golem's
   // blow landing, by monster: drawn for MONSTER_STRIKE_MS.
-  private readonly strikes = new Map<number, { k: 'hurl' | 'smash' | 'swipe' | 'stamp' | 'pounded' | 'swept' | 'landed'; at: number; angle: number; follows?: number }>()
+  private readonly strikes = new Map<
+    number,
+    { k: 'hurl' | 'smash' | 'swipe' | 'stamp' | 'pounded' | 'swept' | 'landed'; at: number; angle: number; follows?: number }
+  >()
   // The frost lich's blizzards blowing (tiles, and from and until when).
   private readonly blizzards: Array<{ x: number; y: number; radius: number; at: number; until: number }> = []
   // When dust was last kicked up behind a monster dashing.
@@ -32,25 +33,28 @@ export class Monsters {
 
   // What a monster is now, as the server says whenever it changes.
   heard(info: MonsterInfo): void {
-    const { monsterTracks, sounds } = this.game
+    const { mobTracks, sounds } = this.game
     const effects = this.effects
     const now = performance.now()
-    const before = monsterTracks.info.get(info.id)
-    const lost = monsterTracks.told(info, now)
-    if (info.act && this.actHeard.get(info.id)?.at !== info.act.at) this.actHeard.set(info.id, { at: info.act.at, heardAt: now })
-    const spot = monsterTracks.spot(info.id)
+    const before = this.infoOf(info.id)
+    const lost = mobTracks.told(info, now)
+    const spot = mobTracks.spot(info.id)
     if (!spot) return
-    if (lost > 0) effects.creatureHurt(spot, lost, monsterSound(info.kind), info.pz === true)
+    if (lost > 0) effects.creatureHurt(spot, lost, creatureSound(info.kind), info.poisoned === true)
     // An archer that stops aiming without being hurt has loosed its arrow; a skeleton raising its sword, or crouching to
     // charge, is heard, and so is the swing that ends its windup (with a red swish where it cuts) and the dash that ends
     // its charge (a red streak along it, and dust kicked up behind); the lich starting a spell is heard.
     const from = tilesOf(spot)
     const started = info.act !== undefined && before?.act?.at !== info.act.at
-    if (before?.act?.k === 'aim' && info.act?.k !== 'aim' && lost === 0) sounds.play(monsterDef(info.kind).attack.kind === 'lob' ? 'hex/cast' : 'attack/shoot', from)
+    if (before?.act?.k === 'aim' && info.act?.k !== 'aim' && lost === 0)
+      sounds.play(monsterDef(info.kind).fight.attack.kind === 'lob' ? 'hex/cast' : 'attack/shoot', from)
     // A goblin's throw going, once it is drawn back, or a mummy's slam coming down once its arms are up: heard, and its
     // arms seen going (see `strikes`). (A mummy's or a goblin's plain blow shows as its swipe when it lands, below;
     // stopped by a hit, it shows nothing.)
-    for (const [drawn, going] of [['throw', 'hurl'], ['slam', 'smash']] as const) {
+    for (const [drawn, going] of [
+      ['throw', 'hurl'],
+      ['slam', 'smash'],
+    ] as const) {
       if (before?.act?.k !== drawn || info.act?.k === drawn) continue
       this.strikes.set(info.id, { k: going, at: now, angle: before.act.angle })
       sounds.play(drawn === 'slam' ? 'attack/slam' : 'attack/thrust', from)
@@ -58,22 +62,57 @@ export class Monsters {
     if (started && info.act?.k === 'slam') sounds.play('monster/raise', from)
     if (started && info.act?.k === 'swing') sounds.play('monster/raise', from)
     if (started && info.act?.k === 'charge') sounds.play('monster/charge', from)
-    const attack = monsterDef(info.kind).attack
+    const attack = monsterDef(info.kind).fight.attack
     if (before?.act?.k === 'swing' && info.act?.k !== 'swing') {
       sounds.play('attack/swing', from)
-      if (attack.kind === 'blade') effects.enemySwish({ ...from, angle: before.act.angle, shape: 'arc', arc: attack.swing.arc, inner: 0.3, outer: (attack.swing.reach + PLAYER_HALF_SIZE) / SUB, width: 0, distance: 0, at: now, ms: MONSTER_SWISH_MS })
+      if (attack.kind === 'blade')
+        effects.enemySwish({
+          ...from,
+          angle: before.act.angle,
+          shape: 'arc',
+          arc: attack.swing.arc,
+          inner: 0.3,
+          outer: (attack.swing.reach + PLAYER_HALF_SIZE) / SUB,
+          width: 0,
+          distance: 0,
+          at: now,
+          ms: MONSTER_SWISH_MS,
+        })
     }
     if (started && info.act?.k === 'dash') {
       sounds.play('attack/dash', from)
-      if (attack.kind === 'blade') effects.enemySwish({ ...from, angle: info.act.angle, shape: 'band', arc: 0, inner: 0, outer: attack.charge.distance / SUB, width: attack.charge.width / SUB, distance: 0, at: now, ms: MONSTER_SWISH_MS })
+      if (attack.kind === 'blade')
+        effects.enemySwish({
+          ...from,
+          angle: info.act.angle,
+          shape: 'band',
+          arc: 0,
+          inner: 0,
+          outer: attack.charge.distance / SUB,
+          width: attack.charge.width / SUB,
+          distance: 0,
+          at: now,
+          ms: MONSTER_SWISH_MS,
+        })
     }
     // A blow landing: a red ring on the ground in front of a mummy where its slam came down, as far as it reached. (A
     // mummy's or a goblin's plain blow shows nothing on the ground: its arms swipe.)
     if (info.struck !== undefined && before !== undefined && before.struck !== info.struck) {
-      if (attack.kind === 'melee' && before.act?.k !== 'slam') this.strikes.set(info.id, { k: 'swipe', at: now, angle: monsterTracks.facingOf(info.id) })
+      if (attack.kind === 'melee' && before.act?.k !== 'slam') this.strikes.set(info.id, { k: 'swipe', at: now, angle: mobTracks.facingOf(info.id) })
       if (attack.kind === 'melee' && attack.slam && before.act?.k === 'slam') {
         const outer = (attack.slam.radius + PLAYER_HALF_SIZE) / SUB
-        effects.enemySwish({ ...from, angle: before.act.angle, shape: 'ring', arc: 0, inner: 0, outer, width: 0, distance: attack.slam.ahead / SUB, at: now, ms: MONSTER_SWISH_MS })
+        effects.enemySwish({
+          ...from,
+          angle: before.act.angle,
+          shape: 'ring',
+          arc: 0,
+          inner: 0,
+          outer,
+          width: 0,
+          distance: attack.slam.ahead / SUB,
+          at: now,
+          ms: MONSTER_SWISH_MS,
+        })
       }
     }
     if (info.act?.k === 'cast' && before?.act?.at !== info.act.at) sounds.play('cast', from)
@@ -105,7 +144,8 @@ export class Monsters {
       sounds.play('attack/slam', k === 'pounded' ? to : from)
     }
     const half = PLAYER_HALF_SIZE / SUB
-    const dust = (x: number, y: number, reach: number, salt: number): void => this.effects.burst({ kind: 'dust', x, y, at: now, reach, seed: info.id * 997 + was.at * 13 + salt })
+    const dust = (x: number, y: number, reach: number, salt: number): void =>
+      this.effects.burst({ kind: 'dust', x, y, at: now, reach, seed: info.id * 997 + was.at * 13 + salt })
     if (was.k === 'stomp') {
       landed('stamp')
       dust(from.x, from.y, GOLEM_ATTACKS.stomp.radius / SUB + half, 0)
@@ -147,10 +187,9 @@ export class Monsters {
   // A monster gone from near the player. Killed: the blow's number rises off it, and it falls over (a wisp does not: it
   // bursts). A wisp that is gone without being killed burst against someone.
   gone(id: number, died: number | undefined, poison = false): void {
-    this.actHeard.delete(id)
-    const gone = this.game.monsterTracks.gone(id, died, performance.now(), (info) => info.kind !== 'frost-wisp')
+    const gone = this.game.mobTracks.gone(id, died, performance.now(), (info) => info.kind !== 'frost-wisp')
     if (!gone) return
-    if (died !== undefined) this.effects.creatureHurt(gone.spot, died, monsterSound(gone.info.kind), poison)
+    if (died !== undefined) this.effects.creatureHurt(gone.spot, died, creatureSound(gone.info.kind), poison)
     else if (gone.info.kind === 'frost-wisp') {
       const at = tilesOf(gone.spot)
       this.effects.spark(at.x, at.y, 0xcfeaff, performance.now())
@@ -171,11 +210,11 @@ export class Monsters {
 
   // The monsters, drawn at `tick` (a little in the past, like the animals), and those just killed falling over.
   views(tick: number, now: number): MonsterView[] {
-    const { local, monsterTracks } = this.game
+    const { local, mobTracks } = this.game
     const views: MonsterView[] = []
-    for (const track of monsterTracks.at(tick)) {
-      if (this.game.inFog(track.x / SUB, track.y / SUB)) continue
+    for (const track of mobTracks.at(tick)) {
       const { info } = track
+      if (!isMonsterInfo(info) || this.game.inFog(track.x / SUB, track.y / SUB)) continue
       const def = monsterDef(info.kind)
       // An attack faces its way; a boss that never moves (the frost lich) faces the player.
       const act = info.act
@@ -195,9 +234,9 @@ export class Monsters {
         ? striking.angle
         : act && act.k !== 'cast'
           ? act.angle
-          : def.boss && def.speed === 0
+          : def.fight.boss && def.speed === 0
             ? Math.atan2(local.position.y - track.y, local.position.x - track.x)
-            : monsterTracks.facingOf(track.id)
+            : mobTracks.facingOf(track.id)
       views.push({
         id: track.id,
         kind: info.kind,
@@ -205,17 +244,28 @@ export class Monsters {
         y: track.y / SUB,
         size: def.size,
         facing,
-        hurt: monsterTracks.isHurt(track.id, now),
-        angry: info.angry === true && !def.boss,
+        hurt: mobTracks.isHurt(track.id, now),
+        angry: info.angry === true && !def.fight.boss,
         // Hurt (and not yet dead): its health bar (not a boss's, which has its own across the screen).
-        ...(!def.boss && info.hp > 0 && info.hp < info.maxHp ? { health: info.hp / info.maxHp } : {}),
+        ...(!def.fight.boss && info.hp > 0 && info.hp < info.maxHp ? { health: info.hp / info.maxHp } : {}),
         ...(act && !striking ? { act: { k: act.k, progress: progress(), ...(act.k === 'cast' ? { spell: act.spell } : {}) } } : {}),
         ...(striking ? { act: { k: striking.k, progress: (now - striking.at) / MONSTER_STRIKE_MS } } : {}),
-        ...(info.fx?.includes('poison') ? { poisoned: true } : {}),
+        ...(info.effects?.includes('poison') ? { poisoned: true } : {}),
       })
     }
-    for (const dead of monsterTracks.falling(now)) {
-      views.push({ id: -dead.info.id, kind: dead.info.kind, x: dead.x, y: dead.y, size: monsterDef(dead.info.kind).size, facing: dead.facing, hurt: true, angry: false, dying: dead.fall })
+    for (const dead of mobTracks.falling(now)) {
+      if (!isMonsterInfo(dead.info)) continue
+      views.push({
+        id: -dead.info.id,
+        kind: dead.info.kind,
+        x: dead.x,
+        y: dead.y,
+        size: monsterDef(dead.info.kind).size,
+        facing: dead.facing,
+        hurt: true,
+        angry: false,
+        dying: dead.fall,
+      })
     }
     return views
   }
@@ -227,10 +277,10 @@ export class Monsters {
   drawActs(view: AttackView, now: number): void {
     const dust = now - this.lastDustAt > DUST_EVERY_MS
     if (dust) this.lastDustAt = now
-    for (const { info, ...spot } of this.game.monsterTracks.drawn()) {
+    for (const { info, ...spot } of this.game.mobTracks.drawn()) {
       const act = info.act
-      if (!act) continue
-      const attack = monsterDef(info.kind).attack
+      if (!act || !isMonsterInfo(info)) continue
+      const attack = monsterDef(info.kind).fight.attack
       const { x: cx, y: cy } = tilesOf(spot)
       const progress = this.actProgress(info, now)
       if (attack.kind === 'blade') {
@@ -238,7 +288,8 @@ export class Monsters {
       }
       if (act.k === 'cast') view.marks.push(...castMarks(cx, cy, act.spell, progress))
       // A blizzard coming: its snow gathering round the lich, as far as it will blow, thicker as the cast goes on.
-      if (act.k === 'cast' && act.spell === 'blizzard') view.puffs.push(...blizzard(cx, cy, LICH_SPELLS.blizzard.radius / SUB, 0.15 + 0.45 * progress, now, info.id))
+      if (act.k === 'cast' && act.spell === 'blizzard')
+        view.puffs.push(...blizzard(cx, cy, LICH_SPELLS.blizzard.radius / SUB, 0.15 + 0.45 * progress, now, info.id))
     }
     // Each blizzard blowing.
     const blizzards = this.blizzards
@@ -249,9 +300,14 @@ export class Monsters {
     }
   }
 
+  // What the page last heard a monster is (undefined: nothing, or not a monster).
+  private infoOf(id: number): MonsterInfo | undefined {
+    const info = this.game.mobTracks.info.get(id)
+    return info && isMonsterInfo(info) ? info : undefined
+  }
+
   // How far through what a monster is doing it is, 0 to 1 (from when the page heard of it).
   private actProgress(info: MonsterInfo, now: number): number {
-    const heard = this.actHeard.get(info.id)
-    return info.act && heard ? Math.min(1, (now - heard.heardAt) / Math.max(1, info.act.ticks * TICK_MS)) : 0
+    return this.game.mobTracks.actProgress(info.id, now)
   }
 }

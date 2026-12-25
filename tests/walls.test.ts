@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { GameRoom } from '../apps/server/src/game-room.ts'
+import { GameRoom } from '@factory/room'
 import {
   addItems,
   putIn,
@@ -19,7 +19,7 @@ import {
   SUB,
   TPS,
   type Entity,
-} from '../packages/shared/src/index.ts'
+} from '@factory/shared'
 import { run, TestClient } from './helpers.ts'
 
 const center = (x: number, y: number): { x: number; y: number } => ({ x: x * SUB + SUB / 2, y: y * SUB + SUB / 2 })
@@ -37,11 +37,11 @@ test('what an animal drops, and what a player throws down, never lands on the fa
   // A pen of fences round a chicken; it lays, and its eggs stay in the pen.
   for (let x = 2; x <= 6; x++) for (const y of [2, 6]) room.world.addEntity(createEntity(1000 + x * 10 + y, 'fence', x, y, 0, NO_ITEM))
   for (let y = 3; y <= 5; y++) for (const x of [2, 6]) room.world.addEntity(createEntity(2000 + x * 10 + y, 'fence', x, y, 0, NO_ITEM))
-  const hen = room.animals!.spawn(animalDef('chicken'), center(4, 4).x, center(4, 4).y, { sex: 'f' })
+  const hen = room.mobs.animals.spawn(animalDef('chicken'), center(4, 4).x, center(4, 4).y, { sex: 'f' })
   for (let i = 0; i < 40; i++) {
     hen.x = center(3, 3).x
     hen.y = center(3, 3).y
-    hen.nextLayAt = room.tick + 1
+    hen.life.nextLayAt = room.tick + 1
     run(room, [client], 2)
   }
   const eggs = room.world.allDrops().filter((drop) => drop.item === itemId('egg'))
@@ -64,8 +64,8 @@ test('a wolf finds its way round a wall to a player behind it, rather than getti
   // A wall of rocks (solid) between the wolf and the player, with ends to go round.
   for (let y = -4; y <= 4; y++) room.world.addEntity(createEntity(3000 + y, 'rock', 4, y, 0, NO_ITEM))
   client.player.position = center(1, 0)
-  const wolf = room.animals!.spawn(animalDef('wolf'), center(7, 0).x, center(7, 0).y)
-  room.animals!.damage(wolf.id, 1, client.player.position, room.tick, {}, client.player.id)
+  const wolf = room.mobs.animals.spawn(animalDef('wolf'), center(7, 0).x, center(7, 0).y)
+  room.mobs.animals.damage(wolf.id, 1, client.player.position, room.tick, {}, client.player.id)
   run(room, [client], 5 * TPS)
   assert.ok(wolf.x < center(4, 0).x, `it got round (${(wolf.x / SUB).toFixed(1)}, ${(wolf.y / SUB).toFixed(1)})`)
 })
@@ -78,35 +78,44 @@ test('penned wolves that go for a player outside the fence give up when they can
   for (let y = -4; y <= 4; y++) {
     for (let x = 4; x <= 12; x++) if (x === 4 || x === 12 || y === -4 || y === 4) room.world.addEntity(createEntity(id++, 'fence', x, y, 0, NO_ITEM))
   }
-  const feeder = createEntity(id++, 'feeder', 8, 0, 0, NO_ITEM)
+  const feeder = createEntity(id, 'feeder', 8, 0, 0, NO_ITEM)
   ;(feeder as { inv: { slots: Array<{ item: number; count: number }> } }).inv.slots[0] = { item: itemId('meat'), count: 10 }
   room.world.addEntity(feeder)
-  const pair = [room.animals!.spawn(wolf, center(6, -2).x, center(6, -2).y, { sex: 'f' }), room.animals!.spawn(wolf, center(10, 2).x, center(10, 2).y, { sex: 'm' })]
+  const pair = [
+    room.mobs.animals.spawn(wolf, center(6, -2).x, center(6, -2).y, { sex: 'f' }),
+    room.mobs.animals.spawn(wolf, center(10, 2).x, center(10, 2).y, { sex: 'm' }),
+  ]
   for (const one of pair) {
-    one.pack = pair[0].id
-    one.hunger = 900
+    one.life.pack = pair[0].id
+    one.life.hunger = 900
   }
   // The player outside the fence: they go for them, but cannot get at them, and give up while the player stays there.
   client.player.position = center(2, 0)
   client.player.health = 100_000
   run(room, [client], 2 * TPS)
-  assert.ok(pair.every((one) => one.target === client.player.id), 'they go for them')
+  assert.ok(
+    pair.every((one) => one.target === client.player.id),
+    'they go for them',
+  )
   for (let i = 0; i < 12 * TPS && pair.some((one) => one.target !== 0); i++) {
     client.player.position = center(2, 0)
     run(room, [client], 1)
   }
-  assert.ok(pair.every((one) => one.target === 0), 'they could not get at them, and gave up')
-  for (let i = 0; i < 120 && room.animals!.list().length < 3; i++) {
+  assert.ok(
+    pair.every((one) => one.target === 0),
+    'they could not get at them, and gave up',
+  )
+  for (let i = 0; i < 120 && room.mobs.animals.list().length < 3; i++) {
     client.player.position = center(2, 0)
     run(room, [client], TPS)
   }
-  assert.equal(room.animals!.list().length, 3, 'fed, they bred, with the player standing by')
+  assert.equal(room.mobs.animals.list().length, 3, 'fed, they bred, with the player standing by')
 })
 
 test('a wolf bites only from close up', () => {
   const { room, client } = arena('BITE')
-  const wolf = room.animals!.spawn(animalDef('wolf'), center(8, 0).x, center(8, 0).y)
-  room.animals!.damage(wolf.id, 1, client.player.position, room.tick, {}, client.player.id)
+  const wolf = room.mobs.animals.spawn(animalDef('wolf'), center(8, 0).x, center(8, 0).y)
+  room.mobs.animals.damage(wolf.id, 1, client.player.position, room.tick, {}, client.player.id)
   let closest = Number.POSITIVE_INFINITY
   const health = client.player.health
   for (let i = 0; i < 3 * TPS && client.player.health === health; i++) {
@@ -118,7 +127,7 @@ test('a wolf bites only from close up', () => {
 })
 
 test('pressing Craft while the workbench makes something else does not stop it', () => {
-  const room = new GameRoom('BUSY', 11, { dropsOnGround: false, animals: false, plants: false })
+  const room = new GameRoom('BUSY', 11, { animals: false, plants: false })
   const client = new TestClient(room, 'Maker')
   run(room, [client], 5)
   const bench = createEntity(500, 'workbench', 1, 0, 0, NO_ITEM) as Entity & { kind: 'workbench' }
@@ -132,13 +141,13 @@ test('pressing Craft while the workbench makes something else does not stop it',
   const needs = new Map<number, number>()
   for (const [item, count] of [...recipes[first].inputs, ...recipes[second].inputs]) needs.set(item as number, (needs.get(item as number) ?? 0) + count * 2)
   ;[...needs].forEach(([item, count], i) => putIn(bench.inv, STATION_LAYOUT.workbench.inputs[i], item, count))
-  client.command({ k: 'work', id: bench.id, recipe: first })
+  client.command({ k: 'work', id: bench.id, recipe: recipes[first].number })
   run(room, [client], 3)
-  assert.equal((room.world.entity(bench.id) as typeof bench).recipe, first + 1)
-  client.command({ k: 'work', id: bench.id, recipe: second })
+  assert.equal((room.world.entity(bench.id) as typeof bench).recipe, recipes[first].number)
+  client.command({ k: 'work', id: bench.id, recipe: recipes[second].number })
   run(room, [client], 3)
   assert.equal(client.results.at(-1)?.why, 'busy')
-  assert.equal((room.world.entity(bench.id) as typeof bench).recipe, first + 1, 'still on the first')
+  assert.equal((room.world.entity(bench.id) as typeof bench).recipe, recipes[first].number, 'still on the first')
 })
 
 test('the potion slot takes only potions, fills with more of what it holds, and is drunk from on a cooldown', () => {
@@ -167,7 +176,7 @@ test('the potion slot takes only potions, fills with more of what it holds, and 
 
 test('holding something that is not a weapon or a tool, the attack is a punch, as with nothing in hand', () => {
   const { room, client } = arena('NOFIST', { 'oak-log': 5 })
-  const deer = room.animals!.spawn(animalDef('deer'), client.player.position.x + SUB / 2, client.player.position.y)
+  const deer = room.mobs.animals.spawn(animalDef('deer'), client.player.position.x + SUB / 2, client.player.position.y)
   const hp = deer.hp
   client.command({ k: 'attack', slot: 0, x: deer.x, y: deer.y })
   run(room, [client], 3)
@@ -182,20 +191,26 @@ test('everyone is told what each player holds and wears, and sees their attacks'
   const seen: Array<{ k: string }> = []
   const receive = other.mirror.receiveLog.bind(other.mirror)
   other.mirror.receiveLog = (message) => {
-    seen.push(...(message.ev as Array<{ k: string }>))
+    seen.push(...(message.events as Array<{ k: string }>))
     receive(message)
   }
   client.command({ k: 'hold', slot: 0 })
   run(room, [client, other], 3)
   const gear = seen.filter((event) => event.k === 'gear') as unknown as Array<{ id: number; held: number }>
-  assert.ok(gear.some((event) => event.id === client.player.id && event.held === itemId('axe')), 'the axe in hand')
-  client.command({ k: 'attack', slot: 0, x: client.player.position.x + SUB, y: client.player.position.y})
+  assert.ok(
+    gear.some((event) => event.id === client.player.id && event.held === itemId('axe')),
+    'the axe in hand',
+  )
+  client.command({ k: 'attack', slot: 0, x: client.player.position.x + SUB, y: client.player.position.y })
   run(room, [client, other], 3)
-  assert.ok(seen.some((event) => event.k === 'swung'), 'the swing')
+  assert.ok(
+    seen.some((event) => event.k === 'swung'),
+    'the swing',
+  )
 })
 
 test('a chest sorts, tops up the stacks it has (and no more), and takes a name', () => {
-  const room = new GameRoom('CHEST2', 11, { dropsOnGround: false, animals: false, plants: false })
+  const room = new GameRoom('CHEST2', 11, { animals: false, plants: false })
   const client = new TestClient(room, 'Keeper')
   run(room, [client], 5)
   const chest = createEntity(600, 'chest', 1, 0, 0, NO_ITEM) as Entity & { kind: 'chest' }
@@ -244,7 +259,7 @@ test('a player cannot slip between two trees side by side', () => {
 })
 
 test('a drying rack is solid from post to post: nobody walks through it under the hide', async () => {
-  const { boundsOf, stepPlayer, KEY_DOWN, SUB: UNIT } = await import('../packages/shared/src/index.ts')
+  const { boundsOf, stepPlayer, KEY_DOWN, SUB: UNIT } = await import('@factory/shared')
   const solid = (x: number, y: number) => (x === 0 && y === 0 ? (boundsOf('rack') ?? true) : false)
   // Starting north of the rack, in the middle between its posts, walking south.
   let at = { x: UNIT / 2, y: -UNIT / 2 }

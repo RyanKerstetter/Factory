@@ -1,0 +1,17 @@
+{
+  "name": "Goblin",
+  "hp": 100,
+  "armor": 24,
+  "speed": 4.8,
+  "size": 0.85,
+  "halfSize": 0.28,
+  "unclump": 4,
+  "mass": 1.2,
+  "aggroRadius": 6,
+  "leash": 30,
+  "attack": {
+    "kind": "melee", "reach": 0.4, "windup": 0.12, "damage": 44, "cooldown": 0.9, "knockback": 0.5,
+    "throw": { "range": 7, "windup": 0.45, "lead": 0.15, "speed": 50, "damage": 14, "cooldown": 1.5, "chance": 0.3, "item": "wood-spear" }
+  },
+  "drops": []
+}

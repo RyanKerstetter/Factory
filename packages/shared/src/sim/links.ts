@@ -1,5 +1,5 @@
 import { DIR_X, DIR_Y, opposite } from '../geometry.ts'
-import { ENTRIES, entryFor, type Entry } from './belt.ts'
+import { entryFor, type Entry } from './belt.ts'
 import { hasInventory, isBeltLike, type Entity } from './entity.ts'
 
 // A link joins one building's output port to another's input port, by their IDs. Links are worked out by the server
@@ -20,16 +20,16 @@ export type Link = {
   blocked: boolean
 }
 
-// A link as it is sent: [id, from, to, fromChunk, toChunk, entry, blocked].
-export type LinkState = [number, number, number, number, number, number, number]
+// A link as it is sent (a copy of it, so what is sent is not changed after).
+export type LinkState = Link
 
 export function linkToState(link: Link): LinkState {
-  return [link.id, link.from, link.to, link.fromChunk, link.toChunk, ENTRIES.indexOf(link.entry), link.blocked ? 1 : 0]
+  const { id, from, to, fromChunk, toChunk, entry, blocked } = link
+  return { id, from, to, fromChunk, toChunk, entry, blocked }
 }
 
 export function linkFromState(state: LinkState): Link {
-  const [id, from, to, fromChunk, toChunk, entry, blocked] = state
-  return { id, from, to, fromChunk, toChunk, entry: ENTRIES[entry] ?? 'back', blocked: blocked === 1 }
+  return linkToState(state)
 }
 
 // A link that should exist, before it has an ID.
@@ -38,7 +38,7 @@ export type LinkSpec = { from: Entity; to: Entity; entry: Entry }
 type At = (x: number, y: number) => Entity | undefined
 
 // What a building's output feeds, if anything: a belt hands its items to the building in front of it, if that is a
-// belt not facing back into it, or a chest. Miners and chests do not push; they are pulled from by extractors.
+// belt not facing back into it, or a chest. Chests do not push; they are pulled from by extractors.
 function outputSpec(entity: Entity, at: At): LinkSpec | undefined {
   if (!isBeltLike(entity)) return undefined
   const target = at(entity.x + DIR_X[entity.dir], entity.y + DIR_Y[entity.dir])

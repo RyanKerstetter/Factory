@@ -1,6 +1,7 @@
 import './style.css'
-import { GAME_TITLE, seedFromText, type GameInfo, type SavedWorldInfo, type TerrainSettings } from '../../../packages/shared/src/index.ts'
-import { startGame } from './game.ts'
+import { GAME_TITLE, seedFromText, type GameInfo, type SavedWorldInfo } from '@factory/shared'
+import type { OfflineWorld } from './net/local-server.worker.ts'
+import { browserWorlds, newOfflineCode } from './net/offline-worlds.ts'
 import { createMenuView } from './ui/menu-view.ts'
 
 // The page: the main menu, and a game once one is started or joined. The address says which game the page is in
@@ -10,6 +11,10 @@ const root = document.querySelector<HTMLElement>('#app')
 if (!root) throw new Error('The page is missing its #app element.')
 const app = root
 const NAME_KEY = 'factory.name'
+// What an offline world is called if it is not given a name.
+const OFFLINE_NAME = 'Offline world'
+// The worlds played offline, kept in this browser.
+const offline = browserWorlds()
 document.title = GAME_TITLE
 
 function readName(): string {
@@ -64,64 +69,93 @@ function showMenu(message?: string, isError = false): void {
     if (!result.ok) return failed(result.error)
     void enter(result.data.code, name)
   }
-  const menu = createMenuView(app, { name: readName(), code, ...(message ? { message, isError } : {}) }, {
-    onCreate: async (name, worldName, seed, terrain) => {
-      if (!worldName.trim()) return menu.setMessage('Give the world a name.', true)
-      const body = { name: worldName.trim(), ...(seed.trim() ? { seed: seed.trim() } : {}), radius: terrain.radius }
-      await enterFromServer(name, 'Making a world…', '/api/games', { method: 'POST', body: JSON.stringify(body) })
+  const menu = createMenuView(
+    app,
+    { name: readName(), code, ...(message ? { message, isError } : {}) },
+    {
+      onCreate: async (name, worldName, seed, terrain) => {
+        if (!worldName.trim()) return menu.setMessage('Give the world a name.', true)
+        const body = { name: worldName.trim(), ...(seed.trim() ? { seed: seed.trim() } : {}), radius: terrain.radius }
+        await enterFromServer(name, 'Making a world…', '/api/games', { method: 'POST', body: JSON.stringify(body) })
+      },
+      onLoad: (name, worldCode) => enterFromServer(name, 'Loading the world…', `/api/saves/${encodeURIComponent(worldCode)}/load`, { method: 'POST' }),
+      onJoin: async (name, gameCode) => {
+        if (!gameCode.trim()) return menu.setMessage('Type the code of the game to join.', true)
+        await enterFromServer(name, 'Looking for the game…', `/api/games/${encodeURIComponent(gameCode.trim())}`)
+      },
+      // A world as a file: the server sends it as a download.
+      onExport: (worldCode) => {
+        const link = document.createElement('a')
+        link.href = `/api/worlds/${encodeURIComponent(worldCode)}/export`
+        link.download = ''
+        document.body.append(link)
+        link.click()
+        link.remove()
+      },
+      onDelete: async (worldCode, worldName) => {
+        if (!window.confirm(`Delete “${worldName}” for good? This cannot be undone. (Export it first to keep a copy.)`)) return
+        menu.setBusy(true)
+        const result = await api<{ ok: boolean }>(`/api/saves/${encodeURIComponent(worldCode)}`, { method: 'DELETE' })
+        menu.setBusy(false)
+        if (!result.ok) return failed(result.error)
+        menu.setMessage(`Deleted “${worldName}”.`)
+        menu.show('load')
+      },
+      onImport: async (file) => {
+        menu.setBusy(true)
+        menu.setMessage(`Importing ${file.name}…`)
+        // The file as it is: a gzipped save as exported, or its JSON unzipped; the server reads either.
+        const result = await api<SavedWorldInfo>('/api/worlds/import', { method: 'POST', body: file })
+        menu.setBusy(false)
+        if (!result.ok) return failed(result.error)
+        menu.setMessage(`Imported “${result.data.name}”: it is in the list to load.`)
+        menu.show('load')
+      },
+      listSaved: async () => {
+        const result = await api<SavedWorldInfo[]>('/api/saves')
+        return result.ok ? result.data : result.error
+      },
+      listRunning: async () => {
+        const result = await api<GameInfo[]>('/api/games')
+        return result.ok ? result.data : result.error
+      },
+      onSingleplayer: (name, worldName, seed, terrain) => {
+        saveName(name)
+        menu.setBusy(true)
+        // A random seed, or the one typed (as a hosted game makes it).
+        const typed = seed.trim()
+        const made = { name: worldName.trim() || OFFLINE_NAME, seed: typed ? seedFromText(typed) : 1 + Math.floor(Math.random() * 999_999_999), terrain }
+        void enter('SOLO', name, { code: newOfflineCode(), make: made })
+      },
+      onLoadOffline: (name, worldCode) => {
+        saveName(name)
+        menu.setBusy(true)
+        void enter('SOLO', name, { code: worldCode })
+      },
+      onDeleteOffline: async (worldCode, worldName) => {
+        if (!window.confirm(`Delete “${worldName}” from this browser for good? This cannot be undone.`)) return
+        menu.setBusy(true)
+        try {
+          await offline.remove(worldCode)
+          menu.setMessage(`Deleted “${worldName}”.`)
+        } catch {
+          menu.setMessage('The browser could not delete it.', true)
+        }
+        menu.setBusy(false)
+        menu.show('load')
+      },
+      listOffline: async () => {
+        try {
+          return await offline.list()
+        } catch {
+          return 'This browser does not keep worlds (its storage is off).'
+        }
+      },
     },
-    onLoad: (name, worldCode) => enterFromServer(name, 'Loading the world…', `/api/saves/${encodeURIComponent(worldCode)}/load`, { method: 'POST' }),
-    onJoin: async (name, gameCode) => {
-      if (!gameCode.trim()) return menu.setMessage('Type the code of the game to join.', true)
-      await enterFromServer(name, 'Looking for the game…', `/api/games/${encodeURIComponent(gameCode.trim())}`)
-    },
-    // A world as a file: the server sends it as a download.
-    onExport: (worldCode) => {
-      const link = document.createElement('a')
-      link.href = `/api/worlds/${encodeURIComponent(worldCode)}/export`
-      link.download = ''
-      document.body.append(link)
-      link.click()
-      link.remove()
-    },
-    onDelete: async (worldCode, worldName) => {
-      if (!window.confirm(`Delete “${worldName}” for good? This cannot be undone. (Export it first to keep a copy.)`)) return
-      menu.setBusy(true)
-      const result = await api<{ ok: boolean }>(`/api/saves/${encodeURIComponent(worldCode)}`, { method: 'DELETE' })
-      menu.setBusy(false)
-      if (!result.ok) return failed(result.error)
-      menu.setMessage(`Deleted “${worldName}”.`)
-      menu.show('load')
-    },
-    onImport: async (file) => {
-      menu.setBusy(true)
-      menu.setMessage(`Importing ${file.name}…`)
-      // The file as it is: a gzipped save as exported, or its JSON unzipped; the server reads either.
-      const result = await api<SavedWorldInfo>('/api/worlds/import', { method: 'POST', body: file })
-      menu.setBusy(false)
-      if (!result.ok) return failed(result.error)
-      menu.setMessage(`Imported “${result.data.name}”: it is in the list to load.`)
-      menu.show('load')
-    },
-    listSaved: async () => {
-      const result = await api<SavedWorldInfo[]>('/api/saves')
-      return result.ok ? result.data : result.error
-    },
-    listRunning: async () => {
-      const result = await api<GameInfo[]>('/api/games')
-      return result.ok ? result.data : result.error
-    },
-    onSingleplayer: (name, seed, terrain) => {
-      saveName(name)
-      menu.setBusy(true)
-      // A random seed, or the one typed (as a hosted game makes it).
-      const typed = seed.trim()
-      void enter('SOLO', name, { seed: typed ? seedFromText(typed) : 1 + Math.floor(Math.random() * 999_999_999), terrain })
-    },
-  })
+  )
 }
 
-async function enter(code: string, name: string, local?: { seed: number; terrain: TerrainSettings }): Promise<void> {
+async function enter(code: string, name: string, local?: OfflineWorld): Promise<void> {
   // A singleplayer world has no code to share, so the address does not get one.
   setGameInAddress(local ? undefined : code)
   let left = false
@@ -132,6 +166,8 @@ async function enter(code: string, name: string, local?: { seed: number; terrain
     showMenu(message, isError)
   }
   try {
+    // The game (three.js, the models, every part of it) is loaded only now, so the menu comes up without waiting for it.
+    const { startGame } = await import('./game.ts')
     await startGame({ container: app, code, name, onLeave: leave, ...(local ? { local } : {}) })
   } catch (error) {
     console.error(error)
@@ -140,3 +176,5 @@ async function enter(code: string, name: string, local?: { seed: number; terrain
 }
 
 showMenu()
+// The game fetched while the menu is up, so starting one does not wait for it (it is only run when one starts).
+setTimeout(() => void import('./game.ts').catch(() => undefined), 1_000)

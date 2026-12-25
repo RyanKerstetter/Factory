@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { GameRoom } from '../apps/server/src/game-room.ts'
+import { GameRoom } from '@factory/room'
 import {
   BRICK_FIRING,
   BRICKS_SLOT,
@@ -16,12 +16,12 @@ import {
   TPS,
   type Entity,
   type StationKind,
-} from '../packages/shared/src/index.ts'
+} from '@factory/shared'
 import { differingChunks, run, TestClient } from './helpers.ts'
 
 // A room with bare ground, no animals, a player at the spawn with what was asked for.
 function potter(code: string, items: Record<string, number>): { room: GameRoom; client: TestClient } {
-  const room = new GameRoom(code, 11, { dropsOnGround: false, animals: false, plants: false })
+  const room = new GameRoom(code, 11, { animals: false, plants: false })
   const client = new TestClient(room, 'Potter')
   run(room, [client], 5)
   Object.entries(items).forEach(([key, count], slot) => (client.player.inventory.slots[slot] = { item: itemId(key), count }))
@@ -38,13 +38,17 @@ function place(room: GameRoom, client: TestClient, key: string, x: number, y: nu
 }
 
 // The tile the player stands on.
-const here = (client: TestClient): { x: number; y: number } => ({ x: Math.floor(client.player.position.x / SUB), y: Math.floor(client.player.position.y / SUB) })
+const here = (client: TestClient): { x: number; y: number } => ({
+  x: Math.floor(client.player.position.x / SUB),
+  y: Math.floor(client.player.position.y / SUB),
+})
 const middleOf = (x: number, y: number): { x: number; y: number } => ({ x: x * SUB + SUB / 2, y: y * SUB + SUB / 2 })
 
 // How long a fire on charcoal takes to get hot enough to fire bricks (it climbs 2° a tick).
 const WARMING = Math.ceil(BRICK_FIRING.heat / 2)
 const slotOf = (client: TestClient, key: string): number => client.player.inventory.slots.findIndex((held) => held.item === itemId(key) && held.count > 0)
-const stack = (room: GameRoom, id: number): { item: number; count: number } => (room.world.entity(id) as Entity & { inv: { slots: Array<{ item: number; count: number }> } }).inv.slots[BRICKS_SLOT]
+const stack = (room: GameRoom, id: number): { item: number; count: number } =>
+  (room.world.entity(id) as Entity & { inv: { slots: Array<{ item: number; count: number }> } }).inv.slots[BRICKS_SLOT]
 
 // The recipe at a station that makes an item.
 const recipeFor = (station: StationKind, key: string) => STATION_RECIPES[station].find((recipe) => recipe.output === itemId(key))
@@ -68,10 +72,10 @@ test('the pottery station shapes clay into an unfired brick', () => {
   const { room, client } = potter('WHEEL', { 'pottery-station': 1, clay: 3 })
   const wheel = place(room, client, 'pottery-station', 2, 2)
   assert.equal(wheel.kind, 'pottery')
-  const index = STATION_RECIPES.pottery.findIndex((recipe) => recipe.output === itemId('unfired-brick'))
+  const brick = STATION_RECIPES.pottery.find((recipe) => recipe.output === itemId('unfired-brick'))!
   client.command({ k: 'put', id: wheel.id, item: itemId('clay'), max: 3 })
-  client.command({ k: 'work', id: wheel.id, recipe: index })
-  run(room, [client], 3 * (STATION_RECIPES.pottery[index].ticks + 2))
+  client.command({ k: 'work', id: wheel.id, recipe: brick.number })
+  run(room, [client], 3 * (brick.ticks + 2))
   const out = (room.world.entity(wheel.id) as Entity & { inv: { slots: Array<{ item: number; count: number }> } }).inv.slots[STATION_LAYOUT.pottery.output]
   assert.equal(out.item, itemId('unfired-brick'))
   assert.ok(out.count >= 1)
@@ -86,13 +90,13 @@ test('unfired bricks stack on a tile, fire beside a campfire burning charcoal, t
   assert.equal(pile.kind, 'bricks')
   assert.deepEqual(stack(room, pile.id), { item: itemId('unfired-brick'), count: 1 }, 'put down, a stack of one')
   // A right click with another stacks it, up to the stack's height; nothing else goes on.
-  client.command({ k: 'put', id: pile.id, item: itemId('oak-log'), max: 1, slot: slotOf(client, 'oak-log') })
+  client.command({ k: 'use', id: pile.id, slot: slotOf(client, 'oak-log') })
   run(room, [client], 2)
   assert.equal(client.results.at(-1)?.why, 'notUnfiredBrick')
-  for (let i = 1; i < BRICK_FIRING.most; i++) client.command({ k: 'put', id: pile.id, item: itemId('unfired-brick'), max: 1, slot: slotOf(client, 'unfired-brick') })
+  for (let i = 1; i < BRICK_FIRING.most; i++) client.command({ k: 'use', id: pile.id, slot: slotOf(client, 'unfired-brick') })
   run(room, [client], 2)
   assert.equal(stack(room, pile.id).count, BRICK_FIRING.most)
-  client.command({ k: 'put', id: pile.id, item: itemId('unfired-brick'), max: 1, slot: slotOf(client, 'unfired-brick') })
+  client.command({ k: 'use', id: pile.id, slot: slotOf(client, 'unfired-brick') })
   run(room, [client], 2)
   assert.equal(client.results.at(-1)?.why, 'stackFull')
 
@@ -105,7 +109,7 @@ test('unfired bricks stack on a tile, fire beside a campfire burning charcoal, t
   assert.equal(stack(room, pile.id).item, itemId('unfired-brick'), 'not fired yet')
   run(room, [client], TPS + 5)
   assert.deepEqual(stack(room, pile.id), { item: itemId('brick'), count: BRICK_FIRING.most }, 'all fired at once')
-  client.command({ k: 'put', id: pile.id, item: itemId('unfired-brick'), max: 1, slot: slotOf(client, 'unfired-brick') })
+  client.command({ k: 'use', id: pile.id, slot: slotOf(client, 'unfired-brick') })
   run(room, [client], 2)
   assert.equal(client.results.at(-1)?.why, 'bricksFired')
 
@@ -113,6 +117,7 @@ test('unfired bricks stack on a tile, fire beside a campfire burning charcoal, t
   client.command({ k: 'attack', slot: -1, ...middleOf(me.x + 1, me.y) })
   run(room, [client], 3)
   assert.equal(room.world.entity(pile.id), undefined, 'the stack is gone')
+  client.gather()
   assert.equal(countOf(client.player.inventory, itemId('brick')), BRICK_FIRING.most, 'every brick, fired')
   assert.deepEqual(differingChunks(room, client), [])
 })
@@ -121,12 +126,13 @@ test('unfired bricks punched before they fire come back unfired; with no fire be
   const { room, client } = potter('RAW', { 'unfired-brick': 3 })
   const me = here(client)
   const pile = place(room, client, 'unfired-brick', me.x + 1, me.y)
-  client.command({ k: 'put', id: pile.id, item: itemId('unfired-brick'), max: 1, slot: slotOf(client, 'unfired-brick') })
+  client.command({ k: 'use', id: pile.id, slot: slotOf(client, 'unfired-brick') })
   run(room, [client], BRICK_FIRING.ticks + TPS)
   assert.equal(stack(room, pile.id).item, itemId('unfired-brick'), 'no fire, no firing')
   client.command({ k: 'attack', slot: -1, ...middleOf(me.x + 1, me.y) })
   run(room, [client], 3)
   assert.equal(room.world.entity(pile.id), undefined)
+  client.gather()
   assert.equal(countOf(client.player.inventory, itemId('unfired-brick')), 3, 'both back, and the one never put down')
 })
 
@@ -198,7 +204,8 @@ test('the kiln fires two logs into a charcoal in 15 seconds, only on charcoal (h
   client.command({ k: 'put', id: kiln.id, item: itemId('charcoal'), max: 10 })
   client.command({ k: 'put', id: kiln.id, item: itemId('oak-log'), max: 3 })
   run(room, [client], 2)
-  const slots = (): Array<{ item: number; count: number }> => (room.world.entity(kiln.id) as Entity & { inv: { slots: Array<{ item: number; count: number }> } }).inv.slots
+  const slots = (): Array<{ item: number; count: number }> =>
+    (room.world.entity(kiln.id) as Entity & { inv: { slots: Array<{ item: number; count: number }> } }).inv.slots
   assert.deepEqual(slots()[CAMPFIRE_COOK], { item: itemId('oak-log'), count: 3 }, 'logs put in go to be fired')
   client.command({ k: 'machine', id: kiln.id, action: 'light' })
   // Warming up to 800 (2 a tick), then 15 seconds.

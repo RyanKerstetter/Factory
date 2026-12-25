@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { GameRoom } from '../apps/server/src/game-room.ts'
-import { TPS, tileKey } from '../packages/shared/src/index.ts'
+import { GameRoom } from '@factory/room'
+import { TPS, tileKey } from '@factory/shared'
 import { run, TestClient } from './helpers.ts'
 
 test('clay dug up on a river bank comes back on the same spot about 10 minutes later, not before', () => {
@@ -15,7 +15,7 @@ test('clay dug up on a river bank comes back on the same spot about 10 minutes l
   room.world.removeEntity(clay.id)
   // Noticed gone at the next look.
   run(room, [client], 5 * TPS + 1)
-  const gone = (room as unknown as { regrowGone: Map<number, number> }).regrowGone
+  const gone = room.wild.gone
   const since = gone.get(tileKey(spot.x, spot.y))
   assert.notEqual(since, undefined, 'noticed gone')
   // Just short of 10 minutes: not yet.

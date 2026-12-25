@@ -101,7 +101,11 @@ let failed = false
 socket.addEventListener('message', (event: MessageEvent) => {
   const message = JSON.parse(String(event.data)) as {
     method?: string
-    params?: { type?: string; args?: Array<{ value?: unknown; description?: string }>; exceptionDetails?: { text?: string; exception?: { description?: string } } }
+    params?: {
+      type?: string
+      args?: Array<{ value?: unknown; description?: string }>
+      exceptionDetails?: { text?: string; exception?: { description?: string } }
+    }
   }
   if (message.method === 'Runtime.consoleAPICalled' && message.params?.type === 'error') {
     console.error('page error:', (message.params.args ?? []).map((arg) => String(arg.value ?? arg.description ?? '')).join(' '))

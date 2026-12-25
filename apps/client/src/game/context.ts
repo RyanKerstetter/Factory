@@ -1,33 +1,31 @@
 import {
   BODY_NORMAL,
   BUILDINGS,
-  getItem,
   HOTBAR_SLOTS,
   inventoryTotals,
   PLAYER_MAX_HEALTH,
   playerInventory,
   rotateCW,
   SUB,
-  type AnimalInfo,
   type BuildingKind,
   type Command,
   type Direction,
   type EffectKind,
   type Inventory,
   type ItemId,
-  type MonsterInfo,
+  type MobInfo,
   type PipeNetInfo,
   type WaystoneInfo,
-} from '../../../../packages/shared/src/index.ts'
+} from '@factory/shared'
 import type { Sounds } from '../audio/sounds.ts'
-import type { Connection } from '../connection.ts'
-import type { CreatureTracks } from '../creature-tracks.ts'
+import type { Connection } from '../net/connection.ts'
+import type { CreatureTracks } from '../net/creature-tracks.ts'
 import type { TrackedPet } from './pets.ts'
-import type { FactoryMirror, RoomSettings } from '../factory-mirror.ts'
-import type { LocalPlayer } from '../local-player.ts'
-import type { Prediction } from '../prediction.ts'
-import type { RaftTracks } from '../raft-tracks.ts'
-import type { RemotePlayers } from '../remote-players.ts'
+import type { FactoryMirror, RoomSettings } from '../net/factory-mirror.ts'
+import type { LocalPlayer } from '../net/local-player.ts'
+import type { Prediction } from '../net/prediction.ts'
+import type { RaftTracks } from '../net/raft-tracks.ts'
+import type { RemotePlayers } from '../net/remote-players.ts'
 import type { GameView } from '../render3d/game-view.ts'
 import type { Settings } from '../settings.ts'
 import type { HudView } from '../ui/hud-view.ts'
@@ -53,10 +51,9 @@ export type Game = {
   readonly local: LocalPlayer
   readonly remotes: RemotePlayers
   readonly prediction: Prediction
-  // The animals, the monsters and the rafts near the player, as the server last said (see creature-tracks.ts and
-  // raft-tracks.ts).
-  readonly animalTracks: CreatureTracks<AnimalInfo>
-  readonly monsterTracks: CreatureTracks<MonsterInfo>
+  // The mobs (the animals and the monsters) and the rafts near the player, as the server last said (see
+  // creature-tracks.ts and raft-tracks.ts).
+  readonly mobTracks: CreatureTracks<MobInfo>
   // The pets near the player (see game/pets.ts).
   readonly petTracks: CreatureTracks<TrackedPet>
   readonly raftTracks: RaftTracks
@@ -65,7 +62,7 @@ export type Game = {
   readonly open: OpenPanel
   readonly pointer: Pointer
   // The tick the other players, the creatures and the rafts were drawn at on the last frame (a little in the past: see
-  // REMOTE_DELAY_TICKS).
+  // REMOTE_DELAY_TICKS), which each frame sets (see frame-loop.ts).
   remoteTick: number
   // Sends a command; gives its number (undefined if not sent).
   send(command: Command): number | undefined
@@ -87,17 +84,11 @@ export function tilesOf(spot: { x: number; y: number }): { x: number; y: number 
   return { x: spot.x / SUB, y: spot.y / SUB }
 }
 
-// How many of each kind of item an inventory has (a crucible's variants all one kind: see `variantOf`), and an item of
-// that kind it has.
-function totalsByKind(inventory: Inventory): Map<ItemId, { item: ItemId; count: number }> {
-  const kinds = new Map<ItemId, { item: ItemId; count: number }>()
-  for (const { item, count } of inventoryTotals(inventory)) {
-    const kind = getItem(item).variantOf ?? item
-    const total = kinds.get(kind)
-    if (total) total.count += count
-    else kinds.set(kind, { item, count })
-  }
-  return kinds
+// How many of each item an inventory has, whatever they carry (a crucible holding metal is a crucible all the same).
+function totalsByItem(inventory: Inventory): Map<ItemId, number> {
+  const totals = new Map<ItemId, number>()
+  for (const { item, count } of inventoryTotals(inventory)) totals.set(item, (totals.get(item) ?? 0) + count)
+  return totals
 }
 
 // What the server has said about the player and the room they are in, as it last said it.
@@ -133,6 +124,11 @@ export class Session {
   hallAir: number | undefined = undefined
   // Every waystone in the world.
   waystones: WaystoneInfo[] = []
+  // Every fishing line out, by its player (see `fishing` in the state message): where its bobber, or the fish on it, is
+  // (units), the line's tension (0 slack to 1 about to snap), whether a fish is on it, and the side its player is
+  // pulling it to (-1 to 1: see `pullDirection`; undefined while they are not pulling), and the way the fish is running
+  // (radians; undefined while it is not).
+  fishing = new Map<number, { x: number; y: number; tension: number; hooked: boolean; side?: number; run?: number }>()
   // What the server last said the network of the open pipe holds (see `net` in protocol.ts), and of which pipe.
   pipeNet: { id: number; net: PipeNetInfo } | undefined
 
@@ -155,14 +151,13 @@ export class Session {
   }
 
   // The player's inventory now: gives how many more of each item there are than before (those there are more of). A
-  // crucible holding something else now (each mix it can hold is an item of its own: see crucible-items.ts) is the same
-  // crucible, not one more.
+  // crucible holding something else now is the same crucible, not one more.
   setInventory(inventory: Inventory): Array<{ item: ItemId; count: number }> {
-    const before = totalsByKind(this.inventory)
+    const before = totalsByItem(this.inventory)
     this.inventory = inventory
     const gained: Array<{ item: ItemId; count: number }> = []
-    for (const [kind, { item, count }] of totalsByKind(inventory)) {
-      const more = count - (before.get(kind)?.count ?? 0)
+    for (const [item, count] of totalsByItem(inventory)) {
+      const more = count - (before.get(item) ?? 0)
       if (more > 0) gained.push({ item, count: more })
     }
     return gained
@@ -208,11 +203,7 @@ export class Selection {
 // station, a pipe); a waystone's (see waystones.ts); or a crucible's or a lunchbox's, the one in a slot of theirs (see
 // crucible.ts, lunchbox.ts).
 export type Opened =
-  | { k: 'inventory' }
-  | { k: 'building'; id: number }
-  | { k: 'waystone'; id: number }
-  | { k: 'crucible'; slot: number }
-  | { k: 'lunchbox'; slot: number }
+  { k: 'inventory' } | { k: 'building'; id: number } | { k: 'waystone'; id: number } | { k: 'crucible'; slot: number } | { k: 'lunchbox'; slot: number }
 
 export class OpenPanel {
   private opened: Opened | undefined

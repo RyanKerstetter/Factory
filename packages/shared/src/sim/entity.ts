@@ -1,12 +1,29 @@
 import { BEES } from '../bees.ts'
 import { BUILDINGS, type BuildingKind, type FireKind } from '../buildings.ts'
-import { CHEST_SLOTS, FEEDER_SLOTS, MINER_SLOTS, SEEDLING_STAGES, TPS } from '../constants.ts'
-import { PLANT_GROWTH, SAPLING_STAGES, SPROUT_STAGES } from '../plants.ts'
+import { CHEST_SLOTS, FEEDER_SLOTS } from '../constants.ts'
+import { FARMLAND, PLANT_GROWTH, SAPLING_STAGES, SPROUT_STAGES } from '../plants.ts'
 import { getCrop } from '../crops.ts'
 import type { Direction } from '../geometry.ts'
-import { addItems, countOf, createInventory, inventoryFromWire, inventoryToWire, inventoryTotals, removeItems, roomFor, type Inventory } from '../inventory.ts'
+import {
+  addItems,
+  countOf,
+  createInventory,
+  inventoryDataToWire,
+  inventoryFromWire,
+  inventoryToWire,
+  inventoryTotals,
+  removeItems,
+  roomFor,
+  setSlot,
+  takeFromSlot,
+  type Inventory,
+  type InventoryData,
+} from '../inventory.ts'
+import { hashData, sameKind, type ItemData, type Thing } from '../item-data.ts'
 import { ARMOR_SLOTS, getItem, NO_ITEM, stackLimit, type ItemId } from '../items.ts'
 import {
+  ANY_LIQUID,
+  BARREL_CAPACITY,
   BARREL_SLOTS,
   BARREL_SOLIDS,
   CAMPFIRE_COOK,
@@ -20,17 +37,23 @@ import {
   RACK_INPUT,
   RACK_SLOTS,
   rackRefusal,
+  RACK_OUTPUT,
   stepBarrel,
   stepBricks,
   stepCampfire,
   stepRack,
+  tankFor,
+  LIQUID_STEAM,
+  LIQUID_WATER,
+  type Tank,
 } from '../machines.ts'
-import { ALTAR_CORE, ALTAR_CORE_ITEMS, stepAltar } from '../altar.ts'
+import { ALTAR_CORE, ALTAR_CORE_ITEMS } from '../altar.ts'
 import { CASTING_SLOTS, holdsMetal, stepMold } from '../crucible.ts'
-import { isStationKind, STATION_LAYOUT, STATION_RECIPES, STATION_TANKS, stationCan, stationMake, stationSlotsFor, type StationKind, type StationTank } from '../stations.ts'
-import { LOOM_INPUTS, LOOM_SLOTS, loomTakes, stepBoiler, stepLoom } from '../steam.ts'
+import { isStationKind, STATION_LAYOUT, STATION_TANKS, stationSlotsFor, type StationKind, type StationTank } from '../stations.ts'
+import { BOILER, LOOM, LOOM_INPUTS, LOOM_SLOTS, loomTakes, stepBoiler, stepLoom } from '../steam.ts'
 import { stepLane, type BeltShape, type LaneItem } from './belt.ts'
 import type { Hasher } from './hash.ts'
+import type { KeyedList } from '../data-keys.ts'
 
 // A building or a plant in the simulation. Its state is plain data, so it can be hashed, sent and copied.
 type EntityBase = { id: number; x: number; y: number; dir: Direction }
@@ -38,7 +61,6 @@ type EntityBase = { id: number; x: number; y: number; dir: Direction }
 // A belt or an extractor (a belt that also pulls from the inventory behind it, through a link like any other).
 // `shape` follows from the links into it (see `FactoryWorld.refreshShape`), so it is not sent or hashed.
 export type BeltEntity = EntityBase & { kind: 'belt' | 'extractor'; lane: LaneItem[]; shape: BeltShape }
-export type MinerEntity = EntityBase & { kind: 'miner'; ore: ItemId; progress: number; inv: Inventory }
 // A chest, and the name a player gave it (shown when it is hovered; not part of the simulation's hash).
 export type ChestEntity = EntityBase & { kind: 'chest'; hp: number; inv: Inventory; name?: string }
 // What is only the hits it has left in it: a bush, a rock, a tuft of grass, a fence, a bed (a sleeping bag, a straw mat
@@ -46,10 +68,40 @@ export type ChestEntity = EntityBase & { kind: 'chest'; hp: number; inv: Invento
 // meadow's and the desert's plants and rocks, a cobweb, wild frostgrass, a wall or a floor (any kind, the pyramid's
 // sandstone walls too), the furniture, and what keeps each camp. A new kind like these is only a name here (see RECORDS).
 export const PLAIN_KINDS = [
-  'bush', 'rock', 'grass', 'fence', 'bed', 'straw-mat', 'wood-bed', 'torch', 'door', 'well', 'worker', 'dummy', 'sunflower',
-  'clay', 'copper-rock', 'tin-rock', 'cactus', 'sand', 'cobweb', 'wood-wall', 'stone-wall', 'brick-wall', 'wood-floor',
-  'stone-floor', 'table', 'chair', 'low-table', 'round-table', 'skeleton-camp', 'goblin-camp', 'tomb', 'frostgrass',
-  'sandstone-wall', 'palm-tree',
+  'bush',
+  'rock',
+  'grass',
+  'fence',
+  'bed',
+  'straw-mat',
+  'wood-bed',
+  'torch',
+  'door',
+  'well',
+  'worker',
+  'dummy',
+  'sunflower',
+  'clay',
+  'copper-rock',
+  'tin-rock',
+  'cactus',
+  'sand',
+  'cobweb',
+  'wood-wall',
+  'stone-wall',
+  'brick-wall',
+  'wood-floor',
+  'stone-floor',
+  'table',
+  'chair',
+  'low-table',
+  'round-table',
+  'skeleton-camp',
+  'goblin-camp',
+  'tomb',
+  'frostgrass',
+  'sandstone-wall',
+  'palm-tree',
 ] as const satisfies readonly BuildingKind[]
 export type PlainKind = (typeof PLAIN_KINDS)[number]
 export type PlainEntity = EntityBase & { kind: PlainKind; hp: number }
@@ -61,30 +113,40 @@ export type LooseEntity = EntityBase & { kind: 'loose'; item: ItemId; count: num
 export type GateEntity = EntityBase & { kind: 'gate' | 'wood-door'; hp: number; mode: number }
 // A tree: the chopping it has left in it, and the punches towards knocking the next stick (or bark) loose.
 export type TreeEntity = EntityBase & { kind: 'tree'; hp: number; punches: number }
-// A sapling, a berry sprout, a sunflower seedling, a young cactus or a young palm, which grows a stage on each of its
-// random ticks and becomes a tree (after SAPLING_STAGES), a bush (after SPROUT_STAGES), a sunflower (after
-// SEEDLING_STAGES), a cactus or a palm tree (after its `growTicks` in data/plants.json).
+// A sapling, a berry sprout, a young cactus or a young palm, which grows a stage on each of its random ticks and
+// becomes a tree (after SAPLING_STAGES), a bush (after SPROUT_STAGES), a cactus or a palm tree (after its `growTicks`
+// in data/plants.json).
 export type SaplingEntity = EntityBase & { kind: YoungKind; stage: number }
-export type YoungKind = 'sapling' | 'sprout' | 'seedling' | 'young-cactus' | 'young-palm'
+export type YoungKind = 'sapling' | 'sprout' | 'young-cactus' | 'young-palm'
 export function isYoungKind(kind: string): kind is YoungKind {
-  return kind === 'sapling' || kind === 'sprout' || kind === 'seedling' || kind === 'young-cactus' || kind === 'young-palm'
+  return kind === 'sapling' || kind === 'sprout' || kind === 'young-cactus' || kind === 'young-palm'
 }
 // A clump of mushrooms: how many bulbs it has (one to start with), and the random ticks since it grew its last (it grows
 // another every `growTicksPerBulb`, up to `bulbs`: see data/plants.json).
 export type MushroomEntity = EntityBase & { kind: 'mushroom'; bulbs: number; growth: number }
-// A beehive, wild or a bee box (see the server's bees.ts): its hits, how much honey is in it (honeycombs), how many
+// A beehive, wild or a bee box (see the room's bees.ts): its hits, how much honey is in it (honeycombs), how many
 // worker bees live in it (in it or out and about), and whether its queen is in it (1) or not (0: it stands empty for a
 // queen looking for a home).
 export type HiveEntity = EntityBase & { kind: 'hive' | 'beebox'; hp: number; honey: number; bees: number; queen: number }
 // Farmland: the crop in it (its number in crops.json, 0 for none), how far it has grown (in GROWTH_STEP a random
-// tick, more when watered and fertilised), and how watered and how fertilised it is (0 to 100, falling over time).
+// tick, faster watered or composted), and whether it is watered (`water` 100) or composted (`fertility` 100): one or the
+// other, or neither, for good.
 export type PlotEntity = EntityBase & { kind: 'plot'; hp: number; crop: number; growth: number; water: number; fertility: number }
 // A work station, the stump or the workbench (see stations.ts): its tool, input and output slots (STATION_LAYOUT), the
 // recipe picked (its index in its station's list, plus one; 0 for none), how many ticks into it it is, and whether it
-// is working (1) or waiting for Craft to be pressed (0).
+// is working (1) or waiting for Craft to be pressed (0). The server runs it (see `server` in its record).
 // One with a tank (the alchemy table: see STATION_TANKS) also has the liquid in it (its number in LIQUIDS) and how many
 // buckets.
-export type StationEntity = EntityBase & { kind: StationKind; hp: number; inv: Inventory; recipe: number; progress: number; active: number; liquid?: number; amount?: number }
+export type StationEntity = EntityBase & {
+  kind: StationKind
+  hp: number
+  inv: Inventory
+  recipe: number
+  progress: number
+  active: number
+  liquid?: number
+  amount?: number
+}
 // A feed trough: what is in it for the animals.
 export type FeederEntity = EntityBase & { kind: 'feeder'; hp: number; inv: Inventory }
 // A campfire, an oven, a kiln or a bronze heater (see machines.ts).
@@ -98,7 +160,6 @@ export type CampfireEntity = EntityBase & {
   heat: number
   cook: number
   burnt: number
-  burning: number
 }
 // A barrel (see machines.ts): its liquid (its number in LIQUIDS, 0 for none) and how many buckets of it, whether it is
 // sealed, what it is working on and how far, and the heat it gets from a fire beside it.
@@ -128,79 +189,42 @@ export type PedestalEntity = EntityBase & { kind: 'pedestal'; hp: number; inv: I
 // An armour stand: three slots, one for each piece of armour (head, body, feet, as a player wears them: ARMOR_SLOTS),
 // which it wears on show.
 export type ArmorStandEntity = EntityBase & { kind: 'armor-stand'; hp: number; inv: Inventory }
-// An altar (see altar.ts): its two slots (what a ritual makes, and its own slot for a lich core: ALTAR_CORE), the ritual it is working through (its index in ALTAR_RECIPES, plus one; 0 for
-// none) and how far, how long it still glows after one, and what the ritual took from where (its offerings, sent after
-// its numbers).
+// An altar (see altar.ts): its two slots (what a ritual makes, and its own slot for a lich core: ALTAR_CORE), the
+// ritual it is working through (its index in ALTAR_RECIPES, plus one; 0 for none) and how far, how long it still glows
+// after one, and what the ritual took from where (its offerings, sent after its numbers). The server runs it (see
+// `server` in its record).
 export type AltarEntity = EntityBase & { kind: 'altar'; hp: number; inv: Inventory; recipe: number; progress: number; glow: number; offerings: number[] }
 // A bronze boiler (see steam.ts): its buckets of water and steam, how far through boiling the next bucket it is, and the
 // heat it gets from a fire beside it (in its chunk, or `border`: over a chunk's edge, as a barrel's). It has no slots.
-export type BoilerEntity = EntityBase & { kind: 'boiler'; hp: number; inv: Inventory; water: number; steam: number; progress: number; heat: number; border: number }
+export type BoilerEntity = EntityBase & {
+  kind: 'boiler'
+  hp: number
+  inv: Inventory
+  water: number
+  steam: number
+  progress: number
+  heat: number
+  border: number
+}
 // A mechanical loom (see steam.ts): its slots, the recipe picked (its index in LOOM_RECIPES, plus one; 0 for none), how
 // many ticks into it it is, and its buckets of steam.
 export type LoomEntity = EntityBase & { kind: 'loom'; hp: number; inv: Inventory; recipe: number; progress: number; steam: number }
 // A copper pipe: its hits, and its four ends (two bits each, by Direction: see pipes.ts).
 export type PipeEntity = EntityBase & { kind: 'pipe'; hp: number; ends: number }
 
-// The machines: buildings whose state is their slots and a row of numbers, in this order (how they are sent, saved
-// and hashed), and how many slots each has. A new machine is a kind here, its entity type above, and what it does each
-// tick in `stepEntity`.
-const STATION_FIELDS = ['hp', 'recipe', 'progress', 'active'] as const
-const FIRE_FIELDS = ['hp', 'lit', 'burn', 'target', 'heat', 'cook', 'burnt'] as const
-const MACHINE_FIELDS = {
-  stump: STATION_FIELDS,
-  workbench: STATION_FIELDS,
-  carpenter: STATION_FIELDS,
-  pottery: STATION_FIELDS,
-  anvil: STATION_FIELDS,
-  'alchemy-table': [...STATION_FIELDS, 'liquid', 'amount'],
-  campfire: FIRE_FIELDS,
-  oven: FIRE_FIELDS,
-  kiln: FIRE_FIELDS,
-  heater: FIRE_FIELDS,
-  boiler: ['hp', 'water', 'steam', 'progress', 'heat', 'border'],
-  loom: ['hp', 'recipe', 'progress', 'steam'],
-  barrel: ['hp', 'liquid', 'amount', 'sealed', 'process', 'progress', 'heat', 'border'],
-  rack: ['hp', 'progress', 'heat', 'border'],
-  bricks: ['hp', 'progress', 'speed', 'border'],
-  mold: ['hp', 'progress'],
-  pedestal: ['hp'],
-  altar: ['hp', 'recipe', 'progress', 'glow'],
-  'armor-stand': ['hp'],
-} as const
-export type MachineKind = keyof typeof MACHINE_FIELDS
-// How many numbers an altar has before its offerings.
-export const ALTAR_NUMBERS = MACHINE_FIELDS.altar.length
-export const MACHINE_SLOTS: Readonly<Record<MachineKind, number>> = {
-  stump: STATION_LAYOUT.stump.slots,
-  workbench: STATION_LAYOUT.workbench.slots,
-  carpenter: STATION_LAYOUT.carpenter.slots,
-  pottery: STATION_LAYOUT.pottery.slots,
-  anvil: STATION_LAYOUT.anvil.slots,
-  'alchemy-table': STATION_LAYOUT['alchemy-table'].slots,
-  campfire: CAMPFIRE_SLOTS,
-  oven: CAMPFIRE_SLOTS,
-  kiln: CAMPFIRE_SLOTS,
-  heater: CAMPFIRE_SLOTS,
-  boiler: 0,
-  loom: LOOM_SLOTS,
-  barrel: BARREL_SLOTS,
-  rack: RACK_SLOTS,
-  bricks: BRICKS_SLOTS,
-  mold: CASTING_SLOTS,
-  pedestal: 1,
-  // What a ritual makes, and the altar's own slot (see ALTAR_CORE).
-  altar: 2,
-  'armor-stand': ARMOR_SLOTS.length,
-}
-export type MachineEntity = StationEntity | CampfireEntity | BarrelEntity | RackEntity | BricksEntity | MoldEntity | PedestalEntity | AltarEntity | BoilerEntity | LoomEntity | ArmorStandEntity
-
-export function isMachineKind(kind: string): kind is MachineKind {
-  return Object.hasOwn(MACHINE_FIELDS, kind)
-}
-
-export function isMachine(entity: Entity): entity is MachineEntity {
-  return isMachineKind(entity.kind)
-}
+// The machines: buildings that work on what is in their slots (see RECORDS for what each keeps).
+export type MachineEntity =
+  | StationEntity
+  | CampfireEntity
+  | BarrelEntity
+  | RackEntity
+  | BricksEntity
+  | MoldEntity
+  | PedestalEntity
+  | AltarEntity
+  | BoilerEntity
+  | LoomEntity
+  | ArmorStandEntity
 
 // What takes heat from a fire beside it (a barrel, a drying rack, a boiler), or fires by one (a stack of bricks): each
 // also keeps what reaches it from a fire over its chunk's edge (`border`, which the server sends: see BORDER_HEAT_STEP).
@@ -210,26 +234,19 @@ export function isHeated(entity: Entity | undefined): entity is HeatedEntity {
   return entity !== undefined && (HEATED_KINDS as readonly string[]).includes(entity.kind)
 }
 
-// A crop grows GROWTH_STEP on each random tick, as much again while its plot is watered, and up to that much again for
-// being fertilised (in proportion to how much). Watering lasts a set time, WATERED_SECONDS: a plot's water (100 when
-// watered) falls a point every WATER_FALL_EVERY ticks, the same on every page (see Chunk.step). Fertility falls
-// FERTILITY_FALL a random tick, to nothing.
+// A crop grows GROWTH_STEP on each random tick, times its plot's bonus: `watered` if it is watered, `composted` if it
+// is composted (FARMLAND, from data/plants.json). Neither ever wears off.
 export const GROWTH_STEP = 10
-export const WATERED_SECONDS = 180
-export const WATER_FALL_EVERY = Math.round((WATERED_SECONDS * TPS) / 100)
-const FERTILITY_FALL = 4
 
 // What a young plant grows into, and how many random ticks it takes.
 export const GROWS_INTO = {
   sapling: { kind: 'tree', stages: SAPLING_STAGES },
   sprout: { kind: 'bush', stages: SPROUT_STAGES },
-  seedling: { kind: 'sunflower', stages: SEEDLING_STAGES },
   'young-cactus': { kind: 'cactus', stages: PLANT_GROWTH.cactus.growTicks },
   'young-palm': { kind: 'palm-tree', stages: PLANT_GROWTH.palm.growTicks },
 } as const
 export type Entity =
   | BeltEntity
-  | MinerEntity
   | ChestEntity
   | TreeEntity
   | PlainEntity
@@ -253,7 +270,7 @@ export function isStation(entity: Entity): entity is StationEntity {
   return isStationKind(entity.kind)
 }
 
-export function hasInventory(entity: Entity): entity is MinerEntity | ChestEntity | FeederEntity | MachineEntity {
+export function hasInventory(entity: Entity): entity is ChestEntity | FeederEntity | MachineEntity {
   return 'inv' in entity
 }
 
@@ -274,34 +291,88 @@ export function hpOf(entity: Entity): number {
 
 // ---- what each kind is, as it is made, sent, saved and hashed
 //
-// Every building is its ID, kind, tile and facing, and then, by its kind: a belt's items (`lane`); a machine's slots and
-// numbers (`inv`, and `n` in the order of MACHINE_FIELDS); or, for anything else, what RECORDS says: its numbers by
-// name, in the order they are hashed in (`fields`), then its slots, if it has any (`slots`: how many), and its name, if
-// it can be given one (`named`: not hashed). `start` is what a new one's numbers are, besides its hits (whole) and 0.
-type RecordKind = Exclude<Entity['kind'], MachineKind | 'belt' | 'extractor'>
+// Every building is its ID, kind, tile and facing, and then, by its kind: a belt's items (`lane`); or, for anything
+// else, what RECORDS says: its numbers by name, in the order they are hashed in (`fields`), its lists of numbers after
+// them (`lists`: an altar's offerings), then its slots, if it has any (`slots`: how many), and its name, if it can be
+// given one (`named`: not hashed). `start` is what a new one's numbers are, besides its hits (whole) and 0. That is how
+// it is made (`createEntity`), sent (`entityToState`, `entityFromState`), hashed (`hashEntity`) and saved (the room's
+// save.ts writes it its own way, from `recordOf`, so what is sent can change without changing the saves).
+//
+// And where it runs. Most of what does something every tick runs in lockstep: its `step` is phase A, which the server
+// and every page that has its chunk run alike, tick by tick, so nothing it does is ever sent (a belt's items, a fire
+// burning down, a barrel brewing). A step reads only the building itself (and the heat of a fire beside it: see
+// Chunk.spreadHeat); what reaches it from anywhere else comes as an event the server logs (a link's or a pipe's result,
+// the heat of a fire over a chunk's edge). What has to hang on more than that (on who is at it, on what is round it) is
+// run by the server alone (`server`): see the room's server-machines.ts.
+type RecordKind = Exclude<Entity['kind'], 'belt' | 'extractor'>
+// What a kind keeps that is a number (but where it is and which way it faces), and what is a list of them.
+type NumberField<E> = Exclude<{ [P in keyof E]-?: E[P] extends number | undefined ? P : never }[keyof E], keyof EntityBase>
+type ListField<E> = { [P in keyof E]-?: E[P] extends number[] ? P : never }[keyof E]
 type Shape<K extends RecordKind> = {
-  readonly fields: ReadonlyArray<Exclude<keyof EntityOf<K>, keyof EntityBase | 'kind' | 'inv' | 'name'>>
+  readonly fields: ReadonlyArray<NumberField<EntityOf<K>>>
+  readonly lists?: ReadonlyArray<ListField<EntityOf<K>>>
   readonly slots?: number
   readonly named?: true
-  readonly start?: (ore: ItemId) => Readonly<Record<string, number>>
+  readonly start?: (item: ItemId) => Readonly<Record<string, number>>
+  // Which of its numbers name something in the game's data by its number (an item, a liquid, a crop, a recipe), and in
+  // which list (see data-keys.ts): a save keeps the key of each, and puts them right as it loads (see the room's save.ts).
+  readonly refs?: { readonly [P in Extract<NumberField<EntityOf<K>>, string>]?: KeyedList }
+  // What it does by itself every tick, in phase A, without anything round it (see `stepEntity`). Without one, it only
+  // changes when something is done to it (or on a random tick: see `randomTick`), and a chunk does not step it at all,
+  // so nearly all of a world (its trees and rocks) costs nothing a tick.
+  readonly step?: (entity: EntityOf<K>) => void
+  // The liquid it keeps, if any (see Tank in machines.ts, and tanks.ts for what is done with them).
+  readonly tanks?: readonly Tank[]
+  // Run by the server alone, not in phase A (a kind has a `step` or this, never both): what it does each tick is the
+  // room's (see its server-machines.ts), which can hang on anything in the game, and every change that makes is sent to
+  // the pages as a `set`, as a command's changes are. Only its `running` numbers go on by themselves between one and
+  // the next: each by so much a tick, worked out from the building as the last `set` sent it, and never below 0 (so
+  // that many ticks on at once come to what that many single ticks do), which the server moves on a tick at a time and
+  // a page draws on from where it was last told (see `runningOn`). So every page has it as the server has it, but for
+  // those numbers, which no hash checks.
+  readonly server?: { readonly running: { readonly [P in Extract<NumberField<EntityOf<K>>, string>]?: (entity: EntityOf<K>) => number } }
 }
 // (A shape as the code that goes through any of them sees it.)
-type AnyShape = { readonly fields: readonly string[]; readonly slots?: number; readonly named?: true; readonly start?: (ore: ItemId) => Readonly<Record<string, number>> }
+type AnyShape = {
+  readonly fields: readonly string[]
+  readonly lists?: readonly string[]
+  readonly slots?: number
+  readonly named?: true
+  readonly start?: (item: ItemId) => Readonly<Record<string, number>>
+  readonly refs?: Readonly<Record<string, KeyedList>>
+  readonly step?: (entity: never) => void
+  readonly tanks?: readonly Tank[]
+  readonly server?: { readonly running: Readonly<Record<string, (entity: never) => number>> }
+}
 const HITS_ONLY: Shape<PlainKind> = { fields: ['hp'] }
 const GROWING: Shape<YoungKind> = { fields: ['stage'] }
+// A work station's numbers (see STATION_LAYOUT for its slots), and a fire's (a campfire, an oven, a kiln, a bronze
+// heater: see machines.ts).
+const STATION_FIELDS = ['hp', 'recipe', 'progress', 'active'] as const
+const FIRE_FIELDS = ['hp', 'lit', 'burn', 'target', 'heat', 'cook', 'burnt'] as const
+// The server runs a work station, as it works only while a player who has it open is at it: working, it is a tick
+// further on each tick. (A station with a tank in its data, the alchemy table: any one liquid, by the bucket.)
+const station = (kind: StationKind): Shape<StationKind> => ({
+  fields: STATION_FIELDS,
+  slots: STATION_LAYOUT[kind].slots,
+  refs: { recipe: kind },
+  server: { running: { progress: (entity) => (entity.active !== 0 ? 1 : 0) } },
+  ...(STATION_TANKS[kind] ? { tanks: [tankFor(ANY_LIQUID, 'amount', STATION_TANKS[kind], { pourIn: true, drawOut: true })] } : {}),
+})
+const FIRE: Shape<FireKind> = { fields: FIRE_FIELDS, slots: CAMPFIRE_SLOTS, step: stepCampfire }
 const RECORDS: { readonly [K in RecordKind]: Shape<K> } = {
   ...(Object.fromEntries(PLAIN_KINDS.map((kind) => [kind, HITS_ONLY])) as { [K in PlainKind]: Shape<K> }),
-  miner: { fields: ['ore', 'progress'], slots: MINER_SLOTS, start: (ore) => ({ ore }) },
   chest: { fields: ['hp'], slots: CHEST_SLOTS, named: true },
+  // A well: fresh water out, as much as is drawn, piped or by the bucket.
+  well: { fields: ['hp'], tanks: [tankFor(LIQUID_WATER, undefined, 0, { pipeOut: true, drawOut: true })] },
   tree: { fields: ['hp', 'punches'] },
   waystone: { fields: ['hp'], named: true },
   gate: { fields: ['hp', 'mode'] },
   'wood-door': { fields: ['hp', 'mode'] },
-  // What lies loose gives `ore` (the item), one of it.
-  loose: { fields: ['item', 'count'], start: (ore) => ({ item: ore, count: 1 }) },
+  // What lies loose is one of the item it is made with.
+  loose: { fields: ['item', 'count'], start: (item) => ({ item, count: 1 }), refs: { item: 'items' } },
   sapling: GROWING,
   sprout: GROWING,
-  seedling: GROWING,
   'young-cactus': GROWING,
   'young-palm': GROWING,
   // A clump of mushrooms starts with one.
@@ -309,115 +380,164 @@ const RECORDS: { readonly [K in RecordKind]: Shape<K> } = {
   // A wild hive has its colony in it; a bee box stands empty until a queen moves in.
   hive: { fields: ['hp', 'honey', 'bees', 'queen'], start: () => ({ bees: BEES.workers, queen: 1 }) },
   beebox: { fields: ['hp', 'honey', 'bees', 'queen'] },
-  plot: { fields: ['hp', 'crop', 'growth', 'water', 'fertility'] },
+  plot: { fields: ['hp', 'crop', 'growth', 'water', 'fertility'], refs: { crop: 'crops' } },
   feeder: { fields: ['hp'], slots: FEEDER_SLOTS },
-  // Its ends are set as it joins what is beside it (see the server's pipes.ts).
+  // Its ends are set as it joins what is beside it (see the room's pipes.ts).
   pipe: { fields: ['hp', 'ends'] },
+  // The machines.
+  stump: station('stump'),
+  workbench: station('workbench'),
+  carpenter: station('carpenter'),
+  pottery: station('pottery'),
+  anvil: station('anvil'),
+  // The alchemy table has a tank too (see STATION_TANKS).
+  'alchemy-table': { ...station('alchemy-table'), fields: [...STATION_FIELDS, 'liquid', 'amount'], refs: { recipe: 'alchemy-table', liquid: 'liquids' } },
+  campfire: FIRE,
+  oven: FIRE,
+  kiln: FIRE,
+  heater: FIRE,
+  // Fresh water in (piped, or poured in by the bucket), kept until it boils; its steam out.
+  boiler: {
+    fields: ['hp', 'water', 'steam', 'progress', 'heat', 'border'],
+    slots: 0,
+    step: stepBoiler,
+    tanks: [tankFor(LIQUID_WATER, 'water', BOILER.water, { pipeIn: true, pourIn: true }), tankFor(LIQUID_STEAM, 'steam', BOILER.steam, { pipeOut: true })],
+  },
+  // Steam in, used up as it weaves.
+  loom: {
+    fields: ['hp', 'recipe', 'progress', 'steam'],
+    slots: LOOM_SLOTS,
+    refs: { recipe: 'loom' },
+    step: stepLoom,
+    tanks: [tankFor(LIQUID_STEAM, 'steam', LOOM.steam, { pipeIn: true })],
+  },
+  // (`process` is worked out again every tick from what is in it: see stepBarrel.)
+  barrel: {
+    fields: ['hp', 'liquid', 'amount', 'sealed', 'process', 'progress', 'heat', 'border'],
+    slots: BARREL_SLOTS,
+    refs: { liquid: 'liquids' },
+    step: stepBarrel,
+    // Any one liquid, in and out every way.
+    tanks: [tankFor(ANY_LIQUID, 'amount', BARREL_CAPACITY, { pipeIn: true, pipeOut: true, pourIn: true, drawOut: true })],
+  },
+  rack: { fields: ['hp', 'progress', 'heat', 'border'], slots: RACK_SLOTS, step: stepRack },
+  bricks: { fields: ['hp', 'progress', 'speed', 'border'], slots: BRICKS_SLOTS, step: stepBricks },
+  mold: { fields: ['hp', 'progress'], slots: CASTING_SLOTS, step: stepMold },
+  pedestal: { fields: ['hp'], slots: 1 },
+  // What a ritual makes, and the altar's own slot (see ALTAR_CORE); and what a ritual took from where (see altar.ts).
+  // The server runs it, as a ritual takes what it does from the pedestals and barrels round it: a ritual goes on a tick
+  // each tick, and the glow after one dies down a tick each tick.
+  altar: {
+    fields: ['hp', 'recipe', 'progress', 'glow'],
+    lists: ['offerings'],
+    slots: 2,
+    refs: { recipe: 'altar' },
+    server: { running: { progress: (altar) => (altar.recipe !== 0 ? 1 : 0), glow: (altar) => (altar.glow > 0 ? -1 : 0) } },
+  },
+  'armor-stand': { fields: ['hp'], slots: ARMOR_SLOTS.length },
 }
 
-// A new building or plant. `ore` is what is under it, which only a miner cares about (and what lies loose is).
-export function createEntity(id: number, kind: BuildingKind, x: number, y: number, dir: Direction, ore: ItemId): Entity {
+// The numbers of each kind the server alone runs that go on by themselves, and by how much a tick (see `server` in
+// Shape). (A kind is run in lockstep, by its `step`, or by the server: never both.)
+const RUNNING = new Map<Entity['kind'], ReadonlyArray<readonly [string, (entity: never) => number]>>()
+for (const [kind, shape] of Object.entries(RECORDS) as Array<[RecordKind, AnyShape]>) {
+  if (shape.step && shape.server) throw new Error(`"${kind}" has a step, and is run by the server: it can only be one`)
+  if (shape.server) RUNNING.set(kind, Object.entries(shape.server.running))
+}
+
+// Whether the server alone runs a kind of building (see `server` in Shape).
+export function runsOnServer(kind: Entity['kind']): boolean {
+  return RUNNING.has(kind)
+}
+
+// The running numbers of a kind the server alone runs, by name (none for any other kind).
+export function runningFieldsOf(kind: Entity['kind']): readonly string[] {
+  return RUNNING.get(kind)?.map(([field]) => field) ?? []
+}
+
+// A building the server alone runs with its running numbers (see `server` in Shape) moved on `ticks` ticks, each by
+// its rate a tick (from the building as it is), never below 0: what the server does to it every tick (a tick on), and
+// how a page draws it between what the server tells it (as many ticks on as it has been since, and a fraction more
+// between ticks). A copy: the building is left as it is. Any other building, as it is.
+export function runningOn<E extends Entity>(entity: E, ticks: number): E {
+  const running = RUNNING.get(entity.kind)
+  if (!running || ticks === 0) return entity
+  let moved: Record<string, unknown> | undefined
+  for (const [field, rate] of running) {
+    const by = rate(entity as never) * ticks
+    if (by === 0) continue
+    moved ??= { ...entity }
+    moved[field] = Math.max(0, (moved[field] as number) + by)
+  }
+  return (moved ?? entity) as E
+}
+
+// What a kind keeps, as RECORDS has it: its numbers by name, its lists, how many slots (if any), and whether it can be
+// named. None for a belt or an extractor, which are their items (`lane`).
+export function recordOf(
+  kind: Entity['kind'],
+): { readonly fields: readonly string[]; readonly lists: readonly string[]; readonly slots: number | undefined; readonly named: boolean } | undefined {
+  if (kind === 'belt' || kind === 'extractor') return undefined
+  const shape = RECORDS[kind] as AnyShape
+  return { fields: shape.fields, lists: shape.lists ?? [], slots: shape.slots, named: shape.named === true }
+}
+
+// Which of a kind's numbers name something in the data, and in which list (see `refs` in Shape); none for a belt.
+export function numberRefs(kind: Entity['kind']): Readonly<Record<string, KeyedList>> {
+  return kind === 'belt' || kind === 'extractor' ? {} : ((RECORDS[kind] as AnyShape).refs ?? {})
+}
+
+// A new building or plant (`item`: what lies loose, for something loose).
+export function createEntity(id: number, kind: BuildingKind, x: number, y: number, dir: Direction, item: ItemId = NO_ITEM): Entity {
   const facing = BUILDINGS[kind].rotatable ? dir : 0
   const hp = BUILDINGS[kind].maxHp
   if (kind === 'belt' || kind === 'extractor') return { id, kind, x, y, dir: facing, lane: [], shape: 'straight' }
-  if (isMachineKind(kind)) return machineFrom(kind, id, x, y, facing, createInventory(MACHINE_SLOTS[kind]), MACHINE_FIELDS[kind].map((field) => (field === 'hp' ? hp : 0)))
   const shape = RECORDS[kind] as AnyShape
-  const start = shape.start?.(ore) ?? {}
+  const start = shape.start?.(item) ?? {}
   const entity: Record<string, unknown> = { id, kind, x, y, dir: facing }
   for (const field of shape.fields) entity[field] = field === 'hp' ? hp : (start[field] ?? 0)
+  for (const list of shape.lists ?? []) entity[list] = []
   if (shape.slots !== undefined) entity.inv = createInventory(shape.slots)
   return entity as Entity
 }
 
-function machineFrom(kind: MachineKind, id: number, x: number, y: number, dir: Direction, inv: Inventory, values: readonly number[]): MachineEntity {
-  const machine: Record<string, unknown> = { id, kind, x, y, dir, inv }
-  MACHINE_FIELDS[kind].forEach((field, i) => (machine[field] = values[i] ?? 0))
-  // An altar's offerings come after its numbers.
-  if (kind === 'altar') machine.offerings = values.slice(MACHINE_FIELDS.altar.length)
-  return machine as MachineEntity
+// A building's state with some of its numbers changed (by name), for a `set` event.
+export function withNumbers<E extends Entity>(entity: E, changes: { readonly [P in NumberField<E>]?: number }): EntityState {
+  return entityToState({ ...entity, ...changes })
 }
 
-// A machine's state with some of its numbers changed (by name), for a `set` event.
-export function withMachine(machine: MachineEntity, changes: Readonly<Record<string, number>>): EntityState {
-  const fields: readonly string[] = MACHINE_FIELDS[machine.kind]
-  const values = machineValues(machine).map((value, i) => changes[fields[i]] ?? value)
-  return { id: machine.id, kind: machine.kind, x: machine.x, y: machine.y, dir: machine.dir, inv: inventoryToWire(machine.inv), n: values }
-}
-
-function machineValues(machine: MachineEntity): number[] {
-  const values = MACHINE_FIELDS[machine.kind].map((field) => (machine as unknown as Record<string, number>)[field])
-  return machine.kind === 'altar' ? [...values, ...machine.offerings] : values
-}
-
-// Phase A for one building: what each kind does on its own, without anything around it, by kind. A kind not here only
-// changes when something is done to it (or on a random tick: see `randomTick`), and a chunk does not step it at all
-// (see `stepsEachTick`), so nearly all of a world (its trees and rocks) costs nothing a tick. A new building that works
-// by itself each tick is a step here.
 // (An intersection, not Extract: a belt and an extractor share one type whose kind is either.)
 export type EntityOf<K extends Entity['kind']> = Entity & { kind: K }
-const STEPS: { readonly [K in Entity['kind']]?: (entity: EntityOf<K>) => void } = {
-  belt: (belt) => stepLane(belt.lane),
-  extractor: (extractor) => stepLane(extractor.lane),
-  miner: stepMiner,
-  stump: stepStation,
-  workbench: stepStation,
-  carpenter: stepStation,
-  pottery: stepStation,
-  anvil: stepStation,
-  'alchemy-table': stepStation,
-  campfire: stepCampfire,
-  oven: stepCampfire,
-  kiln: stepCampfire,
-  heater: stepCampfire,
-  boiler: stepBoiler,
-  loom: stepLoom,
-  barrel: stepBarrel,
-  rack: stepRack,
-  bricks: stepBricks,
-  mold: stepMold,
-  altar: stepAltar,
-}
 
+// Phase A for one building: what it does on its own, without anything around it (its record's `step`; a belt moves its
+// items along).
 export function stepEntity(entity: Entity): void {
-  ;(STEPS[entity.kind] as ((entity: Entity) => void) | undefined)?.(entity)
+  if (isBeltLike(entity)) return stepLane(entity.lane)
+  ;((RECORDS[entity.kind] as AnyShape).step as ((entity: Entity) => void) | undefined)?.(entity)
 }
 
-// Whether a chunk steps a kind of building every tick: one with a step (see STEPS), or farmland (its water dries
-// on the clock: see Chunk.step).
+// Whether a chunk steps a kind of building every tick: a belt, or one with a step (see Shape).
 export function stepsEachTick(kind: Entity['kind']): boolean {
-  return STEPS[kind] !== undefined || kind === 'plot'
+  return kind === 'belt' || kind === 'extractor' || (RECORDS[kind] as AnyShape).step !== undefined
 }
 
-// How many ticks a miner takes to dig one of an item: its `mineTicks`, or MINE_TICKS for one that has none (the
-// factory's ores, which had them, are gone).
-export const MINE_TICKS = 60
-export function mineTicksOf(item: ItemId): number {
-  return getItem(item).mineTicks || MINE_TICKS
-}
-
-// A miner digs, unless its store is full (it waits until something takes from it).
-function stepMiner(miner: MinerEntity): void {
-  if (roomFor(miner.inv, miner.ore, 1) === 0) return
-  miner.progress++
-  if (miner.progress >= mineTicksOf(miner.ore)) {
-    miner.progress = 0
-    addItems(miner.inv, miner.ore, 1)
-  }
+// A kind of building's tanks of liquid (none for most: see Shape).
+export function tanksOf(kind: BuildingKind | undefined): readonly Tank[] {
+  return kind === undefined || kind === 'belt' || kind === 'extractor' ? [] : ((RECORDS[kind] as AnyShape).tanks ?? [])
 }
 
 // A random tick (see RANDOM_TICKS_PER_CHUNK): a crop in a garden
-// plot grows (faster watered and fertilised), and the plot dries out and its fertility fades; a sapling, sprout or
-// seedling or young cactus grows a stage, and after its last it is a tree, a bush, a sunflower or a cactus, which is given back to be put in its
-// place (same ID, same tile); a clump of mushrooms grows towards its next bulb.
+// plot grows (faster watered or composted); a sapling, a sprout, a
+// young cactus or a young palm grows a stage, and after its last it is a tree, a bush, a cactus or a palm tree, which
+// is given back to be put in its place (same ID, same tile); a clump of mushrooms grows towards its next bulb.
 // Anything else is left as it is.
 export function randomTick(entity: Entity): Entity | undefined {
   if (entity.kind === 'plot') {
     const crop = getCrop(entity.crop)
     if (crop && entity.growth < growthNeeded(crop.growTicks)) {
-      const step = GROWTH_STEP + (entity.water > 0 ? GROWTH_STEP : 0) + Math.floor((entity.fertility * GROWTH_STEP) / 100)
-      entity.growth = Math.min(growthNeeded(crop.growTicks), entity.growth + step)
+      const bonus = entity.fertility > 0 ? FARMLAND.composted : entity.water > 0 ? FARMLAND.watered : 1
+      entity.growth = Math.min(growthNeeded(crop.growTicks), entity.growth + Math.round(GROWTH_STEP * bonus))
     }
-    entity.fertility = Math.max(0, entity.fertility - FERTILITY_FALL)
     return undefined
   }
   if (entity.kind === 'mushroom') {
@@ -430,16 +550,16 @@ export function randomTick(entity: Entity): Entity | undefined {
     }
     return undefined
   }
-  if (entity.kind !== 'sapling' && entity.kind !== 'sprout' && entity.kind !== 'seedling' && entity.kind !== 'young-cactus' && entity.kind !== 'young-palm') return undefined
+  if (entity.kind !== 'sapling' && entity.kind !== 'sprout' && entity.kind !== 'young-cactus' && entity.kind !== 'young-palm') return undefined
   const grows = GROWS_INTO[entity.kind]
   entity.stage++
   if (entity.stage < grows.stages) return undefined
   return createEntity(entity.id, grows.kind, entity.x, entity.y, 0, 0)
 }
 
-// How much growth a crop needs, from how many plain random ticks it takes.
+// How much growth a crop needs, from how many plain random ticks it takes (which may have tenths).
 export function growthNeeded(growTicks: number): number {
-  return growTicks * GROWTH_STEP
+  return Math.round(growTicks * GROWTH_STEP)
 }
 
 // Whether farmland's crop is fully grown.
@@ -453,8 +573,9 @@ export function cropIsGrown(plot: PlotEntity): boolean {
 // in their own slots (a bronze heater, fuel only: it cooks nothing); a loom what its recipes work from; a barrel any
 // solid; a drying rack one hide, while nothing else is on it (see rackRefusal); a stack of bricks unfired bricks, up to
 // its height (see bricksRefusal); an armour stand a piece of armour, in the slot for where it is worn. Nothing goes into a machine's output
-// slots by hand. Anything else takes whatever fits.
-function slotsFor(entity: Entity & { inv: Inventory }, item: ItemId): { slots: readonly number[]; limit: number } | undefined {
+// slots by hand. Anything else takes whatever fits. (`data`: what the item carries: a crucible holding metal goes into a
+// kiln to melt.)
+function slotsFor(entity: Entity & { inv: Inventory }, item: ItemId, data?: ItemData): { slots: readonly number[]; limit: number } | undefined {
   const limit = stackLimit(item, entity.inv.stack)
   if (isStationKind(entity.kind)) {
     const route = stationSlotsFor(entity.kind, item)
@@ -466,9 +587,9 @@ function slotsFor(entity: Entity & { inv: Inventory }, item: ItemId): { slots: r
     case 'kiln':
     case 'heater': {
       // A crucible with metal in it goes in a kiln to melt, whether its mix melts or not (the kiln's panel says).
-      if (entity.kind === 'kiln' && holdsMetal(item)) return { slots: [CAMPFIRE_COOK], limit: 1 }
+      if (entity.kind === 'kiln' && holdsMetal({ item, data })) return { slots: [CAMPFIRE_COOK], limit: 1 }
       // Something that is both fuel and cooked (leaves, which smoke) goes to be cooked first, then on the fire.
-      const cooks = cookingOf(item, entity.kind) !== undefined
+      const cooks = cookingOf(item, entity.kind, data) !== undefined
       if (getItem(item).fuel) return { slots: cooks ? [CAMPFIRE_COOK, CAMPFIRE_FUEL] : [CAMPFIRE_FUEL], limit }
       return cooks ? { slots: [CAMPFIRE_COOK], limit } : undefined
     }
@@ -501,111 +622,163 @@ export function isClosed(entity: Entity): boolean {
   return (entity.kind === 'barrel' && entity.sealed !== 0) || (entity.kind === 'altar' && entity.recipe !== 0) || entity.kind === 'mold'
 }
 
-// How many of `item` slot `index` of a building takes by hand (0: none: not that item, or an output slot, or a sealed
-// barrel).
-export function slotLimitIn(entity: Entity, index: number, item: ItemId): number {
-  if (!hasInventory(entity) || isClosed(entity)) return 0
-  if (!entity.inv.slots[index]) return 0
-  const route = slotsFor(entity, item)
-  if (!route) return entity.kind === 'chest' || entity.kind === 'feeder' || entity.kind === 'miner' ? stackLimit(item, entity.inv.stack) : 0
-  return route.slots.includes(index) ? route.limit : 0
+// Whether a building takes whatever fits, by hand, in any slot (a chest, a feed trough).
+function takesAnything(entity: Entity): boolean {
+  return entity.kind === 'chest' || entity.kind === 'feeder'
 }
 
-// How many of `item`, up to `wanted`, a building would take by hand.
-export function roomInBuilding(entity: Entity, item: ItemId, wanted: number): number {
+// How many of `item` (carrying `data`, or plain) slot `index` of a building takes by hand (0: none: not that item, or an
+// output slot, or a sealed barrel). One carrying something, only one.
+export function slotLimitIn(entity: Entity, index: number, item: ItemId, data?: ItemData): number {
+  if (!hasInventory(entity) || isClosed(entity)) return 0
+  if (!entity.inv.slots[index]) return 0
+  const route = slotsFor(entity, item, data)
+  const limit = !route ? (takesAnything(entity) ? stackLimit(item, entity.inv.stack) : 0) : route.slots.includes(index) ? route.limit : 0
+  return data ? Math.min(1, limit) : limit
+}
+
+// What a right click holding `item` puts on a building with no panel, one at a time: a hide hung on a drying rack with
+// nothing on it, an unfired brick stacked on bricks ('puts'), or why not; undefined for one a right click puts nothing on
+// (a rack with a dried hide on it: that is taken off). The room's rule (building-rules.ts) and the page's prediction of
+// it both go by this.
+export function handPut(building: Entity, item: ItemId): 'puts' | 'notDryable' | 'rackFull' | 'notUnfiredBrick' | 'bricksFired' | 'stackFull' | undefined {
+  if (building.kind === 'rack') return building.inv.slots[RACK_OUTPUT].count > 0 ? undefined : (rackRefusal(building, item) ?? 'puts')
+  if (building.kind === 'bricks') return bricksRefusal(building, item) ?? 'puts'
+  return undefined
+}
+
+// How many of `item` (carrying `data`, or plain), up to `wanted`, a building would take by hand.
+export function roomInBuilding(entity: Entity, item: ItemId, wanted: number, data?: ItemData): number {
   if (!hasInventory(entity)) return 0
   if (isClosed(entity)) return 0
-  const route = slotsFor(entity, item)
-  if (!route) return entity.kind === 'chest' || entity.kind === 'feeder' || entity.kind === 'miner' ? roomFor(entity.inv, item, wanted) : 0
+  const route = slotsFor(entity, item, data)
+  if (!route) return takesAnything(entity) ? roomFor(entity.inv, item, wanted, data) : 0
+  const limit = data ? Math.min(1, route.limit) : route.limit
   let room = 0
   for (const index of route.slots) {
     const slot = entity.inv.slots[index]
-    if (slot.count === 0) room += route.limit
-    else if (slot.item === item) room += Math.max(0, route.limit - slot.count)
+    if (slot.count === 0) room += limit
+    else if (sameKind(slot, { item, data })) room += Math.max(0, limit - slot.count)
   }
   return Math.min(wanted, room)
 }
 
-// Puts up to `count` of `item` into a building, where `roomInBuilding` says it goes: onto stacks of it first, then into
-// empty slots. Gives how many went in.
-export function addToBuilding(entity: Entity, item: ItemId, count: number): number {
+// Puts up to `count` of `item` (carrying `data`, or plain) into a building, where `roomInBuilding` says it goes: onto
+// stacks of its kind first, then into empty slots. Gives how many went in.
+export function addToBuilding(entity: Entity, item: ItemId, count: number, data?: ItemData): number {
   if (!hasInventory(entity)) return 0
-  const route = slotsFor(entity, item)
-  if (!route) return roomInBuilding(entity, item, count) > 0 ? addItems(entity.inv, item, count) : 0
-  let left = Math.min(count, roomInBuilding(entity, item, count))
+  const route = slotsFor(entity, item, data)
+  if (!route) return roomInBuilding(entity, item, count, data) > 0 ? addItems(entity.inv, item, count, data) : 0
+  const limit = data ? Math.min(1, route.limit) : route.limit
+  let left = Math.min(count, roomInBuilding(entity, item, count, data))
   const moved = left
   for (const pass of ['same', 'empty'] as const) {
     for (const index of route.slots) {
       const slot = entity.inv.slots[index]
       if (left === 0) break
-      if (pass === 'same' ? slot.count === 0 || slot.item !== item : slot.count !== 0) continue
+      if (pass === 'same' ? slot.count === 0 || !sameKind(slot, { item, data }) : slot.count !== 0) continue
       // (A stack already at or over the slot's limit, put there some other way, takes no more: never fewer.)
-      const put = Math.min(left, route.limit - slot.count)
+      const put = Math.min(left, limit - slot.count)
       if (put <= 0) continue
-      slot.item = item
-      slot.count += put
+      setSlot(slot, item, slot.count + put, data)
       left -= put
     }
   }
   return moved - left
 }
 
-// Takes up to `count` of `item` out of a building. Gives how many came out. A sealed barrel gives nothing.
-export function takeFromBuilding(entity: Entity, item: ItemId, count: number): number {
+// Takes up to `count` of `item` (carrying `data`, or plain) out of a building: out of slot `fromSlot` first (the one
+// clicked), if that is what it holds, so wood clicked in a fire's fuel slot is that wood, not the wood it is cooking.
+// Gives how many came out. A sealed barrel gives nothing.
+export function takeFromBuilding(entity: Entity, item: ItemId, count: number, data?: ItemData, fromSlot?: number): number {
   if (!hasInventory(entity) || isClosed(entity)) return 0
-  return removeItems(entity.inv, item, count)
+  const clicked = fromSlot === undefined ? undefined : entity.inv.slots[fromSlot]
+  let taken = 0
+  if (clicked && clicked.count > 0 && sameKind(clicked, { item, data })) {
+    taken = Math.min(count, clicked.count)
+    setSlot(clicked, clicked.item, clicked.count - taken, clicked.data)
+  }
+  return taken + removeItems(entity.inv, item, count - taken, data)
 }
 
+// What a take or a put moved: each kind of item, how many, and what it carries, if anything.
+export type Moved = [ItemId, number] | [ItemId, number, ItemData]
+
 // Moves up to `max` of `item` (NO_ITEM: of every kind, in item order) between a player's inventory and a building's, as
-// the `take` and `put` commands do: as much as there is, and as fits where it goes. Changes both, and gives each kind
-// moved and how many. The server runs it on a copy of the building and sends the moves; the page runs it to show them.
-// Put in, it comes out of the player's ordinary slots only, never their food, ammunition, armour or trash slots
-// (`putSlots`): unless `fromSlot` is the slot clicked, which goes first, whatever it is.
-export function transferItems(player: Inventory, building: Entity, item: ItemId, max: number, way: 'take' | 'put', fromSlot?: number): Array<[ItemId, number]> {
+// the `take` and `put` commands do: as much as there is, and as fits where it goes, each kind of it (the plain ones,
+// and each carrying something: a crucible holding metal) on its own. Changes both, and gives each kind moved and how
+// many. The server runs it on a copy of the building and sends the moves; the page runs it to show them.
+// `fromSlot` is the slot clicked (the building's, taking; the player's, putting): what is in it goes first. Put in, it
+// comes out of the player's ordinary slots only, never their potion, ammunition, armour or trash slots (`putSlots`):
+// unless that is the slot clicked.
+export function transferItems(player: Inventory, building: Entity, item: ItemId, max: number, way: 'take' | 'put', fromSlot?: number): Moved[] {
   if (!hasInventory(building)) return []
-  const kinds =
-    item === NO_ITEM
-      ? way === 'take'
-        ? inventoryTotals(building.inv).map((total) => total.item)
-        : [...new Set(putSlots(player, NO_ITEM, fromSlot).map((index) => player.slots[index].item))].sort((a, b) => a - b)
-      : [item]
-  const moves: Array<[ItemId, number]> = []
+  const kinds = way === 'take' ? takeKinds(building.inv, item, fromSlot) : putKinds(player, item, fromSlot)
+  const moves: Moved[] = []
   let left = max
   for (const kind of kinds) {
     if (left === 0) break
     const sources = way === 'put' ? putSlots(player, kind, fromSlot) : []
-    const have = way === 'take' ? countOf(building.inv, kind) : sources.reduce((sum, index) => sum + player.slots[index].count, 0)
-    const room = way === 'take' ? roomFor(player, kind, left) : roomInBuilding(building, kind, left)
+    const have = way === 'take' ? countOf(building.inv, kind.item, kind.data) : sources.reduce((sum, index) => sum + player.slots[index].count, 0)
+    const room = way === 'take' ? roomFor(player, kind.item, left, kind.data) : roomInBuilding(building, kind.item, left, kind.data)
     const count = Math.min(left, have, room)
     if (count <= 0) continue
     // Only what really moves (a sealed barrel gives and takes nothing).
-    const moved = way === 'take' ? takeFromBuilding(building, kind, count) : addToBuilding(building, kind, count)
+    const moved = way === 'take' ? takeFromBuilding(building, kind.item, count, kind.data, fromSlot) : addToBuilding(building, kind.item, count, kind.data)
     if (moved <= 0) continue
-    if (way === 'take') addItems(player, kind, moved)
+    if (way === 'take') addItems(player, kind.item, moved, kind.data)
     else {
       let out = moved
       for (const index of sources) {
-        const slot = player.slots[index]
-        const taken = Math.min(out, slot.count)
-        slot.count -= taken
-        if (slot.count === 0) slot.item = NO_ITEM
-        out -= taken
+        out -= takeFromSlot(player, index, out)
         if (out === 0) break
       }
     }
-    moves.push([kind, moved])
+    moves.push(kind.data ? [kind.item, moved, kind.data] : [kind.item, moved])
     left -= moved
   }
   return moves
 }
 
-// The player's slots that items of `kind` (NO_ITEM: any) are put into a building from, in order: the slot clicked
-// (`fromSlot`, if it holds some), then their ordinary slots from the last backwards (not the food, ammunition, armour
+// An item and what it carries, as a slot has them.
+function thingOf(slot: { item: ItemId; data?: ItemData }): Thing {
+  return slot.data ? { item: slot.item, data: slot.data } : { item: slot.item }
+}
+
+// Each kind of thing in `list`, once, in its order.
+function kindsOf(list: readonly Thing[]): Thing[] {
+  const kinds: Thing[] = []
+  for (const thing of list) if (!kinds.some((kind) => sameKind(kind, thing))) kinds.push(thingOf(thing))
+  return kinds
+}
+
+// The kinds a take moves, in order: what is in the building's slot clicked, if it is `item` (any, for NO_ITEM); then
+// each kind of `item` (of everything) the building holds, in item order, the plain ones first.
+function takeKinds(inv: Inventory, item: ItemId, fromSlot?: number): Thing[] {
+  const clicked = fromSlot === undefined ? undefined : inv.slots[fromSlot]
+  const first = clicked && clicked.count > 0 && (item === NO_ITEM || clicked.item === item) ? [clicked] : []
+  return kindsOf([...first, ...inventoryTotals(inv).filter((total) => item === NO_ITEM || total.item === item)])
+}
+
+// The kinds a put moves, in order: what is in the player's slot clicked, if it is `item`; then each kind of `item` (of
+// everything, for NO_ITEM) in the slots it is put in from (see `putSlots`), in item order, the plain ones first.
+function putKinds(player: Inventory, item: ItemId, fromSlot?: number): Thing[] {
+  const clicked = fromSlot === undefined ? undefined : player.slots[fromSlot]
+  const first = item !== NO_ITEM && clicked && clicked.count > 0 && clicked.item === item ? [clicked] : []
+  const rest = putSlots(player, undefined, fromSlot)
+    .map((index) => player.slots[index])
+    .filter((slot) => item === NO_ITEM || slot.item === item)
+    .sort((a, b) => a.item - b.item || (a.data ? 1 : 0) - (b.data ? 1 : 0))
+  return kindsOf([...first, ...rest])
+}
+
+// The player's slots that `kind` (undefined: anything) is put into a building from, in order: the slot clicked
+// (`fromSlot`, if it holds some), then their ordinary slots from the last backwards (not the potion, ammunition, armour
 // or trash slots).
-function putSlots(player: Inventory, kind: ItemId, fromSlot?: number): number[] {
+function putSlots(player: Inventory, kind: Thing | undefined, fromSlot?: number): number[] {
   const holds = (index: number): boolean => {
     const slot = player.slots[index]
-    return slot !== undefined && slot.count > 0 && (kind === NO_ITEM || slot.item === kind)
+    return slot !== undefined && slot.count > 0 && (kind === undefined || sameKind(slot, kind))
   }
   const order: number[] = []
   if (fromSlot !== undefined && holds(fromSlot)) order.push(fromSlot)
@@ -615,24 +788,19 @@ function putSlots(player: Inventory, kind: ItemId, fromSlot?: number): number[] 
   return order
 }
 
-// A building as it is sent: in a snapshot, or when it is built.
-export type EntityState =
-  | { id: number; kind: 'belt' | 'extractor'; x: number; y: number; dir: Direction; lane: number[] }
-  | { id: number; kind: 'miner'; x: number; y: number; dir: Direction; ore: ItemId; progress: number; inv: number[] }
-  | { id: number; kind: 'chest'; x: number; y: number; dir: Direction; hp?: number; inv: number[]; name?: string }
-  | { id: number; kind: 'tree'; x: number; y: number; dir: Direction; hp: number; punches: number }
-  | { id: number; kind: PlainKind; x: number; y: number; dir: Direction; hp: number }
-  | { id: number; kind: 'waystone'; x: number; y: number; dir: Direction; hp: number; name?: string }
-  | { id: number; kind: 'gate' | 'wood-door'; x: number; y: number; dir: Direction; hp: number; mode: number }
-  | { id: number; kind: 'loose'; x: number; y: number; dir: Direction; item: ItemId; count: number }
-  | { id: number; kind: YoungKind; x: number; y: number; dir: Direction; stage: number }
-  | { id: number; kind: 'mushroom'; x: number; y: number; dir: Direction; bulbs: number; growth: number }
-  | { id: number; kind: 'hive' | 'beebox'; x: number; y: number; dir: Direction; hp: number; honey: number; bees: number; queen: number }
-  | { id: number; kind: 'plot'; x: number; y: number; dir: Direction; hp: number; crop: number; growth: number; water: number; fertility: number }
-  | { id: number; kind: 'feeder'; x: number; y: number; dir: Direction; hp: number; inv: number[] }
-  | { id: number; kind: 'pipe'; x: number; y: number; dir: Direction; hp: number; ends: number }
-  // A machine: its slots, and its numbers in the order of MACHINE_FIELDS.
-  | { id: number; kind: MachineKind; x: number; y: number; dir: Direction; inv: number[]; n: number[] }
+// A building as it is sent: in a snapshot, or when it is built or changed (a `set`). A belt is its items (`lane`: each
+// item and how far along it is); anything else is what it keeps (see RECORDS), an inventory as `inv` (see
+// `inventoryToWire`) with what its slots' items carry as `invData` (if any do).
+export type EntityState = StateOf<Entity>
+type StateOf<E extends Entity> = E extends BeltEntity
+  ? { id: number; kind: E['kind']; x: number; y: number; dir: Direction; lane: number[] }
+  : Omit<E, 'inv'> & (E extends { inv: Inventory } ? { inv: number[]; invData?: InventoryData } : unknown)
+
+// What an inventory's slots' items carry, as a state has it (nothing, if none carries anything).
+function carried(inv: Inventory): { invData?: InventoryData } {
+  const data = inventoryDataToWire(inv)
+  return data ? { invData: data } : {}
+}
 
 export function entityToState(entity: Entity): EntityState {
   const { id, x, y, dir } = entity
@@ -641,12 +809,12 @@ export function entityToState(entity: Entity): EntityState {
     for (const item of entity.lane) lane.push(item.item, item.pos)
     return { id, kind: entity.kind, x, y, dir, lane }
   }
-  if (isMachine(entity)) return { id, kind: entity.kind, x, y, dir, inv: inventoryToWire(entity.inv), n: machineValues(entity) }
   const shape = RECORDS[entity.kind] as AnyShape
   const record = entity as unknown as Readonly<Record<string, unknown>>
   const state: Record<string, unknown> = { id, kind: entity.kind, x, y, dir }
   for (const field of shape.fields) state[field] = record[field]
-  if (shape.slots !== undefined) state.inv = inventoryToWire(record.inv as Inventory)
+  for (const list of shape.lists ?? []) state[list] = [...(record[list] as number[])]
+  if (shape.slots !== undefined) Object.assign(state, { inv: inventoryToWire(record.inv as Inventory), ...carried(record.inv as Inventory) })
   if (shape.named && record.name) state.name = record.name
   return state as EntityState
 }
@@ -659,31 +827,26 @@ export function entityFromState(state: EntityState): Entity {
     return { id, kind: state.kind, x, y, dir, lane, shape: 'straight' }
   }
   const kind = state.kind
-  if (isMachineKind(kind)) {
-    const machine = state as Extract<EntityState, { n: number[] }>
-    return machineFrom(kind, id, x, y, dir, inventoryFromWire(machine.inv), machine.n)
-  }
   const shape = RECORDS[kind] as AnyShape
-  const saved = state as unknown as Readonly<Record<string, unknown>>
+  const sent = state as unknown as Readonly<Record<string, unknown>>
   const entity: Record<string, unknown> = { id, kind, x, y, dir }
-  // A number missing (from an older save: a chest's hits once were) is its hits whole, or else 0.
-  for (const field of shape.fields) entity[field] = typeof saved[field] === 'number' ? saved[field] : field === 'hp' ? BUILDINGS[kind].maxHp : 0
-  if (shape.slots !== undefined) {
-    // One saved when its kind had fewer slots (a chest) gets the new ones, empty, at the end.
-    const inv = inventoryFromWire((saved.inv as number[] | undefined) ?? [])
-    while (inv.slots.length < shape.slots) inv.slots.push({ item: NO_ITEM, count: 0 })
-    entity.inv = inv
-  }
-  if (shape.named && typeof saved.name === 'string' && saved.name !== '') entity.name = saved.name
+  for (const field of shape.fields) entity[field] = sent[field]
+  for (const list of shape.lists ?? []) entity[list] = [...(sent[list] as number[])]
+  if (shape.slots !== undefined) entity.inv = inventoryFromWire(sent.inv as number[], sent.invData as InventoryData | undefined)
+  if (shape.named && typeof sent.name === 'string' && sent.name !== '') entity.name = sent.name
   return entity as Entity
 }
 
 function hashInventory(hasher: Hasher, inventory: Inventory): void {
   hasher.int(inventory.slots.length)
-  for (const slot of inventory.slots) hasher.int(slot.item).int(slot.count)
+  for (const slot of inventory.slots) {
+    hasher.int(slot.item).int(slot.count)
+    hashData(hasher, slot.data)
+  }
 }
 
-// Everything about a building that the simulation reads, in a fixed order (its name is not: it is only shown).
+// Everything about a building that the simulation reads, in a fixed order (its name is not: it is only shown; nor are
+// the running numbers of one the server runs, which a page only draws on: see `server` in Shape).
 export function hashEntity(hasher: Hasher, entity: Entity): void {
   hasher.int(entity.id).int(BUILDINGS[entity.kind].code).int(entity.x).int(entity.y).int(entity.dir)
   if (isBeltLike(entity)) {
@@ -691,33 +854,14 @@ export function hashEntity(hasher: Hasher, entity: Entity): void {
     for (const item of entity.lane) hasher.int(item.item).int(item.pos)
     return
   }
-  if (isMachine(entity)) {
-    for (const value of machineValues(entity)) hasher.int(value)
-    hashInventory(hasher, entity.inv)
-    return
-  }
   const shape = RECORDS[entity.kind] as AnyShape
-  const record = entity as unknown as Readonly<Record<string, number>>
-  for (const field of shape.fields) hasher.int(record[field])
+  const record = entity as unknown as Readonly<Record<string, number | number[]>>
+  const running = RUNNING.get(entity.kind)
+  if (running) {
+    for (const field of shape.fields) if (!running.some(([name]) => name === field)) hasher.int(record[field] as number)
+  } else for (const field of shape.fields) hasher.int(record[field] as number)
+  for (const list of shape.lists ?? []) for (const value of record[list] as number[]) hasher.int(value)
   if (shape.slots !== undefined) hashInventory(hasher, (entity as unknown as { inv: Inventory }).inv)
-}
-
-// A station (the stump, the workbench) makes the recipe picked, again and again while what is in it is enough; it stops
-// when it runs out, or has no room for what it makes, or its tool is taken out.
-function stepStation(entity: StationEntity): void {
-  if (entity.active === 0) return
-  const kind: StationKind = entity.kind
-  const recipe = STATION_RECIPES[kind][entity.recipe - 1]
-  const tank = stationTankOf(entity)
-  if (!recipe || !stationCan(kind, entity.inv, recipe, tank)) {
-    entity.active = 0
-    entity.progress = 0
-    return
-  }
-  entity.progress++
-  if (entity.progress < recipe.ticks) return
-  entity.progress = 0
-  stationMake(kind, entity.inv, recipe, tank)
 }
 
 // A station's tank, as the station's own numbers (so what a recipe takes out of it is taken out of the station), if it

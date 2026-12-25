@@ -1,0 +1,26 @@
+{
+  "name": "Golem",
+  "hp": 2000,
+  "armor": 38,
+  "speed": 4,
+  "size": 2.2,
+  "halfSize": 1.2,
+  "unclump": 0,
+  "mass": 1.2,
+  "aggroRadius": 0,
+  "leash": 0,
+  "boss": true,
+  "attack": {
+    "kind": "golem",
+    "closeRange": 2.5,
+    "firstAttack": 1.5,
+    "cooldown": 1.5,
+    "afterLeap": 0.4,
+    "stomp": { "windup": 0.4, "radius": 2.2, "damage": 50, "knockback": 1.6 },
+    "swing": { "windup": 0.5, "between": 0.6, "blows": { "min": 2, "max": 3 }, "lunge": 1, "reach": 1.5, "width": 2, "damage": 60, "knockback": 1.2, "sweep": { "radius": 2.5, "damage": 60, "knockback": 1.4 } },
+    "launch": { "windup": 0.8, "count": 3, "between": 0.6, "miss": 8, "speed": 18, "range": 14, "width": 0.9, "damage": 55, "item": "boulder" },
+    "leap": { "windup": 0.5, "air": 0.5, "lead": 0, "range": 12, "radius": 2.0, "damage": 60, "knockback": 1.8 },
+    "rockfall": { "first": 12, "every": 18, "faster": 2, "fastest": 10, "windup": 0.5, "waves": { "min": 3, "max": 5 }, "between": 1.4, "rocks": 55, "warning": 0.8, "radius": 1.1, "damage": 55, "item": "falling-rock" }
+  },
+  "drops": [{ "item": "golem-core", "min": 1, "max": 1 }]
+}

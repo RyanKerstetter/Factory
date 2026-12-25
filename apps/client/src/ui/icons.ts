@@ -1,4 +1,4 @@
-import { getItem, ITEMS, recolorPixels, type ItemId } from '../../../../packages/shared/src/index.ts'
+import { getItem, ITEMS, recolorPixels, type ItemId } from '@factory/shared'
 
 // Every item's picture: its `icon` in data/items.json (or icons/items/<key>.png), a PNG
 // under res/. Vite gives each file its address, in development and in a build, and a new file is found on reload. An
@@ -143,4 +143,3 @@ function gem(color: number): Painter {
     rect(g, shade(color, 1.35), 12, 11, 4, 3)
   }
 }
-

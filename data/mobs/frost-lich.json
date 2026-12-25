@@ -1,0 +1,29 @@
+{
+  "name": "Frost lich",
+  "hp": 800,
+  "armor": 10,
+  "speed": 0,
+  "size": 1.6,
+  "halfSize": 0.42,
+  "unclump": 0,
+  "mass": 1.2,
+  "aggroRadius": 0,
+  "leash": 0,
+  "boss": true,
+  "attack": {
+    "kind": "spells",
+    "castEvery": 3.2,
+    "castTime": 1,
+    "firstCast": 2,
+    "closeRange": 5.5,
+    "blizzard": { "radius": 5.5, "duration": 4, "every": 0.5, "damage": 8 },
+    "wisps": { "perPlayer": 4, "over": 6, "clear": 5, "apart": 1.5 },
+    "icicles": { "warning": 0.75, "radius": 0.9, "damage": 40, "extra": 4, "spread": 2 },
+    "shards": { "count": 7, "arc": 70, "speed": 10, "duration": 2, "damage": 25 },
+    "summon": { "chance": 0.25, "afterCasts": 10, "base": 3, "perExtraPlayer": 2 }
+  },
+  "drops": [
+    { "item": "lich-core", "min": 1, "max": 1 }
+  ],
+  "rewards": ["bone-longbow", "permafrost", "skewer"]
+}

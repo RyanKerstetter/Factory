@@ -75,12 +75,19 @@ export class GroundPaint {
     )
   }
 
-  // Hands what was painted to the mesh.
+  // Hands what was painted to the mesh: only as much of the buffers as was painted goes to the graphics card (they are
+  // kept as big as the most ever painted), and nothing when nothing was.
   finish(): void {
-    const position = this.geometry.getAttribute('position') as THREE.BufferAttribute
-    const color = this.geometry.getAttribute('color') as THREE.BufferAttribute
-    position.needsUpdate = true
-    color.needsUpdate = true
+    if (this.used > 0) {
+      const position = this.geometry.getAttribute('position') as THREE.BufferAttribute
+      const color = this.geometry.getAttribute('color') as THREE.BufferAttribute
+      position.clearUpdateRanges()
+      position.addUpdateRange(0, this.used * 9)
+      position.needsUpdate = true
+      color.clearUpdateRanges()
+      color.addUpdateRange(0, this.used * 12)
+      color.needsUpdate = true
+    }
     this.geometry.setDrawRange(0, this.used * 3)
   }
 

@@ -16,7 +16,7 @@ export function ropeEnd(game: Game, leader: number, post: number, tick: number):
 // The fences with an animal or a raft tied to them (drawn with the rope wound round them; a right click unties it).
 export function tiedFences(game: Game): Set<number> {
   const tied = new Set<number>()
-  for (const info of game.animalTracks.info.values()) if (info.post) tied.add(info.post)
+  for (const info of game.mobTracks.info.values()) if (info.post) tied.add(info.post)
   for (const rope of game.raftTracks.ropes.values()) if (rope.post) tied.add(rope.post)
   return tied
 }

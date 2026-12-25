@@ -1,5 +1,5 @@
 import cropsData from '../../../data/crops.json' with { type: 'json' }
-import { failIn, fieldsOf, onlyFields, textField, wholeField } from './data-check.ts'
+import { failIn, fieldsOf, numberField, onlyFields, textField, wholeField } from './data-check.ts'
 import { getItem, itemFromKey, type ItemId } from './items.ts'
 
 // What grows in farmland, from data/crops.json. A seed is planted in a plot with a right click (an item names its
@@ -29,14 +29,14 @@ function parseCrops(data: unknown): CropDef[] {
   return data.map((entry: unknown, index): CropDef => {
     const fail = failIn(`data/crops.json, crop ${index + 1}`)
     const raw = fieldsOf(entry, 'it', fail)
-    onlyFields(raw, ['id', 'key', 'name', 'seed', 'growTicks', 'produce', 'produceMin', 'produceMax', 'seedsMin', 'seedsMax', 'snow'], fail)
+    onlyFields(raw, ['key', 'name', 'seed', 'growTicks', 'produce', 'produceMin', 'produceMax', 'seedsMin', 'seedsMax', 'snow'], fail)
     if (raw.snow !== undefined && typeof raw.snow !== 'boolean') fail('"snow" must be true or false')
     const crop: CropDef = {
-      id: wholeField(raw, 'id', fail, 1),
+      id: index + 1,
       key: textField(raw, 'key', fail),
       name: textField(raw, 'name', fail),
       seed: itemFromKey(raw.seed, fail),
-      growTicks: wholeField(raw, 'growTicks', fail, 1),
+      growTicks: numberField(raw, 'growTicks', fail, 1),
       produce: itemFromKey(raw.produce, fail),
       produceMin: wholeField(raw, 'produceMin', fail),
       produceMax: wholeField(raw, 'produceMax', fail),

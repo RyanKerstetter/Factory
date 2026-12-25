@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { GameRoom } from '../apps/server/src/game-room.ts'
+import { GameRoom } from '@factory/room'
 import {
   createEntity,
   GATE_AUTO,
@@ -9,7 +9,7 @@ import {
   itemId,
   heldLightOf,
   LightMap,
-  LIGHTS,
+  TORCH_LIGHT,
   lightSourceOf,
   lightSourcesNear,
   NO_ITEM,
@@ -18,10 +18,10 @@ import {
   type Entity,
   type GateEntity,
   type LightSource,
-} from '../packages/shared/src/index.ts'
+} from '@factory/shared'
 import { run, TestClient } from './helpers.ts'
 
-const torch = (x: number, y: number): LightSource => ({ x, y, ...LIGHTS.torch })
+const torch = (x: number, y: number): LightSource => ({ x, y, ...TORCH_LIGHT })
 const walls = (...tiles: Array<[number, number]>) => {
   const set = new Set(tiles.map(([x, y]) => `${x},${y}`))
   return (x: number, y: number): boolean => set.has(`${x},${y}`)
@@ -32,7 +32,7 @@ test('a light is brightest on its own tile and fades out to its reach, round, an
   map.fill(0, 0, [torch(16, 16)], () => false)
   assert.equal(map.levelOf(16, 16), 1)
   assert.ok(map.levelOf(17, 16) > map.levelOf(19, 16) && map.levelOf(19, 16) > map.levelOf(21, 16), 'fading')
-  assert.equal(map.levelOf(16 + Math.ceil(LIGHTS.torch.reach), 16), 0, 'none past its reach')
+  assert.equal(map.levelOf(16 + Math.ceil(TORCH_LIGHT.reach), 16), 0, 'none past its reach')
   // Round, not a diamond: a diagonal step is about 1.4.
   assert.ok(map.levelOf(18, 18) < map.levelOf(18, 16) && map.levelOf(18, 18) > map.levelOf(19, 16) * 0.5)
   // Lights add up, to full.
@@ -48,7 +48,7 @@ test('walls stop light: it goes round them, the long way, and never slips betwee
   const map = new LightMap(32)
   map.fill(0, 0, [torch(16, 16)], walls(...wall))
   assert.ok(map.levelOf(16, 15) > 0.5, 'in front of the wall')
-  assert.equal(map.levelOf(16, 14), map.levelOf(16, 15), 'the wall itself has the light falling on it, its lit side\'s')
+  assert.equal(map.levelOf(16, 14), map.levelOf(16, 15), "the wall itself has the light falling on it, its lit side's")
   assert.equal(map.levelOf(16, 13), 0, 'right behind it, none')
   // Two walls meeting at a corner, diagonally from the light: nothing through the corner.
   const corner = new LightMap(32)
@@ -114,7 +114,7 @@ test('a torch carried gives light from just where it is (moving smoothly, not a 
 })
 
 test('a world works out its own light, as the server could: a torch put down lights round it, not through a wall', () => {
-  const room = new GameRoom('LIGHTS', 11, { dropsOnGround: false, animals: false, plants: false })
+  const room = new GameRoom('LIGHTS', 11, { animals: false, plants: false })
   const client = new TestClient(room, 'Lamplighter')
   run(room, [client], 5)
   client.player.position = { x: 3 * SUB + SUB / 2, y: 5 * SUB + SUB / 2 }
@@ -125,7 +125,10 @@ test('a world works out its own light, as the server could: a torch put down lig
   run(room, [client], 3)
   const world = room.world
   const sources = lightSourcesNear(world, -10, -10, 20, 20)
-  assert.deepEqual(sources.map((source) => [source.x, source.y]), [[2, 2]])
+  assert.deepEqual(
+    sources.map((source) => [source.x, source.y]),
+    [[2, 2]],
+  )
   const map = new LightMap(32)
   map.fill(-10, -10, sources, (x, y) => stopsLight(world.entityAt(x, y), [client.player.position]))
   assert.ok(map.levelOf(3, 2) > 0.5, 'beside the torch')

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { CHUNK_SIZE, chunkCoords, chunkId, floorDiv, type Terrain } from '../../../../packages/shared/src/index.ts'
+import { CHUNK_SIZE, chunkCoords, chunkId, floorDiv, type Terrain } from '@factory/shared'
 import type { TileBounds } from '../camera.ts'
 import { FOG_DEPTH_GLSL, FOG_RAMP, fogDepth, fogDepthTexture } from './fog-depth.ts'
 
@@ -85,8 +85,7 @@ function noiseMap(): THREE.DataTexture {
   const octaves = (seed: number) => [lattice(seed, 4), lattice(seed + 1, 8), lattice(seed + 2, 16)]
   const red = octaves(11)
   const green = octaves(57)
-  const fbm = (layers: ReturnType<typeof octaves>, x: number, y: number): number =>
-    layers[0](x, y) * 0.58 + layers[1](x, y) * 0.3 + layers[2](x, y) * 0.12
+  const fbm = (layers: ReturnType<typeof octaves>, x: number, y: number): number => layers[0](x, y) * 0.58 + layers[1](x, y) * 0.3 + layers[2](x, y) * 0.12
   for (let y = 0; y < NOISE_SIZE; y++) {
     for (let x = 0; x < NOISE_SIZE; x++) {
       const at = (y * NOISE_SIZE + x) * 4

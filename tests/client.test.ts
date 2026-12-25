@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { existsSync } from 'node:fs'
-import { diffChunkSnapshots } from '../apps/client/src/desync-diff.ts'
+import { diffChunkSnapshots } from '../apps/client/src/net/desync-diff.ts'
 import { Session } from '../apps/client/src/game/context.ts'
-import { Prediction } from '../apps/client/src/prediction.ts'
+import { Prediction } from '../apps/client/src/net/prediction.ts'
 import {
   countOf,
   createEntity,
@@ -12,13 +12,12 @@ import {
   crucibleWith,
   entityToState,
   FactoryWorld,
-  getItem,
   itemId,
   ITEMS,
   playerInventory,
   type ChestEntity,
-  type ItemId,
-} from '../packages/shared/src/index.ts'
+  type Thing,
+} from '@factory/shared'
 
 // Any two kinds of item.
 const STONE = itemId('stone')
@@ -63,31 +62,32 @@ test('the prediction shows a take as done until its result comes, without touchi
 test('the pickup feed counts a crucible taking in copper as the same crucible, and one picked up as one more', () => {
   const crucible = itemId('crucible')
   const copper = itemId('copper-chunk')
-  const holding = (...slots: Array<[ItemId, number]>) => {
+  const holding = (...slots: Array<[Thing, number]>) => {
     const inventory = playerInventory()
-    slots.forEach(([item, count], i) => (inventory.slots[i] = { item, count }))
+    slots.forEach(([thing, count], i) => (inventory.slots[i] = { ...thing, count }))
     return inventory
   }
   const session = new Session('World')
-  // What the feed says the player gained, as [kind of item, how many], in item order.
-  const gained = (...slots: Array<[ItemId, number]>): number[][] =>
+  // What the feed says the player gained, as [item, how many], in item order.
+  const gained = (...slots: Array<[Thing, number]>): number[][] =>
     session
       .setInventory(holding(...slots))
-      .map(({ item, count }) => [getItem(item).variantOf ?? item, count])
+      .map(({ item, count }) => [item, count])
       .sort((a, b) => a[0] - b[0])
   const inOrder = (...gains: number[][]): number[][] => gains.sort((a, b) => a[0] - b[0])
-  assert.deepEqual(gained([crucible, 1], [copper, 4]), inOrder([crucible, 1], [copper, 4]))
-  // Copper put in: the crucible in hand is now an item of its own (a crucible holding copper), but no more crucibles.
-  const withCopper = crucibleWith(crucible, copper) as ItemId
-  assert.deepEqual(gained([withCopper, 1], [copper, 3]), [])
+  assert.deepEqual(gained([{ item: crucible }, 1], [{ item: copper }, 4]), inOrder([crucible, 1], [copper, 4]))
+  // Copper put in: the crucible in hand carries it now, but it is no more crucibles.
+  const withCopper = crucibleWith({ item: crucible }, copper) as Thing
+  assert.ok(withCopper.data)
+  assert.deepEqual(gained([withCopper, 1], [{ item: copper }, 3]), [])
   // Another crucible picked up, and some logs.
-  assert.deepEqual(gained([withCopper, 1], [copper, 3], [crucible, 1], [LOG, 2]), inOrder([crucible, 1], [LOG, 2]))
+  assert.deepEqual(gained([withCopper, 1], [{ item: copper }, 3], [{ item: crucible }, 1], [{ item: LOG }, 2]), inOrder([crucible, 1], [LOG, 2]))
 })
 
 test('a W let go while Ctrl is down (zooming) is let go with Ctrl, as the browser may keep its letting go to itself', async () => {
   const { HeldKeys } = await import('../apps/client/src/input.ts')
   const { Settings } = await import('../apps/client/src/settings.ts')
-  const { KEY_UP, KEY_RIGHT } = await import('../packages/shared/src/index.ts')
+  const { KEY_UP, KEY_RIGHT } = await import('@factory/shared')
   const keys = new HeldKeys(new Settings())
   keys.press('KeyW')
   keys.press('KeyD')

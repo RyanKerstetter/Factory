@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { GameRoom } from '../apps/server/src/game-room.ts'
+import { GameRoom } from '@factory/room'
 import {
   airTemperatureAt,
   ARMOR_SLOT,
@@ -39,6 +39,7 @@ import {
   basicArea,
   TPS,
   warmthAround,
+  INSULATION_WARMTH,
   groundBlocks,
   inLandmarkClearing,
   waterAt,
@@ -46,7 +47,6 @@ import {
   WORLD_SIZE_KEYS,
   cleanTerrain,
   DEFAULT_TERRAIN,
-  savedTerrain,
   WORLD_SIZES,
   shelfWidthAt,
   coastAround,
@@ -54,7 +54,7 @@ import {
   isShelf,
   wanderAt,
   type Terrain,
-} from '../packages/shared/src/index.ts'
+} from '@factory/shared'
 import { run, TestClient } from './helpers.ts'
 
 const center = (x: number, y: number): { x: number; y: number } => ({ x: x * SUB + SUB / 2, y: y * SUB + SUB / 2 })
@@ -83,7 +83,9 @@ function intoTheMountains(terrain: Terrain): Array<{ x: number; y: number }> {
 // A mountain tile at least that cold.
 function mountainTile(terrain: Terrain, coldest: number): { x: number; y: number } {
   // (Somewhere a player can stand, and away from the way into the ice crypt, whose mausoleum and graveyard are solid.)
-  const found = intoTheMountains(terrain).find((tile) => airTemperatureAt(terrain, tile.x, tile.y) <= coldest && !groundBlocks(terrain, tile.x, tile.y) && !inLandmarkClearing(terrain, tile.x, tile.y))
+  const found = intoTheMountains(terrain).find(
+    (tile) => airTemperatureAt(terrain, tile.x, tile.y) <= coldest && !groundBlocks(terrain, tile.x, tile.y) && !inLandmarkClearing(terrain, tile.x, tile.y),
+  )
   if (!found) throw new Error('no mountain that cold')
   return found
 }
@@ -99,8 +101,14 @@ test('the forest is round the spawn, the mountains are an island of their own a 
       const kinds = line.map((tile) => biomeAt(terrain, tile.x, tile.y)?.key ?? 'sea')
       const firstSea = kinds.indexOf('sea')
       const lastSea = kinds.lastIndexOf('sea')
-      assert.ok(kinds.slice(0, firstSea).every((kind) => kind === 'forest'), `${size}/${seed}: forest up to the sea`)
-      assert.ok(kinds.slice(lastSea + 1).every((kind) => kind === 'mountain'), `${size}/${seed}: mountain after it`)
+      assert.ok(
+        kinds.slice(0, firstSea).every((kind) => kind === 'forest'),
+        `${size}/${seed}: forest up to the sea`,
+      )
+      assert.ok(
+        kinds.slice(lastSea + 1).every((kind) => kind === 'mountain'),
+        `${size}/${seed}: mountain after it`,
+      )
       const across = lastSea - firstSea + 1
       assert.ok(across >= 4 && across <= 70, `${size}/${seed}: ${across} tiles of sea between`)
       // Far out, past every biome, is sea.
@@ -160,14 +168,11 @@ test('the land is the same from the same seed and size, and bigger presets make 
   assert.ok(radius('small') < radius('medium') && radius('medium') < radius('large') && radius('large') < radius('huge'))
 })
 
-test('a world keeps its radius; an older save, with the name of a size preset or nothing at all, keeps the size it was made with', () => {
+test('a world keeps its radius; one out of range, or none, is the default', () => {
   assert.deepEqual(cleanTerrain({ radius: 70 }), { radius: 70 })
   assert.deepEqual(cleanTerrain(undefined), DEFAULT_TERRAIN)
   assert.deepEqual(cleanTerrain({ radius: 1.5 }), DEFAULT_TERRAIN)
   assert.deepEqual(cleanTerrain({ radius: 100_000 }), DEFAULT_TERRAIN)
-  for (const [size, radius] of [['small', 70], ['medium', 110], ['large', 160], ['huge', 220]] as const) assert.deepEqual(cleanTerrain({ size }), { radius })
-  assert.deepEqual(savedTerrain(undefined), { radius: 110 })
-  assert.deepEqual(savedTerrain({ radius: 45 }), { radius: 45 })
 })
 
 test('the forest has no ponds (no biome has them now), and where a biome has them, they never run into the sea', () => {
@@ -191,7 +196,8 @@ test('the forest has no ponds (no biome has them now), and where a biome has the
       for (let x = forest.x - reach; x <= forest.x + reach; x++) {
         if (isSeaAt(terrain, x, y) || !waterAt(terrain, x, y)) continue
         ponds++
-        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) assert.ok(!isSeaAt(terrain, x + dx, y + dy), `seed ${seed}: pond at ${x},${y} is by the sea`)
+        for (let dy = -2; dy <= 2; dy++)
+          for (let dx = -2; dx <= 2; dx++) assert.ok(!isSeaAt(terrain, x + dx, y + dy), `seed ${seed}: pond at ${x},${y} is by the sea`)
       }
     }
     assert.ok(ponds > 0, `seed ${seed} still has ponds`)
@@ -253,7 +259,7 @@ test('a player who stays in the deep cold is slowed, and then hurt', () => {
   assert.ok(client.player.health < PLAYER_MAX_HEALTH, 'the cold hurts')
 })
 
-test('the ice crypt is colder than the snow outside it, and the wolf helmet with leather keeps a player from slowing in it', () => {
+test('the ice crypt is colder than the snow outside it, and a whole set of armour (three pieces, each its insulation) keeps a player from slowing in it', () => {
   const terrain = terrainOf(7, { radius: 70 })
   const entrance = dungeonEntrance(terrain)!
   const outside = airTemperatureAt(terrain, entrance.x, entrance.y)
@@ -267,11 +273,38 @@ test('the ice crypt is colder than the snow outside it, and the wolf helmet with
       const part = getItem(itemId(key)).armor!.slot
       inventory.slots[ARMOR_SLOT + ARMOR_SLOTS.indexOf(part)] = { item: itemId(key), count: 1 }
     })
-    return warmthAround(terrain, world, inside, wornArmor(inventory).warmth).target
+    return warmthAround(terrain, world, inside, wornArmor(inventory).insulation).target
   }
-  assert.ok(dressed(['wolf-helmet', 'leather-armor', 'leather-boots']) >= COLD_AT, 'the wolf helmet set: not slowed')
-  assert.ok(dressed(['leather-armor', 'leather-boots']) < FREEZING_AT, 'leather alone: not enough')
-  assert.ok(getItem(itemId('wolf-helmet')).armor!.warmth > Math.max(...['leather-armor', 'leather-boots'].map((key) => getItem(itemId(key)).armor!.warmth)))
+  for (const set of [
+    ['wolf-helmet', 'leather-armor', 'leather-boots'],
+    ['bone-helmet', 'bone-chestplate', 'bone-greaves'],
+    ['bronze-helmet', 'bronze-plate-armor', 'bronze-boots'],
+  ])
+    assert.ok(dressed(set) >= COLD_AT, `${set.join(', ')}: not slowed`)
+  assert.ok(dressed(['leather-armor', 'leather-boots']) < FREEZING_AT, 'two pieces: not enough')
+  // Every piece counts by its insulation alone, whichever it is.
+  assert.equal(dressed(['wolf-helmet', 'leather-armor']), dressed(['leather-armor', 'leather-boots']))
+  assert.equal(dressed(['wolf-helmet', 'bone-chestplate']), dressed(['bronze-helmet', 'leather-boots']))
+})
+
+test('insulation stacks: each piece worn adds its own, and each level keeps the body INSULATION_WARMTH degrees warmer', () => {
+  const inventory = playerInventory()
+  const wear = (key: string): void => {
+    const part = getItem(itemId(key)).armor!.slot
+    inventory.slots[ARMOR_SLOT + ARMOR_SLOTS.indexOf(part)] = { item: itemId(key), count: 1 }
+  }
+  const pieces = ['leather-armor', 'wolf-helmet', 'leather-boots']
+  let expected = 0
+  for (const key of pieces) {
+    wear(key)
+    expected += getItem(itemId(key)).armor!.insulation
+    assert.equal(wornArmor(inventory).insulation, expected, `with ${key}`)
+  }
+  const terrain = terrainOf(7)
+  const world = new FactoryWorld()
+  const spot = center(mountainTile(terrain, -30).x, mountainTile(terrain, -30).y)
+  const bare = warmthAround(terrain, world, spot).target
+  assert.ok(Math.abs(warmthAround(terrain, world, spot, expected).target - (bare + expected * INSULATION_WARMTH)) < 1e-9)
 })
 
 test('a pickaxe strikes a small spot ahead, not a sweep', () => {
@@ -291,15 +324,15 @@ test('deer run from a player who comes near, faster than a player can run', () =
   const room = new GameRoom('DEER', 11, { wildAnimals: false, plants: false, animals: true })
   const client = new TestClient(room, 'Hunter')
   run(room, [client], 2)
-  const deer = room.animals!.spawn(animalDef('deer'), center(5, 0).x, center(5, 0).y)
-  const herd = room.animals!.spawn(animalDef('deer'), center(8, 1).x, center(8, 1).y)
+  const deer = room.mobs.animals.spawn(animalDef('deer'), center(5, 0).x, center(5, 0).y)
+  const herd = room.mobs.animals.spawn(animalDef('deer'), center(8, 1).x, center(8, 1).y)
   run(room, [client], TPS)
   const away = Math.hypot(deer.x - client.player.position.x, deer.y - client.player.position.y) / SUB
   assert.ok(away > 9, `it ran (${away.toFixed(1)} tiles away)`)
-  assert.ok(herd.fleeUntil > room.tick || Math.hypot(herd.x - center(8, 1).x, herd.y - center(8, 1).y) > 2 * SUB, 'and its herd with it')
-  assert.ok(animalDef('deer').speed * animalDef('deer').fleePace > PLAYER_SPEED, 'faster than a player')
+  assert.ok(herd.life.fleeUntil > room.tick || Math.hypot(herd.x - center(8, 1).x, herd.y - center(8, 1).y) > 2 * SUB, 'and its herd with it')
+  assert.ok(animalDef('deer').speed * animalDef('deer').life.fleePace > PLAYER_SPEED, 'faster than a player')
   // They are bred with berries.
-  assert.ok(animalDef('deer').foods.has(itemId('berries')))
+  assert.ok(animalDef('deer').life.foods.has(itemId('berries')))
 })
 
 test('wolves leave a player alone at a distance, but go for one who comes close, all together, from all sides', () => {
@@ -308,20 +341,26 @@ test('wolves leave a player alone at a distance, but go for one who comes close,
   const room = new GameRoom('WOLF', 11, { wildAnimals: false, plants: false, animals: true })
   const client = new TestClient(room, 'Prey')
   run(room, [client], 2)
-  const pack = [room.animals!.spawn(wolf, center(14, 0).x, center(14, 0).y)]
-  pack.push(room.animals!.spawn(wolf, center(18, 4).x, center(18, 4).y))
-  pack.push(room.animals!.spawn(wolf, center(22, 0).x, center(22, 0).y))
+  const pack = [room.mobs.animals.spawn(wolf, center(14, 0).x, center(14, 0).y)]
+  pack.push(room.mobs.animals.spawn(wolf, center(18, 4).x, center(18, 4).y))
+  pack.push(room.mobs.animals.spawn(wolf, center(22, 0).x, center(22, 0).y))
   // One pack (as a pack that turns up by itself is).
-  for (const member of pack) member.pack = pack[0].id
-  const loner = room.animals!.spawn(wolf, center(-60, 0).x, center(-60, 0).y)
+  for (const member of pack) member.life.pack = pack[0].id
+  const loner = room.mobs.animals.spawn(wolf, center(-60, 0).x, center(-60, 0).y)
   run(room, [client], 2 * TPS)
-  assert.ok(pack.every((member) => member.target === 0), 'not close enough to bother them')
+  assert.ok(
+    pack.every((member) => member.target === 0),
+    'not close enough to bother them',
+  )
   // Walk up to the nearest one: the whole pack comes, but not the wolf far off.
   client.player.position = { x: pack[0].x - 4 * SUB, y: pack[0].y }
   run(room, [client], WATCH_TICKS)
-  assert.ok(pack.every((member) => member.target === client.player.id), 'the pack hunts together')
+  assert.ok(
+    pack.every((member) => member.target === client.player.id),
+    'the pack hunts together',
+  )
   assert.equal(loner.target, 0)
-  assert.ok(room.animals!.info(pack[0]).angry, 'and shows it')
+  assert.ok(room.mobs.animals.info(pack[0]).angry, 'and shows it')
   // They spread out round the player rather than coming in a line (as wide as they get over a second and a half: each
   // comes in close a moment, drawing back to bite, then falls back to its place).
   run(room, [client], TPS)
@@ -343,9 +382,9 @@ test('a wolf hurt from afar calls its pack; they never give up the player, howev
   const room = new GameRoom('WOLF2', 11, { wildAnimals: false, plants: false, animals: true })
   const client = new TestClient(room, 'Archer')
   run(room, [client], 2)
-  const a = room.animals!.spawn(animalDef('wolf'), center(20, 0).x, center(20, 0).y)
-  const b = room.animals!.spawn(animalDef('wolf'), center(24, 3).x, center(24, 3).y)
-  room.animals!.damage(a.id, 1, client.player.position, room.tick, {}, client.player.id)
+  const a = room.mobs.animals.spawn(animalDef('wolf'), center(20, 0).x, center(20, 0).y)
+  const b = room.mobs.animals.spawn(animalDef('wolf'), center(24, 3).x, center(24, 3).y)
+  room.mobs.animals.damage(a.id, 1, client.player.position, room.tick, {}, client.player.id)
   assert.equal(a.target, client.player.id)
   assert.equal(b.target, client.player.id)
   // Off and away: they keep after them.
@@ -357,7 +396,6 @@ test('a wolf hurt from afar calls its pack; they never give up the player, howev
 
 // How long animals take to notice a player.
 const WATCH_TICKS = 8
-
 
 test('whether a tile is on the shelf is the same however it is worked out (the ground, the map and the rafts all agree)', () => {
   const terrain = terrainOf(7, { radius: 70 })
@@ -396,7 +434,7 @@ test('a deer by the shore, with a player on the land side, runs off along the sh
   // Land for a stretch along the coast both ways (so there is somewhere to run).
   client.player.position = center(shore + 7, forest.y)
   run(room, [client], 10)
-  const deer = room.animals!.spawn(animalDef('deer'), center(shore + 1, forest.y).x, center(shore + 1, forest.y).y)
+  const deer = room.mobs.animals.spawn(animalDef('deer'), center(shore + 1, forest.y).x, center(shore + 1, forest.y).y)
   const start = Math.hypot(deer.x - client.player.position.x, deer.y - client.player.position.y)
   run(room, [client], 3 * TPS)
   const now = Math.hypot(deer.x - client.player.position.x, deer.y - client.player.position.y)
@@ -410,17 +448,20 @@ test('wolf packs keep apart: a new pack does not turn up near another, and a wol
   run(room, [client], 2)
   const wolf = animalDef('wolf')
   const territory = wolf.hunt!.territory
-  const animals = room.animals!
-  const context = (room as unknown as { animalContext(tick: number): unknown }).animalContext(room.tick)
+  const animals = room.mobs.animals
+  const context = room.testing.mobContext()
   const first = animals.spawnHerd(context as never, wolf, center(20, 0).x, center(20, 0).y)
   assert.ok(first > 0, 'the first pack')
   const pack = animals.list().filter((animal) => animal.def === wolf)
-  assert.ok(pack.every((one) => one.pack !== 0 && one.pack === pack[0].pack), 'one pack')
+  assert.ok(
+    pack.every((one) => one.life.pack !== 0 && one.life.pack === pack[0].life.pack),
+    'one pack',
+  )
   assert.equal(animals.spawnHerd(context as never, wolf, center(20, 0).x + territory / 2, center(20, 0).y), 0, 'none near it')
   assert.ok(animals.spawnHerd(context as never, wolf, center(20, 0).x + territory + 3 * SUB, center(20, 0).y) > 0, 'one far enough off')
   // A wolf of another pack put right by the first: it walks off away from them.
   const stray = animals.spawn(wolf, center(26, 0).x, center(26, 0).y)
-  stray.pack = stray.id
+  stray.life.pack = stray.id
   const near = (): number => Math.min(...pack.map((one) => Math.hypot(one.x - stray.x, one.y - stray.y)))
   const before = near()
   run(room, [client], 8 * TPS)

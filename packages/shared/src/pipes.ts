@@ -1,8 +1,8 @@
-import stationsData from '../../../data/stations.json' with { type: 'json' }
 import type { BuildingKind } from './buildings.ts'
-import { failIn, fieldsOf, onlyFields, secondsField } from './data-check.ts'
+import { fieldsOf, onlyFields, secondsField } from './data-check.ts'
 import type { Direction } from './geometry.ts'
-import { tanksOf } from './tanks.ts'
+import { machineEntry, machineFail } from './machine-data.ts'
+import { tanksOf } from './sim/entity.ts'
 
 // Pipes (the copper pipe: see buildings.ts) carry water and steam between what their ends join. A pipe has four ends
 // (one each way, by Direction: east, south, west, north), and each end is one of:
@@ -15,7 +15,7 @@ import { tanksOf } from './tanks.ts'
 // What a building's end can be is its tanks' say (see tanks.ts): an input only from a tank pipes drain, an
 // export only into one they fill. The ends are part of the pipe, in the simulation (sent, saved and hashed), so every
 // page draws them; a wrench changes one (see `nextEnd`, and the `wrench` command), and the server sets them as what is
-// beside a pipe comes and goes (a pipe put down joins the pipes beside it; see the server's pipes.ts).
+// beside a pipe comes and goes (a pipe put down joins the pipes beside it; see the room's pipes.ts).
 //
 // A network (every pipe joined together, over chunk edges too) holds one liquid, at most a bucket in each of its pipes.
 // Networks are the server's alone (virtual objects no page simulates: see "Networking" in INFO.md): it moves the
@@ -70,11 +70,11 @@ export function nextEnd(mode: EndMode, kind: BuildingKind | undefined): EndMode 
   return cycle[(cycle.indexOf(mode) + 1) % cycle.length]
 }
 
-// How often a well gives a bucket of water to the pipes taking it out ("well" in data/stations.json: a bucket every
+// How often a well gives a bucket of water to the pipes taking it out ("well" in data/machines.json: a bucket every
 // `seconds`), in ticks: it gives as fast as that, and no faster, however many pipes draw on it.
 export const WELL_PIPE_TICKS: number = (() => {
-  const fail = failIn('data/stations.json, well')
-  const raw = fieldsOf((stationsData as Record<string, unknown>).well, 'it', fail)
+  const fail = machineFail('well')
+  const raw = fieldsOf(machineEntry('well'), 'it', fail)
   onlyFields(raw, ['seconds'], fail)
   return secondsField(raw, 'seconds', fail)
 })()

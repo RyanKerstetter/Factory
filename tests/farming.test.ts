@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { isAdult, type Animal } from '../apps/server/src/animals.ts'
-import { GameRoom } from '../apps/server/src/game-room.ts'
+import { isAdult, isAnimal, type Animal, GameRoom } from '@factory/room'
 import {
   STATION_LAYOUT,
   animalDef,
@@ -47,7 +46,7 @@ import {
   chunkOfTile,
   chunkDistance,
   SUBSCRIBE_RADIUS,
-} from '../packages/shared/src/index.ts'
+} from '@factory/shared'
 import { differingChunks, run, TestClient } from './helpers.ts'
 
 const center = (x: number, y: number): { x: number; y: number } => ({ x: x * SUB + SUB / 2, y: y * SUB + SUB / 2 })
@@ -59,7 +58,7 @@ function entitiesOf(room: GameRoom, kind: string): Entity[] {
 // A room with no wild animals turning up, a player at the spawn, and what was asked for in its inventory.
 // With `plants: false`, the ground is bare (nothing in the way).
 function farm(code: string, items: Record<string, number> = {}, options: { animals?: boolean; plants?: boolean } = {}): { room: GameRoom; client: TestClient } {
-  const room = new GameRoom(code, 11, { dropsOnGround: false, wildAnimals: false, animals: options.animals ?? true, plants: options.plants ?? true, terrain: { radius: 110 } })
+  const room = new GameRoom(code, 11, { wildAnimals: false, animals: options.animals ?? true, plants: options.plants ?? true, terrain: { radius: 110 } })
   const client = new TestClient(room, 'Farmer')
   run(room, [client], 5)
   Object.entries(items).forEach(([key, count], slot) => (client.player.inventory.slots[slot] = { item: itemId(key), count }))
@@ -92,7 +91,7 @@ test('grass grows in clumps; pulled up by hand it sometimes gives a wheat seed, 
 })
 
 test('a seed sown in farmland grows, and breaking it when grown gives the crop and more seeds; the plot stays', () => {
-  const { room, client } = farm('PLOT', { 'farmland': 1, 'wheat-seed': 2 })
+  const { room, client } = farm('PLOT', { farmland: 1, 'wheat-seed': 2 })
   const wheat = CROPS.find((crop) => crop.key === 'wheat')!
   client.command({ k: 'place', x: 2, y: 2, slot: 0 })
   run(room, [client], 5)
@@ -101,12 +100,16 @@ test('a seed sown in farmland grows, and breaking it when grown gives the crop a
   client.command({ k: 'place', x: 2, y: 2, slot: 1 })
   client.command({ k: 'place', x: 2, y: 2, slot: 1 })
   run(room, [client], 5)
-  assert.deepEqual(client.results.slice(-2).map((result) => result.why ?? 'ok'), ['ok', 'notEmpty'])
+  assert.deepEqual(
+    client.results.slice(-2).map((result) => result.why ?? 'ok'),
+    ['ok', 'notEmpty'],
+  )
   for (let i = 0; i < 300 && !cropIsGrown(room.world.entity(plot.id) as never); i++) run(room, [client], 100)
   assert.ok(cropIsGrown(room.world.entity(plot.id) as never), 'it grew')
   assert.deepEqual(differingChunks(room, client), [], 'the page grew it the same')
   client.command({ k: 'punch', id: plot.id, slot: 3 })
   run(room, [client], PUNCH_COOLDOWN_TICKS)
+  client.gather()
   const inventory = client.player.inventory
   const produce = countOf(inventory, itemId('wheat'))
   const seeds = countOf(inventory, itemId('wheat-seed')) - 1
@@ -121,6 +124,7 @@ test('a seed sown in farmland grows, and breaking it when grown gives the crop a
   client.player.inventory.slots[4] = { item: itemId('building-hammer'), count: 1 }
   client.hammerDown(plot.id, 4, BUILDINGS.plot.maxHp)
   assert.equal(room.world.entity(plot.id), undefined, `${BUILDINGS.plot.maxHp} swings of the hammer`)
+  client.gather()
   assert.equal(countOf(client.player.inventory, itemId('farmland')), 1)
   assert.deepEqual(differingChunks(room, client), [])
 })
@@ -132,12 +136,15 @@ test('the chopping stump makes planks from logs with an axe, and keeps going whi
   const stump = room.world.entityAt(2, 2)!
   assert.equal(stump.kind, 'stump')
   const planks = STATION_RECIPES.stump.find((recipe) => recipe.output === itemId('oak-plank'))!
-  client.command({ k: 'work', id: stump.id, recipe: planks.index })
+  client.command({ k: 'work', id: stump.id, recipe: planks.number })
   client.command({ k: 'put', id: stump.id, item: itemId('oak-log'), max: 3 })
   client.command({ k: 'put', id: stump.id, item: itemId('acorn'), max: 2 })
-  client.command({ k: 'work', id: stump.id, recipe: planks.index })
+  client.command({ k: 'work', id: stump.id, recipe: planks.number })
   run(room, [client], 5)
-  assert.deepEqual(client.results.slice(1).map((result) => result.why ?? 'ok'), ['noWork', 'ok', 'nothing', 'ok'])
+  assert.deepEqual(
+    client.results.slice(1).map((result) => result.why ?? 'ok'),
+    ['noWork', 'ok', 'nothing', 'ok'],
+  )
   assert.equal(countOf(client.player.inventory, itemId('axe')), 0, 'the axe went into its tool slot')
   run(room, [client], 3 * 2 * TPS + 10)
   const done = room.world.entity(stump.id)
@@ -164,15 +171,20 @@ test('animals cannot walk through fences, nor through a gate while nobody is at 
   const { room, client } = farm('FENCE')
   // A pen from -4 to 4 with a gate in it, and the player well away from it.
   for (let i = -4; i <= 4; i++) {
-    for (const [x, y] of [[i, -4], [i, 4], [-4, i], [4, i]]) {
+    for (const [x, y] of [
+      [i, -4],
+      [i, 4],
+      [-4, i],
+      [4, i],
+    ]) {
       if (room.world.entityAt(x, y)) continue
       room.world.addEntity(createEntity(50_000 + (x + 10) * 30 + (y + 10), x === 0 && y === 4 ? 'gate' : 'fence', x, y, 0, 0))
     }
   }
   client.player.position = center(30, 30)
-  const cow = room.animals!.spawn(animalDef('cow'), SUB / 2, SUB / 2)
-  const chicken = room.animals!.spawn(animalDef('chicken'), SUB / 2, SUB / 2)
-  for (const animal of [cow, chicken]) animal.hunger = 1000
+  const cow = room.mobs.animals.spawn(animalDef('cow'), SUB / 2, SUB / 2)
+  const chicken = room.mobs.animals.spawn(animalDef('chicken'), SUB / 2, SUB / 2)
+  for (const animal of [cow, chicken]) animal.life.hunger = 1000
   for (let tick = 0; tick < 60 * TPS; tick++) {
     room.step()
     for (const animal of [cow, chicken]) {
@@ -186,12 +198,12 @@ test('animals cannot walk through fences, nor through a gate while nobody is at 
 test('a hungry animal finds grass and grazes it away', () => {
   const { room, client } = farm('GRAZE')
   const tuft = entitiesOf(room, 'grass')[0]
-  const cow = room.animals!.spawn(animalDef('cow'), tuft.x * SUB + 3 * SUB, tuft.y * SUB + SUB / 2)
-  cow.hunger = 900
+  const cow = room.mobs.animals.spawn(animalDef('cow'), tuft.x * SUB + 3 * SUB, tuft.y * SUB + SUB / 2)
+  cow.life.hunger = 900
   // A player nearby, so the animals there are run (see `isActive`).
   client.player.position = { x: tuft.x * SUB, y: (tuft.y + 6) * SUB }
-  for (let i = 0; i < 40 && cow.hunger >= 800; i++) run(room, [client], 30)
-  assert.ok(cow.hunger < 800, `it ate (hunger ${cow.hunger})`)
+  for (let i = 0; i < 40 && cow.life.hunger >= 800; i++) run(room, [client], 30)
+  assert.ok(cow.life.hunger < 800, `it ate (hunger ${cow.life.hunger})`)
 })
 
 test('well-fed animals of both sexes breed; the baby gets about the average of their stats and grows up', () => {
@@ -202,34 +214,34 @@ test('well-fed animals of both sexes breed; the baby gets about the average of t
   client.command({ k: 'put', id: feeder.id, item: itemId('wheat'), max: 10 })
   run(room, [client], 5)
   const def = animalDef('cow')
-  const growth = def.stats.findIndex((stat) => stat.key === 'growth')
-  const meat = def.stats.findIndex((stat) => stat.key === 'meat')
-  const statsOf = (meatValue: number): number[] => def.stats.map((stat, i) => (i === meat ? meatValue : i === growth ? 60 : stat.base))
-  const mother = room.animals!.spawn(def, center(4, 4).x, center(4, 4).y, { sex: 'f', stats: statsOf(6) })
-  const father = room.animals!.spawn(def, center(0, 4).x, center(0, 4).y, { sex: 'm', stats: statsOf(2) })
-  mother.hunger = father.hunger = 500
+  const growth = def.life.stats.findIndex((stat) => stat.key === 'growth')
+  const meat = def.life.stats.findIndex((stat) => stat.key === 'meat')
+  const statsOf = (meatValue: number): number[] => def.life.stats.map((stat, i) => (i === meat ? meatValue : i === growth ? 60 : stat.base))
+  const mother = room.mobs.animals.spawn(def, center(4, 4).x, center(4, 4).y, { sex: 'f', stats: statsOf(6) })
+  const father = room.mobs.animals.spawn(def, center(0, 4).x, center(0, 4).y, { sex: 'm', stats: statsOf(2) })
+  mother.life.hunger = father.life.hunger = 500
   let baby: Animal | undefined
   for (let i = 0; i < 100 && !baby; i++) {
     run(room, [client], 30)
-    baby = room.animals!.list().find((animal) => animal !== mother && animal !== father)
+    baby = room.mobs.animals.list().find((animal) => animal !== mother && animal !== father)
   }
   assert.ok(baby, 'a baby was born')
   assert.ok(!isAdult(baby), 'it is a baby')
-  assert.ok(baby.stats[meat] >= 3.7 && baby.stats[meat] <= 4.3, `its meat stat ${baby.stats[meat]} is about the average of 6 and 2`)
+  assert.ok(baby.life.stats[meat] >= 3.7 && baby.life.stats[meat] <= 4.3, `its meat stat ${baby.life.stats[meat]} is about the average of 6 and 2`)
   const fed = room.world.entity(feeder.id)
   assert.ok(fed?.kind === 'feeder' && countOf(fed.inv, itemId('wheat')) === 8, 'each parent ate from the feed trough')
   assert.ok(client.animals.get(baby.id), 'the page was told about it')
-  run(room, [client], baby.stats[growth] * TPS + 30)
+  run(room, [client], baby.life.stats[growth] * TPS + 30)
   assert.ok(isAdult(baby), 'it grew up')
   assert.equal(client.animals.get(baby.id)?.growth, 100)
 })
 
 test('a rope leads an animal: it follows the player, and its rope can be taken off again', () => {
   const { room, client } = farm('ROPE', { rope: 1 }, { plants: false })
-  const cow = room.animals!.spawn(animalDef('cow'), center(2, 0).x, center(2, 0).y)
+  const cow = room.mobs.animals.spawn(animalDef('cow'), center(2, 0).x, center(2, 0).y)
   client.command({ k: 'interact', animal: cow.id, slot: 0 })
   run(room, [client], 5)
-  assert.equal(cow.leader, client.player.id)
+  assert.equal(cow.life.leader, client.player.id)
   assert.equal(countOf(client.player.inventory, itemId('rope')), 0)
   const startX = cow.x
   // Walk right for three seconds, an input a tick.
@@ -242,7 +254,7 @@ test('a rope leads an animal: it follows the player, and its rope can be taken o
   run(room, [client], 70)
   client.command({ k: 'interact', animal: cow.id, slot: 0 })
   run(room, [client], 5)
-  assert.equal(cow.leader, 0)
+  assert.equal(cow.life.leader, 0)
   assert.equal(countOf(client.player.inventory, itemId('rope')), 1)
 })
 
@@ -282,7 +294,7 @@ test('on a rope, a running deer drags a standing player along faster than they w
     return { a, va, b, fastest, nearest }
   }
   const deer = animalDef('deer')
-  const fleeing = Math.round(deer.speed * deer.fleePace)
+  const fleeing = Math.round(deer.speed * deer.life.fleePace)
   const dragged = together(LEAD_LENGTH, deer.mass, fleeing, 4 * TPS)
   assert.ok(dragged.va.x > PLAYER_SPEED, `dragged along at ${dragged.va.x.toFixed(0)} units a tick, walking is ${PLAYER_SPEED}`)
   assert.ok(dragged.b.x - dragged.a.x < LEAD_BREAK, 'without the rope snapping')
@@ -297,41 +309,47 @@ test('on a rope, a running deer drags a standing player along faster than they w
 test('a knife kills an animal in a hit or two; a grown one drops its meat and the rest, a baby nothing', () => {
   const { room, client } = farm('KILL', { knife: 1 })
   const def = animalDef('chicken')
-  const chicken = room.animals!.spawn(def, center(2, 1).x, center(2, 1).y)
+  const chicken = room.mobs.animals.spawn(def, center(2, 1).x, center(2, 1).y)
   // Attacks it with the knife from beside it, wherever it has run to, until it falls.
   const attack = (id: number): void => {
-    const animal = room.animals!.get(id)!
+    const animal = room.mobs.animals.get(id)!
     client.player.position = { x: animal.x - SUB / 2, y: animal.y }
     client.command({ k: 'attack', slot: 0, x: animal.x, y: animal.y })
     run(room, [client], WEAPONS.get('knife')!.cooldown + 1)
   }
   let hits = 0
-  while (room.animals!.get(chicken.id) && hits < 10) {
+  while (room.mobs.animals.get(chicken.id) && hits < 10) {
     attack(chicken.id)
     hits++
   }
   assert.equal(hits, Math.ceil(def.hp / Math.max(1, WEAPONS.get('knife')!.damage - def.armor)))
+  client.gather()
   assert.ok(countOf(client.player.inventory, itemId('raw-chicken')) >= 1)
   const feathers = countOf(client.player.inventory, itemId('feather'))
   assert.ok(feathers >= 1 && feathers <= 3)
-  const chick = room.animals!.spawn(def, center(2, 1).x, center(2, 1).y, { baby: true })
+  const chick = room.mobs.animals.spawn(def, center(2, 1).x, center(2, 1).y, { baby: true })
   const before = countOf(client.player.inventory, itemId('feather'))
-  while (room.animals!.get(chick.id)) attack(chick.id)
+  while (room.mobs.animals.get(chick.id)) attack(chick.id)
+  client.gather()
   assert.equal(countOf(client.player.inventory, itemId('feather')), before, 'a chick drops nothing')
 })
 
 test('a cow is milked with a right click holding a bucket, which it fills, one bucket a time; a hen lays eggs on the ground', () => {
   const { room, client } = farm('MILK')
-  const cow = room.animals!.spawn(animalDef('cow'), center(2, 1).x, center(2, 1).y, { sex: 'f' })
-  cow.milk = 2
+  const cow = room.mobs.animals.spawn(animalDef('cow'), center(2, 1).x, center(2, 1).y, { sex: 'f' })
+  cow.life.milk = 2
   client.player.inventory.slots[0] = { item: itemId('bucket'), count: 1 }
   client.command({ k: 'interact', animal: cow.id, slot: 0 })
   client.command({ k: 'interact', animal: cow.id, slot: 0 })
   run(room, [client], 5)
   assert.equal(countOf(client.player.inventory, itemId('milk')), 1, 'the bucket is filled')
   assert.equal(countOf(client.player.inventory, itemId('bucket')), 0, 'no bucket comes from nowhere')
-  assert.equal(cow.milk, 1, 'she keeps the rest for another bucket')
-  assert.deepEqual(client.results.map((result) => result.why ?? 'ok'), ['ok', 'nothingToDo'], 'a full bucket cannot be filled')
+  assert.equal(cow.life.milk, 1, 'she keeps the rest for another bucket')
+  assert.deepEqual(
+    client.results.map((result) => result.why ?? 'ok'),
+    ['ok', 'nothingToDo'],
+    'a full bucket cannot be filled',
+  )
   // Poured into a barrel, the milk leaves the bucket empty; drawn out again, it fills it, with no bucket to spare;
   // dumped on the ground, the bucket is left empty.
   client.player.inventory.slots[1] = { item: itemId('barrel'), count: 1 }
@@ -346,28 +364,34 @@ test('a cow is milked with a right click holding a bucket, which it fills, one b
   client.command({ k: 'apply', x: -1, y: -2, slot: 0 })
   run(room, [client], 3)
   assert.equal(client.player.inventory.slots[0].item, itemId('bucket'), 'dumped')
-  assert.deepEqual(client.results.slice(2).map((result) => result.why ?? 'ok'), ['ok', 'ok', 'ok', 'ok'])
+  assert.deepEqual(
+    client.results.slice(2).map((result) => result.why ?? 'ok'),
+    ['ok', 'ok', 'ok', 'ok'],
+  )
   const chickens = animalDef('chicken')
-  const eggTime = chickens.stats.findIndex((stat) => stat.key === 'eggTime')
-  const hen = room.animals!.spawn(chickens, center(-3, -3).x, center(-3, -3).y, { sex: 'f' })
-  hen.stats[eggTime] = 30
+  const eggTime = chickens.life.stats.findIndex((stat) => stat.key === 'eggTime')
+  const hen = room.mobs.animals.spawn(chickens, center(-3, -3).x, center(-3, -3).y, { sex: 'f' })
+  hen.life.stats[eggTime] = 30
   client.player.position = center(20, 20)
   run(room, [client], 30 * TPS * 2 + 10)
-  assert.ok(room.world.allDrops().some((drop) => drop.item === itemId('egg')), 'an egg was laid')
+  assert.ok(
+    room.world.allDrops().some((drop) => drop.item === itemId('egg')),
+    'an egg was laid',
+  )
 })
 
 test('wild herds turn up by themselves, near players, and pages are told what they are', () => {
   const room = new GameRoom('WILD', 11)
   const client = new TestClient(room, 'Watcher')
   run(room, [client], 50 * TPS)
-  assert.ok(room.animals!.all.size > 0, 'animals spawned')
-  const near = room.animals!.inChunks(client.player.chunks)
+  assert.ok(room.mobs.animals.list().length > 0, 'animals spawned')
+  const near = room.mobs.inChunks(client.player.page.chunks).filter(isAnimal)
   assert.ok(near.length > 0, 'some near the player')
   for (const animal of near) {
     const info = client.animals.get(animal.id)
     assert.ok(info, 'the page knows of it')
     assert.equal(info.kind, animal.def.kind)
-    assert.deepEqual(info.stats, animal.stats)
+    assert.deepEqual(info.stats, animal.life.stats)
   }
 })
 
@@ -383,7 +407,10 @@ test('a fence is solid only where it is drawn: a lone post can be passed close b
   assert.ok(walkDown(3 * SUB + 5) > 2 * SUB, 'past the side of the tile, clear of the post')
   assert.ok(walkDown(3 * SUB + SUB / 2) < SUB / 2, 'not through the post')
   world.addEntity(createEntity(2, 'fence', 4, 0, 0, 0))
-  assert.deepEqual(fenceMask((x, y) => world.entityAt(x, y)?.kind, 3, 0), FENCE_E)
+  assert.deepEqual(
+    fenceMask((x, y) => world.entityAt(x, y)?.kind, 3, 0),
+    FENCE_E,
+  )
   assert.ok(walkDown(4 * SUB - 10) < SUB / 2, 'not through the rails between two fences')
 })
 
@@ -400,6 +427,7 @@ test('what a player put down only comes down to the building hammer, not an axe'
   assert.equal(client.results.at(-1)?.why, 'needsHammer', 'not an axe')
   client.hammerDown(fence.id, 2, BUILDINGS.fence.maxHp)
   assert.equal(room.world.entity(fence.id), undefined)
+  client.gather()
   assert.equal(countOf(client.player.inventory, itemId('fence')), 1)
 })
 
@@ -410,18 +438,18 @@ test('a stump only works while someone is at it, and makes rope from fiber with 
   const stump = room.world.entityAt(2, 2)!
   const rope = STATION_RECIPES.stump.find((recipe) => recipe.output === itemId('rope'))!
   client.command({ k: 'put', id: stump.id, item: itemId('fiber'), max: 9 })
-  client.command({ k: 'work', id: stump.id, recipe: rope.index })
+  client.command({ k: 'work', id: stump.id, recipe: rope.number })
   run(room, [client], 2 * TPS + 10)
   const at = (): Entity => room.world.entity(stump.id)!
   assert.ok(at().kind === 'stump')
   const outputOf = (): number => (at() as { inv: { slots: Array<{ count: number }> } }).inv.slots[2].count
   assert.equal(outputOf(), 1, 'one rope while the player was at it')
   // Walking off (closing it) stops it, keeping how far it had got.
-  client.command({ k: 'use', id: 0 })
+  client.command({ k: 'open', id: 0 })
   run(room, [client], 3 * TPS)
   assert.equal((at() as { active: number }).active, 0)
   assert.equal(outputOf(), 1, 'nothing more while nobody was at it')
-  client.command({ k: 'work', id: stump.id, recipe: rope.index })
+  client.command({ k: 'work', id: stump.id, recipe: rope.number })
   run(room, [client], 4 * TPS + 10)
   assert.equal(outputOf(), 3, 'and it carries on when they come back')
   assert.deepEqual(differingChunks(room, client), [])
@@ -434,10 +462,10 @@ test('a right click opens or shuts a gate for good; a shut one opens by itself a
   const gate = room.world.entityAt(3, 0)!
   const mode = (): number => (room.world.entity(gate.id) as { mode: number }).mode
   assert.equal(mode(), GATE_AUTO)
-  client.command({ k: 'toggle', id: gate.id })
+  client.command({ k: 'use', id: gate.id, slot: -1 })
   run(room, [client], 5)
   assert.equal(mode(), GATE_OPEN, 'shut while the player is away, so a click opens it')
-  client.command({ k: 'toggle', id: gate.id })
+  client.command({ k: 'use', id: gate.id, slot: -1 })
   run(room, [client], 5)
   assert.equal(mode(), GATE_SHUT)
   client.player.position = center(3, 0)
@@ -452,21 +480,21 @@ test('an animal is tied to a fence (the fence right clicked, then it): held ther
   room.world.addEntity(fence)
   const post = center(1, 0)
   // On the player's rope first: tying it moves that rope to the fence (no other rope needed).
-  const cow = room.animals!.spawn(animalDef('cow'), center(3, 1).x, center(3, 1).y)
+  const cow = room.mobs.animals.spawn(animalDef('cow'), center(3, 1).x, center(3, 1).y)
   client.command({ k: 'interact', animal: cow.id, slot: 0 })
   run(room, [client], 3)
-  assert.equal(cow.leader, client.player.id)
+  assert.equal(cow.life.leader, client.player.id)
   client.command({ k: 'tie', fence: fence.id, animal: cow.id })
   run(room, [client], 3)
-  assert.equal(cow.post, fence.id)
-  assert.equal(cow.leader, 0)
+  assert.equal(cow.life.post, fence.id)
+  assert.equal(cow.life.leader, 0)
   assert.equal(countOf(client.player.inventory, itemId('rope')), 0)
   // A second animal: no rope left, and the fence holds one anyway.
-  const chicken = room.animals!.spawn(animalDef('chicken'), center(2, 2).x, center(2, 2).y)
+  const chicken = room.mobs.animals.spawn(animalDef('chicken'), center(2, 2).x, center(2, 2).y)
   client.command({ k: 'tie', fence: fence.id, animal: chicken.id })
   run(room, [client], 3)
   assert.equal(client.results.at(-1)?.why, 'postTaken')
-  assert.equal(chicken.post, 0)
+  assert.equal(chicken.life.post, 0)
   // Dragged off, it is pulled back to the fence.
   cow.x = post.x + 7 * SUB
   run(room, [client], 3)
@@ -476,21 +504,21 @@ test('an animal is tied to a fence (the fence right clicked, then it): held ther
   assert.ok(Math.hypot(cow.x - post.x, cow.y - post.y) <= LEAD_LENGTH + SUB / 4, 'still by the fence')
   // Saved tied.
   const loaded = GameRoom.fromSave(room.exportSave(0))
-  assert.equal(loaded.animals!.list().find((animal) => animal.id === cow.id)?.post, fence.id)
+  assert.equal(loaded.mobs.animals.list().find((animal) => animal.id === cow.id)?.life.post, fence.id)
   // Untied at the fence: the rope comes back.
-  client.command({ k: 'untie', fence: fence.id })
+  client.command({ k: 'use', id: fence.id, slot: -1 })
   run(room, [client], 3)
-  assert.equal(cow.post, 0)
+  assert.equal(cow.life.post, 0)
   assert.equal(countOf(client.player.inventory, itemId('rope')), 1)
   // With a rope in the inventory (not on the animal), it is tied with that.
   client.command({ k: 'tie', fence: fence.id, animal: chicken.id })
   run(room, [client], 3)
-  assert.equal(chicken.post, fence.id)
+  assert.equal(chicken.life.post, fence.id)
   assert.equal(countOf(client.player.inventory, itemId('rope')), 0)
   // The fence taken down, the rope falls off.
   room.world.removeEntity(fence.id)
   run(room, [client], 3)
-  assert.equal(chicken.post, 0)
+  assert.equal(chicken.life.post, 0)
 })
 
 test('an animal on a rope still cannot go through a shut gate', () => {
@@ -500,9 +528,9 @@ test('an animal on a rope still cannot go through a shut gate', () => {
   client.command({ k: 'place', x: 3, y: 0, slot: 1 })
   run(room, [client], 5)
   const gate = room.world.entityAt(3, 0)!
-  client.command({ k: 'toggle', id: gate.id })
-  client.command({ k: 'toggle', id: gate.id })
-  const cow = room.animals!.spawn(animalDef('cow'), center(1, 0).x, center(1, 0).y)
+  client.command({ k: 'use', id: gate.id, slot: -1 })
+  client.command({ k: 'use', id: gate.id, slot: -1 })
+  const cow = room.mobs.animals.spawn(animalDef('cow'), center(1, 0).x, center(1, 0).y)
   client.command({ k: 'interact', animal: cow.id, slot: 0 })
   run(room, [client], 5)
   assert.equal((room.world.entity(gate.id) as { mode: number }).mode, GATE_SHUT)
@@ -517,8 +545,8 @@ test('an animal on a rope still cannot go through a shut gate', () => {
 
 test('animals and players on top of each other are pushed apart', () => {
   const { room, client } = farm('CROWD', {}, { plants: false })
-  const cow = room.animals!.spawn(animalDef('cow'), center(3, 3).x, center(3, 3).y)
-  const other = room.animals!.spawn(animalDef('cow'), center(3, 3).x, center(3, 3).y)
+  const cow = room.mobs.animals.spawn(animalDef('cow'), center(3, 3).x, center(3, 3).y)
+  const other = room.mobs.animals.spawn(animalDef('cow'), center(3, 3).x, center(3, 3).y)
   client.player.position = center(-3, -3)
   const second = new TestClient(room, 'Second')
   second.player.position = { ...client.player.position }
@@ -540,32 +568,40 @@ test('a station swaps in the tool its recipe needs: with a knife in the stump, p
   client.command({ k: 'put', id: stump.id, item: itemId('oak-log'), max: 2 })
   run(room, [client], 3)
   const planks = STATION_RECIPES.stump.find((recipe) => recipe.output === itemId('oak-plank'))!
-  client.command({ k: 'work', id: stump.id, recipe: planks.index })
+  client.command({ k: 'work', id: stump.id, recipe: planks.number })
   run(room, [client], 3)
   assert.equal(client.results.at(-1)?.ok, true)
   const inv = (room.world.entity(stump.id) as { inv: { slots: Array<{ item: number; count: number }> } }).inv
   assert.equal(inv.slots[STATION_LAYOUT.stump.tool].item, itemId('axe'), 'the axe in its tool slot')
   assert.equal(countOf(client.player.inventory, itemId('knife')), 1, 'the knife back with the player')
   run(room, [client], planks.ticks + 5)
-  assert.ok(inv.slots[2].item === itemId('oak-plank') || (room.world.entity(stump.id) as typeof stump & { inv: typeof inv }).inv.slots[2].item === itemId('oak-plank'), 'planks, not a spear')
+  assert.ok(
+    inv.slots[2].item === itemId('oak-plank') || (room.world.entity(stump.id) as typeof stump & { inv: typeof inv }).inv.slots[2].item === itemId('oak-plank'),
+    'planks, not a spear',
+  )
   // The workbench, campfire and club come from the stump; the workbench, campfire and sleeping bag are not made by hand.
-  for (const key of ['workbench', 'campfire', 'club']) assert.ok(STATION_RECIPES.stump.some((recipe) => recipe.output === itemId(key)), `${key} at the stump`)
+  for (const key of ['workbench', 'campfire', 'club'])
+    assert.ok(
+      STATION_RECIPES.stump.some((recipe) => recipe.output === itemId(key)),
+      `${key} at the stump`,
+    )
   for (const key of ['workbench', 'campfire', 'sleeping-bag']) assert.ok(!RECIPES.some((recipe) => recipe.output === itemId(key)), `${key} not by hand`)
 })
 
 // Whether a chunk was grown but nothing grew in it (a strip of coast), so the world does not hold it.
-const generatedEmpty = (room: GameRoom, chunk: number): boolean =>
-  (room as unknown as { generated: Map<number, { plants: number; flint: number }> }).generated.get(chunk)?.plants === 0
+const generatedEmpty = (room: GameRoom, chunk: number): boolean => room.growth.blockOf(chunk)?.plants === 0
 
 test('a new world is grown whole and stocked: each island has about its population of each kind that lives there', () => {
   const room = new GameRoom('STOCKED', 11)
   for (const chunk of islandChunks(room.terrain)) assert.ok(room.world.hasChunk(chunk) || generatedEmpty(room, chunk), `chunk ${chunk} grown`)
   for (const site of room.terrain.sites) {
     const area = Math.PI * site.radius * site.radius
-    for (const def of ANIMALS.filter((kind) => kind.population > 0 && kind.biomes.includes(site.biome.key))) {
-      const wanted = Math.round((def.population * area) / 10_000)
-      const have = room.animals!.list().filter((animal) => animal.def === def && biomeSiteAt(room.terrain, Math.floor(animal.x / SUB), Math.floor(animal.y / SUB)) === site).length
-      assert.ok(have >= wanted * 0.7 && have <= wanted + def.herd[1], `${site.biome.key}: ${have} ${def.kind}, about ${wanted}`)
+    for (const def of ANIMALS.filter((kind) => kind.life.population > 0 && kind.life.biomes.includes(site.biome.key))) {
+      const wanted = Math.round((def.life.population * area) / 10_000)
+      const have = room.mobs.animals
+        .list()
+        .filter((animal) => animal.def === def && biomeSiteAt(room.terrain, Math.floor(animal.x / SUB), Math.floor(animal.y / SUB)) === site).length
+      assert.ok(have >= wanted * 0.7 && have <= wanted + def.life.herd[1], `${site.biome.key}: ${have} ${def.kind}, about ${wanted}`)
     }
   }
 })
@@ -574,9 +610,9 @@ test('a kind killed off comes back on the island a player is on, well away from 
   const room = new GameRoom('COMEBACK', 11)
   const client = new TestClient(room, 'Hunter')
   run(room, [client], 2)
-  const animals = room.animals!
+  const animals = room.mobs.animals
   for (const chicken of animals.list().filter((animal) => animal.def.kind === 'chicken')) animals.remove(chicken.id)
-  const context = (room as unknown as { animalContext(tick: number): unknown }).animalContext(room.tick)
+  const context = room.testing.mobContext()
   for (let i = 0; i < 20; i++) animals.populate(context as never)
   const chickens = animals.list().filter((animal) => animal.def.kind === 'chicken')
   assert.ok(chickens.length > 0, 'chickens are back')
@@ -595,14 +631,14 @@ test('animals far from every player wait as they are, but those on a farm (by so
   const far = { x: mountains.x, y: mountains.y }
   const playerChunk = chunkOfTile(Math.floor(client.player.position.x / SUB), Math.floor(client.player.position.y / SUB))
   assert.ok(chunkDistance(chunkOfTile(far.x, far.y), playerChunk) > SUBSCRIBE_RADIUS + 1, 'far off')
-  const cow = room.animals!.spawn(animalDef('cow'), center(far.x, far.y).x, center(far.x, far.y).y)
-  const before = { x: cow.x, y: cow.y, age: cow.age }
+  const cow = room.mobs.animals.spawn(animalDef('cow'), center(far.x, far.y).x, center(far.x, far.y).y)
+  const before = { x: cow.x, y: cow.y, age: cow.life.age }
   run(room, [client], 5 * TPS)
-  assert.deepEqual({ x: cow.x, y: cow.y, age: cow.age }, before, 'it waits')
+  assert.deepEqual({ x: cow.x, y: cow.y, age: cow.life.age }, before, 'it waits')
   // A feed trough put down by it (as a farm would have): it goes on.
   room.world.addEntity(createEntity(88_001, 'feeder', far.x + 3, far.y, 0, 0))
   run(room, [client], 3 * TPS)
-  assert.ok(cow.age > before.age, 'now it is run')
+  assert.ok(cow.life.age > before.age, 'now it is run')
 })
 
 test('a crowded farm still breeds: there is no limit on how many of a kind can be together', () => {
@@ -610,21 +646,23 @@ test('a crowded farm still breeds: there is no limit on how many of a kind can b
   const def = animalDef('cow')
   const cows: Animal[] = []
   for (let i = 0; i < 20; i++) {
-    const cow = room.animals!.spawn(def, center(2 + (i % 5), 2 + Math.floor(i / 5)).x, center(2 + (i % 5), 2 + Math.floor(i / 5)).y, { sex: i % 2 === 0 ? 'f' : 'm' })
+    const cow = room.mobs.animals.spawn(def, center(2 + (i % 5), 2 + Math.floor(i / 5)).x, center(2 + (i % 5), 2 + Math.floor(i / 5)).y, {
+      sex: i % 2 === 0 ? 'f' : 'm',
+    })
     cows.push(cow)
   }
   const feed = (): void => {
     for (const cow of cows) {
-      cow.age = 1_000_000
-      cow.fedUntil = room.tick + 60 * TPS
+      cow.life.age = 1_000_000
+      cow.life.fedUntil = room.tick + 60 * TPS
     }
   }
   feed()
-  for (let i = 0; i < 40 && room.animals!.list().length === 20; i++) {
+  for (let i = 0; i < 40 && room.mobs.animals.list().length === 20; i++) {
     feed()
     run(room, [client], 30)
   }
-  assert.ok(room.animals!.list().length > 20, `a calf was born among ${cows.length} cows (${room.animals!.list().length} now)`)
+  assert.ok(room.mobs.animals.list().length > 20, `a calf was born among ${cows.length} cows (${room.mobs.animals.list().length} now)`)
 })
 
 test('pulled grass gives grass seed too, which plants grass; planted by a pen, it spreads there (wild grass keeps clear of what is built)', () => {
@@ -641,10 +679,11 @@ test('pulled grass gives grass seed too, which plants grass; planted by a pen, i
   // A pen out in the forest, cleared, a fence by it, and grass planted in it.
   const forest = room.terrain.sites[0]
   const pen = { x: forest.x + 20, y: forest.y + 20 }
-  for (let y = pen.y - 6; y <= pen.y + 6; y++) for (let x = pen.x - 6; x <= pen.x + 6; x++) {
-    const there = room.world.entityAt(x, y)
-    if (there) room.world.removeEntity(there.id)
-  }
+  for (let y = pen.y - 6; y <= pen.y + 6; y++)
+    for (let x = pen.x - 6; x <= pen.x + 6; x++) {
+      const there = room.world.entityAt(x, y)
+      if (there) room.world.removeEntity(there.id)
+    }
   room.world.addEntity(createEntity(77_001, 'fence', pen.x - 2, pen.y, 0, 0))
   client.player.position = center(pen.x, pen.y + 2)
   client.player.inventory.slots[3] = { item: itemId('grass-seed'), count: 1 }
@@ -668,10 +707,10 @@ test('a hungry chicken goes to its seed box over grass nearer to it, and does no
   client.command({ k: 'put', id: box.id, item: itemId('wheat-seed'), max: 10 })
   run(room, [client], 3)
   room.world.addEntity(createEntity(77_101, 'grass', 2, 3, 0, 0))
-  const chicken = room.animals!.spawn(animalDef('chicken'), center(3, 3).x, center(3, 3).y)
-  chicken.hunger = 900
-  for (let i = 0; i < 60 && chicken.fedUntil <= room.tick; i++) run(room, [client], 10)
-  assert.ok(chicken.fedUntil > room.tick, 'it ate from the seed box')
+  const chicken = room.mobs.animals.spawn(animalDef('chicken'), center(3, 3).x, center(3, 3).y)
+  chicken.life.hunger = 900
+  for (let i = 0; i < 60 && chicken.life.fedUntil <= room.tick; i++) run(room, [client], 10)
+  assert.ok(chicken.life.fedUntil > room.tick, 'it ate from the seed box')
   assert.ok(room.world.entityAt(2, 3)?.kind === 'grass', 'and left the nearer grass')
 })
 
@@ -715,16 +754,16 @@ test('a well-fed animal does not graze, and with a feed trough of its food in re
   client.command({ k: 'put', id: box.id, item: itemId('wheat-seed'), max: 10 })
   run(room, [client], 3)
   room.world.addEntity(createEntity(77_201, 'grass', 2, 3, 0, 0))
-  const chicken = room.animals!.spawn(animalDef('chicken'), center(3, 3).x, center(3, 3).y)
+  const chicken = room.mobs.animals.spawn(animalDef('chicken'), center(3, 3).x, center(3, 3).y)
   // Just eaten, well fed, and getting hungry again (as it does while well fed): it leaves the grass be.
   const life = animalDef('chicken').life
-  chicken.fedUntil = room.tick + 30 * TPS
-  chicken.hunger = life.hungryAt
+  chicken.life.fedUntil = room.tick + 30 * TPS
+  chicken.life.hunger = life.hungryAt
   run(room, [client], 20 * TPS)
   assert.equal(room.world.entityAt(2, 3)?.kind, 'grass', 'not grazed while well fed')
   // No longer well fed: to the box, still not the grass.
-  for (let i = 0; i < 60 && chicken.fedUntil <= room.tick + 25 * TPS; i++) run(room, [client], 10)
-  assert.ok(chicken.fedUntil > room.tick + 25 * TPS, 'it ate from the box')
+  for (let i = 0; i < 60 && chicken.life.fedUntil <= room.tick + 25 * TPS; i++) run(room, [client], 10)
+  assert.ok(chicken.life.fedUntil > room.tick + 25 * TPS, 'it ate from the box')
   assert.equal(room.world.entityAt(2, 3)?.kind, 'grass', 'and the grass is still there')
 })
 

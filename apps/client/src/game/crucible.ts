@@ -1,4 +1,4 @@
-import { CRUCIBLE_SETUP, crucibleHolds, ingotsIn, meltWorth, NO_ITEM, REFUSALS, type Inventory, type ItemId } from '../../../../packages/shared/src/index.ts'
+import { CRUCIBLE_SETUP, crucibleHolds, ingotsIn, meltWorth, NO_ITEM, REFUSALS, type Inventory, type ItemId } from '@factory/shared'
 import type { BuildingPanelView } from '../ui/inventory-view.ts'
 import type { Game } from './context.ts'
 
@@ -13,7 +13,7 @@ export class Crucible {
   // The panel of the crucible in the player's `slot`: its slots, each one thing in it (in item order), beside the
   // player's inventory.
   panel(slot: number, player: Inventory): BuildingPanelView {
-    const contents = crucibleHolds(player.slots[slot]?.item ?? NO_ITEM)?.contents ?? []
+    const contents = crucibleHolds(player.slots[slot] ?? { item: NO_ITEM })?.contents ?? []
     const slots = Array.from({ length: CRUCIBLE_SETUP.slots }, (_, i) => (i < contents.length ? { item: contents[i], count: 1 } : { item: NO_ITEM, count: 0 }))
     return { id: CRUCIBLE_PANEL, kind: 'crucible', title: 'Crucible', slots, acceptsDeposits: true, inReach: true }
   }
@@ -26,7 +26,7 @@ export class Crucible {
     if (open === undefined || from === open) return
     const player = this.game.predictedInventory()
     const held = player.slots[from]
-    const contents = crucibleHolds(player.slots[open]?.item ?? NO_ITEM)?.contents
+    const contents = crucibleHolds(player.slots[open] ?? { item: NO_ITEM })?.contents
     if (!held || held.count === 0 || !contents) return
     if (!CRUCIBLE_SETUP.melts.has(held.item)) return void hud.toast(REFUSALS.notMeltable, 'error')
     const room = Math.floor((CRUCIBLE_SETUP.slots - ingotsIn(contents)) / meltWorth(held.item))
@@ -38,7 +38,7 @@ export class Crucible {
   // Up to `max` of an item out of the open crucible (a click on it).
   take(item: ItemId, max: number): void {
     const open = this.game.open.crucible
-    const contents = open === undefined ? undefined : crucibleHolds(this.game.predictedInventory().slots[open]?.item ?? NO_ITEM)?.contents
+    const contents = open === undefined ? undefined : crucibleHolds(this.game.predictedInventory().slots[open] ?? { item: NO_ITEM })?.contents
     const index = contents?.indexOf(item) ?? -1
     if (open === undefined || !contents || index < 0) return
     // Each one taken out leaves the next of its kind where it was (they are kept in item order).

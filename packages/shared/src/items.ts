@@ -1,9 +1,9 @@
 import armorData from '../../../data/armor.json' with { type: 'json' }
 import foodData from '../../../data/food.json' with { type: 'json' }
 import itemsData from '../../../data/items.json' with { type: 'json' }
-import stationsData from '../../../data/stations.json' with { type: 'json' }
 import { isBuildingKind, type BuildingKind } from './buildings.ts'
-import { crucibleItems, FIRST_VARIANT_ID, type CrucibleHolds, type CrucibleSetup } from './crucible-items.ts'
+import { crucibleSetup, type CrucibleSetup } from './crucible-setup.ts'
+import { machineEntry, machineFail } from './machine-data.ts'
 import { METAL_PALETTES } from './metals.ts'
 import { failIn, fieldsOf, numberField, onlyFields, secondsField, textField, wholeField, type Fail, type Fields } from './data-check.ts'
 
@@ -18,13 +18,9 @@ export type ItemDef = {
   name: string
   // The colour of its stand-in picture, until it has one (see the client's ui/icons.ts).
   color: number
-  // Ores are found in deposits and dug by miners; plants' items come from punching plants; minerals from rocks and
-  // the ground; tools are crafted.
+  // What sort of thing it is (plants' items come from punching plants; minerals from rocks and the ground; tools are
+  // crafted), which the item spawner groups them by.
   category: ItemCategory
-  // How many ticks a miner takes to dig one out of a deposit of it (ores only; 0 for anything else).
-  mineTicks: number
-  // How common its deposits are, relative to the other ores (0 for anything that is not an ore).
-  weight: number
   // What it becomes when placed on the ground with a right click, if anything: an acorn is planted as a sapling.
   places?: BuildingKind
   // The kind of tool it is, if it is one: what it can chop, break or cut (see `resourceDamage` in weapons.ts), and the
@@ -45,13 +41,13 @@ export type ItemDef = {
   // (a metal's name in res/icons/materials/metals/metals.json: see metals.ts).
   metal?: string
   // Burnt in a campfire: how hot it can get the fire (see machines.ts), and how long one lasts, in ticks. (What a fire
-  // cooks is in data/stations.json, "fire".)
+  // cooks is in data/machines.json, "fire".)
   fuel?: { heat: number; ticks: number }
   // A bucket: "empty", or the liquid in it (see LIQUIDS in machines.ts).
   bucket?: string
-  // Armour: the slot it is worn in, how many degrees warmer it keeps its wearer (see cold.ts), and how much less damage
-  // each hit does to them (see `damageAfterArmor`).
-  armor?: { slot: ArmorSlot; warmth: number; defense: number }
+  // Armour: the slot it is worn in, its insulation (each piece worn adds its own: see INSULATION_WARMTH in cold.ts), and
+  // how much less damage each hit does to them (see `damageAfterArmor`).
+  armor?: { slot: ArmorSlot; insulation: number; defense: number }
   // Food (see data/food.json): how much health eating one gives back at once (`heals`: a potion, which goes in the
   // potion slot); or what it does for a while (`effect`: see FoodEffect); or how much it hurts (`hurts`: it is not
   // eaten if that would kill), and whether it gives truesight (the far islands' fog lifts for whoever eats it: see
@@ -62,11 +58,6 @@ export type ItemDef = {
   hurts?: number
   truesight?: boolean
   maxHealth?: number
-  // A crucible: what it holds (see crucible-items.ts). One that holds something is an item of its own, worked out from
-  // data/stations.json (not in items.json), and `variantOf` is the empty crucible it is. So is a lunchbox that holds
-  // something (see LUNCHBOX_SETUP), `variantOf` the empty lunchbox.
-  crucible?: CrucibleHolds
-  variantOf?: ItemId
 }
 
 // What eating a food does for a while: health back (`regen`), more armour (`armor`: its `amount` off every hit, as
@@ -88,60 +79,39 @@ export type ItemCategory = (typeof CATEGORIES)[number]
 export const TOOL_KINDS = ['axe', 'pickaxe', 'knife', 'mortar', 'hammer', 'wrench', 'blowpipe', 'spade', 'building-hammer'] as const
 export type ToolKind = (typeof TOOL_KINDS)[number]
 
-// Every item, from data/items.json. Their numbers are part of the save format and the protocol, so a new item takes
-// the next number. In the file a colour is written "#rrggbb", and `mineTicks` and `weight` can be left out (0).
+// Every item, from data/items.json. An item's number is its place in the file (the first is 1), worked out alike by the
+// server and every page; a save keeps what items it holds by key (see the room's save.ts), so items can be added, moved
+// or taken out between saving and loading. In the file a colour is written "#rrggbb".
 //
 // What each item is lives in data/items.json; the numbers to tune live beside others of their kind, by item key:
-// data/food.json (how much a food heals; what a fire cooks is in data/stations.json, "fire") and data/armor.json (its
-// slot, warmth and defense). (Weapons are data/weapons.json, read in weapons.ts.) They are put onto their items before
+// data/food.json (how much a food heals; what a fire cooks is in data/machines.json, "fire") and data/armor.json (its
+// slot, insulation and defense). (Weapons are data/weapons.json, read in weapons.ts.) They are put onto their items before
 // the items are read, so each is checked as part of its item.
-const ITEM_FIELDS = ['id', 'key', 'name', 'category', 'color', 'mineTicks', 'weight', 'places', 'tool', 'tier', 'stack', 'tags', 'crop', 'icon', 'metal', 'fuel', 'bucket']
+const ITEM_FIELDS = ['key', 'name', 'category', 'color', 'places', 'tool', 'tier', 'stack', 'tags', 'crop', 'icon', 'metal', 'fuel', 'bucket']
 const STAT_FILES = [
   { file: 'food.json', data: foodData as Record<string, unknown>, fields: ['heals', 'regen', 'armor', 'poison', 'seconds', 'hurts', 'truesight', 'maxHealth'] },
-  { file: 'armor.json', data: armorData as Record<string, unknown>, fields: ['slot', 'warmth', 'defense'] },
+  { file: 'armor.json', data: armorData as Record<string, unknown>, fields: ['slot', 'insulation', 'defense'] },
 ] as const
 
-const LISTED: readonly ItemDef[] = parseItems(itemsData)
-const CRUCIBLES = crucibleItems(LISTED, (stationsData as Record<string, unknown>).crucible)
-// Every item: those in items.json, then the crucibles that hold something (see crucible-items.ts).
-export const ITEMS: readonly ItemDef[] = [...LISTED.map((item) => (item.id === CRUCIBLES.setup.item ? CRUCIBLES.empty : item)), ...CRUCIBLES.variants]
-// The crucible, from data/stations.json (see crucible-items.ts; its rules are in crucible.ts).
-export const CRUCIBLE_SETUP: CrucibleSetup = CRUCIBLES.setup
+// Every item, from data/items.json.
+export const ITEMS: readonly ItemDef[] = parseItems(itemsData)
+// The crucible, from data/machines.json (see crucible-setup.ts; its rules are in crucible.ts).
+export const CRUCIBLE_SETUP: CrucibleSetup = crucibleSetup(ITEMS, machineEntry('crucible'))
 
 const byId = new Map(ITEMS.map((item) => [item.id, item]))
 const byKey = new Map(ITEMS.map((item) => [item.key, item]))
 
-// The lunchbox, from data/stations.json ("lunchbox"): its item (the empty lunchbox, which must not stack) and how many
-// slots it has (each a stack of food). A lunchbox with something in it is an item of its own, each one numbered from
-// FIRST_LUNCHBOX_ID on (no two the same), so that it is that one lunchbox wherever it goes (in a chest, on the ground,
-// in a save): what is in each is kept by the game's room (see lunchbox.ts). Its item is made the first time it is asked
-// for, the empty lunchbox's but for its number and its key (the empty one's key and its number: "lunchbox-3").
-export const FIRST_LUNCHBOX_ID = 1_000_000
-export const LUNCHBOX_SETUP: { item: ItemId; slots: number } = lunchboxSetup((stationsData as Record<string, unknown>).lunchbox)
+// The lunchbox, from data/machines.json ("lunchbox"): its item (the empty lunchbox, which must not stack: each holds
+// its own) and how many slots it has (each a stack of food). What is in one is what its item carries (see lunchbox.ts).
+export const LUNCHBOX_SETUP: { item: ItemId; slots: number } = lunchboxSetup(machineEntry('lunchbox'))
 
 function lunchboxSetup(data: unknown): { item: ItemId; slots: number } {
-  const fail = failIn('data/stations.json, lunchbox')
+  const fail = machineFail('lunchbox')
   const raw = fieldsOf(data, 'it', fail)
   onlyFields(raw, ['item', 'slots'], fail)
   const base = (typeof raw.item === 'string' ? byKey.get(raw.item) : undefined) ?? fail(`"item": there is no item "${String(raw.item)}"`)
   if (base.stack !== 1) fail(`"item": ${base.key} must not stack ("stack": 1 in items.json), as each lunchbox holds its own`)
   return { item: base.id, slots: wholeField(raw, 'slots', fail, 1) }
-}
-
-// Whether a number is one of a lunchbox that holds something (see LUNCHBOX_SETUP).
-export function isLunchboxNumber(id: number): boolean {
-  return Number.isSafeInteger(id) && id >= FIRST_LUNCHBOX_ID
-}
-
-// An item by its number: one listed, or a lunchbox that holds something (made now, the first time).
-function lookup(id: ItemId): ItemDef | undefined {
-  const item = byId.get(id)
-  if (item || !isLunchboxNumber(id)) return item
-  const base = byId.get(LUNCHBOX_SETUP.item)!
-  const made: ItemDef = { ...base, id, key: `${base.key}-${id - FIRST_LUNCHBOX_ID}`, variantOf: base.id }
-  byId.set(id, made)
-  byKey.set(made.key, made)
-  return made
 }
 
 function parseItems(data: unknown): ItemDef[] {
@@ -154,7 +124,6 @@ function parseItems(data: unknown): ItemDef[] {
       onlyFields(fieldsOf(entry, 'it', fail), fields, fail)
     }
   }
-  const seenIds = new Set<number>()
   const seenKeys = new Set<string>()
   const items = data.map((entry: unknown, index): ItemDef => {
     const label = typeof (entry as Fields)?.key === 'string' ? ` (${(entry as Fields).key})` : ''
@@ -164,10 +133,7 @@ function parseItems(data: unknown): ItemDef[] {
     const key = textField(raw, 'key', fail)
     if (!/^[a-z0-9-]+$/.test(key)) fail('"key" must be lower-case letters, digits and dashes')
     if (seenKeys.has(key)) fail(`"key" ${key} is used twice`)
-    const id = wholeField(raw, 'id', fail, 1)
-    if (id >= FIRST_VARIANT_ID) fail(`"id" must be below ${FIRST_VARIANT_ID} (the numbers from there on are the crucibles that hold something)`)
-    if (seenIds.has(id)) fail(`"id" ${id} is used twice`)
-    seenIds.add(id)
+    const id = index + 1
     seenKeys.add(key)
     // Its food and armour, from their own files.
     const food = foodData[key as keyof typeof foodData] as Fields | undefined
@@ -177,7 +143,8 @@ function parseItems(data: unknown): ItemDef[] {
     const category = raw.category as ItemCategory
     if (!CATEGORIES.includes(category)) fail(`"category" must be one of ${CATEGORIES.join(', ')}`)
     const { places, tool, crop, icon, metal, bucket, tags = [] } = raw
-    if (metal !== undefined && (typeof metal !== 'string' || !METAL_PALETTES.has(metal))) fail(`"metal" must be one of the metals in res/icons/materials/metals/metals.json (${[...METAL_PALETTES.keys()].join(', ')})`)
+    if (metal !== undefined && (typeof metal !== 'string' || !METAL_PALETTES.has(metal)))
+      fail(`"metal" must be one of the metals in res/icons/materials/metals/metals.json (${[...METAL_PALETTES.keys()].join(', ')})`)
     if (metal !== undefined && icon === undefined) fail('"metal" paints its "icon" (a base picture): it needs one')
     if (places !== undefined && !isBuildingKind(places)) fail(`"places" ${String(places)} is not a building`)
     if (tool !== undefined && !TOOL_KINDS.includes(tool as ToolKind)) fail(`"tool" must be one of ${TOOL_KINDS.join(', ')}`)
@@ -196,8 +163,6 @@ function parseItems(data: unknown): ItemDef[] {
       name: textField(raw, 'name', fail),
       color: Number.parseInt(color.slice(1), 16),
       category,
-      mineTicks: wholeField(raw, 'mineTicks', fail, 0, 0),
-      weight: wholeField(raw, 'weight', fail, 0, 0),
       ...(places !== undefined ? { places: places as BuildingKind } : {}),
       ...(tool !== undefined ? { tool: tool as ToolKind, tier: (raw.tier as number | undefined) ?? 1 } : {}),
       ...(raw.stack !== undefined ? { stack: wholeField(raw, 'stack', fail, 1) } : {}),
@@ -207,12 +172,25 @@ function parseItems(data: unknown): ItemDef[] {
       ...(metal !== undefined ? { metal: metal as string } : {}),
       ...(fuel ? { fuel: { heat: wholeField(fuel, 'heat', fail), ticks: secondsField(fuel, 'seconds', fail) } } : {}),
       ...(bucket !== undefined ? { bucket: bucket as string } : {}),
-      ...(armor ? { armor: { slot: armor.slot as ArmorSlot, warmth: wholeField(armor, 'warmth', fail), defense: wholeField(armor, 'defense', fail, 0, 0) } } : {}),
+      ...(armor
+        ? {
+            armor: {
+              slot: armor.slot as ArmorSlot,
+              insulation: wholeField(armor, 'insulation', fail),
+              defense: wholeField(armor, 'defense', fail, 0, 0),
+            },
+          }
+        : {}),
       ...(food?.heals !== undefined ? { heals: wholeField(food, 'heals', fail, 1) } : {}),
       ...(food ? effectOf(food, fail) : {}),
       ...(food?.hurts !== undefined ? { hurts: wholeField(food, 'hurts', fail, 1) } : {}),
       ...(food?.truesight === true ? { truesight: true } : {}),
-      ...(food?.maxHealth !== undefined ? { maxHealth: food.truesight === true ? wholeField(food, 'maxHealth', fail, 1) : fail('"maxHealth" (food.json) is only for a food that gives truesight') } : {}),
+      ...(food?.maxHealth !== undefined
+        ? {
+            maxHealth:
+              food.truesight === true ? wholeField(food, 'maxHealth', fail, 1) : fail('"maxHealth" (food.json) is only for a food that gives truesight'),
+          }
+        : {}),
     }
   })
   return items
@@ -237,31 +215,23 @@ export function itemFromKey(key: unknown, fail: Fail): ItemId {
 }
 
 export function getItem(id: ItemId): ItemDef {
-  const item = lookup(id)
+  const item = byId.get(id)
   if (!item) throw new Error(`There is no item ${id}.`)
   return item
 }
 
 // Whether a number is an item (NO_ITEM is not): what a page sends is checked with it, since `getItem` throws.
 export function isItemId(id: number): boolean {
-  return byId.has(id) || isLunchboxNumber(id)
+  return byId.has(id)
 }
 
 // How many of an item fit in one slot of an inventory whose stacks are `stack`: its own `stack`, if it has one.
 export function stackLimit(id: ItemId, stack: number): number {
-  return lookup(id)?.stack ?? stack
+  return byId.get(id)?.stack ?? stack
 }
 
-// Items that have been renamed: the key a save made before may still have, and the key it is now (so the save keeps
-// them).
-const RENAMED: Readonly<Record<string, string>> = { twine: 'fiber', 'garden-plot': 'farmland', 'feed-box': 'feed-trough', steak: 'meat', 'cooked-steak': 'cooked-meat', 'copper-nugget': 'copper-chunk', 'tin-nugget': 'tin-chunk', log: 'oak-log', plank: 'oak-plank' }
-
 export function itemByKey(key: string): ItemDef | undefined {
-  const found = byKey.get(key) ?? (Object.hasOwn(RENAMED, key) ? byKey.get(RENAMED[key]) : undefined)
-  if (found) return found
-  // A lunchbox that holds something (see LUNCHBOX_SETUP).
-  const lunchbox = new RegExp(`^${byId.get(LUNCHBOX_SETUP.item)!.key}-(\\d+)$`).exec(key)
-  return lunchbox ? lookup(FIRST_LUNCHBOX_ID + Number(lunchbox[1])) : undefined
+  return byKey.get(key)
 }
 
 // An ingredient in a recipe: an item, or "#tag" for any item with that tag (a station's "#cooked meat", a barrel's

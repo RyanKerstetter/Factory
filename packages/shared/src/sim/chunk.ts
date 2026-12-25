@@ -3,7 +3,7 @@ import { CHUNK_SIZE, RANDOM_TICKS_PER_CHUNK } from '../constants.ts'
 import { localTileIndex } from '../geometry.ts'
 import { hashInts } from '../rng.ts'
 import { firingSpeed, heatFrom } from '../machines.ts'
-import { hashEntity, isHeated, randomTick, stepEntity, stepsEachTick, WATER_FALL_EVERY, type Entity } from './entity.ts'
+import { hashEntity, isHeated, randomTick, stepEntity, stepsEachTick, type Entity } from './entity.ts'
 import { Hasher } from './hash.ts'
 
 // Inserts an entity into a list kept in ID order.
@@ -86,7 +86,8 @@ export class Chunk {
   // has grown into a tree).
   replace(entity: Entity): void {
     const old = this.byId.get(entity.id)
-    if (!old || old.x !== entity.x || old.y !== entity.y || isFloorKind(old.kind) !== isFloorKind(entity.kind)) throw new Error(`Chunk ${this.id} cannot replace building ${entity.id}.`)
+    if (!old || old.x !== entity.x || old.y !== entity.y || isFloorKind(old.kind) !== isFloorKind(entity.kind))
+      throw new Error(`Chunk ${this.id} cannot replace building ${entity.id}.`)
     this.byId.set(entity.id, entity)
     this.layer(entity.kind).set(localTileIndex(entity.x, entity.y), entity)
     this.ordered[this.ordered.indexOf(old)] = entity
@@ -95,19 +96,21 @@ export class Chunk {
     if (stepsEachTick(entity.kind)) insertById(this.stepped, entity)
   }
 
-  // Phase A: every building does what it does on its own, and then the random ticks: RANDOM_TICKS_PER_CHUNK tiles,
-  // picked by a hash of the seed, the tick and the chunk, so every copy of the chunk picks the same ones.
-  step(tick: number, seed: number): void {
+  // Phase A: every building that runs in lockstep does what it does on its own (see `step` in entity.ts), and then the
+  // random ticks: RANDOM_TICKS_PER_CHUNK tiles, picked by a hash of the seed, the tick and the chunk, so every copy of
+  // the chunk picks the same ones. What grows into something else (a sapling into a tree) is put in its place, and
+  // `replaced` told (the world keeps its buildings by kind: see FactoryWorld).
+  step(tick: number, seed: number, replaced?: (old: Entity, entity: Entity) => void): void {
     this.spreadHeat()
     for (const entity of this.stepped) stepEntity(entity)
-    // Watered plots dry out on the clock, not by chance (see WATERED_SECONDS).
-    if (tick % WATER_FALL_EVERY === 0) for (const entity of this.stepped) if (entity.kind === 'plot' && entity.water > 0) entity.water--
     if (this.ordered.length === 0) return
     for (let i = 0; i < RANDOM_TICKS_PER_CHUNK; i++) {
       const entity = this.byTile.get(hashInts(seed, tick, this.id, i) % (CHUNK_SIZE * CHUNK_SIZE))
       if (!entity) continue
       const replacement = randomTick(entity)
-      if (replacement) this.replace(replacement)
+      if (!replacement) continue
+      this.replace(replacement)
+      replaced?.(entity, replacement)
     }
   }
 

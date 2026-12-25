@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { GameRoom } from '../apps/server/src/game-room.ts'
+import { GameRoom } from '@factory/room'
 import {
   countOf,
   createEntity,
@@ -27,14 +27,14 @@ import {
   TPS,
   waterAt,
   type RaftPose,
-} from '../packages/shared/src/index.ts'
+} from '@factory/shared'
 import { run, TestClient } from './helpers.ts'
 
 // A room with a raft and an oar in the first two slots of a player's inventory, and somewhere on the water near the
 // spawn where a raft fits with land straight to its left (west), right against it: the raft's tile, and where a player
 // stands on that land, just clear of the water, level with the raft's middle.
 function shore(): { room: GameRoom; client: TestClient; tile: { x: number; y: number }; pose: RaftPose; land: { x: number; y: number } } {
-  const room = new GameRoom('RAFT', 11, { dropsOnGround: false, wildAnimals: false, plants: false, animals: true, terrain: { radius: 110 } })
+  const room = new GameRoom('RAFT', 11, { wildAnimals: false, plants: false, animals: true, terrain: { radius: 110 } })
   const client = new TestClient(room, 'Sailor')
   run(room, [client], 5)
   client.player.inventory.slots[0] = { item: itemId('raft'), count: 1 }
@@ -287,7 +287,7 @@ test('a rope on a raft pulls it in after the player; tied to a fence, it is held
   const raft = room.rafts.add(out)
   client.command({ k: 'raftRope', raft: raft.id, slot: 2 })
   run(room, [client], 3)
-  assert.equal(raft.leader, client.player.id, 'on the player\'s rope')
+  assert.equal(raft.leader, client.player.id, "on the player's rope")
   assert.equal(countOf(client.player.inventory, itemId('rope')), 1)
   run(room, [client], 2)
   assert.ok(out.x - raft.x < SUB / 2, 'not yanked in at once')
@@ -316,7 +316,7 @@ test('a rope on a raft pulls it in after the player; tied to a fence, it is held
   const loaded = GameRoom.fromSave(room.exportSave(0))
   assert.equal(loaded.rafts.get(raft.id)?.post, fence.id)
   // Untied at the fence, the rope back.
-  client.command({ k: 'untie', fence: fence.id })
+  client.command({ k: 'use', id: fence.id, slot: -1 })
   run(room, [client], 3)
   assert.equal(raft.post, 0)
   assert.equal(countOf(client.player.inventory, itemId('rope')), 2)

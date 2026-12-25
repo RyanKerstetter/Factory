@@ -10,8 +10,9 @@ import { PLAYER_CRAFT_SPEED, RECIPES } from './recipes.ts'
 // what comes out (STATION_LAYOUT). The player picks a recipe and presses Craft: enough for one more (or five, or all)
 // goes in from their inventory, and the tool the recipe needs goes into the tool slot (taking the place of any other
 // tool there, which goes back to the player); then it makes the recipe every `seconds`, again and again while what is
-// in it is enough, but only while a player stays at it (see GameRoom). A tool is not used up, and a full bucket (a
-// bucket of honey) is only emptied: the empty bucket is left where it was (see `stationMake`).
+// in it is enough, but only while a player stays at it (the server runs it: see the room's server-machines.ts). A tool
+// is not used up, and a full bucket (a bucket of honey) is only emptied: the empty bucket is left where it was (see
+// `stationMake`).
 //
 // A new station is a kind here (STATION_KINDS, STATION_LAYOUT), its recipes in stations.json, and a building that is
 // one (see BUILDINGS and entity.ts).
@@ -23,8 +24,9 @@ export function isStationKind(kind: string): kind is StationKind {
 }
 
 export type StationRecipe = {
-  // Its place in its station's list (what a `work` command names).
-  index: number
+  // Its number: its place in its station's list plus one (what a `work` command names, and what a station working on it
+  // keeps; 0 is none). A station's list is its own recipes, then those of the stations it includes.
+  number: number
   category: string
   // The tool it needs in the station's tool slot, if any: a kind of tool, of at least `tier` (1, any of it, if the data
   // gives none: see `tier` in items.json).
@@ -96,11 +98,8 @@ function parseStations(data: unknown): Record<StationKind, StationRecipe[]> {
   const includes: Record<StationKind, Includable[]> = { stump: [], workbench: [], carpenter: [], pottery: [], anvil: [], 'alchemy-table': [] }
   const speed: Record<Includable, number> = { player: PLAYER_CRAFT_SPEED, stump: 1, workbench: 1, carpenter: 1, pottery: 1, anvil: 1, 'alchemy-table': 1 }
   for (const [station, entry] of Object.entries(data)) {
-    // The player's recipes are read in recipes.ts; the fires' (the campfire's, the oven's and the kiln's), the barrel's,
-    // the drying rack's and the firing of bricks in machines.ts; the crucible's and the casting table's in crucible.ts;
-    // the altar's in altar.ts; the bronze heater's, the boiler's, the loom's and the well's (its piping) in steam.ts and
-    // pipes.ts; the lunchbox's in lunchbox.ts.
-    if (['player', 'fire', 'oven', 'kiln', 'barrel', 'rack', 'bricks', 'crucible', 'casting', 'altar', 'heater', 'boiler', 'loom', 'well', 'lunchbox'].includes(station)) continue
+    // The player's recipes are read in recipes.ts. (The machines' are in data/machines.json: see machine-data.ts.)
+    if (station === 'player') continue
     const fail = failIn(`data/stations.json, ${station}`)
     if (!isStationKind(station)) fail('there is no station of that name')
     const kind = station as StationKind
@@ -117,7 +116,15 @@ function parseStations(data: unknown): Record<StationKind, StationRecipe[]> {
     own[kind] = (shaped.recipes as unknown[]).map((raw, index) => parseRecipe(kind, raw, index, always))
   }
   // The player's recipes as a station's.
-  const player: StationRecipe[] = RECIPES.map((recipe, index) => ({ index, category: recipe.category, inputs: recipe.inputs, output: recipe.output, count: recipe.count, ticks: recipe.ticks, level: 0 }))
+  const player: StationRecipe[] = RECIPES.map((recipe) => ({
+    number: recipe.number,
+    category: recipe.category,
+    inputs: recipe.inputs,
+    output: recipe.output,
+    count: recipe.count,
+    ticks: recipe.ticks,
+    level: 0,
+  }))
   // A station's recipes, each taking as long as it takes there.
   const resolve = (kind: Includable, seen: readonly Includable[]): StationRecipe[] => {
     if (seen.includes(kind)) throw new Error(`data/stations.json: "includes" goes round in a circle through ${kind}`)
@@ -130,14 +137,22 @@ function parseStations(data: unknown): Record<StationKind, StationRecipe[]> {
     for (const [other, recipes] of included) {
       for (const recipe of recipes) {
         if (list.some((mine) => mine.output === recipe.output)) continue
-        if (recipe.inputs.length > room) throw new Error(`data/stations.json: ${kind} includes ${other}, but a recipe of it takes more kinds of input than ${kind} has slots`)
+        if (recipe.inputs.length > room)
+          throw new Error(`data/stations.json: ${kind} includes ${other}, but a recipe of it takes more kinds of input than ${kind} has slots`)
         const ticks = Math.max(1, Math.round((recipe.ticks * speed[other]) / speed[kind]))
-        list.push({ ...recipe, index: list.length, ticks })
+        list.push({ ...recipe, number: list.length + 1, ticks })
       }
     }
     return list
   }
-  return { stump: resolve('stump', []), workbench: resolve('workbench', []), carpenter: resolve('carpenter', []), pottery: resolve('pottery', []), anvil: resolve('anvil', []), 'alchemy-table': resolve('alchemy-table', []) }
+  return {
+    stump: resolve('stump', []),
+    workbench: resolve('workbench', []),
+    carpenter: resolve('carpenter', []),
+    pottery: resolve('pottery', []),
+    anvil: resolve('anvil', []),
+    'alchemy-table': resolve('alchemy-table', []),
+  }
 }
 
 // A tool kind named in the data.
@@ -157,7 +172,8 @@ function parseRecipe(station: StationKind, entry: unknown, index: number, always
   const raw: Fields = fieldsOf(entry, 'it', fail)
   onlyFields(raw, ['category', 'tool', 'tier', 'inputs', 'liquid', 'output', 'count', 'seconds'], fail)
   const liquid = raw.liquid === undefined ? LIQUID_NONE : LIQUIDS.indexOf(String(raw.liquid))
-  if (raw.liquid !== undefined && (liquid <= LIQUID_NONE || liquid === LIQUID_STEAM)) fail(`"liquid" must be one a bucket holds (${LIQUIDS.slice(1, LIQUID_STEAM).join(', ')})`)
+  if (raw.liquid !== undefined && (liquid <= LIQUID_NONE || liquid === LIQUID_STEAM))
+    fail(`"liquid" must be one a bucket holds (${LIQUIDS.slice(1, LIQUID_STEAM).join(', ')})`)
   if (liquid !== LIQUID_NONE && !STATION_TANKS[station]) fail(`a ${station} has no tank for a "liquid"`)
   const noTool = raw.tool === false
   const named = raw.tool === undefined || noTool ? undefined : toolOf(raw.tool, fail)
@@ -170,7 +186,7 @@ function parseRecipe(station: StationKind, entry: unknown, index: number, always
   const room = STATION_LAYOUT[station].inputs.length
   if (inputs.length > room) fail(`a ${station} recipe takes at most ${room} kinds of input`)
   return {
-    index,
+    number: index + 1,
     category: textField(raw, 'category', fail, 'Recipes'),
     ...(tool !== undefined ? { tool } : {}),
     ...(tier !== undefined && tier > 1 ? { tier } : {}),
@@ -197,8 +213,10 @@ export function oneKindEach(
 ): Array<readonly [Match, number]> {
   return inputs.map(([match, need]) => {
     if (typeof match !== 'string') return [match, need] as const
-    const there = STATION_LAYOUT[kind].inputs.map((slot) => station.slots[slot]).find((slot) => slot && slot.count > 0 && matches(match, slot.item))
-    const mine = inventoryTotals(ordinary(player)).filter(({ item }) => matches(match, item))
+    const there = STATION_LAYOUT[kind].inputs
+      .map((slot) => station.slots[slot])
+      .find((slot) => slot && slot.count > 0 && slot.data === undefined && matches(match, slot.item))
+    const mine = inventoryTotals(ordinary(player)).filter(({ item, data }) => data === undefined && matches(match, item))
     const kept = there ? mine.find(({ item }) => item === there.item) : undefined
     const most = mine.reduce<{ item: ItemId; count: number } | undefined>((best, one) => (!best || one.count > best.count ? one : best), undefined)
     const chosen = kept ?? most
@@ -217,7 +235,7 @@ export function countMatching(inv: Inventory, match: Match): number {
   return countIn(plain, [...plain.slots.keys()], (held) => matches(match, held))
 }
 
-// An inventory's ordinary slots only: not a player's food, ammunition, armour or trash slots, which what goes into a
+// An inventory's ordinary slots only: not a player's potion, ammunition, armour or trash slots, which what goes into a
 // station is never taken from (see `transferItems` in entity.ts), so nothing there counts towards a recipe.
 function ordinary(inv: Inventory): Inventory {
   return { ...inv, slots: inv.slots.filter((slot) => slot.only === undefined) }

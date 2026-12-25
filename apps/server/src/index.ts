@@ -1,7 +1,9 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { randomInt } from 'node:crypto'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import geckos, { type ServerChannel } from '@geckos.io/server'
-import { cleanName, seedFromText, TICK_MS, type ErrorMessage, type GameInfo, type RequestMessage, type SavedWorldInfo } from '../../../packages/shared/src/index.ts'
+import { cleanName, encodeFrame, seedFromText, type ErrorMessage, type GameInfo, type RequestMessage, type SavedWorldInfo } from '@factory/shared'
 import {
   AckMessageSchema,
   InputMessageSchema,
@@ -9,20 +11,24 @@ import {
   NewGameSchema,
   PingMessageSchema,
   RequestMessageSchema,
-} from '../../../packages/shared/src/protocol-schemas.ts'
-import { GameRoom, type ServerPlayer } from './game-room.ts'
+} from '@factory/shared/protocol-schemas'
+import { GameRoom, type ServerPlayer, SAVE_EVERY_MS, savedInfo, startTicking, type WorldSave } from '@factory/room'
+import { checkSave } from '@factory/room/save-schema'
 import { log } from './log.ts'
-import { checkSave, savedInfo, type WorldSave } from './save.ts'
-import { adoptOldSaves, defaultSavesDir, fromBytes, SaveFolder, toBytes } from './save-folder.ts'
+import { defaultSavesDir, fromBytes, SaveFolder, toBytes } from './save-folder.ts'
+import { serveFile } from './static-files.ts'
 
-// The game server: a small HTTP API to make, find, load, export and import worlds, the Geckos server the games are
-// played over, and the saves folder the worlds are kept in.
+// The game server, on one web port (PORT, on the address HOST: every address if it is not set): the page itself (the
+// client as built: see static-files.ts), `/health` (for a host to see it is up), a small HTTP API to make, find, load,
+// export and import worlds, and the signalling of the Geckos server the games are played over; the games themselves go
+// over WebRTC, every connection on the one UDP port UDP_PORT. Worlds are saved in DATA_DIR (see `saves`). So it runs
+// as is on a host that gives a game those (see "Hosting" in INFO.md), and on a computer of its own with none of them.
 
-const apiPort = readPort('API_PORT', 9300)
-const geckosPort = readPort('GECKOS_PORT', 9301)
-// WebRTC runs over UDP. Geckos puts every connection on one port, so opening WEBRTC_PORT_MIN in a firewall is enough.
-const webrtcPortMin = readPort('WEBRTC_PORT_MIN', 10_000)
-const webrtcPortMax = readPort('WEBRTC_PORT_MAX', webrtcPortMin)
+const host = process.env.HOST || undefined
+const port = readPort('PORT', 9300)
+const udpPort = readPort('UDP_PORT', 10_000)
+// The page as built (by `npm run build`): apps/client/dist, beside this server's own folder (in its source or as built).
+const clientDir = process.env.CLIENT_DIR ?? fileURLToPath(new URL('../../client/dist/', import.meta.url))
 // A STUN server lets the server find its public address behind NAT (most clouds). Empty turns it off.
 const iceServers = (process.env.WEBRTC_ICE_SERVERS ?? 'stun:stun.l.google.com:19302')
   .split(',')
@@ -37,19 +43,15 @@ const keepDumps = process.env.DESYNC_DUMPS ? process.env.DESYNC_DUMPS === '1' : 
 const SILENT_MS = 12_000
 // A game with nobody in it is saved and closed after this long (it can be loaded again from the menu).
 const EMPTY_ROOM_MS = 10 * 60_000
-// Running worlds are saved this often, to the saves folder (SAVES_DIR, by default outside the project: see
-// defaultSavesDir). Worlds saved in the old place, "saves" where the server is run, are copied over the first time.
-const SAVE_EVERY_MS = 60_000
-const saves = new SaveFolder(process.env.SAVES_DIR ?? defaultSavesDir())
-for (const name of adoptOldSaves('saves', saves.dir)) console.log(`Copied the saved world ${name} to ${saves.dir}`)
+// Running worlds are saved every SAVE_EVERY_MS, to the saves folder: SAVES_DIR, else the `saves` folder in DATA_DIR (the
+// folder a host keeps for the game), else outside the project (see defaultSavesDir).
+const saves = new SaveFolder(process.env.SAVES_DIR ?? (process.env.DATA_DIR ? join(process.env.DATA_DIR, 'saves') : defaultSavesDir()))
 console.log(`Saving worlds in ${saves.dir}`)
 // The longest world name, and the biggest file an import may be.
 const NAME_LENGTH = 40
 const IMPORT_LIMIT = 64 * 1024 * 1024
 const CODE_CHARACTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const CODE_LENGTH = 6
-
-if (webrtcPortMax < webrtcPortMin) throw new Error('WEBRTC_PORT_MAX must not be lower than WEBRTC_PORT_MIN.')
 
 function readPort(name: string, fallback: number): number {
   const value = Number(process.env[name] ?? fallback)
@@ -169,7 +171,8 @@ function sendSave(response: ServerResponse, save: WorldSave): void {
   response.end(toBytes(save))
 }
 
-const api = createServer(async (request, response) => {
+// A request to the API (under /api/), or the CORS check before one.
+async function serveApi(request: IncomingMessage, response: ServerResponse): Promise<void> {
   try {
     const url = new URL(request.url ?? '/', 'http://localhost')
     if (request.method === 'OPTIONS') {
@@ -241,7 +244,11 @@ const api = createServer(async (request, response) => {
       // A save file as exported (gzipped), or its JSON unzipped.
       const checked = checkSave(fromBytes(await readBytes(request, IMPORT_LIMIT)))
       if (!checked.ok) return sendJson(response, 400, { error: checked.why })
-      const save: WorldSave = { ...checked.save, code: await freshCode(), name: await freeName(checked.save.name.trim().slice(0, NAME_LENGTH) || 'Imported world') }
+      const save: WorldSave = {
+        ...checked.save,
+        code: await freshCode(),
+        name: await freeName(checked.save.name.trim().slice(0, NAME_LENGTH) || 'Imported world'),
+      }
       await saves.write(save)
       log.info('world imported', { game: save.code, name: save.name })
       return sendJson(response, 201, savedInfo(save))
@@ -251,12 +258,33 @@ const api = createServer(async (request, response) => {
     log.error('api request failed', { error: error instanceof Error ? error.message : String(error) })
     sendJson(response, 400, { error: 'The request could not be read.' })
   }
+}
+
+// The one web server: `/health`, the API, and the page; Geckos' signalling (/.wrtc/...) is taken by Geckos itself before
+// any of these see it (see `io.addServer`).
+const server = createServer((request, response) => {
+  const pathname = (request.url ?? '/').split('?')[0]
+  if (pathname === '/health') {
+    response.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' })
+    response.end('ok')
+    return
+  }
+  if (pathname.startsWith('/api/') || request.method === 'OPTIONS') return void serveApi(request, response)
+  serveFile(clientDir, request, response, pathname)
+    .then((sent) => {
+      if (!sent) response.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found')
+    })
+    .catch((error: unknown) => {
+      log.error('page request failed', { path: pathname, error: error instanceof Error ? error.message : String(error) })
+      if (!response.headersSent) response.writeHead(500).end()
+    })
 })
-api.listen(apiPort, () => log.info('api listening', { port: apiPort }))
 
 // ---- the game connection
 
-const io = geckos({ portRange: { min: webrtcPortMin, max: webrtcPortMax }, iceServers, cors: { origin: '*', allowAuthorization: false } })
+// Every connection on the one UDP port (`multiplex`), so a host need open only that one.
+const io = geckos({ multiplex: true, portRange: { min: udpPort, max: udpPort }, iceServers, cors: { origin: '*', allowAuthorization: false } })
+io.addServer(server)
 
 io.onConnection((channel: ServerChannel) => {
   let joined: { room: GameRoom; player: ServerPlayer } | undefined
@@ -265,9 +293,6 @@ io.onConnection((channel: ServerChannel) => {
   let heardAt = Date.now()
   const heard = (): void => {
     heardAt = Date.now()
-  }
-  const send = (event: string, message: unknown): void => {
-    if (!gone) channel.emit(event, message as never)
   }
   // The player is out of the game: everyone else is told at once (and stops seeing them).
   const leave = (reason: string): void => {
@@ -300,8 +325,15 @@ io.onConnection((channel: ServerChannel) => {
     // A name is what links a player to what they had in a world, so two players in one game cannot share one.
     if (room.hasPlayerNamed(name)) return refuse(`Someone called ${name} is already playing in this world. Pick another name.`)
     const player = room.join(name, {
-      sendLog: (message) => send('log', message),
-      sendState: (message) => send('state', message),
+      // The log and the state as bytes (see wire-codec.ts), not JSON: they are nearly all a page is sent. Neither is
+      // sent reliably: the log's own stream sends again what is not answered (see reliable-stream.ts), and a state lost
+      // is a tick away from the next.
+      sendLog: (message) => {
+        if (!gone) channel.raw.emit(encodeFrame({ k: 'log', message }))
+      },
+      sendState: (message) => {
+        if (!gone) channel.raw.emit(encodeFrame({ k: 'state', message }))
+      },
     })
     joined = { room, player }
     log.info('player joined', { game: room.code, player: player.id, name, players: room.playerCount })
@@ -317,7 +349,12 @@ io.onConnection((channel: ServerChannel) => {
       // is not held up waiting for it forever (which leaves the player able to walk, but nothing they do taking effect).
       const seq = (data as { s?: unknown } | null)?.s
       if (typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 1) return
-      log.warn('unreadable request', { game: joined.room.code, player: joined.player.id, data: JSON.stringify(data).slice(0, 400), problem: parsed.error?.issues[0]?.message })
+      log.warn('unreadable request', {
+        game: joined.room.code,
+        player: joined.player.id,
+        data: JSON.stringify(data).slice(0, 400),
+        problem: parsed.error?.issues[0]?.message,
+      })
       request = { s: seq, r: { k: 'bad' } }
     }
     const ack = joined.room.receiveRequest(joined.player, request)
@@ -352,33 +389,16 @@ io.onConnection((channel: ServerChannel) => {
 
   channel.onDisconnect(() => leave('disconnected'))
 })
-io.listen(geckosPort)
-log.info('game server listening', { port: geckosPort, webrtcUdp: `${webrtcPortMin}-${webrtcPortMax}`, desyncDumps: keepDumps })
+server.listen(port, host, () => log.info('game server listening', { host: host ?? 'every address', port, udp: udpPort, desyncDumps: keepDumps }))
 
 // ---- the tick
 
-// Every game ticks together, TPS times a second, on a timer that makes up for its own lateness. A server that falls
-// more than a second behind (the machine slept) skips ahead rather than racing through the missed ticks.
-let nextTickAt = performance.now()
-function runTicks(): void {
-  const now = performance.now()
-  if (now - nextTickAt > 1_000) nextTickAt = now
-  let ran = 0
-  while (now >= nextTickAt && ran < 5) {
-    for (const room of rooms.values()) {
-      try {
-        room.step()
-      } catch (error) {
-        log.error('tick failed', { game: room.code, tick: room.tick, error: error instanceof Error ? error.stack ?? error.message : String(error) })
-      }
-    }
-    nextTickAt += TICK_MS
-    ran++
-  }
-  for (const room of rooms.values()) room.resend(now)
-  setTimeout(runTicks, Math.max(0, nextTickAt - performance.now()))
-}
-runTicks()
+// Every game ticks together (see startTicking). A tick that fails is logged, and the game goes on.
+startTicking(
+  () => rooms.values(),
+  (room, error) =>
+    log.error('tick failed', { game: room.code, tick: room.tick, error: error instanceof Error ? (error.stack ?? error.message) : String(error) }),
+)
 
 setInterval(() => {
   const now = Date.now()

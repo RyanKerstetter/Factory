@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import type { LightMap } from '../../../../packages/shared/src/index.ts'
+import type { LightMap } from '@factory/shared'
 
 // The light of fires and torches as every lit surface draws it (see light.ts for how it is worked out, tile by tile):
 // one texture of it, a texel a tile, over a square round the player (LightMap), and a few lines added to every

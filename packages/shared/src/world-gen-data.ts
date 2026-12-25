@@ -177,8 +177,19 @@ function parseWorldGen(data: unknown): WorldGenData {
     return out
   }
   const meadowFields = [
-    'rivers', 'riverWidth', 'clayChance', 'sunflowerCell', 'sunflowerChance',
-    'sunflowersMin', 'sunflowersMax', 'grassCell', 'grassChance', 'grassMin', 'grassMax', 'hiveCell', 'hiveChance',
+    'rivers',
+    'riverWidth',
+    'clayChance',
+    'sunflowerCell',
+    'sunflowerChance',
+    'sunflowersMin',
+    'sunflowersMax',
+    'grassCell',
+    'grassChance',
+    'grassMin',
+    'grassMax',
+    'hiveCell',
+    'hiveChance',
   ] as const
   const meadow = wholes('meadow', meadowFields, ['sunflowerCell', 'grassCell', 'hiveCell'])
   if (meadow.riverWidth < 1) fail('"meadow": "riverWidth" must be at least 1')

@@ -9,6 +9,7 @@ import type { Game } from './context.ts'
 import type { DebugInfo } from './debug.ts'
 import type { PageUi } from './page-ui.ts'
 import type { Pets } from './pets.ts'
+import type { Reeling } from './reeling.ts'
 import type { Use } from './use.ts'
 
 // A notch of the mouse wheel, in pixels (about what browsers call one): a hotbar slot.
@@ -25,6 +26,7 @@ export type ControlParts = {
   debug: DebugInfo
   pets: Pets
   petMenu: PetMenu
+  reeling: Reeling
 }
 
 // The player's input, from when it is made until `dispose`: the mouse over the world (the left button attacks, the
@@ -82,6 +84,7 @@ export class Controls {
   private readonly onPointerMove = (event: PointerEvent): void => {
     const { pause, pointer } = this.game
     pointer.at = { x: event.offsetX, y: event.offsetY }
+    this.parts.reeling.move()
     if (this.parts.petMenu.isOpen) {
       this.parts.petMenu.move(pointer.at)
       return
@@ -101,6 +104,11 @@ export class Controls {
     if (!tile || pause.isOpen) return
     this.lastDragTile = `${tile.x},${tile.y}`
     if (event.button === 0) {
+      // With a fish on the line, the left button held pulls it in (see reeling.ts), followed wherever the pointer goes.
+      if (this.parts.reeling.press()) {
+        this.game.view.canvas.setPointerCapture(event.pointerId)
+        return
+      }
       // Holding food, the left button eats it (it does not attack).
       if (this.parts.use.eatHeld()) return
       // Holding a spade, it digs; holding a bug, it is let go.
@@ -123,6 +131,7 @@ export class Controls {
     if (event.button === 0) {
       this.leftHeld = false
       this.parts.attacks.release()
+      this.parts.reeling.release()
     }
     if (event.button === 2) {
       this.rightHeld = false
@@ -248,5 +257,6 @@ export class Controls {
     this.rightHeld = false
     this.parts.attacks.cancelCharge()
     this.parts.petMenu.close()
+    this.parts.reeling.release()
   }
 }

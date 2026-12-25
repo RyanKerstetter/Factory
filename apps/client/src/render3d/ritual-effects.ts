@@ -1,6 +1,6 @@
 import * as THREE from 'three'
-import { ALTAR_REACH } from '../../../../packages/shared/src/index.ts'
-import { drawnAt, LIQUID_END, offeringWindows } from '../ritual-timeline.ts'
+import { ALTAR_REACH } from '@factory/shared'
+import { drawnAt, LIQUID_END, offeringWindows } from './ritual-timeline.ts'
 import type { RitualView } from './frame.ts'
 import { FLOATING_SIZE, floatingAt, itemPlaneMaterial } from './item-pictures.ts'
 import { ALTAR_BOWL, ALTAR_HOLD_Y, BARREL_TOP, PEDESTAL_HOLD_Y } from './models.ts'
@@ -240,7 +240,12 @@ export class RitualEffects {
       const turn = (j / 16) * Math.PI * 2 + ritual.id
       const rise = Math.sin((j * 2.3) % Math.PI) * 0.8
       const reach = out * (1.2 + (j % 3) * 0.4)
-      this.spark(this.along.set(x + Math.cos(turn) * reach, center.y + rise * out - out * out * 0.6, z + Math.sin(turn) * reach), 0.05 * g + 0.01, j % 2 ? GOLD : BLOOD_SPARK, g)
+      this.spark(
+        this.along.set(x + Math.cos(turn) * reach, center.y + rise * out - out * out * 0.6, z + Math.sin(turn) * reach),
+        0.05 * g + 0.01,
+        j % 2 ? GOLD : BLOOD_SPARK,
+        g,
+      )
     }
   }
 

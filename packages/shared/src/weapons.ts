@@ -37,7 +37,7 @@ import { getItem, itemByKey, itemFromKey, NO_ITEM, type ItemId } from './items.t
 //
 // Each attack in `attacks`:
 // - `damage`: what the attack does to a creature, before the creature's armour (see `damageAfterArmor`). Every hit
-//   also knocks the creature back (its `knockback`) and stuns it for a moment (see the server's combat.ts).
+//   also knocks the creature back (its `knockback`) and stuns it for a moment (see the room's combat.ts).
 // - `knockback`: how far (tiles) a hit knocks a creature (or another player) back: HIT_KNOCKBACK if not given (a shot's
 //   or a cast's, SHOT_KNOCKBACK). A creature in the middle of its own attack is not knocked back (see the server's
 //   monsters.ts). Swinging again and again at one that walks up to hit, it is knocked back at least as far as it can
@@ -64,7 +64,7 @@ import { getItem, itemByKey, itemFromKey, NO_ITEM, type ItemId } from './items.t
 //   until the weapon's `comboWindow` after that. If not given, as soon as its lunge is over (LUNGE_TICKS), or, with no
 //   lunge, its `cooldown`. (The last step's is not used: after it the sequence starts over.)
 // - `basic`: "jab", "swing", "thrust" or "strike" (melee), "row" (an oar: a stroke pulled in towards the player from
-//   the way it is aimed, hitting like a jab, and, aboard a raft, pushing the raft that way: see the server's rafts.ts),
+//   the way it is aimed, hitting like a jab, and, aboard a raft, pushing the raft that way: see the room's rafts.ts),
 //   or "shot": after its `windup` one of the weapon's `ammo` flies at `speed` tiles a second, at most `range` tiles
 //   (then it comes down);
 //   or "cast" (a staff): the same, but what flies is its `projectile` (an item only drawn: none is used up, and none
@@ -103,9 +103,7 @@ export type BasicStyle = 'jab' | 'swing' | 'thrust' | 'strike' | 'shot' | 'row' 
 // half of `arc` either side (a swing; an `arc` of a full turn is all round), a straight strip `length` long and `width`
 // wide (a jab, a thrust, a slam, a dash), or a circle `radius` across, `distance` ahead (a strike).
 export type AttackArea =
-  | { kind: 'cone'; range: number; arc: number }
-  | { kind: 'band'; length: number; width: number }
-  | { kind: 'circle'; distance: number; radius: number }
+  { kind: 'cone'; range: number; arc: number } | { kind: 'band'; length: number; width: number } | { kind: 'circle'; distance: number; radius: number }
 
 export type ChargedKind = 'spin' | 'strike' | 'dash' | 'slam' | 'throw' | 'shot' | 'blast' | 'rush' | 'leap'
 // What each kind of charged attack is like, for everything that treats kinds alike (the page drawing it, the server
@@ -220,7 +218,7 @@ export type Weapon = {
   // What it does held down and let go, if anything.
   charged?: ChargedAttack
   // A bug net (`catches`): what its swing covers that can be caught (a bug, a bee) is caught, into the player's
-  // inventory, instead of hurt (see the server's combat.ts).
+  // inventory, instead of hurt (see the room's combat.ts).
   catches?: boolean
   // Its attack sequence, if it has more than one plain attack (see `attacks` above).
   combo?: Combo
@@ -239,7 +237,24 @@ const BASICS: readonly BasicStyle[] = ['jab', 'swing', 'thrust', 'strike', 'shot
 // What data/weapons.json has at its top beside the weapons.
 const WEAPON_SETTINGS = ['comboSteps']
 const WEAPON_FIELDS = ['name', 'harvest', 'ammo', 'catches', 'comboWindow', 'attacks', 'charged']
-const ATTACK_FIELDS = ['basic', 'damage', 'range', 'arc', 'width', 'radius', 'speed', 'projectile', 'windup', 'lunge', 'lungeHit', 'endLag', 'chain', 'cooldown', 'knockback', 'swing']
+const ATTACK_FIELDS = [
+  'basic',
+  'damage',
+  'range',
+  'arc',
+  'width',
+  'radius',
+  'speed',
+  'projectile',
+  'windup',
+  'lunge',
+  'lungeHit',
+  'endLag',
+  'chain',
+  'cooldown',
+  'knockback',
+  'swing',
+]
 // The attacks an attack sequence can be made of.
 const COMBO_BASICS: readonly BasicStyle[] = ['jab', 'swing', 'thrust', 'strike']
 // The fields of each kind of charged attack, besides `kind` (and `charge`, `knockback` and, but for a spin,
@@ -264,14 +279,17 @@ export const WEAPONS: ReadonlyMap<string, Weapon> = parseWeapons(weaponsData)
 // game-room.ts), so it never holds back a lunge the page has made.
 export const FASTEST_LUNGING = Math.max(
   0,
-  ...[...WEAPONS.values()].flatMap((weapon) => [...(weapon.combo?.steps ?? [weapon]), ...(weapon.charged ? [weapon.charged] : [])]).map((attack) => Math.ceil(attack.lunge / LUNGE_TICKS / PUSH_STEP) * PUSH_STEP * TPS),
+  ...[...WEAPONS.values()]
+    .flatMap((weapon) => [...(weapon.combo?.steps ?? [weapon]), ...(weapon.charged ? [weapon.charged] : [])])
+    .map((attack) => Math.ceil(attack.lunge / LUNGE_TICKS / PUSH_STEP) * PUSH_STEP * TPS),
 )
 
 function parseWeapons(data: unknown): Map<string, Weapon> {
   if (typeof data !== 'object' || data === null) throw new Error('data/weapons.json must be an object of weapons.')
   const settings = data as Record<string, unknown>
   const comboSteps = settings.comboSteps === undefined ? 1 : settings.comboSteps
-  if (typeof comboSteps !== 'number' || !Number.isInteger(comboSteps) || comboSteps < 1) throw new Error('data/weapons.json: "comboSteps" must be a whole number, 1 or more.')
+  if (typeof comboSteps !== 'number' || !Number.isInteger(comboSteps) || comboSteps < 1)
+    throw new Error('data/weapons.json: "comboSteps" must be a whole number, 1 or more.')
   const weapons = new Map<string, Weapon>()
   for (const [key, entry] of Object.entries(data)) {
     if (WEAPON_SETTINGS.includes(key)) continue
@@ -280,9 +298,15 @@ function parseWeapons(data: unknown): Map<string, Weapon> {
     onlyFields(raw, WEAPON_FIELDS, fail)
     if (key !== 'hand' && !itemByKey(key)) fail('there is no item of that key')
     const ammo = raw.ammo === undefined ? undefined : itemFromKey(raw.ammo, fail)
-    if (!Array.isArray(raw.attacks) || raw.attacks.length !== 1) fail('"attacks" must be a list of one attack (an attack sequence is that one over again: see "comboSteps")')
+    if (!Array.isArray(raw.attacks) || raw.attacks.length !== 1)
+      fail('"attacks" must be a list of one attack (an attack sequence is that one over again: see "comboSteps")')
     const chains = raw.comboWindow !== undefined
-    const first = attackOf(fieldsOf((raw.attacks as unknown[])[0], 'it', (problem) => fail(`"attacks": ${problem}`)), ammo, chains, fail)
+    const first = attackOf(
+      fieldsOf((raw.attacks as unknown[])[0], 'it', (problem) => fail(`"attacks": ${problem}`)),
+      ammo,
+      chains,
+      fail,
+    )
     if (chains && !COMBO_BASICS.includes(first.basic)) fail(`only ${COMBO_BASICS.join(', ')} chain (have a "comboWindow")`)
     if (ammo !== undefined && first.basic !== 'shot') fail('only a "shot" weapon has "ammo"')
     const charged = raw.charged === undefined ? undefined : chargedOf(fieldsOf(raw.charged, '"charged"', fail), first.range, first.basic, fail)
@@ -298,7 +322,8 @@ function parseWeapons(data: unknown): Map<string, Weapon> {
     }
     const weapon: Weapon = { ...own, ...first }
     // Its attack sequence: its one attack, `comboSteps` times over.
-    if (chains && comboSteps > 1) weapon.combo = { window: ticksField(raw, 'comboWindow', fail), steps: Array.from({ length: comboSteps }, () => ({ ...own, ...first })) }
+    if (chains && comboSteps > 1)
+      weapon.combo = { window: ticksField(raw, 'comboWindow', fail), steps: Array.from({ length: comboSteps }, () => ({ ...own, ...first })) }
     weapons.set(key, weapon)
   }
   if (!weapons.has('hand')) throw new Error('data/weapons.json needs a "hand" weapon: what a player hits with bare-handed.')
@@ -315,7 +340,8 @@ function attackOf(raw: Fields, ammo: ItemId | undefined, inSequence: boolean, fa
   const basic = raw.basic as BasicStyle
   if (!BASICS.includes(basic)) fail(`"basic" must be one of ${BASICS.join(', ')}`)
   if (basic === 'shot' && ammo === undefined) fail('a "shot" needs its weapon to have "ammo"')
-  if ((basic === 'shot' || basic === 'cast') && !(typeof raw.range === 'number' && raw.range > 0)) fail(`a "${basic}" needs a "range": how far it flies at most`)
+  if ((basic === 'shot' || basic === 'cast') && !(typeof raw.range === 'number' && raw.range > 0))
+    fail(`a "${basic}" needs a "range": how far it flies at most`)
   const projectile = raw.projectile === undefined ? undefined : itemFromKey(raw.projectile, fail)
   if ((basic === 'cast') !== (projectile !== undefined)) fail('a "cast" needs a "projectile", and only it has one')
   if (basic === 'strike' && !(typeof raw.radius === 'number' && raw.radius > 0)) fail('a "strike" needs a "radius"')
@@ -460,7 +486,12 @@ export function inArea(area: AttackArea, origin: { x: number; y: number }, facin
 // on after it, slowing to a stop, with no say in where they go (its `endLag`). (A dash, a rush or a leap: neither.)
 export type Lunge = { distance: number; ticks: number; hit: number; brake: number }
 export function lungeOf(weapon: Weapon, charged: boolean, aim = Number.POSITIVE_INFINITY): Lunge | undefined {
-  const step = (distance: number, timing: { lungeHit: number; endLag: number }): Lunge => ({ distance, ticks: LUNGE_TICKS, hit: Math.round(timing.lungeHit * LUNGE_TICKS), brake: timing.endLag })
+  const step = (distance: number, timing: { lungeHit: number; endLag: number }): Lunge => ({
+    distance,
+    ticks: LUNGE_TICKS,
+    hit: Math.round(timing.lungeHit * LUNGE_TICKS),
+    brake: timing.endLag,
+  })
   if (charged && weapon.charged) {
     const attack = weapon.charged
     if (attack.kind === 'dash') return { distance: attack.area?.kind === 'band' ? attack.area.length : 0, ticks: DASH_TICKS, hit: 0, brake: 0 }
@@ -523,7 +554,15 @@ export function angleBetween(a: number, b: number): number {
 // Whether a point is within an attack's reach: within `range` (plus `margin`, how far the target reaches from its
 // middle) of `origin`, and within half of `arc` of the way it faces (anything right on top of the attacker counts).
 // With a `width`, the reach is instead a straight rectangle out in front, `range` long and `width` wide.
-export function inSwing(origin: { x: number; y: number }, facing: number, range: number, arc: number, target: { x: number; y: number }, margin = 0, width = 0): boolean {
+export function inSwing(
+  origin: { x: number; y: number },
+  facing: number,
+  range: number,
+  arc: number,
+  target: { x: number; y: number },
+  margin = 0,
+  width = 0,
+): boolean {
   const distance = Math.hypot(target.x - origin.x, target.y - origin.y)
   if (width > 0) {
     if (distance <= margin + SUB / 4) return true
@@ -570,7 +609,7 @@ function hittableAround(world: FactoryWorld, from: PlayerPosition, reach: number
 }
 
 // What a melee attack covering `area` hits of the plants, rocks and buildings: in its swing or strip, or round where a
-// strike lands. A swing is not stopped by what is in the way (only what flies is: see the server's combat.ts).
+// strike lands. A swing is not stopped by what is in the way (only what flies is: see the room's combat.ts).
 export function tilesHitBy(world: FactoryWorld, area: AttackArea, origin: PlayerPosition, facing: number): Entity[] {
   return area.kind === 'circle'
     ? tilesNear(world, strikeSpot(origin, facing, area.distance), area.radius)

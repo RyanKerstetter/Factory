@@ -1,4 +1,4 @@
-import { CHEST_NAME_LENGTH } from '../../../../packages/shared/src/index.ts'
+import { CHEST_NAME_LENGTH } from '@factory/shared'
 import { button, element } from './dom.ts'
 
 // A waystone's panel (see waystones.ts): its name, typed in, and every other waystone in the world, each a button that
@@ -38,7 +38,12 @@ export function createWaystonePanel(container: HTMLElement, handlers: WaystoneHa
     element(
       'section',
       'panel waystone-panel',
-      element('header', 'panel-header', element('h2', 'panel-title', 'Waystone'), button('panel-close', '×', () => handlers.close())),
+      element(
+        'header',
+        'panel-header',
+        element('h2', 'panel-title', 'Waystone'),
+        button('panel-close', '×', () => handlers.close()),
+      ),
       nameInput,
       heading,
       list,

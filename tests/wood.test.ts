@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { GameRoom } from '../apps/server/src/game-room.ts'
+import { GameRoom } from '@factory/room'
 import {
   countOf,
   createEntity,
@@ -18,13 +18,13 @@ import {
   SUB,
   TPS,
   tilesIn,
-} from '../packages/shared/src/index.ts'
+} from '@factory/shared'
 import { differingChunks, run, TestClient } from './helpers.ts'
 
 const center = (x: number, y: number): { x: number; y: number } => ({ x: x * SUB + SUB / 2, y: y * SUB + SUB / 2 })
 
 function builder(code: string, items: Record<string, number> = {}): { room: GameRoom; client: TestClient } {
-  const room = new GameRoom(code, 11, { dropsOnGround: false, animals: false, plants: false })
+  const room = new GameRoom(code, 11, { animals: false, plants: false })
   const client = new TestClient(room, 'Builder')
   run(room, [client], 5)
   client.player.position = center(3, 5)
@@ -44,10 +44,19 @@ test('wooden walls, doors and floors are made at the carpenter’s bench from pl
 
 test('wooden walls join the walls and doors beside them (not fences) and stand in the way; a door lets players through, and a right click keeps it open or shut', () => {
   const { room, client } = builder('WALLS', { 'wood-wall': 2, 'wood-door': 1, fence: 1 })
-  for (const [slot, x] of [[0, 2], [0, 3], [1, 4], [2, 5]] as const) client.command({ k: 'place', x, y: 2, slot })
+  for (const [slot, x] of [
+    [0, 2],
+    [0, 3],
+    [1, 4],
+    [2, 5],
+  ] as const)
+    client.command({ k: 'place', x, y: 2, slot })
   run(room, [client], 5)
   const kindAt = (x: number, y: number) => room.world.entityAt(x, y)?.kind
-  assert.deepEqual([2, 3, 4, 5].map((x) => kindAt(x, 2)), ['wood-wall', 'wood-wall', 'wood-door', 'fence'])
+  assert.deepEqual(
+    [2, 3, 4, 5].map((x) => kindAt(x, 2)),
+    ['wood-wall', 'wood-wall', 'wood-door', 'fence'],
+  )
   assert.equal(fenceMask(kindAt, 3, 2), FENCE_E | FENCE_W, 'the wall joins the wall and the door')
   assert.equal(fenceMask(kindAt, 4, 2), FENCE_W, 'the door joins the wall, not the fence')
   assert.equal(fenceMask(kindAt, 5, 2), 0, 'the fence joins neither')
@@ -56,11 +65,11 @@ test('wooden walls join the walls and doors beside them (not fences) and stand i
   assert.equal(solid(4, 2), false, 'players walk through a door')
   const door = room.world.entityAt(4, 2)!
   assert.ok(door.kind === 'wood-door' && door.mode === GATE_AUTO)
-  client.command({ k: 'toggle', id: door.id })
+  client.command({ k: 'use', id: door.id, slot: -1 })
   run(room, [client], 3)
   const first = (room.world.entityAt(4, 2) as typeof door).mode
   assert.ok(first === GATE_OPEN || first === GATE_SHUT, 'kept open or shut')
-  client.command({ k: 'toggle', id: door.id })
+  client.command({ k: 'use', id: door.id, slot: -1 })
   run(room, [client], 3)
   assert.equal((room.world.entityAt(4, 2) as typeof door).mode, first === GATE_OPEN ? GATE_SHUT : GATE_OPEN, 'and the other way')
   assert.deepEqual(differingChunks(room, client), [])
@@ -104,9 +113,11 @@ test('a wooden floor lies under what stands on its tile: one to a tile, over a t
     assert.ok(room.world.floorAt(2, 2), 'the floor stays while the chest stands on it')
   }
   assert.equal(room.world.entityAt(2, 2), undefined, 'the chest first')
+  client.gather()
   assert.equal(countOf(client.player.inventory, itemId('chest')), 1, 'given back')
   for (let i = 0; i < 40 && room.world.floorAt(2, 2); i++) hammer()
   assert.equal(room.world.floorAt(2, 2), undefined, 'then the floor')
+  client.gather()
   assert.equal(countOf(client.player.inventory, itemId('wood-floor')), floors + 1, 'and given back')
   assert.deepEqual(differingChunks(room, client), [])
   // Saved and loaded, the floor is still there.
@@ -133,16 +144,39 @@ test('a stone floor is made at the carpenter’s bench, four from a stone, lies 
   }
   client.hammerDown(floor!.id, 4)
   assert.equal(room.world.floorAt(2, 2), undefined, 'taken up with the building hammer')
+  client.gather()
   assert.equal(countOf(client.player.inventory, itemId('stone-floor')), 2, 'and given back')
 })
 
 test('the carpenter’s bench is made at the stump from 10 planks, and is where fences, gates, walls, doors, floors, tables, chairs, chests, target dummies and armour stands are made (and nowhere else)', () => {
   const bench = STATION_RECIPES.stump.find((one) => one.output === itemId('carpenters-bench'))!
   assert.deepEqual([bench.inputs, bench.count], [[[itemId('oak-plank'), 10]], 1])
-  const moved = ['fence', 'gate', 'wood-wall', 'stone-wall', 'brick-wall', 'wood-door', 'wood-floor', 'stone-floor', 'table', 'chair', 'low-table', 'round-table', 'chest', 'target-dummy', 'armor-stand']
+  const moved = [
+    'fence',
+    'gate',
+    'wood-wall',
+    'stone-wall',
+    'brick-wall',
+    'wood-door',
+    'wood-floor',
+    'stone-floor',
+    'table',
+    'chair',
+    'low-table',
+    'round-table',
+    'chest',
+    'target-dummy',
+    'armor-stand',
+  ]
   for (const key of moved) {
-    assert.ok(STATION_RECIPES.carpenter.some((one) => one.output === itemId(key)), `${key} at the carpenter’s bench`)
-    assert.ok(!STATION_RECIPES.stump.some((one) => one.output === itemId(key)) && !STATION_RECIPES.workbench.some((one) => one.output === itemId(key)), `${key} not at the stump or the workbench`)
+    assert.ok(
+      STATION_RECIPES.carpenter.some((one) => one.output === itemId(key)),
+      `${key} at the carpenter’s bench`,
+    )
+    assert.ok(
+      !STATION_RECIPES.stump.some((one) => one.output === itemId(key)) && !STATION_RECIPES.workbench.some((one) => one.output === itemId(key)),
+      `${key} not at the stump or the workbench`,
+    )
   }
   // Put down, it makes a table.
   const { room, client } = builder('CARPENTER', { 'carpenters-bench': 1, 'oak-plank': 8 })
@@ -152,7 +186,7 @@ test('the carpenter’s bench is made at the stump from 10 planks, and is where 
   assert.equal(placed.kind, 'carpenter')
   const table = STATION_RECIPES.carpenter.find((one) => one.output === itemId('table'))!
   client.command({ k: 'put', id: placed.id, item: itemId('oak-plank'), max: 4 })
-  client.command({ k: 'work', id: placed.id, recipe: table.index })
+  client.command({ k: 'work', id: placed.id, recipe: table.number })
   run(room, [client], table.ticks + 10)
   client.command({ k: 'take', id: placed.id, item: itemId('table'), max: 1 })
   run(room, [client], 5)

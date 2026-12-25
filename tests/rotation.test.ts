@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { GameRoom } from '../apps/server/src/game-room.ts'
-import { boundsOf, BUILDINGS, itemId, SUB, type BuildingKind } from '../packages/shared/src/index.ts'
-import { CommandSchema } from '../packages/shared/src/protocol-schemas.ts'
+import { GameRoom } from '@factory/room'
+import { boundsOf, BUILDINGS, itemId, SUB, type BuildingKind } from '@factory/shared'
+import { CommandSchema } from '@factory/shared/protocol-schemas'
 import { differingChunks, run, TestClient } from './helpers.ts'
 
 const center = (x: number, y: number): { x: number; y: number } => ({ x: x * SUB + SUB / 2, y: y * SUB + SUB / 2 })
 
 function builder(code: string, items: Record<string, number> = {}): { room: GameRoom; client: TestClient } {
-  const room = new GameRoom(code, 11, { dropsOnGround: false, animals: false, plants: false })
+  const room = new GameRoom(code, 11, { animals: false, plants: false })
   const client = new TestClient(room, 'Turner')
   run(room, [client], 5)
   client.player.position = center(3, 5)
@@ -24,13 +24,23 @@ test('what is put down faces the way it was turned (R), if its kind turns; a wal
   client.command({ k: 'place', x: 5, y: 3, slot: 3, dir: 1 })
   run(room, [client], 3)
   const dirAt = (x: number, y: number) => room.world.entityAt(x, y)?.dir
-  assert.deepEqual([2, 3, 4, 5].map((x) => room.world.entityAt(x, 3)?.kind), ['chest', 'armor-stand', 'straw-mat', 'stone-wall'])
-  assert.deepEqual([2, 3, 4].map((x) => dirAt(x, 3)), [1, 3, 2], 'turned')
+  assert.deepEqual(
+    [2, 3, 4, 5].map((x) => room.world.entityAt(x, 3)?.kind),
+    ['chest', 'armor-stand', 'straw-mat', 'stone-wall'],
+  )
+  assert.deepEqual(
+    [2, 3, 4].map((x) => dirAt(x, 3)),
+    [1, 3, 2],
+    'turned',
+  )
   assert.equal(dirAt(5, 3), 0, 'a wall is not turned')
   // The page sees them turned just the same; and saved and loaded (a machine too), they stay turned.
   assert.deepEqual(differingChunks(room, client), [])
   const loaded = GameRoom.fromSave(JSON.parse(JSON.stringify(room.exportSave())), { wildAnimals: false })
-  assert.deepEqual([2, 3, 4, 5].map((x) => loaded.world.entityAt(x, 3)?.dir), [1, 3, 2, 0])
+  assert.deepEqual(
+    [2, 3, 4, 5].map((x) => loaded.world.entityAt(x, 3)?.dir),
+    [1, 3, 2, 0],
+  )
 })
 
 test('every kind put down turns, but what takes its shape from what it joins, and what grows', () => {

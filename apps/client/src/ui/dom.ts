@@ -1,9 +1,5 @@
 // An element with a class (if given) and what goes in it: nodes or plain text.
-export function element<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className = '',
-  ...children: Array<Node | string>
-): HTMLElementTagNameMap[K] {
+export function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', ...children: Array<Node | string>): HTMLElementTagNameMap[K] {
   const made = document.createElement(tag)
   if (className) made.className = className
   made.append(...children)

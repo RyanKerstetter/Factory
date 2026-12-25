@@ -1,0 +1,20 @@
+{
+  "friction": 0.9,
+  "cone": 120,
+  "landReach": 2.5,
+  "shoreReach": 2,
+  "against": 2,
+  "biteSeconds": { "min": 3, "max": 10 },
+  "bait": { "faster": 0.3, "better": 1 },
+  "rods": {
+    "fishing-rod": { "castDistance": 4, "lineLength": 12, "snapTension": 100, "pull": 3, "tensionPerSecond": 18, "easePerSecond": 30, "reelSpeed": 8, "counter": 0.4 }
+  },
+  "fish": {
+    "anchovy": { "water": "shallow", "chance": 85, "strength": { "min": 5, "max": 8 }, "burstSeconds": 0.8, "waitSeconds": { "min": 0.8, "max": 1.8 }, "mass": 0.8 },
+    "goldfish": { "water": "shallow", "chance": 15, "better": true, "strength": { "min": 8, "max": 12 }, "burstSeconds": 0.6, "waitSeconds": { "min": 0.5, "max": 1.2 }, "mass": 1 },
+    "catfish": { "water": "river", "chance": 85, "strength": { "min": 2.5, "max": 4 }, "burstSeconds": 0.9, "waitSeconds": { "min": 1.2, "max": 2.5 }, "mass": 2.2 },
+    "rainbow-trout": { "water": "river", "chance": 15, "better": true, "strength": { "min": 4, "max": 6.5 }, "burstSeconds": 0.6, "waitSeconds": { "min": 0.5, "max": 1.2 }, "mass": 1.4 },
+    "bass": { "water": "deep", "chance": 85, "strength": { "min": 3.5, "max": 5.5 }, "burstSeconds": 0.8, "waitSeconds": { "min": 0.9, "max": 2 }, "mass": 2.6 },
+    "surgeonfish": { "water": "deep", "chance": 15, "better": true, "strength": { "min": 5, "max": 8 }, "burstSeconds": 0.6, "waitSeconds": { "min": 0.5, "max": 1.1 }, "mass": 1.8 }
+  }
+}

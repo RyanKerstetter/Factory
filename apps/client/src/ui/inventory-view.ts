@@ -1,5 +1,26 @@
-import { AMMO_SLOT, ARMOR_SLOT, ARMOR_SLOTS, CHEST_NAME_LENGTH, PET_SLOT, POTION_SLOT, getItem, HOTBAR_SLOTS, isFilled, NO_ITEM, STACK_SIZE, stackLimit, TRASH_SLOT, type BuildingKind, type ItemId, type Slot } from '../../../../packages/shared/src/index.ts'
-import type { LiquidTone } from '../liquids.ts'
+import {
+  AMMO_SLOT,
+  ARMOR_SLOT,
+  ARMOR_SLOTS,
+  CHEST_NAME_LENGTH,
+  dataKey,
+  PET_SLOT,
+  POTION_SLOT,
+  getItem,
+  HOTBAR_SLOTS,
+  isFilled,
+  NO_ITEM,
+  petOf,
+  sameKind,
+  STACK_SIZE,
+  stackLimit,
+  TRASH_SLOT,
+  type BuildingKind,
+  type ItemId,
+  type Slot,
+} from '@factory/shared'
+import { createGearPreview, type GearLook, type GearPreview } from '../render3d/gear-preview.ts'
+import type { LiquidTone } from './liquids.ts'
 import { iconUrl, showIcon } from './icons.ts'
 import { itemTip } from './item-tip.ts'
 import { button, element, pixelImage } from './dom.ts'
@@ -40,8 +61,6 @@ export type BuildingPanelView = {
   kind: BuildingKind | 'crucible' | 'lunchbox'
   title: string
   slots: readonly Slot[]
-  // A miner: what it digs. How far through the next one it is goes to `setProgress`, every frame.
-  mining?: { item: ItemId }
   // A machine (the stump, the workbench, a campfire, a barrel): see MachineView. How far through what it
   // is doing it is goes to `setProgress` too. (A pipe's panel is one with no slots, only what its network holds.)
   machine?: MachineView
@@ -82,8 +101,21 @@ export type PanelsView = {
   spawning?: boolean
 }
 
+// What the Gear panel's picture shows (see gear-preview.ts): what the player wears, what is in the hotbar slot picked,
+// and the pet in the pet slot.
+function gearLook(view: PanelsView): GearLook {
+  const item = (slot: Slot | undefined): number => (slot && slot.count > 0 ? slot.item : 0)
+  const pet = item(view.player[PET_SLOT])
+  return {
+    armor: ARMOR_SLOTS.map((_, i) => item(view.player[ARMOR_SLOT + i])),
+    held: item(view.player[view.selected]),
+    ...(pet && petOf(pet as ItemId) ? { pet: getItem(pet as ItemId).key } : {}),
+  }
+}
+
 export type PanelHandlers = {
-  take: (id: number, item: ItemId, max: number) => void
+  // `slot`: the building's slot clicked, which it comes out of first.
+  take: (id: number, item: ItemId, max: number, slot?: number) => void
   // `slot`: the player's slot clicked, which it comes out of first (else only their ordinary slots: see transferItems).
   put: (id: number, item: ItemId, max: number, slot?: number) => void
   // Move up to `count` from one slot to another (`id` 0 is the player's inventory, else the building's ID): onto an empty
@@ -110,7 +142,7 @@ export type InventoryPanels = {
   show(view: PanelsView | undefined): void
   // The slot under the mouse, if the panels are open and it is over one.
   hovered(): { side: 'player' | 'building'; index: number } | undefined
-  // How far the open miner or station is through its next item, 0 to 1. Called every frame, not only when `show` is,
+  // How far the open machine or station is through its next item, 0 to 1. Called every frame, not only when `show` is,
   // so the bar fills smoothly.
   setProgress(fraction: number): void
   // How far along what is being made by hand is (0 to 1), every frame, so its bar fills smoothly.
@@ -119,6 +151,9 @@ export type InventoryPanels = {
 }
 
 const EVERYTHING = 100_000
+
+// The accessory slots in the Gear panel: not in the game yet, shown only for where they will go.
+const ACCESSORY_SLOTS = 4
 
 // How far the mouse has to move with the button down before a click becomes a drag, in pixels.
 const DRAG_THRESHOLD = 5
@@ -206,7 +241,14 @@ function createGrid(
     cell.addEventListener('pointerdown', (event) => {
       if (event.button !== 1) return
       event.preventDefault()
-      if (isFilled(grid.slots[index])) onMiddle(side, index, event, () => onMove(index, 1), () => isFilled(grid.slots[index]))
+      if (isFilled(grid.slots[index]))
+        onMiddle(
+          side,
+          index,
+          event,
+          () => onMove(index, 1),
+          () => isFilled(grid.slots[index]),
+        )
     })
     cell.addEventListener('auxclick', (event) => event.preventDefault())
     cell.addEventListener('pointerenter', () => (hoveredCell = { side, index }))
@@ -232,7 +274,7 @@ function fillGrid(grid: Grid, slots: readonly Slot[], movable: boolean, draggabl
   grid.cells.forEach((cell, at) => {
     const slot = slots[grid.offset + at]
     const filled = isFilled(slot)
-    const key = filled ? `${slot.item}:${slot.count}:${movable}:${draggable}` : ''
+    const key = filled ? `${slot.item}:${slot.count}:${dataKey(slot.data)}:${movable}:${draggable}` : ''
     if (key === cell.shown) return
     cell.shown = key
     cell.icon.hidden = !filled
@@ -244,13 +286,14 @@ function fillGrid(grid: Grid, slots: readonly Slot[], movable: boolean, draggabl
     cell.button.setAttribute('aria-disabled', String(!filled))
     if (filled) {
       showIcon(cell.icon, slot.item)
-      cell.button.dataset.tip = itemTip(slot.item)
+      cell.button.dataset.tip = itemTip(slot.item, slot.data)
     } else delete cell.button.dataset.tip
   })
 }
 
-// The player's inventory, and with it the building that is open: a chest or miner beside it; a work station above it,
-// with the station's recipes at the side; or, with nothing open, the crafting book beside it. Clicking a slot moves its
+// The player's inventory, and with it the building that is open: a chest beside it; a work station above it,
+// with the station's recipes at the side; or, with nothing open, the crafting book beside it (each at its right). What the player wears,
+// their ammunition, potion and pet slots and the trash are in the Gear panel, at the left of them all. Clicking a slot moves its
 // stack across (into the player's inventory from the building, or into the building from the player's, if it takes
 // items); a right click moves half of it, and a middle click one (held, one after another, faster and faster); holding
 // Shift moves every one of that kind. A stack can also be dragged: to another slot of either inventory (onto a stack of
@@ -271,6 +314,10 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
   let petGrid: Grid | undefined
   let trashGrid: Grid | undefined
   let armourGrid: Grid | undefined
+  // The Gear panel's picture of the player and their pet: one for the game, made the first time the panels open, put
+  // into each Gear panel as it is made (see gear-preview.ts).
+  let preview: GearPreview | undefined
+  let pictureHolder: HTMLElement | undefined
   let buildingGrids: Grid[] = []
   let progressFill: HTMLElement | undefined
   let flameFill: HTMLElement | undefined
@@ -280,22 +327,19 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
   let handText: HTMLElement | undefined
   // The line at the foot of a machine's panel saying what it is doing.
   let statusLine: HTMLElement | undefined
-  let miningNote: HTMLElement | undefined
   let machineButtons = new Map<string, HTMLButtonElement>()
   let gaugeBars: Array<{ fill: HTMLElement; text: HTMLElement }> = []
   let book: RecipeBook | undefined
 
   // A click on a button for the building that is open (if one still is), as its ID.
-  const forBuilding =
-    (act: (id: number) => void) =>
-    (): void => {
-      if (current?.building) act(current.building.id)
-    }
+  const forBuilding = (act: (id: number) => void) => (): void => {
+    if (current?.building) act(current.building.id)
+  }
 
   const take = (index: number, max: number): void => {
     const building = current?.building
     const slot = building?.slots[index]
-    if (building && slot && !building.locked) handlers.take(building.id, slot.item, max)
+    if (building && slot && !building.locked) handlers.take(building.id, slot.item, max, index)
   }
   // A click on one of the player's stacks: into the open building, if it takes items; with nothing open, a click on
   // armour puts it on (or, worn, takes it off), and any other stack moves between the hotbar and the rest: out of the
@@ -347,8 +391,7 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
   // Set when a drag ends, so the click the browser sends after it does not move the stack as well.
   let justDragged = false
 
-  const slotOf = (side: Side, index: number): Slot | undefined =>
-    side === 'player' ? current?.player[index] : current?.building?.slots[index]
+  const slotOf = (side: Side, index: number): Slot | undefined => (side === 'player' ? current?.player[index] : current?.building?.slots[index])
   const cellOf = (side: Side, index: number): Cell | undefined => {
     if (side === 'building') {
       const grid = buildingGrids.find((candidate) => index >= candidate.offset && index < candidate.offset + candidate.cells.length)
@@ -431,7 +474,7 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
     if (toSide === held.side && toIndex === held.index) return
     const source = slotOf(held.side, held.index)
     const target = slotOf(toSide, toIndex)
-    if (!isFilled(source) || !target || (isFilled(target) && target.item !== source.item)) return
+    if (!isFilled(source) || !target || (isFilled(target) && !sameKind(target, source))) return
     const from = slotRef(held.side, held.index)
     const to = slotRef(toSide, toIndex)
     if (!from || !to) return
@@ -513,6 +556,27 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
 
   const inventoryPanel = (view: PanelsView): HTMLElement => {
     playerGrid = createGrid('player', HOTBAR_SLOTS, Math.max(0, Math.min(AMMO_SLOT, view.player.length) - HOTBAR_SLOTS), put, press, wasDrag, middleDown)
+    hotbarGrid = createGrid('player', 0, Math.min(HOTBAR_SLOTS, view.player.length), put, press, wasDrag, middleDown)
+    hotbarGrid.root.classList.add('is-hotbar')
+    return element(
+      'section',
+      'panel',
+      element(
+        'header',
+        'panel-header',
+        element('h2', 'panel-title', 'Inventory'),
+        button('panel-close', '×', () => handlers.close()),
+      ),
+      playerGrid.root,
+      element('h3', 'grid-label', 'Hotbar'),
+      hotbarGrid.root,
+    )
+  }
+
+  // The Gear panel, at the left of the others: what the player wears, in a column beside a picture of them and their
+  // pet; under those the accessory slots (boxes only, for now: not slots of the inventory, so nothing goes in them or
+  // is dropped on them); and along the bottom the ammunition, potion and pet slots, and the trash.
+  const gearPanel = (view: PanelsView): HTMLElement => {
     ammoGrid = createGrid('player', AMMO_SLOT, view.player.length > AMMO_SLOT ? 1 : 0, put, press, wasDrag, middleDown)
     ammoGrid.root.classList.add('is-ammo')
     potionGrid = createGrid('player', POTION_SLOT, view.player.length > POTION_SLOT ? 1 : 0, put, press, wasDrag, middleDown)
@@ -529,38 +593,38 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
     })
     const trashBox = element('div', 'gear-box', trashGrid.root)
     trashBox.dataset.tip = 'Trash: what is here is thrown away for good when something else is put here (or more of it than fits)'
-    hotbarGrid = createGrid('player', 0, Math.min(HOTBAR_SLOTS, view.player.length), put, press, wasDrag, middleDown)
-    hotbarGrid.root.classList.add('is-hotbar')
     // What the player wears: head, body and feet, each keeping them warmer and taking some damage off each hit.
     armourGrid = createGrid('player', ARMOR_SLOT, view.player.length > ARMOR_SLOT ? ARMOR_SLOTS.length : 0, put, press, wasDrag, middleDown)
-    armourGrid.root.classList.add('armour-row')
+    armourGrid.root.classList.add('armour-column')
     const armour = marked(armourGrid, ['head', 'body', 'feet'], ['Armour: head, body and feet'])
-    return element(
-      'section',
-      'panel',
-      element('header', 'panel-header', element('h2', 'panel-title', 'Inventory'), button('panel-close', '×', () => handlers.close())),
+    const accessories = Array.from({ length: ACCESSORY_SLOTS }, () => {
+      const box = element('div', 'accessory-slot')
+      box.dataset.tip = 'Accessory (coming later)'
+      return box
+    })
+    return panel(
+      'Gear',
+      element('div', 'gear-top', armour, (pictureHolder = element('div', 'gear-picture'))),
+      element('div', 'accessory-row', ...accessories),
       element(
         'div',
-        'gear-row',
-        armour,
-        element(
-          'div',
-          'gear-side',
-          marked(ammoGrid, ['ammo'], ['Ammo']),
-          marked(potionGrid, ['potion'], ['Potion']),
-          marked(petGrid, ['pet'], ['Pet: the one here follows you and fights for you (hold right click on it for its menu)']),
-          // (Kept apart from the trash, so nothing meant for them goes in it by mistake.)
-          element('div', 'gear-gap'),
-          trashBox,
-        ),
+        'gear-bottom',
+        marked(ammoGrid, ['ammo'], ['Ammo']),
+        marked(potionGrid, ['potion'], ['Potion']),
+        marked(petGrid, ['pet'], ['Pet: the one here follows you and fights for you (hold right click on it for its menu)']),
+        // (Kept apart from the trash, so nothing meant for them goes in it by mistake.)
+        element('div', 'gear-gap'),
+        trashBox,
       ),
-      playerGrid.root,
-      element('h3', 'grid-label', 'Hotbar'),
-      hotbarGrid.root,
     )
   }
 
-  const takeAll = (): HTMLButtonElement => button('btn btn-small', 'Take all', forBuilding((id) => handlers.take(id, NO_ITEM, EVERYTHING)))
+  const takeAll = (): HTMLButtonElement =>
+    button(
+      'btn btn-small',
+      'Take all',
+      forBuilding((id) => handlers.take(id, NO_ITEM, EVERYTHING)),
+    )
 
   // A machine: what goes in (each slot labelled), an arrow that fills as it works, what comes out; its gauges, a line
   // on what it is doing, and its buttons.
@@ -614,7 +678,11 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
     machineButtons = new Map()
     const actions = element('div', 'panel-actions')
     for (const spec of machine.buttons) {
-      const made = button(`btn btn-small${spec.primary ? ' btn-primary' : ''}`, spec.label, forBuilding((id) => handlers.press(id, spec.id)))
+      const made = button(
+        `btn btn-small${spec.primary ? ' btn-primary' : ''}`,
+        spec.label,
+        forBuilding((id) => handlers.press(id, spec.id)),
+      )
       machineButtons.set(spec.id, made)
       actions.append(made)
     }
@@ -630,7 +698,7 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
 
   const build = (view: PanelsView): void => {
     const building = view.building
-    progressFill = miningNote = flameFill = statusLine = undefined
+    progressFill = flameFill = statusLine = undefined
     machineButtons = new Map()
     gaugeBars = []
     buildingGrids = []
@@ -638,6 +706,8 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
     handGauge = undefined
     // Item spawning on: every item, at the left.
     const spawner = view.spawning ? [createItemSpawner((item, count) => handlers.give(item, count)).root] : []
+    // The Gear panel first (after the item spawner), whatever else is open.
+    const gear = gearPanel(view)
     if (building?.machine) {
       const machine = building.machine
       const column = element('div', 'panel-column', machinePanel(building, machine), inventoryPanel(view))
@@ -645,18 +715,14 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
         book = createRecipeBook(machine.recipes.title, machine.recipes.action, (recipe, times) => {
           if (current?.building) handlers.recipe(current.building.id, recipe, times)
         })
-        root.replaceChildren(...spawner, column, book.root)
-      } else root.replaceChildren(...spawner, column)
+        root.replaceChildren(...spawner, gear, column, book.root)
+      } else root.replaceChildren(...spawner, gear, column)
       return
     }
-    const panels: HTMLElement[] = [...spawner]
+    // What is open goes at the right of the inventory.
+    const panels: HTMLElement[] = [...spawner, gear, inventoryPanel(view)]
     if (building) {
       const body: Node[] = []
-      if (building.mining) {
-        progressFill = element('div', 'progress-fill')
-        miningNote = element('p', 'panel-note')
-        body.push(miningNote, element('div', 'progress', progressFill))
-      }
       const grid = createGrid('building', 0, building.slots.length, take, press, wasDrag, middleDown)
       buildingGrids.push(grid)
       // An armour stand's slots, as the player's own armour: head, body and feet.
@@ -664,14 +730,31 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
         grid.root.classList.add('armour-row')
         body.push(marked(grid, ['head', 'body', 'feet'], ['Armour on show: head, body and feet']))
       } else body.push(grid.root)
-      // Sorting and topping up (a chest's) on the left; taking and storing everything on the right.
-      const moves = element('div', 'panel-actions-end', takeAll())
-      if (building.acceptsDeposits) moves.append(button('btn btn-small', 'Store all', forBuilding((id) => handlers.put(id, NO_ITEM, EVERYTHING))))
+      // Sorting and topping up (a chest's) on the left, nearest the inventory; storing and taking everything on the
+      // right.
       const actions = element('div', 'panel-actions')
+      const moves = element('div', 'panel-actions-end')
+      if (building.acceptsDeposits)
+        moves.append(
+          button(
+            'btn btn-small',
+            'Store all',
+            forBuilding((id) => handlers.put(id, NO_ITEM, EVERYTHING)),
+          ),
+        )
+      moves.append(takeAll())
       if (building.kind === 'chest') {
         actions.append(
-          button('btn btn-small', 'Sort', forBuilding((id) => handlers.chest(id, 'sort'))),
-          button('btn btn-small', 'Top up', forBuilding((id) => handlers.chest(id, 'stash'))),
+          button(
+            'btn btn-small',
+            'Sort',
+            forBuilding((id) => handlers.chest(id, 'sort')),
+          ),
+          button(
+            'btn btn-small',
+            'Top up',
+            forBuilding((id) => handlers.chest(id, 'stash')),
+          ),
         )
         // Its name: typed in, and kept when the box is left (or Enter is pressed).
         const name = element('input', 'field-input chest-name')
@@ -692,7 +775,6 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
       body.push(actions)
       panels.push(panel(building.name || building.title, ...body))
     }
-    panels.push(inventoryPanel(view))
     if (!building && view.recipes && view.recipes.length > 0) {
       book = createRecipeBook('Crafting', 'Craft', (recipe, times) => handlers.craft(recipe, times))
       // What is being made by hand: a bar filling as it is made, and what it is.
@@ -722,7 +804,13 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
       const building = view.building
       const machine = building?.machine
       const machineKey = machine
-        ? JSON.stringify([machine.inputs, machine.outputs, machine.gauges.map((gauge) => gauge.label), machine.buttons.map((spec) => spec.id), machine.recipes?.title])
+        ? JSON.stringify([
+            machine.inputs,
+            machine.outputs,
+            machine.gauges.map((gauge) => gauge.label),
+            machine.buttons.map((spec) => spec.id),
+            machine.recipes?.title,
+          ])
         : ''
       const key = `${building?.id}|${building?.name}|${building?.kind}|${building?.slots.length}|${building?.acceptsDeposits}|${machineKey}|${view.player.length}|${!!view.recipes}|${!!view.spawning}`
       if (key !== layout) {
@@ -730,7 +818,10 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
         endDrag()
         endMiddle(false)
         build(view)
+        preview ??= createGearPreview()
+        if (pictureHolder) preview.attach(pictureHolder)
       }
+      preview?.show(gearLook(view))
       const depositing = building?.acceptsDeposits === true && building.inReach && !building.locked
       fillGrid(playerGrid!, view.player, depositing, true)
       fillGrid(ammoGrid!, view.player, depositing, true)
@@ -774,10 +865,6 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
           if (bar.fill.className !== tone) bar.fill.className = tone
         })
       }
-      if (building?.mining && miningNote) {
-        const text = `Digging ${getItem(building.mining.item).name}`
-        if (miningNote.textContent !== text) miningNote.textContent = text
-      }
     },
     setHandProgress(fraction) {
       if (handFill) handFill.style.transform = `scaleX(${Math.min(1, Math.max(0, fraction))})`
@@ -786,6 +873,7 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
       if (progressFill) progressFill.style.transform = `scaleX(${Math.min(1, Math.max(0, fraction))})`
     },
     dispose() {
+      preview?.dispose()
       endDrag()
       window.removeEventListener('pointermove', onPointerMove)
       window.removeEventListener('pointerup', onPointerUp)

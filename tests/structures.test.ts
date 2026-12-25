@@ -1,26 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { GameRoom } from '../apps/server/src/game-room.ts'
-import {
-  countOf,
-  FENCE_E,
-  FENCE_S,
-  FENCE_W,
-  fenceMask,
-  itemId,
-  PUNCH_COOLDOWN_TICKS,
-  solidIn,
-  STATION_RECIPES,
-  SUB,
-  type Entity,
-} from '../packages/shared/src/index.ts'
+import { GameRoom } from '@factory/room'
+import { countOf, FENCE_E, FENCE_S, FENCE_W, fenceMask, itemId, PUNCH_COOLDOWN_TICKS, solidIn, STATION_RECIPES, SUB, type Entity } from '@factory/shared'
 import { differingChunks, run, TestClient } from './helpers.ts'
 
 const center = (x: number, y: number): { x: number; y: number } => ({ x: x * SUB + SUB / 2, y: y * SUB + SUB / 2 })
 
 // A builder near the tiles round 2, 2, carrying what was asked for (slot by slot).
 function builder(code: string, items: Record<string, number> = {}): { room: GameRoom; client: TestClient } {
-  const room = new GameRoom(code, 11, { dropsOnGround: false, animals: false, plants: false })
+  const room = new GameRoom(code, 11, { animals: false, plants: false })
   const client = new TestClient(room, 'Builder')
   run(room, [client], 5)
   client.player.position = center(3, 5)
@@ -38,12 +26,21 @@ test('stone and brick walls are made at the carpenter’s bench from stone and f
 
 test('stone and brick walls join any wall or door beside them, stand in the way as a wooden wall does, and come down only to the building hammer', () => {
   const { room, client } = builder('MASONRY', { 'stone-wall': 2, 'brick-wall': 1, 'wood-wall': 1, 'wood-door': 1, axe: 1, pickaxe: 1, 'building-hammer': 1 })
-  for (const [key, x, y] of [['stone-wall', 2, 2], ['brick-wall', 3, 2], ['wood-wall', 4, 2], ['wood-door', 5, 2], ['stone-wall', 2, 3]] as const) {
+  for (const [key, x, y] of [
+    ['stone-wall', 2, 2],
+    ['brick-wall', 3, 2],
+    ['wood-wall', 4, 2],
+    ['wood-door', 5, 2],
+    ['stone-wall', 2, 3],
+  ] as const) {
     client.command({ k: 'place', x, y, slot: slotOf(client, key) })
     run(room, [client], 3)
   }
   const kindAt = (x: number, y: number) => room.world.entityAt(x, y)?.kind
-  assert.deepEqual([2, 3, 4, 5].map((x) => kindAt(x, 2)), ['stone-wall', 'brick-wall', 'wood-wall', 'wood-door'])
+  assert.deepEqual(
+    [2, 3, 4, 5].map((x) => kindAt(x, 2)),
+    ['stone-wall', 'brick-wall', 'wood-wall', 'wood-door'],
+  )
   assert.equal(fenceMask(kindAt, 2, 2), FENCE_E | FENCE_S, 'the stone wall joins the brick wall and the stone wall below it')
   assert.equal(fenceMask(kindAt, 3, 2), FENCE_E | FENCE_W, 'the brick wall joins the stone wall and the wooden one')
   const solid = solidIn(room.world)
@@ -58,19 +55,30 @@ test('stone and brick walls join any wall or door beside them, stand in the way 
   }
   client.hammerDown(brick.id, slotOf(client, 'building-hammer'))
   assert.equal(room.world.entity(brick.id), undefined, 'down to the hammer')
+  client.gather()
   assert.equal(countOf(client.player.inventory, itemId('brick-wall')), 1, 'and given back')
   assert.deepEqual(differingChunks(room, client), [])
 })
 
 test('the chest, the target dummy and the armour stand are made at the carpenter’s bench, and no longer at the workbench', () => {
   for (const key of ['chest', 'target-dummy', 'armor-stand']) {
-    assert.ok(STATION_RECIPES.carpenter.some((one) => one.output === itemId(key)), `${key} at the carpenter’s bench`)
+    assert.ok(
+      STATION_RECIPES.carpenter.some((one) => one.output === itemId(key)),
+      `${key} at the carpenter’s bench`,
+    )
     assert.ok(!STATION_RECIPES.workbench.some((one) => one.output === itemId(key)), `${key} not at the workbench`)
   }
 })
 
 test('an armour stand wears a helmet, body armour and boots, one of each in its own slot, and nothing else; broken, it gives them back', () => {
-  const { room, client } = builder('STAND', { 'armor-stand': 1, 'bronze-helmet': 2, 'bronze-plate-armor': 1, 'leather-boots': 1, string: 5, 'building-hammer': 1 })
+  const { room, client } = builder('STAND', {
+    'armor-stand': 1,
+    'bronze-helmet': 2,
+    'bronze-plate-armor': 1,
+    'leather-boots': 1,
+    string: 5,
+    'building-hammer': 1,
+  })
   client.command({ k: 'place', x: 2, y: 2, slot: 0 })
   run(room, [client], 3)
   const stand = room.world.entityAt(2, 2)!
@@ -78,7 +86,15 @@ test('an armour stand wears a helmet, body armour and boots, one of each in its 
   for (const key of ['bronze-plate-armor', 'leather-boots', 'string', 'bronze-helmet']) client.command({ k: 'put', id: stand.id, item: itemId(key), max: 5 })
   run(room, [client], 3)
   const worn = (room.world.entity(stand.id) as Extract<Entity, { kind: 'armor-stand' }>).inv.slots.map((slot) => [slot.item, slot.count])
-  assert.deepEqual(worn, [[itemId('bronze-helmet'), 1], [itemId('bronze-plate-armor'), 1], [itemId('leather-boots'), 1]], 'head, body, feet')
+  assert.deepEqual(
+    worn,
+    [
+      [itemId('bronze-helmet'), 1],
+      [itemId('bronze-plate-armor'), 1],
+      [itemId('leather-boots'), 1],
+    ],
+    'head, body, feet',
+  )
   assert.equal(countOf(client.player.inventory, itemId('bronze-helmet')), 1, 'one helmet at a time')
   assert.equal(countOf(client.player.inventory, itemId('string')), 5, 'and nothing that is not armour')
   // Taken off again, and put back.
@@ -90,11 +106,20 @@ test('an armour stand wears a helmet, body armour and boots, one of each in its 
   assert.deepEqual(differingChunks(room, client), [])
   // Saved and loaded, it still wears it all.
   const loaded = GameRoom.fromSave(JSON.parse(JSON.stringify(room.exportSave())), { wildAnimals: false })
-  assert.deepEqual((loaded.world.entity(stand.id) as Extract<Entity, { kind: 'armor-stand' }>).inv.slots.map((slot) => [slot.item, slot.count]), worn)
+  assert.deepEqual(
+    (loaded.world.entity(stand.id) as Extract<Entity, { kind: 'armor-stand' }>).inv.slots.map((slot) => [slot.item, slot.count]),
+    worn,
+  )
   // The building hammer takes it down, and what it wore comes back with it.
   client.hammerDown(stand.id, slotOf(client, 'building-hammer'))
   assert.equal(room.world.entity(stand.id), undefined)
-  for (const [key, count] of [['armor-stand', 1], ['bronze-helmet', 2], ['bronze-plate-armor', 1], ['leather-boots', 1]] as const) {
+  client.gather()
+  for (const [key, count] of [
+    ['armor-stand', 1],
+    ['bronze-helmet', 2],
+    ['bronze-plate-armor', 1],
+    ['leather-boots', 1],
+  ] as const) {
     assert.equal(countOf(client.player.inventory, itemId(key)), count, key)
   }
 })

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { GameRoom, PUSH_ALLOWANCE, PUSH_REFILL } from '../apps/server/src/game-room.ts'
+import { GameRoom, PUSH_ALLOWANCE, PUSH_REFILL } from '@factory/room'
 import {
   animalDef,
   BUILDINGS,
@@ -32,14 +32,14 @@ import {
   withPush,
   HURT_GRACE_TICKS,
   type Entity,
-} from '../packages/shared/src/index.ts'
+} from '@factory/shared'
 import { differingChunks, run, TestClient } from './helpers.ts'
 
 const center = (x: number, y: number): { x: number; y: number } => ({ x: x * SUB + SUB / 2, y: y * SUB + SUB / 2 })
 
 // Bare ground, no wild animals, a player at the spawn with what was asked for (slot by slot).
 function arena(code: string, items: Record<string, number> = {}): { room: GameRoom; client: TestClient } {
-  const room = new GameRoom(code, 11, { dropsOnGround: false, wildAnimals: false, plants: false, animals: true })
+  const room = new GameRoom(code, 11, { wildAnimals: false, plants: false, animals: true })
   const client = new TestClient(room, 'Fighter')
   run(room, [client], 5)
   Object.entries(items).forEach(([key, count], slot) => (client.player.inventory.slots[slot] = { item: itemId(key), count }))
@@ -54,8 +54,8 @@ const after = (damage: number, armor: number): number => Math.max(1, damage - ar
 
 test('a basic attack hits what is in front of the player, not behind, and chops the tree in front with an axe', () => {
   const { room, client } = arena('MELEE', { axe: 1 })
-  const ahead = room.animals!.spawn(animalDef('cow'), center(1, 0).x, center(1, 0).y)
-  const behind = room.animals!.spawn(animalDef('cow'), center(-1, 0).x, center(-1, 0).y)
+  const ahead = room.mobs.animals.spawn(animalDef('cow'), center(1, 0).x, center(1, 0).y)
+  const behind = room.mobs.animals.spawn(animalDef('cow'), center(-1, 0).x, center(-1, 0).y)
   room.world.addEntity(createEntity(900, 'tree', 1, 1, 0, 0))
   attack(client, 0, center(2, 0.5))
   run(room, [client], 3)
@@ -70,7 +70,10 @@ test('every weapon shares one cooldown, and attacking slows the player', () => {
   attack(client, 0, center(2, 0))
   attack(client, 1, center(2, 0))
   run(room, [client], 3)
-  assert.deepEqual(client.results.map((result) => result.why ?? 'ok'), ['ok', 'tooSoon'])
+  assert.deepEqual(
+    client.results.map((result) => result.why ?? 'ok'),
+    ['ok', 'tooSoon'],
+  )
   const free = stepPlayer({ x: 0, y: 0 }, KEY_RIGHT)
   const slowed = stepPlayer({ x: 0, y: 0 }, KEY_RIGHT | KEY_SLOW)
   assert.equal(free.x, PLAYER_SPEED)
@@ -79,7 +82,7 @@ test('every weapon shares one cooldown, and attacking slows the player', () => {
 
 test('a bow shoots an arrow after a short windup, no charging: it hits the animal it flies at; one that misses lands to be picked up', () => {
   const { room, client } = arena('BOW', { bow: 1, arrow: 3 })
-  const target = room.animals!.spawn(animalDef('cow'), center(5, 0).x, center(5, 0).y)
+  const target = room.mobs.animals.spawn(animalDef('cow'), center(5, 0).x, center(5, 0).y)
   target.stunnedUntil = Number.MAX_SAFE_INTEGER
   const bow = WEAPONS.get('bow')!
   attack(client, 0, center(5, 0))
@@ -91,12 +94,15 @@ test('a bow shoots an arrow after a short windup, no charging: it hits the anima
   run(room, [client], bow.cooldown)
   attack(client, 0, center(0, -10))
   run(room, [client], 60)
-  assert.ok(room.world.allDrops().some((drop) => drop.item === itemId('arrow')), 'the missed arrow lies on the ground')
+  assert.ok(
+    room.world.allDrops().some((drop) => drop.item === itemId('arrow')),
+    'the missed arrow lies on the ground',
+  )
 })
 
 test('there are no right-click attacks: every hit a player lands knocks a creature back and stuns it for a moment', () => {
   const { room, client } = arena('KNOCK', { club: 1 })
-  const cow = room.animals!.spawn(animalDef('cow'), center(1, 0).x, center(1, 0).y)
+  const cow = room.mobs.animals.spawn(animalDef('cow'), center(1, 0).x, center(1, 0).y)
   const startX = cow.x
   attack(client, 0, center(3, 0))
   run(room, [client], 2)
@@ -107,7 +113,7 @@ test('there are no right-click attacks: every hit a player lands knocks a creatu
 
 test('an animal that is hit runs away from whoever hit it', () => {
   const { room, client } = arena('FLEE')
-  const chicken = room.animals!.spawn(animalDef('chicken'), center(1, 0).x, center(1, 0).y)
+  const chicken = room.mobs.animals.spawn(animalDef('chicken'), center(1, 0).x, center(1, 0).y)
   attack(client, -1, center(2, 0))
   run(room, [client], 2 * TPS)
   assert.ok(chicken.x > center(3, 0).x, `it ran off (${chicken.x / SUB})`)
@@ -119,9 +125,9 @@ test('a cow hurt by a player angers the bulls near it: they charge fast for a wh
   const guard = animalDef('cow').guard!
   const me = client.player.position
   const at = (dx: number): { x: number; y: number } => ({ x: me.x + dx * SUB, y: me.y })
-  const cow = room.animals!.spawn(animalDef('cow'), at(1).x, at(1).y, { sex: 'f' })
-  const bull = room.animals!.spawn(animalDef('cow'), at(-7).x, at(-7).y, { sex: 'm' })
-  const farBull = room.animals!.spawn(animalDef('cow'), at(-7 - guard.radius / SUB - 6).x, at(0).y, { sex: 'm' })
+  const cow = room.mobs.animals.spawn(animalDef('cow'), at(1).x, at(1).y, { sex: 'f' })
+  const bull = room.mobs.animals.spawn(animalDef('cow'), at(-7).x, at(-7).y, { sex: 'm' })
+  const farBull = room.mobs.animals.spawn(animalDef('cow'), at(-7 - guard.radius / SUB - 6).x, at(0).y, { sex: 'm' })
   run(room, [client], TPS)
   const start = { x: bull.x, y: bull.y }
   attack(client, 0, at(2))
@@ -158,10 +164,10 @@ test('a hungry animal goes for the nearest grass in reach, every time', () => {
   const client = new TestClient(room, 'Watcher')
   run(room, [client], 5)
   room.world.addEntity(createEntity(800, 'grass', 9, 0, 0, 0))
-  const cow = room.animals!.spawn(animalDef('cow'), center(0, 0).x, center(0, 0).y)
-  cow.hunger = animalDef('cow').life.hungryAt
+  const cow = room.mobs.animals.spawn(animalDef('cow'), center(0, 0).x, center(0, 0).y)
+  cow.life.hunger = animalDef('cow').life.hungryAt
   run(room, [client], 5)
-  assert.equal(room.animals!.info(cow).doing, 'going to grass')
+  assert.equal(room.mobs.animals.info(cow).doing, 'going to grass')
 })
 
 test('a spear needs a knife: Craft puts the player’s knife into the workbench’s tool slot, and it is not used up', () => {
@@ -171,12 +177,12 @@ test('a spear needs a knife: Craft puts the player’s knife into the workbench�
   const bench = room.world.entityAt(2, 2)!
   const spear = STATION_RECIPES.workbench.find((recipe) => recipe.output === itemId('wood-spear'))!
   client.command({ k: 'put', id: bench.id, item: itemId('oak-log'), max: 2 })
-  client.command({ k: 'work', id: bench.id, recipe: spear.index })
+  client.command({ k: 'work', id: bench.id, recipe: spear.number })
   run(room, [client], 3)
   assert.equal(client.results.at(-1)?.why, 'needsTool', 'no knife anywhere')
   // A knife on the player is enough: it goes into the workbench's tool slot.
   client.player.inventory.slots[5] = { item: itemId('knife'), count: 1 }
-  client.command({ k: 'work', id: bench.id, recipe: spear.index })
+  client.command({ k: 'work', id: bench.id, recipe: spear.number })
   run(room, [client], spear.ticks + 5)
   assert.equal(client.results.at(-1)?.ok, true)
   const slots = (room.world.entity(bench.id) as { inv: { slots: Array<{ item: number; count: number }> } }).inv.slots
@@ -188,7 +194,8 @@ test('a spear needs a knife: Craft puts the player’s knife into the workbench�
 test('a campfire warms a barrel over a chunk edge, and pages agree', () => {
   const { room, client } = arena('EDGE')
   // A fire on the last column of chunk 0 and a barrel on the first of chunk 1.
-  const fire = createEntity(901, 'campfire', CHUNK_SIZE - 1, 3, 0, 0) as Entity & Record<string, number> & { inv: { slots: Array<{ item: number; count: number }> } }
+  const fire = createEntity(901, 'campfire', CHUNK_SIZE - 1, 3, 0, 0) as Entity &
+    Record<string, number> & { inv: { slots: Array<{ item: number; count: number }> } }
   fire.inv.slots[0] = { item: itemId('charcoal'), count: 20 }
   fire.lit = 1
   room.world.addEntity(fire)
@@ -231,7 +238,7 @@ test('no weapon touches a placed building: it only comes down to the building ha
 
 test('an attack is judged against where the player saw the animals, up to half a second back', () => {
   const { room, client } = arena('REWIND')
-  const chicken = room.animals!.spawn(animalDef('chicken'), center(1, 0).x, center(1, 0).y)
+  const chicken = room.mobs.animals.spawn(animalDef('chicken'), center(1, 0).x, center(1, 0).y)
   // Kept from wandering off by itself, so only the test moves it.
   chicken.stunnedUntil = Number.MAX_SAFE_INTEGER
   run(room, [client], 2)
@@ -259,7 +266,7 @@ test('an attack is judged against where the player saw the animals, up to half a
 })
 
 test('with PvP on, players hurt each other, and one knocked out wakes up at the spawn healed; only the host turns it off', () => {
-  const room = new GameRoom('PVP', 11, { dropsOnGround: false, wildAnimals: false, plants: false, animals: false })
+  const room = new GameRoom('PVP', 11, { wildAnimals: false, plants: false, animals: false })
   const host = new TestClient(room, 'Host')
   const guest = new TestClient(room, 'Guest')
   run(room, [host, guest], 5)
@@ -299,7 +306,7 @@ const chargedAttack = (room: GameRoom, client: TestClient, slot: number, at: { x
 }
 
 test('a player who was just hurt is not hurt again for a moment: no being hit over and over at once', () => {
-  const room = new GameRoom('GRACE', 11, { dropsOnGround: false, wildAnimals: false, plants: false, animals: false })
+  const room = new GameRoom('GRACE', 11, { wildAnimals: false, plants: false, animals: false })
   const a = new TestClient(room, 'Host')
   const b = new TestClient(room, 'Guest')
   run(room, [a, b], 5)
@@ -334,7 +341,7 @@ test('a charged attack needs the button held down for half a second; the tools h
     assert.equal(lungeOf(tool, false), undefined, `${key}: no step`)
   }
   const cow = animalDef('cow')
-  const ahead = room.animals!.spawn(cow, client.player.position.x + SUB, client.player.position.y)
+  const ahead = room.mobs.animals.spawn(cow, client.player.position.x + SUB, client.player.position.y)
   ahead.vx = ahead.vy = 0
   const from = { ...client.player.position }
   run(room, [client], 30)
@@ -353,7 +360,9 @@ test('a spear held down is thrown: it sticks in the ground where it comes down, 
   run(room, [client], 2)
   assert.equal(countOf(client.player.inventory, itemId('wood-spear')), 1, 'one of the two thrown')
   run(room, [client], Math.ceil(spear.range / spear.speed) + 5)
-  const stuck = [...room.world.chunkIds].flatMap((id) => room.world.chunk(id)!.entities).find((entity) => entity.kind === 'loose' && entity.item === itemId('wood-spear'))
+  const stuck = [...room.world.chunkIds]
+    .flatMap((id) => room.world.chunk(id)!.entities)
+    .find((entity) => entity.kind === 'loose' && entity.item === itemId('wood-spear'))
   assert.ok(stuck, 'it stands in the ground')
   const out = Math.abs(stuck!.x * SUB + SUB / 2 - from.x) / SUB
   assert.ok(Math.abs(out - spear.range / SUB) <= 1.5, `about its range away (${out.toFixed(1)} tiles)`)
@@ -364,6 +373,7 @@ test('a spear held down is thrown: it sticks in the ground where it comes down, 
   attack(client, -1, center(stuck!.x, stuck!.y))
   run(room, [client], 5)
   assert.equal(room.world.entity(stuck!.id), undefined, 'knocked loose')
+  client.gather()
   assert.equal(countOf(client.player.inventory, itemId('wood-spear')), 2, 'and picked up again')
 })
 
@@ -372,10 +382,13 @@ test('a bow drawn while the button is held shoots at once, harder and faster', (
   const bow = WEAPONS.get('bow')!
   assert.ok(bow.charged!.damage > bow.damage && bow.charged!.speed > bow.speed)
   const cow = animalDef('cow')
-  const target = room.animals!.spawn(cow, client.player.position.x + 8 * SUB, client.player.position.y)
+  const target = room.mobs.animals.spawn(cow, client.player.position.x + 8 * SUB, client.player.position.y)
   chargedAttack(room, client, 0, { x: target.x, y: target.y })
   run(room, [client], 2)
-  assert.ok(room.combat.inChunks(client.player.chunks, room.tick).some(([, item]) => item === itemId('arrow')), 'it flies at once, no windup')
+  assert.ok(
+    room.combat.inChunks(client.player.page.chunks, room.tick).some(([, item]) => item === itemId('arrow')),
+    'it flies at once, no windup',
+  )
   run(room, [client], 10)
   assert.equal(target.hp, cow.hp - after(bow.charged!.damage, cow.armor))
 })
@@ -411,10 +424,10 @@ test('a lunging attack comes out from where the lunge takes the player, not from
   // Just out of reach from where the player stands, within it once they have stepped forward.
   const start = { ...client.player.position }
   const far = wraps.range + cow.halfSize + wraps.lunge / 2
-  const target = room.animals!.spawn(cow, start.x + far, start.y)
+  const target = room.mobs.animals.spawn(cow, start.x + far, start.y)
   target.stunnedUntil = Number.MAX_SAFE_INTEGER
   run(room, [client], 2)
-  const first = client.player.lastPlayedInput + 1
+  const first = client.player.input.lastPlayed + 1
   // The attack at the last of the lunge's steps (as the page sends it), then the steps.
   client.command({ k: 'attack', slot: 0, x: start.x + 4 * SUB, y: start.y, at: first + LUNGE_TICKS - 1 })
   for (let i = 0; i < LUNGE_TICKS; i++) {
@@ -436,7 +449,7 @@ test("a lunge's hit comes out lungeHit of the way through it, and its end lag is
   }
 })
 
-test("the next step of an attack sequence can follow its chain after the one before, in its end lag; starting over waits out the cooldown", (t) => {
+test('the next step of an attack sequence can follow its chain after the one before, in its end lag; starting over waits out the cooldown', (t) => {
   if (![...WEAPONS.values()].some((w) => w.combo)) return t.skip('no weapon has an attack sequence ("comboSteps" is 1 in data/weapons.json)')
   // A sequence of lunges with end lags, each with a cooldown well past its lunge.
   const weapon = [...WEAPONS.values()].find((w) => w.combo?.steps.every((s) => s.lunge > 0 && s.endLag > 0 && attackTicks(s, false) > chainTicks(s) + 8))

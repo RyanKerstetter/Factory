@@ -1,5 +1,11 @@
 import buildingsData from '../../../data/buildings.json' with { type: 'json' }
+import type { Refusal } from './commands.ts'
+import { TPS } from './constants.ts'
 import { failIn, fieldsOf, onlyFields, wholeField } from './data-check.ts'
+import type { DropList, DropTables } from './drops-data.ts'
+import type { ToolKind } from './items.ts'
+import type { Rgb } from './light.ts'
+import { hashInts } from './rng.ts'
 
 // Everything that stands on a tile: the factory's buildings; what is found in the world (trees, bushes, rocks, grass,
 // flint, and the saplings and berry sprouts planted from acorns and berries; on the meadow sunflowers, clay, copper rocks
@@ -10,7 +16,6 @@ import { failIn, fieldsOf, onlyFields, wholeField } from './data-check.ts'
 // `isCampKind`). Each takes one tile, but for a wooden floor, which lies under whatever stands on its tile (see
 // `isFloorKind`).
 export type BuildingKind =
-  | 'miner'
   | 'extractor'
   | 'belt'
   | 'chest'
@@ -40,7 +45,6 @@ export type BuildingKind =
   | 'worker'
   | 'dummy'
   | 'sunflower'
-  | 'seedling'
   | 'clay'
   | 'copper-rock'
   | 'tin-rock'
@@ -86,7 +90,8 @@ export type BuildingKind =
 
 export type BuildingDef = {
   kind: BuildingKind
-  // Its number in a chunk's hash, so a kind never hashes the same as another.
+  // Its number in a chunk's hash, so a kind never hashes the same as another: a hash of its name (see BUILDING_DEFS), the
+  // same however the kinds are ordered or added to, as a save's checksums of what grew need.
   code: number
   name: string
   // One line on what it does.
@@ -117,6 +122,26 @@ export type BuildingDef = {
   // How much hitting it takes to break (see `resourceDamage` in weapons.ts for how much each hit does; 0 for the
   // factory's buildings, which are not hit). From data/buildings.json (see HP_FROM_DATA).
   maxHp: number
+  // How many hits it takes, for something that is hit: its hit points in data/buildings.json (none said), one at any
+  // hit (`'one'`: a sapling, a stack of bricks: it keeps no hits of its own), or it never breaks (`'never'`: the dummy).
+  hits?: 'one' | 'never'
+  // How it comes apart under a hit, a plant, a rock or a camp with its own way (see BreakRule and breaking.ts).
+  breaks?: BreakRule
+  // What part of its tile it stands in the way with, if it is solid and does not fill it: its trunk, its body, its frame
+  // (in fractions of its tile, one of FOOTPRINT's), so a player can walk up close round it.
+  bounds?: ReadonlyArray<readonly [number, number, number, number]>
+  // The light it gives (see light.ts): how far it reaches (tiles, the way round) and its colour at full strength, on its
+  // own tile; and whether light stops at it (a wall, a door).
+  light?: { readonly reach: number; readonly color: Rgb }
+  stopsLight?: true
+  // Whether it is one of the factory's buildings, which the `build` command makes (see FACTORY_KINDS).
+  factory?: true
+  // Whether a right click on it is the `use` command: what that does is its kind's own rule, on the server (see the
+  // room's building-uses.ts). Without it, a right click opens its panel if it has one (or does nothing).
+  use?: true
+  // How long after it is found gone from where the world grew it it grows back on the same spot (ticks: clay dug up on
+  // a river bank, the desert's sand; see the room's wild-growth.ts).
+  regrows?: number
 }
 
 type Flags = Omit<BuildingDef, 'kind' | 'code' | 'name' | 'description'>
@@ -142,277 +167,313 @@ const JOINED: Flags = { ...PLACED, rotatable: false }
 // A building a player puts down and uses: it has slots to open, takes items by hand, and stands in the way.
 const MACHINE: Flags = { ...PLACED, hasInventory: true, acceptsDeposits: true, solid: true, blocksAnimals: true }
 
+// The standard sizes a solid building stands in the way with, in fractions of its tile ([left, top, right, bottom]).
+// Every building uses one of these rather than a size of its own, so two side by side line up exactly, with no small
+// lip between them to catch on (a stump a hair wider than the workbench beside it). Pick the nearest one to the model
+// and fit the model to it. (Players also slip round a corner they only just catch: CORNER_SLIP in movement.ts.)
+export const FOOTPRINT = {
+  // Most things put down: the stations, fires, chests, feed troughs, the well, the altar; and rocks (copper and tin too) and clay.
+  block: [0.1, 0.1, 0.9, 0.9],
+  // Small round things: a barrel, a pedestal, a beehive, an armour stand.
+  small: [0.17, 0.17, 0.83, 0.83],
+  // A tree's trunk (and a cactus): wide enough that the gap between two trees side by side (0.56 tiles) is narrower than
+  // a player (0.6), with room to spare, so nobody slips between them.
+  trunk: [0.28, 0.28, 0.72, 0.72],
+  // A thin frame across the tile, post to post (the drying rack: nobody walks through under the hide).
+  frame: [0.07, 0.42, 0.93, 0.58],
+  // A table, nearly all of the tile, as its top is.
+  furniture: [0.04, 0.06, 0.96, 0.94],
+  // The skeletons' camp's statue, its plinth.
+  plinth: [0.19, 0.19, 0.81, 0.81],
+} as const satisfies Record<string, readonly [number, number, number, number]>
+
+// How a plant, a rock or a camp comes apart (see `breaks` and breaking.ts): what wears it down (any weapon, a kind of
+// tool, one weapon, or the building hammer), why a hit with anything else is turned down (`refuse`), whether it goes at
+// once (`pops`: a young plant, as what it was planted from), and what it drops when it is gone (`drops`: its list in
+// data/drops.json, by the tables of drops-data.ts).
+export type BreakRule = {
+  by: 'any' | 'hammer' | { tool: ToolKind } | { weapon: string; perHit?: true }
+  refuse?: Refusal
+  pops?: true
+  drops?: (tables: DropTables) => DropList
+}
+const PICKAXE = { tool: 'pickaxe' } as const satisfies BreakRule['by']
+const rock = (drops: BreakRule['drops']): BreakRule => ({ by: PICKAXE, refuse: 'needsPickaxe', drops })
+const popping = (drops: BreakRule['drops']): BreakRule => ({ by: 'any', pops: true, drops })
+
 // Each kind of building (its `kind` is its key here: see BUILDING_DEFS).
-const DEFS: Record<BuildingKind, Omit<BuildingDef, 'kind'>> = {
+const DEFS: Record<BuildingKind, Omit<BuildingDef, 'kind' | 'code'>> = {
   door: {
     ...FACTORY,
-    code: 22,
     name: 'Ice door',
     description: 'Seals the frost lich in with whoever came for it, until it falls.',
     solid: true,
     blocksAnimals: true,
+    stopsLight: true,
   },
   bed: {
     ...PLACED,
-    code: 21,
+    use: true,
     name: 'Sleeping bag',
     description: 'Sleep in it to wake up here when you are knocked out.',
   },
   'straw-mat': {
     ...PLACED,
-    code: 66,
+    use: true,
     name: 'Straw mat',
     description: 'Sleep on it to wake up here when you are knocked out. Broken, it comes apart: you get nothing back.',
     givesBack: false,
   },
   'wood-bed': {
     ...PLACED,
-    code: 67,
+    use: true,
     name: 'Bed',
     description: 'Sleep in it to wake up here when you are knocked out.',
   },
   torch: {
     ...PLACED,
-    code: 68,
     name: 'Torch',
     description: 'Burns for ever, lighting up the night round it.',
+    light: { reach: 6, color: [1, 0.62, 0.32] },
   },
   well: {
     ...PLACED,
-    code: 24,
     name: 'Well',
     description: 'Fresh water, like a pond: right click it with an empty bucket to fill it.',
     solid: true,
     blocksAnimals: true,
+    bounds: [FOOTPRINT.block],
   },
   altar: {
     ...MACHINE,
-    code: 25,
     name: 'Altar',
     description: 'Performs rituals with what is on the pedestals and in the barrels round it (two tiles each way): pick one and press Craft.',
+    bounds: [FOOTPRINT.block],
   },
   pedestal: {
     ...MACHINE,
-    code: 26,
     name: 'Pedestal',
     description: 'Holds one stack of anything, on show. An altar near it draws on what is on it.',
+    bounds: [FOOTPRINT.small],
   },
   waystone: {
     ...PLACED,
-    code: 27,
     name: 'Waystone',
     description: 'Give it a name, then right click it to travel to any other waystone.',
     solid: true,
     blocksAnimals: true,
+    bounds: [FOOTPRINT.block],
   },
   worker: {
     ...PLACED,
-    code: 28,
     name: 'Worker skeleton',
     description: 'A skeleton bound to work, waiting for its orders.',
     solid: true,
     blocksAnimals: true,
+    bounds: [FOOTPRINT.small],
   },
   dummy: {
     ...PLACED,
-    code: 29,
     name: 'Target dummy',
     description: 'Hit it to see how hard you hit: it never breaks. Ctrl + right click it to pick it back up.',
     solid: true,
     blocksAnimals: true,
+    bounds: [FOOTPRINT.small],
+    hits: 'never',
   },
   sunflower: {
     ...NATURAL,
-    code: 30,
     name: 'Sunflower',
     description: 'Bees gather from it. Break it for its seeds, to sow in farmland.',
-  },
-  seedling: {
-    ...NATURAL,
-    code: 31,
-    name: 'Sunflower seedling',
-    description: 'A sunflower planted from a seed. It grows into a sunflower in time; punch it to dig the seed back up.',
+    breaks: popping((t) => t.sunflower.broken),
+    hits: 'one',
   },
   clay: {
     ...NATURAL,
-    code: 32,
     name: 'Clay',
     description: 'A lump of clay by a river. Break it with a pickaxe for clay.',
     solid: true,
     blocksAnimals: true,
+    bounds: [FOOTPRINT.block],
+    breaks: rock((t) => t.clay.broken),
+    regrows: 10 * 60 * TPS,
   },
   'copper-rock': {
     ...NATURAL,
-    code: 33,
     name: 'Copper rock',
     description: 'A rock with copper in it. Break it with a pickaxe for copper chunks.',
     solid: true,
     blocksAnimals: true,
+    bounds: [FOOTPRINT.block],
+    breaks: rock((t) => t['copper-rock'].broken),
   },
   'tin-rock': {
     ...NATURAL,
-    code: 34,
     name: 'Tin rock',
     description: 'A rock with tin in it. Break it with a pickaxe for tin chunks.',
     solid: true,
     blocksAnimals: true,
+    bounds: [FOOTPRINT.block],
+    breaks: rock((t) => t['tin-rock'].broken),
   },
   cactus: {
     ...NATURAL,
-    code: 35,
     name: 'Cactus',
     description: 'Break it for a few cactus to plant again: it only grows on sand.',
     solid: true,
     blocksAnimals: true,
+    bounds: [FOOTPRINT.trunk],
+    breaks: { by: 'any', drops: (t) => t.cactus.broken },
   },
   'young-cactus': {
     ...NATURAL,
-    code: 52,
     name: 'Young cactus',
     description: 'A cactus planted on sand. It grows into a cactus in time; punch it to dig it back up.',
+    breaks: popping((t) => t.cactus.dug),
+    hits: 'one',
   },
   'palm-tree': {
     ...NATURAL,
-    code: 72,
     name: 'Palm tree',
     description: 'Only a bronze axe fells it, for palm logs and coconuts.',
     solid: true,
     blocksAnimals: true,
+    bounds: [FOOTPRINT.trunk],
+    breaks: { by: { weapon: 'bronze-axe' }, refuse: 'needsBronzeAxe', drops: (t) => t['palm-tree'].broken },
   },
   'young-palm': {
     ...NATURAL,
-    code: 73,
     name: 'Young palm',
     description: 'A palm planted from a coconut on sand. It grows into a palm tree in time; punch it to dig the coconut back up.',
+    breaks: popping((t) => t['palm-tree'].dug),
+    hits: 'one',
   },
   sand: {
     ...NATURAL,
-    code: 36,
     name: 'Sand',
-    description: 'A pocket of loose sand: break it, even with your fists, for sand.',
+    description: 'A pocket of sand: break it with a pickaxe for sand.',
+    breaks: rock((t) => t.sand.broken),
+    regrows: 10 * 60 * TPS,
   },
   cobweb: {
     ...NATURAL,
-    code: 37,
     name: 'Cobweb',
     description: 'Spun by a spider. Walking through it is slow. Break it for string.',
     slowsPlayers: true,
+    breaks: popping((t) => t.cobweb.broken),
+    hits: 'one',
   },
   frostgrass: {
     ...NATURAL,
-    code: 69,
     name: 'Frostgrass',
     description: "Grows wild at the skeletons' camps. Break it for frostgrass and its seeds, which grow in farmland where snow lies.",
+    breaks: popping((t) => t.frostgrass.broken),
+    hits: 'one',
   },
   mushroom: {
     ...NATURAL,
-    code: 70,
     name: 'Mushrooms',
     description: 'A clump of mushrooms: it grows more, a few at most. Break it for every mushroom on it.',
+    hits: 'one',
   },
   'sandstone-wall': {
     ...NATURAL,
-    code: 71,
     name: 'Sandstone wall',
     description: "Blocks the way between the pyramid's rooms. Only a bronze pickaxe breaks it.",
     solid: true,
     blocksAnimals: true,
+    breaks: { by: { weapon: 'bronze-pickaxe', perHit: true }, refuse: 'needsBronzePickaxe' },
   },
   hive: {
     ...NATURAL,
-    code: 38,
     name: 'Beehive',
     description: 'Bees live in it and make honey from sunflowers nearby. Punch it for a honeycomb (one a punch, while it has honey), which angers them.',
     solid: true,
     blocksAnimals: true,
+    bounds: [FOOTPRINT.small],
   },
   beebox: {
     ...PLACED,
-    code: 39,
     name: 'Bee box',
     description: 'A hive for bees to move into, like a wild one: punch it for a honeycomb, which angers them.',
     solid: true,
     blocksAnimals: true,
-  },
-  miner: {
-    ...FACTORY,
-    code: 1,
-    name: 'Miner',
-    description: 'Digs ore out of the deposit it stands on into its own store.',
-    hasInventory: true,
-    solid: true,
-    blocksAnimals: true,
+    bounds: [FOOTPRINT.small],
   },
   extractor: {
     ...FACTORY,
-    code: 2,
     name: 'Extractor',
     description: 'A belt that pulls items out of the inventory behind it.',
     rotatable: true,
+    factory: true,
   },
   belt: {
     ...FACTORY,
-    code: 3,
     name: 'Belt',
     description: 'Carries items forward, into the next belt or an inventory.',
     rotatable: true,
+    factory: true,
   },
   chest: {
     ...MACHINE,
-    code: 4,
     name: 'Chest',
     description: 'Stores items. Belts facing into it fill it.',
+    bounds: [FOOTPRINT.block],
+    factory: true,
   },
   tree: {
     ...NATURAL,
-    code: 5,
     name: 'Tree',
     description: 'Punch it for sticks; chop it down with an axe for oak logs and acorns.',
     solid: true,
     blocksAnimals: true,
+    bounds: [FOOTPRINT.trunk],
+    breaks: { by: { tool: 'axe' }, drops: (t) => t.tree.felled },
   },
   bush: {
     ...NATURAL,
-    code: 6,
     name: 'Bush',
     description: 'Break it for fiber and berries. Walking through it is slow.',
     slowsPlayers: true,
+    breaks: { by: 'any', drops: (t) => t.bush.broken },
   },
   sapling: {
     ...NATURAL,
-    code: 7,
     name: 'Sapling',
     description: 'A young tree planted from an acorn. It grows into a tree in time; punch it to dig the acorn back up.',
+    breaks: popping((t) => t.sapling.dug),
+    hits: 'one',
   },
   sprout: {
     ...NATURAL,
-    code: 8,
     name: 'Berry sprout',
     description: 'A young bush planted from berries. It grows into a bush in time; punch it to dig the berries back up.',
+    breaks: popping((t) => t.sprout.dug),
+    hits: 'one',
   },
   rock: {
     ...NATURAL,
-    code: 9,
     name: 'Rock',
     description: 'A chunk of rock. Break it with a pickaxe for stone and flint.',
     solid: true,
     blocksAnimals: true,
+    bounds: [FOOTPRINT.block],
+    breaks: rock((t) => t.rock.broken),
   },
   loose: {
     ...NATURAL,
-    code: 20,
     name: 'Loose item',
     description: 'Something lying in the ground (a piece of flint): hit it to knock it loose.',
+    hits: 'one',
   },
   grass: {
     ...NATURAL,
-    code: 10,
     name: 'Grass',
     description: 'A tuft of grass, which animals graze on. Pull it up for a chance of a seed, or cut it with a knife for straw.',
   },
   fence: {
     ...JOINED,
-    code: 11,
+    use: true,
     name: 'Fence',
     description: 'Keeps animals in (and players out). Joins up with the fences and gates beside it.',
     solid: true,
@@ -420,247 +481,263 @@ const DEFS: Record<BuildingKind, Omit<BuildingDef, 'kind'>> = {
   },
   gate: {
     ...JOINED,
-    code: 12,
+    use: true,
     name: 'Fence gate',
     description: 'Opens when a player comes through it; right click to keep it open or shut. Animals only get through while it is open.',
     blocksAnimals: true,
   },
   stump: {
     ...MACHINE,
-    code: 13,
     name: 'Stump',
     description: 'Pick a recipe at the side and press Craft: its tool goes in, and it works while you stay at it.',
+    bounds: [FOOTPRINT.block],
   },
   plot: {
     ...PLACED,
-    code: 14,
     name: 'Farmland',
     description: 'Plant a seed in it with a right click. Break the crop when it is grown for the harvest and more seeds.',
   },
   workbench: {
     ...MACHINE,
-    code: 16,
     name: 'Workbench',
     description: 'Pick a recipe at the side, put what it takes in, and press Craft. It works while you stay at it.',
+    bounds: [FOOTPRINT.block],
   },
   campfire: {
     ...MACHINE,
-    code: 17,
     name: 'Campfire',
     description: 'Burns fuel for heat, which cooks food and warms what is beside it. Oak logs sometimes leave charcoal, which burns hotter.',
+    bounds: [FOOTPRINT.block],
+    light: { reach: 7.5, color: [1, 0.58, 0.28] },
   },
   oven: {
     ...MACHINE,
-    code: 23,
     name: 'Makeshift oven',
     description: 'A stone oven: burns fuel like a campfire, but cooks twice as fast, and bakes dough into bread, which a campfire cannot.',
+    bounds: [FOOTPRINT.block],
+    light: { reach: 6, color: [1, 0.55, 0.26] },
   },
   barrel: {
     ...MACHINE,
-    code: 18,
     name: 'Barrel',
     description: 'Holds eight buckets of liquid. It composts, boils bark and water into tannin and salt water into salt, and tans hides into leather.',
+    bounds: [FOOTPRINT.small],
   },
   rack: {
     ...MACHINE,
-    code: 19,
+    // No panel: a hide is hung on it, and taken off dried, with a right click.
+    acceptsDeposits: false,
+    use: true,
     name: 'Drying rack',
     description: 'Dries a hide, one at a time; quicker the hotter it is beside a campfire.',
+    bounds: [FOOTPRINT.frame],
   },
   feeder: {
     ...MACHINE,
-    code: 15,
     name: 'Feed trough',
     description: 'Animals nearby eat what they like from it, which leaves them well fed and ready to breed.',
+    bounds: [FOOTPRINT.block],
   },
   'wood-wall': {
     ...JOINED,
-    code: 40,
     name: 'Wooden wall',
     description: 'Keeps everything out. Joins up with the walls and doors beside it.',
     solid: true,
     blocksAnimals: true,
+    stopsLight: true,
   },
   'wood-door': {
     ...JOINED,
-    code: 41,
+    use: true,
     name: 'Wooden door',
     description: 'Opens when a player comes through it; right click to keep it open or shut. Animals only get through while it is open.',
     blocksAnimals: true,
+    stopsLight: true,
   },
   'wood-floor': {
     ...JOINED,
-    code: 42,
     name: 'Wooden floor',
     description: 'Covers the ground. Anything can be put down on it; take it up with an axe once its tile is clear.',
   },
   carpenter: {
     ...MACHINE,
-    code: 44,
     name: "Carpenter's bench",
     description: 'Makes fences, walls, doors, floors, chests, beds and furniture. Pick a recipe at the side and press Craft; it works while you stay at it.',
+    bounds: [FOOTPRINT.block],
   },
   pottery: {
     ...MACHINE,
-    code: 53,
     name: 'Pottery station',
     description: 'Shapes clay.',
+    bounds: [FOOTPRINT.block],
   },
   kiln: {
     ...MACHINE,
-    code: 54,
     name: 'Kiln',
     description: 'Fires clay and melts metal.',
+    bounds: [FOOTPRINT.block],
+    light: { reach: 6.5, color: [1, 0.55, 0.26] },
   },
   bricks: {
     ...MACHINE,
-    code: 55,
+    // No panel: an unfired brick is stacked on it with a right click.
+    acceptsDeposits: false,
+    use: true,
     name: 'Bricks',
     description: 'A stack of bricks.',
+    bounds: [FOOTPRINT.small],
+    hits: 'one',
   },
   mold: {
     ...MACHINE,
     // No panel: metal is poured into it, and the ingot taken out of it, with a right click. Low on the ground: nothing
     // walks into it.
     acceptsDeposits: false,
+    use: true,
     solid: false,
     blocksAnimals: false,
-    code: 56,
     name: 'Ingot mold',
     description: 'An ingot mold.',
+    hits: 'one',
   },
   table: {
     ...PLACED,
-    code: 45,
     name: 'Table',
     description: 'A wooden table.',
     solid: true,
     blocksAnimals: true,
+    bounds: [FOOTPRINT.furniture],
   },
   chair: {
     ...PLACED,
-    code: 46,
     name: 'Chair',
     description: 'A wooden chair.',
     solid: true,
     blocksAnimals: true,
+    bounds: [FOOTPRINT.small],
   },
   'low-table': {
     ...PLACED,
-    code: 47,
     name: 'Low table',
     description: 'A low wooden table.',
     solid: true,
     blocksAnimals: true,
+    bounds: [FOOTPRINT.furniture],
   },
   'round-table': {
     ...PLACED,
-    code: 48,
     name: 'Round table',
     description: 'A round wooden table on a single post.',
     solid: true,
     blocksAnimals: true,
+    bounds: [FOOTPRINT.furniture],
   },
   'alchemy-table': {
     ...MACHINE,
-    code: 74,
     name: 'Alchemy table',
     description: 'Blows glass, with a glass blowpipe in its tool slot: pick a recipe at the side and press Craft. It works while you stay at it.',
+    bounds: [FOOTPRINT.furniture],
   },
   'skeleton-camp': {
     ...NATURAL,
-    code: 49,
     name: 'Skeleton camp',
-    description: 'The statue of death the skeletons keep, in what is left of a graveyard: they come back to it while it stands. Break it with a pickaxe to end the camp.',
+    description:
+      'The statue of death the skeletons keep, in what is left of a graveyard: they come back to it while it stands. Break it with a pickaxe to end the camp.',
     solid: true,
     blocksAnimals: true,
+    bounds: [FOOTPRINT.plinth],
+    breaks: rock((t) => t['skeleton-camp'].broken),
   },
   'goblin-camp': {
     ...NATURAL,
-    code: 50,
     name: 'Goblin camp',
-    description: 'The lean-to the goblins keep: they come back to it while it stands. Bring it down with a bronze axe (or better) to end the camp, for leather.',
+    description:
+      'The lean-to the goblins keep: they come back to it while it stands. Bring it down with a bronze axe (or better) to end the camp, for leather.',
     solid: true,
     blocksAnimals: true,
+    bounds: [FOOTPRINT.block],
+    breaks: { by: 'hammer', refuse: 'needsHammer', drops: (t) => t['goblin-camp'].broken },
   },
   tomb: {
     ...NATURAL,
-    code: 51,
     name: 'Tomb',
     description: 'The tomb the mummies keep: they come back to it while it stands. Break it with a bronze pickaxe (or better) to end it, for leather.',
     solid: true,
     blocksAnimals: true,
+    bounds: [FOOTPRINT.block],
+    breaks: { by: 'hammer', refuse: 'needsHammer', drops: (t) => t.tomb.broken },
   },
   'stone-floor': {
     ...JOINED,
-    code: 43,
     name: 'Stone floor',
     description: 'Covers the ground with flagstones. Anything can be put down on it; take it up with a pickaxe once its tile is clear.',
   },
   // (Code 57 was the casting table, taken out of the game.)
   anvil: {
     ...MACHINE,
-    code: 58,
     name: 'Anvil',
     description: 'Works metal, with a hammer in its tool slot: pick a recipe at the side and press Craft. It works while you stay at it.',
+    bounds: [FOOTPRINT.block],
   },
   pipe: {
     ...JOINED,
-    code: 59,
     name: 'Copper pipe',
     description: 'Carries water or steam between what its ends join: wells, boilers, looms. Right click it to see its network; a wrench sets each end.',
   },
   heater: {
     ...MACHINE,
-    code: 60,
     name: 'Bronze heater',
     description: 'Burns fuel twice as long as a campfire, and heats what is beside it (a boiler) and warms you.',
+    bounds: [FOOTPRINT.block],
   },
   boiler: {
     ...MACHINE,
     // No slots to put things in: water is piped into it, and steam out.
     acceptsDeposits: false,
-    code: 61,
     name: 'Bronze boiler',
     description: 'Boils water piped into it into steam, with the heat of a bronze heater (or any fire) beside it. Pipe the steam out.',
+    bounds: [FOOTPRINT.small],
   },
   'stone-wall': {
     ...JOINED,
-    code: 63,
     name: 'Stone wall',
     description: 'Keeps everything out. Joins up with the walls and doors beside it. Take it down with a pickaxe.',
     solid: true,
     blocksAnimals: true,
+    stopsLight: true,
   },
   'brick-wall': {
     ...JOINED,
-    code: 64,
     name: 'Brick wall',
     description: 'Keeps everything out. Joins up with the walls and doors beside it. Take it down with a pickaxe.',
     solid: true,
     blocksAnimals: true,
+    stopsLight: true,
   },
   'armor-stand': {
     ...MACHINE,
-    code: 65,
     name: 'Armor stand',
     description: 'Wears armour on show: put a helmet, body armour and boots on it.',
+    bounds: [FOOTPRINT.small],
   },
   loom: {
     ...MACHINE,
-    code: 62,
     name: 'Mechanical loom',
     description: 'Weaves by itself on steam piped into it: pick a recipe at the side and press Craft.',
+    bounds: [FOOTPRINT.block],
   },
 }
 
-const BUILDING_DEFS = Object.fromEntries(Object.entries(DEFS).map(([kind, def]) => [kind, { ...def, kind }])) as Record<BuildingKind, BuildingDef>
+const BUILDING_DEFS = Object.fromEntries(
+  Object.entries(DEFS).map(([kind, def]) => [kind, { ...def, kind, code: hashInts(...[...kind].map((letter) => letter.charCodeAt(0))) }]),
+) as Record<BuildingKind, BuildingDef>
 
-// Each kind's code is its own: two alike would hash the same in a chunk's hash.
+// Each kind's code is its own: two alike would hash the same in a chunk's hash. (Two names hashing alike is all but
+// impossible; should it happen, the game says so at start-up, and one of them needs another name.)
 const KIND_BY_CODE = new Map<number, BuildingKind>()
 for (const def of Object.values(BUILDING_DEFS)) {
   const other = KIND_BY_CODE.get(def.code)
-  if (other) throw new Error(`Buildings ${other} and ${def.kind} have the same code, ${def.code}.`)
+  if (other) throw new Error(`Buildings ${other} and ${def.kind} hash alike: one of them needs another name.`)
   KIND_BY_CODE.set(def.code, def.kind)
 }
 
@@ -677,7 +754,7 @@ export function isBedKind(kind: string | undefined): kind is BedKind {
   return kind === 'bed' || kind === 'straw-mat' || kind === 'wood-bed'
 }
 
-// What keeps a camp of monsters (see the server's monsters.ts): the skeletons' tent (grown in the mountains, or put down
+// What keeps a camp of monsters (see the room's monsters.ts): the skeletons' tent (grown in the mountains, or put down
 // from a skeleton camp made at an altar), the goblins' lean-to, the mummies' tomb. While it stands its monsters come
 // back after they are killed, and its rocks with them; broken, the camp is gone.
 export type CampKind = 'skeleton-camp' | 'goblin-camp' | 'tomb'
@@ -686,13 +763,10 @@ export function isCampKind(kind: string): kind is CampKind {
   return kind === 'skeleton-camp' || kind === 'goblin-camp' || kind === 'tomb'
 }
 
-// The kinds whose hits are in data/buildings.json: everything that is hit (natural or breakable) and keeps its hits,
-// which is all of them but saplings, berry sprouts, sunflower seedlings, young cacti, mushrooms, wild frostgrass, loose
-// flint, stacks of bricks and molds (one hit each, always) and the target dummy (which never breaks).
-export const ONE_HIT: readonly BuildingKind[] = ['sapling', 'sprout', 'seedling', 'young-cactus', 'young-palm', 'sunflower', 'cobweb', 'mushroom', 'frostgrass', 'loose', 'bricks', 'mold']
-const UNBREAKABLE: readonly BuildingKind[] = ['dummy']
+// The kinds whose hits are in data/buildings.json: everything that is hit (natural or breakable) and keeps its hits
+// (no `hits` of its own: see BuildingDef).
 export const HP_FROM_DATA: readonly BuildingKind[] = (Object.keys(BUILDING_DEFS) as BuildingKind[]).filter(
-  (kind) => (BUILDING_DEFS[kind].natural || BUILDING_DEFS[kind].breakable) && !ONE_HIT.includes(kind) && !UNBREAKABLE.includes(kind),
+  (kind) => (BUILDING_DEFS[kind].natural || BUILDING_DEFS[kind].breakable) && BUILDING_DEFS[kind].hits === undefined,
 )
 
 // data/buildings.json: `{ "tree": { "hp": 30 }, ... }`, every kind in HP_FROM_DATA and no other.
@@ -719,75 +793,10 @@ export function isFireKind(kind: string): kind is FireKind {
   return kind === 'campfire' || kind === 'oven' || kind === 'kiln' || kind === 'heater'
 }
 
-// The factory's buildings, which are what a `build` command can make. The factory is put away for now (nothing in the
-// game builds them), but the simulation and the server still run them, ready for later.
-export const BUILDING_KINDS: readonly BuildingKind[] = ['miner', 'extractor', 'belt', 'chest']
+// The factory's buildings (`factory`), which are what a `build` command can make, while item spawning is on (as
+// `give`): no item puts a belt or an extractor down yet, but the simulation and the server run them, ready for later.
+export const FACTORY_KINDS: readonly BuildingKind[] = (Object.keys(BUILDING_DEFS) as BuildingKind[]).filter((kind) => BUILDING_DEFS[kind].factory)
 
 export function isBuildingKind(value: unknown): value is BuildingKind {
   return typeof value === 'string' && Object.hasOwn(BUILDINGS, value)
-}
-
-// The standard sizes a solid building stands in the way with, in fractions of its tile ([left, top, right, bottom]).
-// Every building uses one of these rather than a size of its own, so two side by side line up exactly, with no small
-// lip between them to catch on (a stump a hair wider than the workbench beside it). Pick the nearest one to the model
-// and fit the model to it. (Players also slip round a corner they only just catch: CORNER_SLIP in movement.ts.)
-export const FOOTPRINT = {
-  // Most things put down: the stations, fires, chests, feed troughs, the well, the altar; and rocks (copper and tin too) and clay.
-  block: [0.1, 0.1, 0.9, 0.9],
-  // Small round things: a barrel, a pedestal, a beehive, an armour stand.
-  small: [0.17, 0.17, 0.83, 0.83],
-  // A tree's trunk (and a cactus): wide enough that the gap between two trees side by side (0.56 tiles) is narrower than
-  // a player (0.6), with room to spare, so nobody slips between them.
-  trunk: [0.28, 0.28, 0.72, 0.72],
-  // A thin frame across the tile, post to post (the drying rack: nobody walks through under the hide).
-  frame: [0.07, 0.42, 0.93, 0.58],
-  // A table, nearly all of the tile, as its top is.
-  furniture: [0.04, 0.06, 0.96, 0.94],
-  // The skeletons' camp's statue, its plinth.
-  plinth: [0.19, 0.19, 0.81, 0.81],
-} as const satisfies Record<string, readonly [number, number, number, number]>
-
-// What part of its tile a solid building stands in the way with: its trunk, its body, its frame, rather than the whole
-// tile, so a player can walk up close round it. A solid building not listed here fills its tile.
-export const BUILDING_BOUNDS: Partial<Record<BuildingKind, ReadonlyArray<readonly [number, number, number, number]>>> = {
-  tree: [FOOTPRINT.trunk],
-  rock: [FOOTPRINT.block],
-  chest: [FOOTPRINT.block],
-  stump: [FOOTPRINT.block],
-  workbench: [FOOTPRINT.block],
-  carpenter: [FOOTPRINT.block],
-  pottery: [FOOTPRINT.block],
-  kiln: [FOOTPRINT.block],
-  bricks: [FOOTPRINT.small],
-  table: [FOOTPRINT.furniture],
-  chair: [FOOTPRINT.small],
-  'low-table': [FOOTPRINT.furniture],
-  'round-table': [FOOTPRINT.furniture],
-  'alchemy-table': [FOOTPRINT.furniture],
-  campfire: [FOOTPRINT.block],
-  oven: [FOOTPRINT.block],
-  well: [FOOTPRINT.block],
-  altar: [FOOTPRINT.block],
-  pedestal: [FOOTPRINT.small],
-  waystone: [FOOTPRINT.block],
-  worker: [FOOTPRINT.small],
-  dummy: [FOOTPRINT.small],
-  clay: [FOOTPRINT.block],
-  'copper-rock': [FOOTPRINT.block],
-  'tin-rock': [FOOTPRINT.block],
-  cactus: [FOOTPRINT.trunk],
-  'palm-tree': [FOOTPRINT.trunk],
-  hive: [FOOTPRINT.small],
-  beebox: [FOOTPRINT.small],
-  barrel: [FOOTPRINT.small],
-  rack: [FOOTPRINT.frame],
-  feeder: [FOOTPRINT.block],
-  'skeleton-camp': [FOOTPRINT.plinth],
-  'goblin-camp': [FOOTPRINT.block],
-  tomb: [FOOTPRINT.block],
-  anvil: [FOOTPRINT.block],
-  heater: [FOOTPRINT.block],
-  boiler: [FOOTPRINT.small],
-  loom: [FOOTPRINT.block],
-  'armor-stand': [FOOTPRINT.small],
 }

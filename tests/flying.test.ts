@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { GameRoom } from '../apps/server/src/game-room.ts'
-import { KEY_DOWN, KEY_RIGHT, PLAYER_SPEED, SUB, walkDelta } from '../packages/shared/src/index.ts'
+import { GameRoom } from '@factory/room'
+import { KEY_DOWN, KEY_RIGHT, PLAYER_SPEED, SUB, walkDelta } from '@factory/shared'
 import { run, TestClient } from './helpers.ts'
 
 test('a player goes as fast one way as another: diagonally, PLAYER_SPEED is shared between the two axes', () => {
@@ -29,7 +29,8 @@ test('the host can fly, at the speed they set, over and through anything; nobody
   assert.equal(host.fly, 300, 'the page is told')
   // A wall of stone right in front of them: walked through.
   const start = { ...host.player.position }
-  for (let y = -2; y <= 2; y++) room.world.addEntity({ id: 900_000 + y, kind: 'stone-wall', x: Math.floor(start.x / SUB) + 1, y: Math.floor(start.y / SUB) + y, dir: 0, hp: 10 } as never)
+  for (let y = -2; y <= 2; y++)
+    room.world.addEntity({ id: 900_000 + y, kind: 'stone-wall', x: Math.floor(start.x / SUB) + 1, y: Math.floor(start.y / SUB) + y, dir: 0, hp: 10 } as never)
   for (let n = 1; n <= 10; n++) {
     room.receiveInputs(host.player, [[n, KEY_RIGHT]])
     run(room, [host, guest], 1)

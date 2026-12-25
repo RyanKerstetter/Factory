@@ -17,7 +17,7 @@ import { waterAt } from './world-gen.ts'
 // - A bug (`bugs`, by its item's key) crawls about where it was found, `speed` tiles a second, drawn `size` tiles long,
 //   until it is caught with a bug net (into the inventory, as its item) or `despawnSeconds` have passed (then it is
 //   gone). `bait`: how good a bait it is (for fishing, to come).
-// - A bug held is let go with the attack button where the mouse is, within reach (see the server's bugs.ts); a bee or
+// - A bug held is let go with the attack button where the mouse is, within reach (see the room's bugs.ts); a bee or
 //   a queen bee caught the same way flies off as a bee again.
 
 export type BugDef = { key: string; item: ItemId; bait: number; speed: number; size: number }
@@ -66,7 +66,13 @@ function parseBugs(data: unknown): BugData {
       }),
     )
   }
-  return { spadeReach: tilesField(raw, 'spadeReach', fail), spadeCooldown: secondsField(raw, 'spadeCooldownSeconds', fail), lifetime: secondsField(raw, 'despawnSeconds', fail), bugs, digs }
+  return {
+    spadeReach: tilesField(raw, 'spadeReach', fail),
+    spadeCooldown: secondsField(raw, 'spadeCooldownSeconds', fail),
+    lifetime: secondsField(raw, 'despawnSeconds', fail),
+    bugs,
+    digs,
+  }
 }
 
 // The bug an item is, if it is one.
@@ -75,7 +81,7 @@ export function bugOfItem(item: ItemId): BugDef | undefined {
   return undefined
 }
 
-// The bees a bug net catches (by their monsters' kinds, see data/monsters.json), each into the item of the same key.
+// The bees a bug net catches (by their monsters' kinds, see data/mobs), each into the item of the same key.
 export const CATCHABLE_BEES: readonly string[] = ['bee', 'queen-bee'].filter((key) => itemByKey(key) !== undefined)
 
 // What a spade digs on a tile: grass down to dirt, or sand down to firmer sand (undefined: it cannot be dug there).
@@ -107,5 +113,3 @@ export function tileOfKey(key: number): { x: number; y: number } {
 
 // What a page is told of a bug near it: its kind (its item's key). Where it is goes in the state message.
 export type BugInfo = { id: number; kind: string }
-// Where a bug is: [ID, x, y] in units.
-export type BugPosition = [number, number, number]

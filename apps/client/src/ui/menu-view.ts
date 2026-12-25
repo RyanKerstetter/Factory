@@ -7,7 +7,7 @@ import {
   type SavedWorldInfo,
   type TerrainSettings,
   type WorldSize,
-} from '../../../../packages/shared/src/index.ts'
+} from '@factory/shared'
 import { button, element } from './dom.ts'
 
 export type MenuTab = 'create' | 'load' | 'join'
@@ -24,10 +24,15 @@ export type MenuHandlers = {
   // Delete a saved world for good (after asking).
   onDelete: (code: string, name: string) => void
   onImport: (file: File) => void
-  // Singleplayer: a world run in this browser (not saved yet).
-  onSingleplayer: (name: string, seed: string, terrain: TerrainSettings) => void
-  // The lists for the Load and Join tabs, fetched each time a tab is shown.
+  // Singleplayer: a new world run in this browser, by name (empty for the usual one) and seed; one kept in this browser,
+  // played again or deleted for good (after asking).
+  onSingleplayer: (name: string, worldName: string, seed: string, terrain: TerrainSettings) => void
+  onLoadOffline: (name: string, code: string) => void
+  onDeleteOffline: (code: string, name: string) => void
+  // The lists for the Load and Join tabs, fetched each time a tab is shown: the server's saved worlds, and the worlds
+  // kept in this browser.
   listSaved: () => Promise<SavedWorldInfo[] | string>
+  listOffline: () => Promise<SavedWorldInfo[] | string>
   listRunning: () => Promise<GameInfo[] | string>
 }
 
@@ -39,7 +44,8 @@ export type MenuView = {
 
 // The main menu: the player's name, and three tabs. Create game: a new world, by name, on the server (or one run in
 // this browser). Load game: the saved worlds that are not running, to start again (or export, or import one from a
-// file). Join game: the worlds running now, by name and who is in them, or one by its code.
+// file), and the worlds kept in this browser. Join game: the worlds running now, by name and who is in them, or one by
+// its code.
 export function createMenuView(
   container: HTMLElement,
   initial: { name: string; code: string; message?: string; isError?: boolean },
@@ -86,7 +92,7 @@ export function createMenuView(
   onEnter(worldInput, createButton)
   onEnter(seedInput, createButton)
   const soloSeedInput = input('menu-solo-seed', 'Random', 40)
-  const soloButton = button('btn', 'Play offline', () => handlers.onSingleplayer(playerName(), soloSeedInput.value, terrain()))
+  const soloButton = button('btn', 'Play offline', () => handlers.onSingleplayer(playerName(), worldInput.value, soloSeedInput.value, terrain()))
   onEnter(soloSeedInput, soloButton)
   const createPane = element(
     'div',
@@ -98,13 +104,18 @@ export function createMenuView(
     element('div', 'field-row', seedInput, createButton),
     element('p', 'menu-note', 'The world is kept on the server, saved every minute: load it again any time from Load game.'),
     element('h3', 'menu-subtitle', 'Or play offline'),
-    element('p', 'menu-note', 'A world run in this browser, on this computer: no server, nobody else can join, and not saved yet.'),
+    element(
+      'p',
+      'menu-note',
+      'A world run in this browser, on this computer: no server, and nobody else can join. It is kept in this browser, saved every minute and when you leave: play it again from Load game.',
+    ),
     label('World seed', soloSeedInput),
     element('div', 'field-row', soloSeedInput, soloButton),
   )
 
   // ---- load
   const savedList = element('div', 'world-list')
+  const offlineList = element('div', 'world-list')
   const fileInput = element('input', '')
   fileInput.type = 'file'
   fileInput.accept = '.gz,.json,application/gzip,application/json'
@@ -118,9 +129,22 @@ export function createMenuView(
   const loadPane = element(
     'div',
     'menu-pane',
-    element('p', 'menu-note', 'Saved worlds that are not running. Loading one starts it again where it was left; you come back where you were, with what you had, by your name.'),
+    element(
+      'p',
+      'menu-note',
+      'Saved worlds that are not running. Loading one starts it again where it was left; you come back where you were, with what you had, by your name.',
+    ),
     savedList,
-    element('div', 'field-row', importButton, button('btn', 'Refresh', () => void refresh('load')), fileInput),
+    element(
+      'div',
+      'field-row',
+      importButton,
+      button('btn', 'Refresh', () => void refresh('load')),
+      fileInput,
+    ),
+    element('h3', 'menu-subtitle', 'Offline worlds'),
+    element('p', 'menu-note', 'Worlds played offline, kept in this browser.'),
+    offlineList,
   )
 
   // ---- join
@@ -138,7 +162,11 @@ export function createMenuView(
     'menu-pane',
     element('p', 'menu-note', 'Worlds running now.'),
     runningList,
-    element('div', 'field-row', button('btn', 'Refresh', () => void refresh('join'))),
+    element(
+      'div',
+      'field-row',
+      button('btn', 'Refresh', () => void refresh('join')),
+    ),
     label('Or join by its code', codeInput),
     element('div', 'field-row', codeInput, joinButton),
   )
@@ -163,7 +191,8 @@ export function createMenuView(
   }
   const refresh = async (tab: MenuTab): Promise<void> => {
     if (tab === 'load') {
-      await fillList(savedList, handlers.listSaved, 'No saved worlds that are not running. Create one, or import one from a file.', (world) =>
+      // (Both at once: the worlds in this browser are there with no server.)
+      const saved = fillList(savedList, handlers.listSaved, 'No saved worlds that are not running. Create one, or import one from a file.', (world) =>
         row(
           world.name,
           `Saved ${date(world.savedAt)}${world.players.length ? ` · ${world.players.join(', ')}` : ''}`,
@@ -172,6 +201,15 @@ export function createMenuView(
           button('btn btn-small btn-danger', 'Delete', () => handlers.onDelete(world.code, world.name)),
         ),
       )
+      const offline = fillList(offlineList, handlers.listOffline, 'No worlds played offline in this browser.', (world) =>
+        row(
+          world.name,
+          `Saved ${date(world.savedAt)}${world.players.length ? ` · ${world.players.join(', ')}` : ''}`,
+          button('btn btn-small btn-primary', 'Load', () => handlers.onLoadOffline(playerName(), world.code)),
+          button('btn btn-small btn-danger', 'Delete', () => handlers.onDeleteOffline(world.code, world.name)),
+        ),
+      )
+      await Promise.all([saved, offline])
     } else if (tab === 'join') {
       await fillList(runningList, handlers.listRunning, 'Nobody is playing right now. Create a world, or load one.', (world) =>
         row(

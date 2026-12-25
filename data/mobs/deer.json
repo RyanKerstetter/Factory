@@ -1,0 +1,33 @@
+{
+  "name": "Deer",
+  "hp": 45,
+  "armor": 0,
+  "speed": 1.9,
+  "size": 1.0,
+  "halfSize": 0.32,
+  "unclump": 1,
+  "mass": 9,
+  "foods": ["berries"],
+  "herd": [2, 4],
+  "population": 10,
+  "biomes": ["forest"],
+  "temper": "skittish",
+  "fleeRadius": 7,
+  "fleePace": 6.4,
+  "drops": [
+    { "item": "meat", "stat": "meat" },
+    { "item": "hide", "min": 1, "max": 2 }
+  ],
+  "life": {
+    "hungerMinutes": 10,
+    "hungryAt": 40,
+    "grassFills": 35,
+    "grassRadius": 12,
+    "wellFedMinutes": 5,
+    "breedCooldownMinutes": 8
+  },
+  "stats": {
+    "meat": { "label": "Meat", "base": 2.5, "spread": 1, "min": 1, "max": 6 },
+    "growth": { "label": "Growth time (s)", "base": 900, "spread": 180, "min": 240, "max": 2400 }
+  }
+}

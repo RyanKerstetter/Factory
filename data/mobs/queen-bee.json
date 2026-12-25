@@ -1,0 +1,14 @@
+{
+  "name": "Queen bee",
+  "hp": 12,
+  "armor": 0,
+  "speed": 1.8,
+  "size": 0.5,
+  "halfSize": 0.16,
+  "unclump": 0.8,
+  "mass": 1.2,
+  "aggroRadius": 0,
+  "leash": 0,
+  "attack": { "kind": "queen" },
+  "drops": []
+}

@@ -32,8 +32,8 @@ export class Rng {
 }
 
 // A number from 0 to 2³² - 1 made from a few whole numbers, the same for the same numbers and nothing like it for
-// any others. It is how the world is generated without keeping anything: a tile's ore is a hash of the seed and
-// where the tile is.
+// any others. It is how the world is generated without keeping anything: what grows on a tile is worked out from a
+// hash of the seed and where the tile is.
 export function hashInts(...values: readonly number[]): number {
   let h = 0x811c9dc5
   for (const value of values) {

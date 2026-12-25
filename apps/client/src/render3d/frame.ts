@@ -1,73 +1,87 @@
-import type { BeltShape, BuildingKind, Direction, GolemActKind, ItemId, LichSpell, LightMap, Offering, Terrain } from '../../../../packages/shared/src/index.ts'
+import type { BuildingKind, Direction, GolemActKind, ItemId, LichSpell, LightMap, Offering, Terrain, YoungKind } from '@factory/shared'
 
 // Everything the world is drawn from on one frame, as plain data worked out by the game, so nothing here knows about
 // the network or the simulation. Positions are in tiles.
 
-export type LaneItemView = { item: ItemId; pos: number; prev: number }
-export type BuildingView = {
-  id: number
-  kind: BuildingKind
-  x: number
-  y: number
-  dir: Direction
-  // How a belt is laid, and the items on it.
-  shape?: BeltShape
-  lane?: readonly LaneItemView[]
-  // How far a sapling has grown.
-  stage?: number
-  // A clump of mushrooms: how many bulbs it has.
-  bulbs?: number
-  // A fence or gate (or wooden wall or door): which of its neighbours it joins up with (FENCE_N, FENCE_E, FENCE_S, FENCE_W
-  // added together). A wooden floor: which of its neighbours have a floor too.
-  connect?: number
-  // A fence with an animal or a raft tied to it.
-  tied?: boolean
-  // A gate: whether it is open (a player is going through it).
-  open?: boolean
-  // A wooden door: the kind of wall on each side of it along its run (west then east, or north then south; '' for
-  // none), which its frame is built of.
-  frame?: readonly string[]
-  // Farmland: how far what grows in it has got, as one of the 3D models' stages (see cropStage in
-  // game/building-views.ts), if anything grows in it.
-  cropStage?: number
-  // Farmland: what grows in it (its crop's key: wheat, frostgrass, sunflower).
-  cropKind?: string
-  // A campfire, an oven or a kiln: whether it is burning.
-  lit?: boolean
-  // A stump or a workbench: the tool in its tool slot (its item), shown stuck in it or resting on it.
-  tool?: ItemId
-  // Something stuck in the ground (a piece of flint): what it is.
-  item?: ItemId
-  // A barrel: whether it is sealed, the liquid in it (by name, '' for none) and how full it is (0 to 1), and whether it
-  // is making compost.
-  barrel?: { sealed: boolean; liquid: string; fill: number; composting: boolean }
-  // A station's tank (the alchemy table's basin): the liquid in it (by name, '' for none), and how full it is (0 to 1).
-  tank?: { liquid: string; fill: number }
-  // A drying rack: nothing on it, a hide drying, or a dried hide waiting to be taken.
-  rack?: 'empty' | 'drying' | 'done'
-  // A stack of bricks: how many are in it, and whether they have fired.
-  bricks?: { count: number; fired: boolean }
-  // An ingot mold put down: the ingot being cast in it (0 for none), and how far it has filled and hardened, each 0 to 1.
-  casting?: { ingot: ItemId; fill: number; harden: number }
-  // Farmland: how watered it is, 0 to 100.
-  water?: number
-  // A feed trough: how full of food it is, 0 (empty) to 1 (every slot a full stack).
-  feed?: number
-  // A pedestal or an altar: what is on it, floating over it.
-  shown?: ItemId
-  // A fire cooking leaves: it smokes.
-  smoking?: boolean
-  // A pipe: its four ends (two bits each, by Direction: see pipes.ts), drawn where they join something; and the kind of
-  // building each end that is an input or an export takes from or gives to ('' for none), by Direction, which it reaches
-  // over to.
-  ends?: number
-  pipeTo?: readonly string[]
-  // An armour stand: what it wears, head, body and feet (as ARMOR_SLOTS; 0 for nothing).
-  armor?: readonly ItemId[]
-  // A mechanical loom: whether it is weaving (its recipe picked, what that takes in it, and steam enough), which it is
-  // seen doing (see `weave` in models.ts).
-  weaving?: boolean
-}
+// A building (or plant, or anything on a tile) as it is drawn: where it is and which way it faces, and what its kind is
+// drawn from besides (see BuildingDetails: nothing, for most kinds).
+export type BuildingView = { [K in BuildingKind]: { id: number; kind: K; x: number; y: number; dir: Direction } & BuildingDetails<K> }[BuildingKind]
+export type BuildingViewOf<K extends BuildingKind> = Extract<BuildingView, { kind: K }>
+
+// What each kind is drawn from besides where it is.
+export type BuildingDetails<K extends BuildingKind> = K extends YoungKind
+  ? // How far a young plant has grown.
+    { stage: number }
+  : K extends 'mushroom'
+    ? // A clump of mushrooms: how many bulbs it has.
+      { bulbs: number }
+    : K extends 'loose'
+      ? // Something stuck in the ground (a piece of flint): what it is.
+        { item: ItemId }
+      : K extends 'fence'
+        ? // Which of its neighbours it joins up with (FENCE_N, FENCE_E, FENCE_S, FENCE_W added together), and whether an
+          // animal or a raft is tied to it.
+          { connect: number; tied?: boolean }
+        : K extends 'gate'
+          ? // The same, and whether it is open (a player is going through it).
+            { connect: number; open: boolean }
+          : K extends 'wood-door'
+            ? // The same, and the kind of wall on each side of it along its run (west then east, or north then south; ''
+              // for none), which its frame is built of.
+              { connect: number; open: boolean; frame: readonly string[] }
+            : K extends 'wood-wall' | 'stone-wall' | 'brick-wall' | 'wood-floor' | 'stone-floor'
+              ? // Which of its neighbours it joins up with (a floor: which have a floor too).
+                { connect: number }
+              : K extends 'plot'
+                ? // Farmland: how it was fertilised, and what grows in it (its crop's key: wheat, frostgrass,
+                  // sunflower) and how far it has got, as one of the 3D models' stages (see cropStage in
+                  // game/building-views.ts), if anything does.
+                  { soil: PlotSoil; cropStage?: number; cropKind?: string }
+                : K extends 'campfire' | 'oven' | 'kiln' | 'heater'
+                  ? // A fire: whether it is burning, and whether it smokes (cooking leaves).
+                    { lit: boolean; smoking?: boolean }
+                  : K extends 'torch'
+                    ? { lit: true }
+                    : K extends 'stump' | 'workbench' | 'anvil' | 'carpenter' | 'pottery'
+                      ? // A station: the tool in its tool slot (its item), shown stuck in it or resting on it.
+                        { tool?: ItemId }
+                      : K extends 'alchemy-table'
+                        ? // The same, and its basin: the liquid in it (by name, '' for none), and how full it is (0 to 1).
+                          { tool?: ItemId; tank?: { liquid: string; fill: number } }
+                        : K extends 'barrel'
+                          ? // Whether it is sealed, the liquid in it (by name, '' for none) and how full it is (0 to
+                            // 1), and whether it is making compost.
+                            { barrel: { sealed: boolean; liquid: string; fill: number; composting: boolean } }
+                          : K extends 'rack'
+                            ? // Nothing on it, a hide drying, or a dried hide waiting to be taken.
+                              { rack: 'empty' | 'drying' | 'done' }
+                            : K extends 'bricks'
+                              ? // How many are in it, and whether they have fired.
+                                { bricks: { count: number; fired: boolean } }
+                              : K extends 'mold'
+                                ? // The ingot being cast in it (0 for none), and how far it has filled and hardened,
+                                  // each 0 to 1.
+                                  { casting: { ingot: ItemId; fill: number; harden: number } }
+                                : K extends 'feeder'
+                                  ? // How full of food it is, 0 (empty) to 1 (every slot a full stack).
+                                    { feed: number }
+                                  : K extends 'pedestal' | 'altar'
+                                    ? // What is on it, floating over it.
+                                      { shown?: ItemId }
+                                    : K extends 'pipe'
+                                      ? // Its four ends (two bits each, by Direction: see pipes.ts), drawn where they
+                                        // join something; and the kind of building each end that is an input or an
+                                        // export takes from or gives to ('' for none), by Direction, which it reaches
+                                        // over to.
+                                        { ends: number; pipeTo: readonly string[] }
+                                      : K extends 'armor-stand'
+                                        ? // What it wears, head, body and feet (as ARMOR_SLOTS; 0 for nothing).
+                                          { armor: readonly ItemId[] }
+                                        : K extends 'loom'
+                                          ? // Whether it is weaving (its recipe picked, what that takes in it, and steam
+                                            // enough), which it is seen doing (see `weave` in models/machines.ts).
+                                            { weaving: boolean }
+                                          : unknown
 // A shape painted on the ground: polygons (tiles), in a colour, filled and outlined this strongly (0 to 1).
 export type GroundMark = { polygons: Array<Array<{ x: number; y: number }>>; color: number; fill: number; stroke: number }
 // The fighting, in tiles: shapes on the ground (what is about to be hit, a spell coming, the debug view's hitboxes);
@@ -166,7 +180,27 @@ export type MonsterView = {
   // in its slam, or the golem's both fists pounding the ground for a rockfall; `swipe`: a mummy's plain blow. The
   // golem's own (see GolemActKind), and just after them `stamp` (its foot coming down in a stomp), `pounded` (its fist
   // slammed into the ground in a swing) and `landed` (crashing down from a leap).)
-  act?: { k: 'swing' | 'charge' | 'dash' | 'aim' | 'cast' | 'jab' | 'throw' | 'slam' | 'hurl' | 'smash' | 'swipe' | GolemActKind | 'stamp' | 'pounded' | 'swept' | 'landed'; progress: number; spell?: LichSpell }
+  act?: {
+    k:
+      | 'swing'
+      | 'charge'
+      | 'dash'
+      | 'aim'
+      | 'cast'
+      | 'jab'
+      | 'throw'
+      | 'slam'
+      | 'hurl'
+      | 'smash'
+      | 'swipe'
+      | GolemActKind
+      | 'stamp'
+      | 'pounded'
+      | 'swept'
+      | 'landed'
+    progress: number
+    spell?: LichSpell
+  }
   // Poisoned (by a pet whose hits poison: see `poison` in pets.ts): drawn green.
   poisoned?: boolean
 }
@@ -202,7 +236,18 @@ export type PlayerView = {
   // Lying in a bed (see PlayerViews' `sleep`): its head the way `head` points (radians, as `facing`), how far down they
   // are (`lie`, 0 standing to 1 flat on their back), and how high its top is (tiles).
   asleep?: { head: number; lie: number; height: number }
+  // Their fishing line out: where its bobber, or the fish on it, is (tiles), the line's tension (0 to 1: see the `fish`
+  // pose), whether a fish is on it, the way the fish is running (radians, while it is), and while it is being cast, how
+  // far through (0 to 1: see CAST_WIND).
+  fishing?: { x: number; y: number; tension: number; hooked: boolean; run?: number; cast?: number }
 }
+
+// How a plot of farmland was fertilised: neither, watered, or composted (one or the other: see `randomTick`).
+export type PlotSoil = 'plain' | 'watered' | 'composted'
+
+// A cast (see the `fish` pose): the share of it spent swinging the rod back over the shoulder; then it is whipped out
+// in front, and the bobber flies from the rod's tip to where it lands.
+export const CAST_WIND = 0.35
 
 // How a player's arms are posed as they attack, `progress` 0 to 1 of the way through:
 // - swing: swept round from one side to the other through `arc`; thrust: straight out and back; strike: raised
@@ -216,12 +261,21 @@ export type PlayerView = {
 // - row: an oar reached out the way it is aimed, dipped in, and pulled back in towards the player;
 // - aim: a crossbow raised level to the shoulder in both hands, aimed the way it will shoot;
 // - leap: up in the air (see PlayerView's `lift`), the weapon raised high over the head in both hands, the legs
-//   tucked up under, ready to bring it down as they land.
+//   tucked up under, ready to bring it down as they land;
+// - fish: a fishing rod held out over the water in both hands, pulled back the more the line's tension (`progress`: 0
+//   slack, 1 about to snap).
 // (`left`: a jab thrown with the left fist, as punches go left and right in turn.)
 export type PlayerPose =
   | { kind: 'swing'; progress: number; arc: number }
   | { kind: 'spin'; progress: number; turns: number }
-  | { kind: 'thrust' | 'strike' | 'draw' | 'whirl' | 'release' | 'charge' | 'brace' | 'lunge' | 'row' | 'aim' | 'leap' | 'pet'; progress: number; left?: boolean }
+  | {
+      kind: 'thrust' | 'strike' | 'draw' | 'whirl' | 'release' | 'charge' | 'brace' | 'lunge' | 'row' | 'aim' | 'leap' | 'pet'
+      progress: number
+      left?: boolean
+    }
+  // (`side`: the side the line is being pulled to, -1 to 1, while it is: see `pullDirection`. `cast`: how far through
+  // casting it, 0 to 1, while it is being cast.)
+  | { kind: 'fish'; progress: number; side?: number; cast?: number }
 
 // A raft (see rafts.ts): its middle, in tiles, and which way it is turned (radians, as a player's facing).
 // A raft, in tiles; `rope`: where the rope on its post runs to (the hand of the player leading it, or the fence it is
@@ -244,7 +298,7 @@ export type Swish = {
   // Its colour (white unless it says: a monster's is red).
   tint?: number
 }
-export type GhostView = { kind: BuildingKind; x: number; y: number; dir: Direction; valid: boolean; shape?: BeltShape }
+export type GhostView = { kind: BuildingKind; x: number; y: number; dir: Direction; valid: boolean }
 export type OverlayView = {
   hover?: { x: number; y: number }
   // The building about to be placed, under the mouse.

@@ -1,10 +1,16 @@
-import { DEFAULT_ZOOM, ZOOM_MAX, ZOOM_MIN, ZOOM_PER_NOTCH, ZOOM_SMOOTHING_MS } from '../../../packages/shared/src/index.ts'
-export { DEFAULT_ZOOM } from '../../../packages/shared/src/index.ts'
-
 // ---- camera tuning: change these to taste (the page reloads with them)
 //
-// The zoom levels are in packages/shared/src/constants.ts (ZOOM_MIN, ZOOM_MAX, DEFAULT_ZOOM, ZOOM_PER_NOTCH,
-// ZOOM_SMOOTHING_MS).
+// Zoom is how big things are drawn: 1 is normal, 2 twice as big (zoomed in), 0.5 half (zoomed out).
+export const ZOOM_MIN = 2
+export const ZOOM_MAX = 3
+// A game starts zoomed all the way out.
+export const DEFAULT_ZOOM = ZOOM_MIN
+// How much one notch of the mouse wheel zooms: 1.15 is 15% in or out a notch. A touchpad's small scrolls zoom a
+// matching bit less.
+export const ZOOM_PER_NOTCH = 1.15
+// How long the zoom takes to catch up with the wheel, in milliseconds (roughly to two thirds of the way). 0 is instant;
+// bigger is floatier.
+export const ZOOM_SMOOTHING_MS = 90
 // The camera's angle above the ground, in degrees (90 is straight down), zoomed all the way out and all the way in: it
 // levels off as you zoom in.
 const PITCH_ZOOMED_OUT = 60

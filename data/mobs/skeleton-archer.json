@@ -1,0 +1,18 @@
+{
+  "name": "Skeleton archer",
+  "hp": 60,
+  "armor": 3,
+  "speed": 3.9,
+  "size": 1.0,
+  "halfSize": 0.3,
+  "unclump": 3,
+  "mass": 1.2,
+  "aggroRadius": 8,
+  "leash": 36,
+  "attack": { "kind": "bow", "range": 7.5, "aim": 0.7, "lead": 0.2, "cooldown": 1.15, "speed": 14, "damage": 26, "item": "arrow" },
+  "drops": [
+    { "item": "bone", "min": 1, "max": 2 },
+    { "item": "arrow", "min": 2, "max": 4 },
+    { "item": "essence", "min": 1, "max": 2 }
+  ]
+}

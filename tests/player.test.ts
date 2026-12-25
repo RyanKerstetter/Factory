@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { GameRoom } from '../apps/server/src/game-room.ts'
+import { GameRoom } from '@factory/room'
 import {
-  checkBuild,
+  checkTile,
   terrainOf,
   createInventory,
-  EAST,
   FactoryWorld,
   KEY_DOWN,
   KEY_LEFT,
@@ -23,7 +22,7 @@ import {
   SUB,
   type PlayerPosition,
   boundsOf,
-} from '../packages/shared/src/index.ts'
+} from '@factory/shared'
 import { run, TestClient } from './helpers.ts'
 
 const walk = (from: PlayerPosition, keys: number, ticks: number, solid: (x: number, y: number) => boolean): PlayerPosition => {
@@ -74,9 +73,9 @@ test('a player something was built on can walk out of it', () => {
 
 test('a solid building cannot be built where its builder stands; a belt can', () => {
   const world = new FactoryWorld()
-  assert.equal(checkBuild(world, terrainOf(1), PLAYER_SPAWN, 0, 0, 'chest'), 'standing')
-  assert.equal(checkBuild(world, terrainOf(1), PLAYER_SPAWN, 0, 0, 'belt'), undefined)
-  assert.equal(checkBuild(world, terrainOf(1), PLAYER_SPAWN, 1, 0, 'chest'), undefined)
+  assert.equal(checkTile(world, terrainOf(1), PLAYER_SPAWN, 0, 0, 'chest'), 'standing')
+  assert.equal(checkTile(world, terrainOf(1), PLAYER_SPAWN, 0, 0, 'belt'), undefined)
+  assert.equal(checkTile(world, terrainOf(1), PLAYER_SPAWN, 1, 0, 'chest'), undefined)
 })
 
 // Any two kinds of item, and a third.
@@ -92,9 +91,15 @@ test('moving a stack swaps it with another kind and merges it with its own', () 
   inventory.slots[1] = { item: LOG, count: 5 }
   inventory.slots[2] = { item: STONE, count: 40 }
   assert.ok(moveSlot(0, 1))
-  assert.deepEqual(inventory.slots.slice(0, 2), [{ item: LOG, count: 5 }, { item: STONE, count: 30 }])
+  assert.deepEqual(inventory.slots.slice(0, 2), [
+    { item: LOG, count: 5 },
+    { item: STONE, count: 30 },
+  ])
   assert.ok(moveSlot(1, 2))
-  assert.deepEqual(inventory.slots.slice(1, 3), [{ item: STONE, count: 20 }, { item: STONE, count: 50 }])
+  assert.deepEqual(inventory.slots.slice(1, 3), [
+    { item: STONE, count: 20 },
+    { item: STONE, count: 50 },
+  ])
   assert.ok(moveSlot(0, 3))
   assert.deepEqual(inventory.slots[0], { item: 0, count: 0 })
   assert.deepEqual(inventory.slots[3], { item: LOG, count: 5 })
@@ -105,13 +110,14 @@ test('the server stops a player at a chest, and the page agrees', () => {
   const room = new GameRoom('TEST', 1)
   const client = new TestClient(room, 'Walker')
   run(room, [client], 2)
-  client.command({ k: 'build', x: 2, y: 0, kind: 'chest', dir: EAST })
+  client.player.inventory.slots[1] = { item: itemId('chest'), count: 1 }
+  client.command({ k: 'place', x: 2, y: 0, slot: 1 })
   run(room, [client], 5)
   for (let seq = 1; seq <= 30; seq++) {
     room.receiveInputs(client.player, [[seq, KEY_RIGHT]])
     run(room, [client], 1)
   }
-  // Stopped at the chest's side (see BUILDING_BOUNDS), not its tile's edge.
+  // Stopped at the chest's side (see its `bounds`), not its tile's edge.
   assert.equal(client.player.position.x, 2 * SUB + boundsOf('chest')![0][0] - 1 - PLAYER_HALF_SIZE)
 })
 

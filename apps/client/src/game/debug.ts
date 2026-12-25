@@ -1,5 +1,6 @@
 import {
   animalDef,
+  isAnimalInfo,
   BUILDINGS,
   DIR_X,
   DIR_Y,
@@ -7,18 +8,16 @@ import {
   growthNeeded,
   hasInventory,
   isBeltLike,
-  monsterDef,
+  mobDef,
   opposite,
   PLAYER_HALF_SIZE,
   rotateCCW,
   rotateCW,
   SUB,
-  TPS,
-  WATER_FALL_EVERY,
   type Link,
-} from '../../../../packages/shared/src/index.ts'
+} from '@factory/shared'
 import type { FrameTimer } from '../frame-timer.ts'
-import { hitboxMarks } from '../ground-marks.ts'
+import { hitboxMarks } from './ground-marks.ts'
 import type { DebugView, GroundMark } from '../render3d/frame.ts'
 import { tilesOf, type Game } from './context.ts'
 
@@ -44,7 +43,8 @@ export class DebugInfo {
   view(): DebugView {
     const { mirror } = this.game
     const bounds = this.game.view.visible()
-    const inView = (tile: { x: number; y: number }): boolean => tile.x >= bounds.left && tile.x <= bounds.right && tile.y >= bounds.top && tile.y <= bounds.bottom
+    const inView = (tile: { x: number; y: number }): boolean =>
+      tile.x >= bounds.left && tile.x <= bounds.right && tile.y >= bounds.top && tile.y <= bounds.bottom
     const links: Array<DebugView['links'][number]> = []
     for (const id of mirror.world.linkIds) {
       const link = mirror.world.link(id)!
@@ -56,8 +56,9 @@ export class DebugInfo {
 
   // The lines at the top left.
   lines(now: number): string[] {
-    const { animalTracks, connection, local, mirror, monsterTracks, prediction, view } = this.game
+    const { connection, local, mirror, mobTracks, prediction, view } = this.game
     const clock = connection.clock
+    const animalsNear = [...mobTracks.info.values()].filter(isAnimalInfo).length
     let remoteLinks = 0
     for (const id of mirror.world.linkIds) {
       const link = mirror.world.link(id)!
@@ -79,7 +80,7 @@ export class DebugInfo {
       ...this.timer.lines(),
       ...(lag.latencyMs || lag.jitterMs || lag.loss ? [`lag sim       ${lag.latencyMs} ms +${lag.jitterMs} jitter, ${Math.round(lag.loss * 100)}% loss`] : []),
       ...(import.meta.env.DEV ? ['F9            break a chunk here, to test desync repair'] : []),
-      `animals       ${animalTracks.info.size} near, monsters ${monsterTracks.info.size}`,
+      `animals       ${animalsNear} near, monsters ${mobTracks.info.size - animalsNear}`,
       ...this.animalLines(),
       ...this.plotLines(),
     ]
@@ -90,11 +91,11 @@ export class DebugInfo {
   // player walks into them (magenta: a tree's trunk, a fence's rails, a whole rock). The other players as drawn at
   // `tick`. In tiles.
   hitboxes(x: number, y: number, tick: number): GroundMark[] {
-    const { animalTracks, local, monsterTracks, remotes } = this.game
+    const { local, mobTracks, remotes } = this.game
     const bodies = [{ x, y, half: PLAYER_HALF_SIZE, color: HITBOX_PLAYER }]
     for (const remote of remotes.positionsAt(tick)) bodies.push({ ...tilesOf(remote), half: PLAYER_HALF_SIZE, color: HITBOX_PLAYER })
-    for (const { info, ...spot } of animalTracks.drawn()) bodies.push({ ...tilesOf(spot), half: animalDef(info.kind).halfSize, color: HITBOX_ANIMAL })
-    for (const { info, ...spot } of monsterTracks.drawn()) bodies.push({ ...tilesOf(spot), half: monsterDef(info.kind).halfSize, color: HITBOX_MONSTER })
+    for (const { info, ...spot } of mobTracks.drawn())
+      bodies.push({ ...tilesOf(spot), half: mobDef(info.kind).halfSize, color: isAnimalInfo(info) ? HITBOX_ANIMAL : HITBOX_MONSTER })
     return hitboxMarks(bodies, local.solid, { x, y }, HITBOX_REACH)
   }
 
@@ -128,21 +129,21 @@ export class DebugInfo {
     return undefined
   }
 
-  // The farmland under the mouse: its crop, and how watered it is.
+  // The farmland under the mouse: its crop, and whether it is watered or composted.
   private plotLines(): string[] {
     const hover = this.game.pointer.tile()
     const plot = hover ? this.game.mirror.world.entityAt(hover.x, hover.y) : undefined
     if (plot?.kind !== 'plot') return []
     const crop = getCrop(plot.crop)
     const grown = crop ? `${crop.name} ${Math.floor((plot.growth * 100) / growthNeeded(crop.growTicks))}% grown` : 'nothing planted'
-    return ['', `Farmland   ${grown}`, plot.water > 0 ? `watered (${Math.ceil((plot.water * WATER_FALL_EVERY) / TPS)} s left)` : 'dry']
+    return ['', `Farmland   ${grown}`, plot.fertility > 0 ? 'composted' : plot.water > 0 ? 'watered' : 'neither watered nor composted']
   }
 
   // The animal under the mouse, and its genetics.
   private animalLines(): string[] {
-    const { animalTracks, pointer, session } = this.game
-    const info = pointer.animal !== undefined ? animalTracks.info.get(pointer.animal) : undefined
-    if (!info) return []
+    const { mobTracks, pointer, session } = this.game
+    const info = pointer.animal !== undefined ? mobTracks.info.get(pointer.animal) : undefined
+    if (!info || !isAnimalInfo(info)) return []
     const def = animalDef(info.kind)
     const leader = info.leader ? (session.roster.get(info.leader) ?? `player ${info.leader}`) : 'nobody'
     return [
@@ -150,8 +151,8 @@ export class DebugInfo {
       `${def.name} #${info.id}   ${info.sex === 'f' ? 'female' : 'male'}, ${info.growth < 100 ? `baby (${info.growth}% grown)` : 'adult'}`,
       `doing         ${info.doing}`,
       `hp ${info.hp}/${def.hp}   hunger ${info.hunger}% (hungry at ${Math.round((def.life.hungryAt * 100) / 1000)}%)   ${info.fed ? 'well fed' : 'not well fed'}   led by ${leader}`,
-      ...(def.milk !== undefined ? [`milk          ${info.milk} ready`] : []),
-      ...def.stats.map((stat, i) => `${stat.label.padEnd(18)}${info.stats[i]}   (wild ${stat.base} ± ${stat.spread})`),
+      ...(def.life.milk !== undefined ? [`milk          ${info.milk} ready`] : []),
+      ...def.life.stats.map((stat, i) => `${stat.label.padEnd(18)}${info.stats[i]}   (wild ${stat.base} ± ${stat.spread})`),
     ]
   }
 }

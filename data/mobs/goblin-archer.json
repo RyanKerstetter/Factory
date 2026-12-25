@@ -1,0 +1,14 @@
+{
+  "name": "Goblin archer",
+  "hp": 80,
+  "armor": 20,
+  "speed": 3.9,
+  "size": 0.85,
+  "halfSize": 0.28,
+  "unclump": 3,
+  "mass": 1.2,
+  "aggroRadius": 8,
+  "leash": 30,
+  "attack": { "kind": "bow", "range": 7, "aim": 0.8, "lead": 0.1, "cooldown": 1.4, "speed": 14, "damage": 42, "item": "arrow" },
+  "drops": []
+}

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { warpLightAt } from '../../../../packages/shared/src/index.ts'
+import { warpLightAt } from '@factory/shared'
 import type { WarpFlashView, WarpView } from './frame.ts'
 import { WAYSTONE_LIGHTS } from './models.ts'
 import { Pool, showObject } from './reuse.ts'
@@ -63,12 +63,17 @@ export class WaystoneEffects {
   private warp(warp: WarpView, now: number): void {
     const seconds = now / 1000
     const { t } = warp
-    this.stoneLights(warp.x, warp.y, (level) => {
-      const since = t - warpLightAt(level)
-      if (since < 0) return 0
-      // A flare as it comes on, settling to a steady glow that swells as the end nears.
-      return Math.min(1, since * 30) * (0.75 + 0.25 * t) + Math.max(0, 1 - since * 8) * 0.8
-    }, seconds)
+    this.stoneLights(
+      warp.x,
+      warp.y,
+      (level) => {
+        const since = t - warpLightAt(level)
+        if (since < 0) return 0
+        // A flare as it comes on, settling to a steady glow that swells as the end nears.
+        return Math.min(1, since * 30) * (0.75 + 0.25 * t) + Math.max(0, 1 - since * 8) * 0.8
+      },
+      seconds,
+    )
     const player = warp.player
     if (!player) return
     const px = player.x
@@ -82,7 +87,12 @@ export class WaystoneEffects {
       const up = (seconds * (0.5 + t) + i / motes) % 1
       const turn = i * 2.4 + seconds * (2 + t * 6)
       const reach = (0.55 - 0.3 * t) * (1 - up * 0.4)
-      this.spark(this.at.set(px + Math.cos(turn) * reach, 0.1 + up * (1.2 + t), pz + Math.sin(turn) * reach), 0.025 + 0.015 * t, i % 3 ? BLUE : PALE, Math.sin(Math.PI * up) * (0.4 + 0.6 * t))
+      this.spark(
+        this.at.set(px + Math.cos(turn) * reach, 0.1 + up * (1.2 + t), pz + Math.sin(turn) * reach),
+        0.025 + 0.015 * t,
+        i % 3 ? BLUE : PALE,
+        Math.sin(Math.PI * up) * (0.4 + 0.6 * t),
+      )
     }
     // At the last, a column of light round them, and a glow over the stone's keystone answering it.
     const last = Math.max(0, (t - 0.75) / 0.25)

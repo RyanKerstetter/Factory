@@ -6,7 +6,7 @@ import type { Entity } from './entity.ts'
 // A building's ports: the only way anything gets from one building to another. Each building has an output port
 // (what it offers to whatever it is linked to) and an input port (what it will take in). A link moves one item from
 // an output port to an input port in phase B, and nothing else ever reaches into another building's state. Only the
-// factory's buildings (belts, miners, chests) take part for now: everything else offers nothing and takes nothing.
+// factory's buildings (belts, extractors, chests) take part for now: everything else offers nothing and takes nothing.
 
 // What the building offers, or NO_ITEM: the item waiting at the end of a belt, or the first item in an inventory.
 export function offered(entity: Entity): ItemId {
@@ -14,7 +14,6 @@ export function offered(entity: Entity): ItemId {
     case 'belt':
     case 'extractor':
       return waitingItem(entity.lane)
-    case 'miner':
     case 'chest':
       return firstItem(entity.inv)
     default:
@@ -28,7 +27,6 @@ export function takeOffered(entity: Entity): number {
     case 'belt':
     case 'extractor':
       return takeWaiting(entity.lane)
-    case 'miner':
     case 'chest': {
       const item = firstItem(entity.inv)
       if (item !== NO_ITEM) removeItems(entity.inv, item, 1)

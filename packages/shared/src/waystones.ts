@@ -5,7 +5,7 @@ import { distanceToTileSquared } from './geometry.ts'
 // server sends the list to every page: a page only simulates the chunks near it, so it cannot find them itself), and
 // picking one there sends a `warp` command. The waystone then charges for WARP_TICKS, the player held still on it the
 // while (their page sends no movement, and the server plays none), and they arrive beside the other waystone, in front
-// of it (or beside it, if that is blocked). The server says when a warp starts and ends (`warp` and `warp-` in the
+// of it (or beside it, if that is blocked). The server says when a warp starts and ends (`warp` and `warpEnd` in the
 // log), for every page to draw it: the lights up the stone's sides coming on one after another, bottom to top, and the
 // flash where they arrive.
 // How near a player has to be to a waystone (tiles, from its middle) to open it or travel from it.

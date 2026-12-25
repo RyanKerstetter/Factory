@@ -4,7 +4,7 @@ import { getItem, NO_ITEM, type ItemId } from './items.ts'
 import { walkDelta, type PlayerPosition } from './movement.ts'
 
 // Rafts: a square deck of logs RAFT_SIZE a side, put down on water (see `raftFits`), that drifts, turns and is rowed
-// with an oar (see the server's rafts.ts, which moves them: only the server does). Players walk onto one from the
+// with an oar (see the room's rafts.ts, which moves them: only the server does). Players walk onto one from the
 // shore and ride it: while aboard, where a player stands is kept on the raft (`Aboard`, units from its middle, along
 // its own unturned axes), so they move and turn with it, and walking moves them about its deck; they step off it only
 // onto land (see `stepAboard`). The page plays its own player's steps aboard the same way, against the raft as it draws
@@ -27,7 +27,7 @@ const STEP_GAP = SUB / 4
 // a step at a time with land just past it: so getting on and off is a walk, never a jump.
 const OVERHANG = RAFT_HALF + STEP_OFF + STEP_GAP
 
-// How a raft moves (the server's rafts.ts): an oar's stroke speeds it up by ROW_PUSH units a tick the way it is pulled
+// How a raft moves (the room's rafts.ts): an oar's stroke speeds it up by ROW_PUSH units a tick the way it is pulled
 // (and, pulled from anywhere but its middle, turns it: SPIN_PUSH times what that would spin a plain square board); it
 // goes no faster than RAFT_TOP_SPEED; the water slows it (RAFT_DRAG of its speed kept each tick, and RAFT_SPIN_DRAG of
 // its turning: so it does not spin on and on); and, run into the shore or another raft, it stops, bouncing back
@@ -178,7 +178,7 @@ export function boardingRaft(
   return undefined
 }
 
-// Whether an item is a raft (put down on water, not as a building: see the server's rafts.ts).
+// Whether an item is a raft (put down on water, not as a building: see the room's rafts.ts).
 export function isRaftItem(item: ItemId): boolean {
   return item !== NO_ITEM && getItem(item).key === 'raft'
 }

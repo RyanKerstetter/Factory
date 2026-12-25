@@ -1,8 +1,8 @@
-import stationsData from '../../../data/stations.json' with { type: 'json' }
 import { TPS } from './constants.ts'
-import { failIn, fieldsOf, onlyFields, secondsField, wholeField } from './data-check.ts'
+import { fieldsOf, onlyFields, secondsField, wholeField } from './data-check.ts'
 import { fitsIn, putIn, takeFromSlot, type Inventory } from './inventory.ts'
 import { itemFromKey, matches, matchesOf, type ItemId, type Match } from './items.ts'
+import { machineFail, machineList } from './machine-data.ts'
 import { LIQUIDS } from './machines.ts'
 
 // The altar's rituals. An altar draws what a ritual takes from the pedestals round it (in the 5 × 5 square on it,
@@ -11,17 +11,17 @@ import { LIQUIDS } from './machines.ts'
 // writes down on the altar what came from where (its offerings), and the altar works through the ritual on its own,
 // `seconds` long, putting what it makes in its slot at the end (a ritual only starts with room there for it: the same
 // item, or nothing). When the burst at the end is over, the server starts the same ritual again, for as long as the
-// pedestals and barrels round it hold what it takes and there is room on the altar (`repeatRituals` in game-room.ts).
-// The offerings are only for showing it: the page draws
+// pedestals and barrels round it hold what it takes and there is room on the altar. The server alone runs an altar (see
+// the room's server-machines.ts). The offerings are only for showing it: the page draws
 // each pedestal's item drawn in to the altar on a beam, one after another, then the liquid from each barrel, and the
 // burst at the end (see ritual-effects.ts in the client).
 //
-// The rituals are "altar" in data/stations.json: `inputs` (items, or "#tag" for any item with the tag), `liquids` (by
+// The rituals are "altar" in data/machines.json: `inputs` (items, or "#tag" for any item with the tag), `liquids` (by
 // name, as a bucket item holds it, and how many buckets), what it makes (`output`, `count`), and `seconds`; and what
 // must be on the altar itself (`onAltar`: an item and how many, such as a lich core), in its own slot (ALTAR_CORE),
 // apart from the slot what it makes goes in (0). That stays there through the ritual and is used up at its end; taking
-// it out before then stops the ritual, and what it took goes back where it came from (see `stopRitual` in the server's
-// commands.ts).
+// it out before then stops the ritual, and what it took goes back where it came from (see `stopRitual` in the room's
+// rituals.ts).
 
 export const ALTAR_REACH = 2
 // The altar's own slot for what a ritual takes from the altar itself (a lich core); its slot 0 is what it makes.
@@ -30,8 +30,9 @@ export const ALTAR_CORE = 1
 export const ALTAR_GLOW_TICKS = Math.round(1.5 * TPS)
 
 export type AltarRecipe = {
-  // Its place in the list (what a `work` command at an altar names).
-  index: number
+  // Its number: its place in the list plus one (what a `work` command at an altar names, and what an altar performing it
+  // keeps; 0 is none).
+  number: number
   inputs: ReadonlyArray<readonly [Match, number]>
   // Each liquid (its number in LIQUIDS) and how many buckets of it.
   liquids: ReadonlyArray<readonly [number, number]>
@@ -42,10 +43,8 @@ export type AltarRecipe = {
 }
 
 export const ALTAR_RECIPES: readonly AltarRecipe[] = (() => {
-  const list = (stationsData as Record<string, unknown>).altar ?? []
-  if (!Array.isArray(list)) throw new Error('data/stations.json, altar: must be a list of rituals')
-  return list.map((entry, index): AltarRecipe => {
-    const fail = failIn(`data/stations.json, altar ritual ${index + 1}`)
+  return machineList('altar').map((entry, index): AltarRecipe => {
+    const fail = machineFail('altar', `ritual ${index + 1}`)
     const raw = fieldsOf(entry, 'it', fail)
     onlyFields(raw, ['onAltar', 'inputs', 'liquids', 'output', 'count', 'seconds'], fail)
     const onAltarRaw = raw.onAltar === undefined ? undefined : fieldsOf(raw.onAltar, '"onAltar"', fail)
@@ -61,7 +60,7 @@ export const ALTAR_RECIPES: readonly AltarRecipe[] = (() => {
     const inputs = matchesOf(raw.inputs, fail)
     if (inputs.length === 0 && liquids.length === 0) fail('it needs something to take')
     return {
-      index,
+      number: index + 1,
       inputs,
       liquids,
       output: itemFromKey(raw.output, fail),
@@ -127,8 +126,9 @@ export function altarSurroundings(x: number, y: number, at: (x: number, y: numbe
   for (const { dx, dy } of spots) {
     const there = at(x + dx, y + dy)
     if (there?.kind === 'pedestal' && there.inv) {
+      // (Not what carries something, a crucible holding metal, a lunchbox holding food: a ritual never takes it.)
       const slot = there.inv.slots[0]
-      if (slot && slot.count > 0) pedestals.push({ id: there.id, dx, dy, item: slot.item, count: slot.count })
+      if (slot && slot.count > 0 && slot.data === undefined) pedestals.push({ id: there.id, dx, dy, item: slot.item, count: slot.count })
     } else if (there?.kind === 'barrel' && there.liquid && there.amount) {
       barrels.push({ id: there.id, dx, dy, liquid: there.liquid, amount: there.amount })
     }
@@ -193,12 +193,11 @@ export function altarRoomFor(altar: Pick<Altar, 'inv'>, recipe: AltarRecipe): bo
   return fitsIn(altar.inv, 0, recipe.output, recipe.count)
 }
 
-export function stepAltar(altar: Altar): void {
-  if (altar.glow > 0) altar.glow--
-  if (altar.recipe === 0) return
+// The end of an altar's ritual (see the room's server-machines.ts): what it makes goes into its slot, what it takes
+// from the altar itself (a lich core) is used up, and the altar glows for the burst. (A ritual no longer in the data
+// makes nothing.)
+export function finishRitual(altar: Altar): void {
   const recipe = ALTAR_RECIPES[altar.recipe - 1]
-  altar.progress++
-  if (recipe && altar.progress < recipe.ticks) return
   if (recipe) putIn(altar.inv, 0, recipe.output, recipe.count)
   if (recipe?.onAltar) takeFromSlot(altar.inv, ALTAR_CORE, recipe.onAltar.count)
   altar.recipe = 0
@@ -208,7 +207,7 @@ export function stepAltar(altar: Altar): void {
 }
 
 // How far through its ritual an altar is, 0 to 1.
-export function ritualFraction(altar: Pick<Altar, 'recipe' | 'progress'>, alpha = 0): number {
+export function ritualFraction(altar: Pick<Altar, 'recipe' | 'progress'>): number {
   const recipe = ALTAR_RECIPES[altar.recipe - 1]
-  return recipe ? Math.min(1, (altar.progress + alpha) / recipe.ticks) : 0
+  return recipe ? Math.min(1, altar.progress / recipe.ticks) : 0
 }

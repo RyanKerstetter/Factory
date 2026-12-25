@@ -4,12 +4,12 @@ import * as THREE from 'three'
 import { bake, bakeMoving, unbake } from '../apps/client/src/render3d/bake.ts'
 import * as models from '../apps/client/src/render3d/models.ts'
 import { ANIMAL_MODELS, MONSTER_MODELS } from '../apps/client/src/render3d/creature-looks.ts'
-import { ANIMALS, chunkOfTile, createEntity, entityToState, FactoryWorld, MONSTERS, NO_ITEM, type Entity } from '../packages/shared/src/index.ts'
-import { applyWorldEvent } from '../packages/shared/src/sim/world-events.ts'
+import { CREATURE_SOUNDS } from '../apps/client/src/audio/creature-sounds.ts'
+import { applyWorldEvent, ANIMALS, chunkOfTile, createEntity, entityToState, FactoryWorld, MONSTERS, NO_ITEM, type Entity } from '@factory/shared'
 
 // ---- the buildings by kind (FactoryWorld.ofKind), which what wants every waystone, altar or hive uses
 
-const place = (world: FactoryWorld, entity: Entity): void => applyWorldEvent(world, { t: 'add', e: entityToState(entity) })
+const place = (world: FactoryWorld, entity: Entity): void => applyWorldEvent(world, { t: 'add', entity: entityToState(entity) })
 
 test('a world finds its buildings by kind, in ID order, as they come, go and change kind', () => {
   const world = new FactoryWorld()
@@ -17,17 +17,27 @@ test('a world finds its buildings by kind, in ID order, as they come, go and cha
   place(world, createEntity(2, 'altar', 1, 1, 0, NO_ITEM))
   place(world, createEntity(5, 'tree', 2, 2, 0, NO_ITEM))
   place(world, createEntity(3, 'sapling', 3, 3, 0, NO_ITEM))
-  assert.deepEqual(world.ofKind('altar').map((altar) => altar.id), [2, 7], 'in ID order, across chunks')
+  assert.deepEqual(
+    world.ofKind('altar').map((altar) => altar.id),
+    [2, 7],
+    'in ID order, across chunks',
+  )
   assert.equal(world.countOf('tree'), 1)
   const before = world.changesOf('tree')
   // A sapling grown into a tree: the same ID, a new kind.
-  applyWorldEvent(world, { t: 'set', e: entityToState(createEntity(3, 'tree', 3, 3, 0, NO_ITEM)) })
-  assert.deepEqual(world.ofKind('tree').map((tree) => tree.id), [3, 5])
+  applyWorldEvent(world, { t: 'set', entity: entityToState(createEntity(3, 'tree', 3, 3, 0, NO_ITEM)) })
+  assert.deepEqual(
+    world.ofKind('tree').map((tree) => tree.id),
+    [3, 5],
+  )
   assert.equal(world.countOf('sapling'), 0)
   assert.ok(world.changesOf('tree') > before, 'what was worked out from the trees knows to work it out again')
   const altars = world.changesOf('altar')
   applyWorldEvent(world, { t: 'remove', id: 2 })
-  assert.deepEqual(world.ofKind('altar').map((altar) => altar.id), [7])
+  assert.deepEqual(
+    world.ofKind('altar').map((altar) => altar.id),
+    [7],
+  )
   assert.ok(world.changesOf('altar') > altars)
   // A chunk let go of, and one put in from a snapshot, take their buildings with them.
   const far = chunkOfTile(40, 3)
@@ -35,7 +45,10 @@ test('a world finds its buildings by kind, in ID order, as they come, go and cha
   world.dropChunk(far)
   assert.deepEqual(world.ofKind('altar'), [])
   world.loadChunk(snapshot)
-  assert.deepEqual(world.ofKind('altar').map((altar) => altar.id), [7])
+  assert.deepEqual(
+    world.ofKind('altar').map((altar) => altar.id),
+    [7],
+  )
   assert.equal(world.ofKind('altar')[0], world.entity(7), 'the building itself, not a copy')
 })
 
@@ -80,7 +93,11 @@ test('baking a model makes it far fewer meshes, exactly where its parts were, in
     const corner = after[0].geometry.getAttribute('color')
     const baked = new Set<string>()
     for (let i = 0; i < corner.count; i++) baked.add(new THREE.Color(corner.getX(i), corner.getY(i), corner.getZ(i)).getHexString())
-    assert.deepEqual([...colors].filter((color) => !baked.has(color)), [], `${name}: its colours`)
+    assert.deepEqual(
+      [...colors].filter((color) => !baked.has(color)),
+      [],
+      `${name}: its colours`,
+    )
   }
 })
 
@@ -154,7 +171,7 @@ test('a creature baked is a few meshes, and every part the view moves by name st
   }
 })
 
-test('baking puts a fire\'s flames in one mesh, which flickers as they did, leaves what the view moves by name as it was, and unbaking frees only what baking made', () => {
+test("baking puts a fire's flames in one mesh, which flickers as they did, leaves what the view moves by name as it was, and unbaking frees only what baking made", () => {
   const fire = models.campfire(true)
   fire.add(models.smoke())
   const triangles = (geometry: THREE.BufferGeometry): number => (geometry.index ? geometry.index.count : geometry.getAttribute('position').count) / 3
@@ -171,7 +188,10 @@ test('baking puts a fire\'s flames in one mesh, which flickers as they did, leav
   )
   const flickering = meshesIn(fire).filter((mesh) => mesh.geometry.getAttribute('flameBeat'))
   assert.equal(flickering.length, 1, 'the flames, one mesh')
-  assert.equal(triangles(flickering[0].geometry), flames.reduce((sum, flame) => sum + triangles(flame.geometry), 0))
+  assert.equal(
+    triangles(flickering[0].geometry),
+    flames.reduce((sum, flame) => sum + triangles(flame.geometry), 0),
+  )
   assert.equal(fire.getObjectByName('smoke'), smoke, 'the smoke still there, itself')
   assert.deepEqual([...smoke.children], puffs)
   const made = meshesIn(fire).filter((mesh) => mesh.geometry.userData.baked)
@@ -182,7 +202,10 @@ test('baking puts a fire\'s flames in one mesh, which flickers as they did, leav
   assert.equal(freed, made.length, 'the shared shapes of the smoke are not freed')
 })
 
-test('every kind of monster and animal in the data has a model', () => {
+test('every kind of monster and animal in the data has a model, and a sound when it is hurt', () => {
   for (const def of MONSTERS) assert.ok(MONSTER_MODELS[def.kind], `a model for the ${def.kind}`)
   for (const def of ANIMALS) assert.ok(ANIMAL_MODELS[def.kind], `a model for the ${def.kind}`)
+  const kinds = [...MONSTERS, ...ANIMALS].map((def) => def.kind)
+  for (const kind of kinds) assert.ok(CREATURE_SOUNDS[kind], `a sound for the ${kind}`)
+  for (const kind of Object.keys(CREATURE_SOUNDS)) assert.ok(kinds.includes(kind), `"${kind}" has a sound, but is no kind in the data`)
 })

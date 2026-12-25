@@ -1,22 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { GameRoom } from '../apps/server/src/game-room.ts'
-import {
-  DAY_TICKS,
-  daylightAt,
-  lightFromAt,
-  getItem,
-  isNight,
-  itemId,
-  NIGHT_START,
-  RECIPES,
-  timeOfDay,
-  type Clock,
-} from '../packages/shared/src/index.ts'
+import { GameRoom } from '@factory/room'
+import { DAY_TICKS, daylightAt, lightFromAt, getItem, isNight, itemId, NIGHT_START, RECIPES, timeOfDay, type Clock } from '@factory/shared'
 import { run, TestClient } from './helpers.ts'
 
 function arena(code: string, items: Record<string, number> = {}): { room: GameRoom; client: TestClient } {
-  const room = new GameRoom(code, 11, { dropsOnGround: false, wildAnimals: false, plants: false, animals: false })
+  const room = new GameRoom(code, 11, { wildAnimals: false, plants: false, animals: false })
   const client = new TestClient(room, 'Sleeper')
   run(room, [client], 5)
   Object.entries(items).forEach(([key, count], slot) => (client.player.inventory.slots[slot] = { item: itemId(key), count }))
@@ -25,7 +14,7 @@ function arena(code: string, items: Record<string, number> = {}): { room: GameRo
 
 // Sets the room's clock to a time of day (as if it had come round to it).
 function setTime(room: GameRoom, time: number): void {
-  ;(room as unknown as { clock: Clock }).clock = { time, at: room.tick, speed: 1 }
+  room.testing.setTime(time)
 }
 
 test('the light rises from sunrise to noon and falls to sunset, then the night falls (easing in at dusk and out at dawn) and the morning comes round again', () => {
@@ -57,18 +46,23 @@ test('the light rises from sunrise to noon and falls to sunset, then the night f
 
 test('sleeping in any bed at night brings the morning for everyone; by day it only sets where you wake', () => {
   const { room, client } = arena('NIGHTS', { 'sleeping-bag': 1, 'straw-mat': 1, bed: 1 })
-  for (const [slot, x] of [[0, 2], [1, 3], [2, 4]] as const) client.command({ k: 'place', x, y: 0, slot })
+  for (const [slot, x] of [
+    [0, 2],
+    [1, 3],
+    [2, 4],
+  ] as const)
+    client.command({ k: 'place', x, y: 0, slot })
   run(room, [client], 3)
   for (const x of [2, 3, 4]) {
     const bed = room.world.entityAt(x, 0)!
     // By day: the time goes on as it was.
     setTime(room, 1000)
-    client.command({ k: 'sleep', id: bed.id })
+    client.command({ k: 'use', id: bed.id, slot: -1 })
     run(room, [client], 3)
     assert.ok(room.timeOfDay() > 1000 && room.timeOfDay() < 1100, `${bed.kind}: still the day`)
     // At night: the morning.
     setTime(room, NIGHT_START + 500)
-    client.command({ k: 'sleep', id: bed.id })
+    client.command({ k: 'use', id: bed.id, slot: -1 })
     run(room, [client], 3)
     assert.ok(room.timeOfDay() < 100, `${bed.kind}: the morning`)
   }
@@ -76,13 +70,13 @@ test('sleeping in any bed at night brings the morning for everyone; by day it on
   client.command({ k: 'dayNight', on: false })
   run(room, [client], 3)
   setTime(room, NIGHT_START + 500)
-  client.command({ k: 'sleep', id: room.world.entityAt(2, 0)!.id })
+  client.command({ k: 'use', id: room.world.entityAt(2, 0)!.id, slot: -1 })
   run(room, [client], 3)
   assert.ok(isNight(room.timeOfDay()), 'still the night')
 })
 
 test('only the host turns day and night off, or makes the clock run fast; the time of day is kept in the save', () => {
-  const room = new GameRoom('CLOCKS', 11, { dropsOnGround: false, wildAnimals: false, plants: false, animals: false })
+  const room = new GameRoom('CLOCKS', 11, { wildAnimals: false, plants: false, animals: false })
   const host = new TestClient(room, 'Host')
   const guest = new TestClient(room, 'Guest')
   run(room, [host, guest], 5)

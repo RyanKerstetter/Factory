@@ -3,6 +3,9 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
   "workspaces": [
     "apps/*",
     "packages/*"
@@ -11,25 +14,39 @@
     "dev": "concurrently -n client,server -c cyan,green \"npm:dev:client\" \"npm:dev:server\"",
     "dev:client": "npm run dev --workspace @factory/client",
     "dev:server": "npm run dev --workspace @factory/server",
-    "start": "npm run build:client && concurrently -n client,server -c cyan,green \"npm:preview\" \"npm:start:server\"",
-    "start:server": "npm run start --workspace @factory/server",
+    "start": "node --enable-source-maps apps/server/dist/index.js",
     "build:client": "npm run build --workspace @factory/client",
-    "build": "npm run build --workspace @factory/client && npm run typecheck --workspace @factory/server && npm run build --workspace @factory/server",
-    "preview": "npm run preview --workspace @factory/client",
+    "build": "node --max-old-space-size=256 node_modules/vite/bin/vite.js build apps/client && npm run build --workspace @factory/server",
     "typecheck": "npm run typecheck --workspace @factory/client && npm run typecheck --workspace @factory/server && tsc -p tests && tsc -p bench",
     "test": "tsx --test \"tests/*.test.ts\"",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "bench": "npm run bench:build && node bench/dist/run.js",
-    "bench:build": "esbuild bench/run.ts --bundle --platform=node --format=esm --packages=external --target=node20 --outfile=bench/dist/run.js --log-level=warning",
+    "bench:build": "esbuild bench/run.ts --bundle --platform=node --format=esm --external:zod --target=node20 --outfile=bench/dist/run.js --log-level=warning",
     "bench:render": "tsx bench/render.ts",
-    "bench:profile": "npm run bench:build && node --cpu-prof --cpu-prof-dir=bench/profiles bench/dist/run.js"
+    "bench:profile": "npm run bench:build && node --cpu-prof --cpu-prof-dir=bench/profiles bench/dist/run.js",
+    "fuzz": "tsx bench/fuzz.ts",
+    "browser:smoke": "node bench/browser/smoke.mjs",
+    "browser:work": "node bench/browser/work.mjs",
+    "browser:offline": "node bench/browser/offline.mjs",
+    "browser:online": "node bench/browser/online.mjs",
+    "browser:fishing": "node bench/browser/fishing.mjs",
+    "browser:gear": "node bench/browser/gear.mjs"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/node": "^22.0.0",
     "concurrently": "^9.0.0",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "prettier": "^3.10.3",
     "tsx": "^4.0.0",
-    "typescript": "~5.8.0"
+    "typescript": "~5.8.0",
+    "typescript-eslint": "^8.77.0"
   },
   "allowScripts": {
+    "esbuild": true,
     "node-datachannel": true
   }
 }

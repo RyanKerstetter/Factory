@@ -1,14 +1,31 @@
-import { ARMOR_SETS, bugOfItem, getItem, isLunchbox, lunchboxLines, petOf, TPS, TRUESIGHT_HEALTH, WEAPONS, type ArmorSet, type ItemId } from '../../../../packages/shared/src/index.ts'
-import { lunchboxContents } from '../game/lunchbox.ts'
+import {
+  ARMOR_SETS,
+  bugOfItem,
+  crucibleHolds,
+  getItem,
+  isLunchbox,
+  itemName,
+  lunchboxLines,
+  lunchOf,
+  petOf,
+  TPS,
+  TRUESIGHT_HEALTH,
+  WEAPONS,
+  type ArmorSet,
+  type CrucibleHolds,
+  type ItemData,
+  type ItemId,
+} from '@factory/shared'
 
 // What the tooltip over an item says: its name, and under it its numbers. A weapon (or tool) its damage; food how much
 // health it gives back (at once, a potion; or a second, for how long), the armour it gives or the poison in it (for how
-// long), or what it takes, and truesight; armour its warmth and defense, and the set it is part of: its name,
-// its pieces and what wearing them all gives. A crucible what is in it, and a lunchbox (as far as the page knows). A
-// pet where it goes, and its damage.
-export function itemTip(item: ItemId): string {
+// long), or what it takes, and truesight; armour its insulation and defense, and the set it is part of: its name,
+// its pieces and what wearing them all gives. A crucible what is in it, and a lunchbox (what each carries: `data`). A
+// pet the damage it does.
+export function itemTip(item: ItemId, data?: ItemData): string {
   const def = getItem(item)
-  const lines = [def.name]
+  const thing = data ? { item, data } : { item }
+  const lines = [itemName(thing)]
   const weapon = WEAPONS.get(def.key)
   if (weapon) lines.push(`Damage: ${weapon.damage}`)
   if (def.heals) lines.push(`Heals: ${def.heals}`)
@@ -22,15 +39,16 @@ export function itemTip(item: ItemId): string {
   const bug = bugOfItem(item)
   if (bug) lines.push(`Bait: ${bug.bait}`)
   const pet = petOf(item)
-  if (pet) lines.push('Pet: goes in the pet slot', `Damage: ${pet.damage}${pet.poison ? ` and poison, ${pet.poison.perSecond} a second for ${Math.round(pet.poison.ticks / TPS)} s` : ''}`)
+  if (pet) lines.push(`Damage: ${pet.damage}${pet.poison ? ` and poison, ${pet.poison.perSecond} a second for ${Math.round(pet.poison.ticks / TPS)} s` : ''}`)
   if (def.truesight) lines.push('Truesight')
   if (def.truesight && TRUESIGHT_HEALTH > 0) lines.push(`+${TRUESIGHT_HEALTH} max health`)
   if (def.armor) {
-    lines.push(`Cold protection: +${def.armor.warmth}°C`)
+    lines.push(`Insulation: ${def.armor.insulation}`)
     lines.push(`Armour: ${def.armor.defense}`)
   }
-  if (def.crucible) lines.push(...crucibleLines(def.crucible))
-  if (isLunchbox(item)) lines.push(...lunchboxLines(lunchboxContents(item)))
+  const holds = crucibleHolds(thing)
+  if (holds) lines.push(...crucibleLines(holds))
+  if (isLunchbox(item)) lines.push(...lunchboxLines(lunchOf(thing)))
   for (const set of ARMOR_SETS) {
     if (!set.pieces.includes(item)) continue
     lines.push(`${set.name} set: ${set.pieces.map((piece) => getItem(piece).name).join(', ')}`)
@@ -40,7 +58,7 @@ export function itemTip(item: ItemId): string {
 }
 
 // What is in a crucible: each thing, and how many; or, molten, how many ingots' worth.
-function crucibleLines(holds: { contents: readonly ItemId[]; molten: ItemId; amount: number }): string[] {
+function crucibleLines(holds: CrucibleHolds): string[] {
   if (holds.amount > 0) return [`${holds.amount} × ${getItem(holds.molten).name}`]
   const counts = new Map<ItemId, number>()
   for (const item of holds.contents) counts.set(item, (counts.get(item) ?? 0) + 1)

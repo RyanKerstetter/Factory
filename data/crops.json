@@ -1,10 +1,9 @@
 [
   {
-    "id": 1,
     "key": "wheat",
     "name": "Wheat",
     "seed": "wheat-seed",
-    "growTicks": 50,
+    "growTicks": 70,
     "produce": "wheat",
     "produceMin": 1,
     "produceMax": 2,
@@ -12,11 +11,10 @@
     "seedsMax": 3
   },
   {
-    "id": 2,
     "key": "frostgrass",
     "name": "Frostgrass",
     "seed": "frostgrass-seed",
-    "growTicks": 50,
+    "growTicks": 70,
     "produce": "frostgrass",
     "produceMin": 1,
     "produceMax": 1,
@@ -25,11 +23,10 @@
     "snow": true
   },
   {
-    "id": 3,
     "key": "sunflower",
     "name": "Sunflower",
     "seed": "sunflower-seed",
-    "growTicks": 6,
+    "growTicks": 8.4,
     "produce": "sunflower",
     "produceMin": 1,
     "produceMax": 1,

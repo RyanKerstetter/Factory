@@ -1,18 +1,25 @@
-import { GameRoom, type PlayerTransport, type ServerPlayer } from '../apps/server/src/game-room.ts'
-import { FactoryMirror, type CommandResult } from '../apps/client/src/factory-mirror.ts'
+import { GameRoom, type PlayerTransport, type ServerPlayer } from '@factory/room'
+import { FactoryMirror, type CommandResult } from '../apps/client/src/net/factory-mirror.ts'
 import {
+  decodeFrame,
+  encodeFrame,
   isDesertSandAt,
+  PICKUP_DELAY_TICKS,
+  SUB,
   onPyramid,
   waterAt,
   ReliableReceiver,
   ReliableSender,
+  isAnimalInfo,
   type AnimalInfo,
+  type MobInfo,
   type Command,
   type Inventory,
   type LogMessage,
   type PipeNetInfo,
+  type StateMessage,
   type RequestMessage,
-} from '../packages/shared/src/index.ts'
+} from '@factory/shared'
 
 // A tile of the desert's sand with nothing on it (nearest the desert's middle), and the tile west of it, to stand on.
 export function desertTile(room: GameRoom): { x: number; y: number } {
@@ -24,7 +31,8 @@ export function desertTile(room: GameRoom): { x: number; y: number } {
         if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring) continue
         const x = desert.x + dx
         const y = desert.y + dy
-        const fine = (tx: number): boolean => isDesertSandAt(room.terrain, tx, y) && !waterAt(room.terrain, tx, y) && !onPyramid(room.terrain, tx, y) && !room.world.entityAt(tx, y)
+        const fine = (tx: number): boolean =>
+          isDesertSandAt(room.terrain, tx, y) && !waterAt(room.terrain, tx, y) && !onPyramid(room.terrain, tx, y) && !room.world.entityAt(tx, y)
         if (fine(x) && fine(x - 1)) return { x, y }
       }
     }
@@ -39,9 +47,10 @@ export type Wire = { loss?: number; shuffle?: boolean; random?: () => number }
 export class TestClient {
   readonly mirror: FactoryMirror
   readonly results: CommandResult[] = []
+  // How each of this player's fights with a fish ended (see `fished`), and the lines out in the last state message.
+  readonly fished: string[] = []
+  fishing: StateMessage['fishing']
   inventory: Inventory | undefined
-  // What the server last said is in each lunchbox in the player's inventory that holds something (see 'pinv').
-  lunch: Array<[number, number[]]> = []
   // The tiles the server has said were dug up with a spade (true) or put back (false), in order.
   readonly dug: Array<[number, number, boolean]> = []
   readonly player: ServerPlayer
@@ -66,33 +75,41 @@ export class TestClient {
   private states: Array<{ t: number; s: number }> = []
   private outbox: RequestMessage[] = []
 
-  constructor(readonly room: GameRoom, name: string, readonly wire: Wire = {}) {
+  constructor(
+    readonly room: GameRoom,
+    name: string,
+    readonly wire: Wire = {},
+  ) {
     this.mirror = new FactoryMirror({
       onResult: (result) => this.results.push(result),
-      onPlayerInventory: (inventory, lunch) => {
+      onPlayerInventory: (inventory) => {
         this.inventory = inventory
-        this.lunch = lunch ?? []
       },
-      onAnimal: (info) => {
-        this.animals.set(info.id, info)
+      onCreature: (kind, info) => {
+        if (kind === 'mob' && isAnimalInfo(info as MobInfo)) this.animals.set(info.id, info as AnimalInfo)
       },
-      onAnimalGone: (id) => {
-        this.animals.delete(id)
+      onCreatureGone: (kind, id) => {
+        if (kind === 'mob') this.animals.delete(id)
       },
-      onSight: () => {
-        this.sight = true
-      },
-      onEffects: (list) => {
-        this.effects = list
-      },
-      onFly: (percent) => {
-        this.fly = percent
-      },
-      onDug: (tiles, on) => {
-        for (const [x, y] of tiles) this.dug.push([x, y, on])
-      },
-      onPipeNet: (id, net) => {
-        this.pipeNets.set(id, net)
+      on: {
+        sight: () => {
+          this.sight = true
+        },
+        effects: ({ list }) => {
+          this.effects = list
+        },
+        fly: ({ percent }) => {
+          this.fly = percent
+        },
+        dug: ({ tiles, on }) => {
+          for (const [x, y] of tiles) this.dug.push([x, y, on])
+        },
+        net: ({ id, net }) => {
+          this.pipeNets.set(id, net)
+        },
+        fished: ({ outcome }) => {
+          this.fished.push(outcome)
+        },
       },
       onDesync: (report) => {
         this.desyncReports++
@@ -101,8 +118,13 @@ export class TestClient {
     })
     this.requests = new ReliableSender((message) => this.outbox.push(message as RequestMessage), { resendMs: 0 })
     const transport: PlayerTransport = {
-      sendLog: (message) => this.inbox.push(structuredClone(message)),
-      sendState: (message) => this.states.push({ t: message.t, s: message.s }),
+      // (Through the bytes a page is sent over the network, so every test sends what it sends that way: see wire-codec.ts.)
+      sendLog: (message) => this.inbox.push(decodeFrame(encodeFrame({ k: 'log', message })).message as LogMessage),
+      sendState: (message) => {
+        const sent = decodeFrame(encodeFrame({ k: 'state', message })).message as StateMessage
+        this.states.push({ t: sent.tick, s: sent.logSeq })
+        this.fishing = sent.fishing
+      },
     }
     this.player = room.join(name, transport)
   }
@@ -117,12 +139,16 @@ export class TestClient {
     const lose = (): boolean => (this.wire.loss ?? 0) > 0 && random() < this.wire.loss!
     let inbox = this.inbox
     this.inbox = []
-    if (this.wire.shuffle) inbox = inbox.map((message) => ({ message, key: random() })).sort((a, b) => a.key - b.key).map((entry) => entry.message)
+    if (this.wire.shuffle)
+      inbox = inbox
+        .map((message) => ({ message, key: random() }))
+        .sort((a, b) => a.key - b.key)
+        .map((entry) => entry.message)
     for (const message of inbox) {
       if (lose()) continue
       for (const ready of this.receiver.receive(message)) {
-        this.linkResults += ready.ev.filter((event) => event.k === 'link').length
-        this.pipeResults += ready.ev.filter((event) => event.k === 'pipe').length
+        this.linkResults += ready.events.filter((event) => event.k === 'link').length
+        this.pipeResults += ready.events.filter((event) => event.k === 'pipe').length
         this.mirror.receiveLog(ready)
       }
     }
@@ -147,6 +173,21 @@ export class TestClient {
       this.command({ k: 'hammer', x: target.x, y: target.y, slot })
       run(this.room, [this], 2)
     }
+  }
+
+  // Picks up what lies on the ground round the player (within `tiles`: by default, all a hit within their reach knocks
+  // loose), as a player walking over it does: once it can be picked up (PICKUP_DELAY_TICKS), the player stands on each
+  // item in turn (on the server), and is put back where they were. (What is knocked loose always lands on the ground.)
+  gather(tiles = 12): void {
+    run(this.room, [this], PICKUP_DELAY_TICKS)
+    const home = { ...this.player.position }
+    for (const drop of this.room.world.allDrops()) {
+      if (Math.hypot(drop.x - home.x, drop.y - home.y) > tiles * SUB || !this.room.world.drop(drop.id)) continue
+      this.player.position = { x: drop.x, y: drop.y }
+      run(this.room, [this], 1)
+    }
+    this.player.position = home
+    run(this.room, [this], 2)
   }
 
   // Simulates every tick the log is complete for.

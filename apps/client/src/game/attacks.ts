@@ -1,5 +1,4 @@
 import {
-  animalDef,
   chargedIs,
   ATTACK_SLOW_TICKS,
   attackTicks,
@@ -10,7 +9,7 @@ import {
   KEY_CHARGE,
   KEY_SLOW,
   lungeOf,
-  monsterDef,
+  mobDef,
   nextComboStep,
   PLAYER_HALF_SIZE,
   REFUSALS,
@@ -24,9 +23,9 @@ import {
   type ComboState,
   type ItemId,
   type Weapon,
-} from '../../../../packages/shared/src/index.ts'
-import { arrivalSound, attackSound, chargedSound, hitColor, hitSound } from '../attack-feedback.ts'
-import { attackArea, attackDurationMs, attackPose, attackSwish, chargePose, comesOutMs, windupMs } from '../attack-shapes.ts'
+} from '@factory/shared'
+import { arrivalSound, attackSound, chargedSound, hitColor, hitSound } from './attack-feedback.ts'
+import { attackArea, attackDurationMs, attackPose, attackSwish, chargePose, comesOutMs, windupMs } from './attack-shapes.ts'
 import type { PlayerPose, Swish } from '../render3d/frame.ts'
 import { tilesOf, type Game } from './context.ts'
 import type { Effects } from './effects.ts'
@@ -63,14 +62,23 @@ export class Attacks {
   // time), and whether it is ready (its sound has played).
   private charging: { slot: number; weapon: Weapon; since: number; ready: boolean } | undefined
   // An attack entered before the next could be made (in the second half of the wait for it; not a ranged one): with what, in which slot, whether
-  // charged, and where it was aimed (from the player, in units: see `aimOffset`), so moving the mouse after does not turn it. It is made the moment it can be (see `update`), unless another slot is picked first.
+  // charged, and where it was aimed (from the player, in units: see `aimOffset`), so moving the mouse after does not
+  // turn it. It is made the moment it can be (see `update`), unless another slot is picked first.
   private buffered: { slot: number; weapon: Weapon; charged: boolean; aim: { x: number; y: number } } | undefined
   // The steps attacks take the player (see lungeOf: a lunge, a dash), one a tick, played with the movement.
   private readonly pushes: Array<{ angle: number; speed: number }> = []
   // The attacks being made, by this player and the others, for their arms' swing and the swish behind the weapon, each
   // for as long as it takes (see attackDurationMs). `charged`: a charged attack, drawn from where it was made, `from`
   // (tiles).
-  private readonly flashes: Array<{ id: number; weapon: Weapon; angle: number; at: number; charged?: boolean; from?: { x: number; y: number }; left?: boolean }> = []
+  private readonly flashes: Array<{
+    id: number
+    weapon: Weapon
+    angle: number
+    at: number
+    charged?: boolean
+    from?: { x: number; y: number }
+    left?: boolean
+  }> = []
   // Each player's punches (jabs) so far, so they come from the right fist and the left in turn.
   private readonly punches = new Map<number, number>()
 
@@ -167,7 +175,15 @@ export class Attacks {
     const held = weaponOf(item as ItemId)
     const weapon = charged !== 1 && held.combo ? comboStep(held, step ?? 0) : held
     const them = remotes.positionOf(id, this.game.remoteTick)
-    this.flashes.push({ id, weapon, angle, at: performance.now(), charged: charged === 1, ...(them ? { from: tilesOf(them) } : {}), ...this.whichFist(id, weapon, charged === 1, charged !== 1 && held.combo ? (step ?? 0) : undefined) })
+    this.flashes.push({
+      id,
+      weapon,
+      angle,
+      at: performance.now(),
+      charged: charged === 1,
+      ...(them ? { from: tilesOf(them) } : {}),
+      ...this.whichFist(id, weapon, charged === 1, charged !== 1 && held.combo ? (step ?? 0) : undefined),
+    })
     if (!them) return
     const from = { ...tilesOf(them), other: true }
     if (charged === 1) {
@@ -310,7 +326,16 @@ export class Attacks {
     const slot = this.game.selection.slot
     const far = Math.max(Math.hypot(aim.x - local.position.x, aim.y - local.position.y), distance + slide(distance) + 2 * SUB)
     const sent = steps > 0 ? { x: Math.round(local.position.x + Math.cos(angle) * far), y: Math.round(local.position.y + Math.sin(angle) * far) } : aim
-    this.game.send({ k: 'attack', slot, x: sent.x, y: sent.y, seen, at: local.lastInput + hitStep, ...(charged ? { charged: 1 as const } : {}), ...(step ? { step } : {}) })
+    this.game.send({
+      k: 'attack',
+      slot,
+      x: sent.x,
+      y: sent.y,
+      seen,
+      at: local.lastInput + hitStep,
+      ...(charged ? { charged: 1 as const } : {}),
+      ...(step ? { step } : {}),
+    })
     // How long before it goes (a charged shot was drawn while the button was held: it flies at once, as its windup is 0).
     const windup = windupMs(weapon, charged)
     // As long as the server holds them to (a rush's or a leap's travel too: see attackTicks), so the next one is never
@@ -331,7 +356,15 @@ export class Attacks {
     const another = step !== undefined && step + 1 < held.combo!.steps.length
     this.stillUntil = Math.max(now + comesOutMs(weapon, charged), standing ? now + attackDurationMs(weapon) : 0, another ? chainAt : 0)
     local.facing = angle
-    this.flashes.push({ id: this.game.mirror.playerId, weapon, angle, at: now, charged, from: tilesOf(local.position), ...this.whichFist(this.game.mirror.playerId, weapon, charged, step) })
+    this.flashes.push({
+      id: this.game.mirror.playerId,
+      weapon,
+      angle,
+      at: now,
+      charged,
+      from: tilesOf(local.position),
+      ...this.whichFist(this.game.mirror.playerId, weapon, charged, step),
+    })
     // (A rush or a leap goes to the spot aimed at, no further than its range.) A step forward stops short of walking into
     // what hits on contact; a dash (a rush, a leap) runs through as it is meant to.
     if (lunge) {
@@ -355,11 +388,14 @@ export class Attacks {
       const landing = arrivalSound(weapon)
       if (landing && weapon.charged) {
         sounds.play(chargedSound(weapon))
-        after(() => {
-          sounds.play(landing)
-          const area = attackArea(weapon, true)
-          if (area) this.showHits(area, angle, performance.now())
-        }, windup + travelTicks(weapon.charged) * TICK_MS)
+        after(
+          () => {
+            sounds.play(landing)
+            const area = attackArea(weapon, true)
+            if (area) this.showHits(area, angle, performance.now())
+          },
+          windup + travelTicks(weapon.charged) * TICK_MS,
+        )
         return
       }
       after(() => {
@@ -410,13 +446,10 @@ export class Attacks {
       room = Math.min(room, Math.max(0, along - Math.sqrt(r * r - across * across)))
     }
     const tick = Math.round(this.game.remoteTick)
-    for (const track of this.game.monsterTracks.at(tick)) {
-      const def = monsterDef(track.info.kind)
-      if (def.attack.kind === 'melee') limit(track.x, track.y, def.halfSize + PLAYER_HALF_SIZE + def.attack.reach)
-    }
-    for (const track of this.game.animalTracks.at(tick)) {
-      const hunt = animalDef(track.info.kind).hunt
-      if (hunt && track.info.angry) limit(track.x, track.y, animalDef(track.info.kind).halfSize + PLAYER_HALF_SIZE + hunt.reach)
+    for (const track of this.game.mobTracks.at(tick)) {
+      const def = mobDef(track.info.kind)
+      if (def.fight?.attack.kind === 'melee') limit(track.x, track.y, def.halfSize + PLAYER_HALF_SIZE + def.fight.attack.reach)
+      else if (def.hunt && track.info.angry) limit(track.x, track.y, def.halfSize + PLAYER_HALF_SIZE + def.hunt.reach)
     }
     return room
   }

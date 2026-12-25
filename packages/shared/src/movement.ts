@@ -111,7 +111,8 @@ export function stepPlayer(start: PlayerPosition, keys: number, solid?: IsSolid,
   const position = solid ? pushOut(start, solid) : start
   // Pushed (a lunge, a dash): moved along the push instead of walking, stopping against anything solid.
   const push = pushOf(keys)
-  if (push) return solid ? moveBox(position, push.dx, push.dy, PLAYER_HALF_SIZE, solid) : { x: clampUnits(position.x + push.dx), y: clampUnits(position.y + push.dy) }
+  if (push)
+    return solid ? moveBox(position, push.dx, push.dy, PLAYER_HALF_SIZE, solid) : { x: clampUnits(position.x + push.dx), y: clampUnits(position.y + push.dy) }
   const { dx, dy } = keysDirection(keys)
   if (dx === 0 && dy === 0) return position
   const speed = walkSpeed(keys, speedPercent, slow !== undefined && slow(floorDiv(position.x, SUB), floorDiv(position.y, SUB)))

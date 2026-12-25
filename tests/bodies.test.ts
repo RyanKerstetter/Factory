@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { separateBodies, type Body } from '../apps/server/src/bodies.ts'
+import { separateBodies, type Body } from '@factory/room'
 
 // Bodies that can only be where x and y are at least `wall` (a corner at wall, wall).
 function crowd(count: number, at: { x: number; y: number }, half: number, wall = -Infinity): Body[] {

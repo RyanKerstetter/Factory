@@ -1,5 +1,5 @@
-import { TICK_MS, WARP_TICKS, waystoneTitle, type WaystoneEntity } from '../../../../packages/shared/src/index.ts'
-import type { CommandResult } from '../factory-mirror.ts'
+import { TICK_MS, WARP_TICKS, waystoneTitle, type WaystoneEntity } from '@factory/shared'
+import type { CommandResult } from '../net/factory-mirror.ts'
 import type { WarpFlashView, WarpView } from '../render3d/frame.ts'
 import type { WaystoneView } from '../ui/waystone-view.ts'
 import { tilesOf, type Game } from './context.ts'
@@ -134,7 +134,14 @@ export class Travel {
   flashViews(now: number): WarpFlashView[] {
     const flashes = this.flashes
     for (let i = flashes.length - 1; i >= 0; i--) if (now - flashes[i].at > WARP_FLASH_MS) flashes.splice(i, 1)
-    return flashes.map((flash) => ({ x: flash.x, y: flash.y, age: (now - flash.at) / WARP_FLASH_MS, arriving: flash.arriving, salt: flash.salt, stone: flash.stone }))
+    return flashes.map((flash) => ({
+      x: flash.x,
+      y: flash.y,
+      age: (now - flash.at) / WARP_FLASH_MS,
+      arriving: flash.arriving,
+      salt: flash.salt,
+      stone: flash.stone,
+    }))
   }
 
   // Whether this player is travelling, or has asked to.

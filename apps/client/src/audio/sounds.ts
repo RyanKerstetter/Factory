@@ -5,8 +5,7 @@
 //
 // A new sound is a recipe in RECIPES (its name is its key there) and a volume in SOUND_VOLUME.
 
-import { biomeAt, dungeonKindAt, isSeaAt, WARP_LIGHT_LEVELS, WARP_SECONDS, warpLightAt, type Terrain } from '../../../../packages/shared/src/index.ts'
-import { snowOnTile } from '../snow.ts'
+import { biomeAt, dungeonKindAt, isSeaAt, snowOnTile, WARP_LIGHT_LEVELS, WARP_SECONDS, warpLightAt, type Terrain } from '@factory/shared'
 
 // What the ground underfoot sounds like: grass in the forest and on the meadow, sand on the beaches and all over the
 // desert, rock in the mountains and snow where it lies, the ice crypt's frozen flagstones, and the pyramid's sandstone. A new surface needs a footstep recipe in FOOTSTEPS (or only its files)
@@ -25,28 +24,14 @@ export function surfaceAt(terrain: Terrain | undefined, x: number, y: number): S
   // Snow exactly where the ground is drawn white (a whole tile at a time: see isSnowAt), so what you hear is what you see.
   if (biome?.key === 'mountain') return snowOnTile(terrain, x, y) ? 'snow' : 'stone'
   if (biome?.ground === 'sand') return 'sand'
-  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (isSeaAt(terrain, x + dx, y + dy)) return 'sand'
+  for (const [dx, dy] of [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ])
+    if (isSeaAt(terrain, x + dx, y + dy)) return 'sand'
   return 'grass'
-}
-
-// The sound an animal of a kind makes when it is hurt.
-export function animalSound(kind: string): SoundId {
-  if (kind === 'chicken') return 'animal/chicken'
-  if (kind === 'deer') return 'animal/deer'
-  if (kind === 'wolf') return 'animal/wolf'
-  if (kind === 'spider') return 'animal/spider'
-  if (kind === 'scarab') return 'animal/scarab'
-  return 'animal/cow'
-}
-
-// The sound a monster of a kind makes when it is hurt: a skeleton's bones rattle; a wisp tinkles like ice, and the golem
-// cracks like stone; a goblin squeals; a mummy groans; a bee buzzes.
-export function monsterSound(kind: string): SoundId {
-  if (kind === 'frost-wisp' || kind === 'golem') return 'punch/stone'
-  if (kind === 'goblin') return 'animal/goblin'
-  if (kind === 'mummy') return 'animal/mummy'
-  if (kind === 'bee' || kind === 'queen-bee') return 'animal/bee'
-  return 'animal/skeleton'
 }
 
 export function footstep(surface: Surface): SoundId {
@@ -96,6 +81,9 @@ export const SOUND_VOLUME: Readonly<Record<SoundId, number>> = {
   // Attacks.
   'attack/jab': 1,
   'attack/swing': 1,
+  // Fishing: the rod creaking as the line nears snapping, and a fish taking the bobber.
+  'fish/creak': 1,
+  'fish/splash': 1,
   'attack/thrust': 1,
   'attack/shoot': 1,
   'attack/draw': 1,
@@ -187,7 +175,15 @@ const FOOTSTEPS: Record<Surface, Recipe> = {
   stone: (context, out, at, noise) => {
     burst(context, out, noise, { at, length: 0.025, gain: 0.32, filter: 'bandpass', frequency: 2300 * vary(0.12), q: 2.2, attack: 0.001 })
     tone(context, out, { at, type: 'sine', from: 150, to: 90, length: 0.05, gain: 0.3 })
-    burst(context, out, noise, { at: at + 0.06 + Math.random() * 0.02, length: 0.02, gain: 0.18, filter: 'bandpass', frequency: 2800 * vary(0.12), q: 2.5, attack: 0.001 })
+    burst(context, out, noise, {
+      at: at + 0.06 + Math.random() * 0.02,
+      length: 0.02,
+      gain: 0.18,
+      filter: 'bandpass',
+      frequency: 2800 * vary(0.12),
+      q: 2.5,
+      attack: 0.001,
+    })
     crackles(context, out, noise, at + 0.01, 0.04, 3, 0.12, 1.6)
   },
   // A raft's logs: a hollow knock of the heel on wood (a low, round tone, as a log rings), the toe a softer knock after,
@@ -217,7 +213,15 @@ const FOOTSTEPS: Record<Surface, Recipe> = {
     tone(context, step, { at, type: 'sine', from: 120, to: 75, length: 0.06, gain: 0.2 })
     burst(context, step, noise, { at: at + 0.01, length: 0.08, gain: 0.035, filter: 'bandpass', frequency: 3400 * vary(0.1), to: 2600, q: 0.8, attack: 0.01 })
     crackles(context, step, noise, at + 0.01, 0.05, 3, 0.06, 1.3)
-    burst(context, step, noise, { at: at + 0.055 + Math.random() * 0.02, length: 0.02, gain: 0.1, filter: 'bandpass', frequency: 1700 * vary(0.12), q: 1.5, attack: 0.002 })
+    burst(context, step, noise, {
+      at: at + 0.055 + Math.random() * 0.02,
+      length: 0.02,
+      gain: 0.1,
+      filter: 'bandpass',
+      frequency: 1700 * vary(0.12),
+      q: 1.5,
+      attack: 0.002,
+    })
   },
 }
 
@@ -275,6 +279,21 @@ const RECIPES = {
     tone(context, out, { at, type: 'triangle', from: 320 * vary(0.08), to: 180, length: 0.12, gain: 0.3 })
     burst(context, out, noise, { at, length: 0.12, gain: 0.15, filter: 'bandpass', frequency: 3000, to: 1800, q: 1.5, attack: 0.005 })
   },
+  // A fishing rod straining: a dry creak of the bent wood (a low, rough, wavering tone and a rasp of noise over it),
+  // rising a little, with a faint tick of the line in the rings.
+  'fish/creak': (context, out, at, noise) => {
+    const pitch = 95 * vary(0.12)
+    tone(context, out, { at, type: 'sawtooth', from: pitch, to: pitch * 1.25, length: 0.28, gain: 0.05 })
+    tone(context, out, { at: at + 0.02, type: 'square', from: pitch * 2.02, to: pitch * 2.4, length: 0.22, gain: 0.012 })
+    burst(context, out, noise, { at, length: 0.3, gain: 0.07, filter: 'bandpass', frequency: 1100 * vary(0.15), to: 1500, q: 7, attack: 0.05 })
+    burst(context, out, noise, { at: at + 0.18, length: 0.015, gain: 0.08, filter: 'highpass', frequency: 4000, attack: 0.001 })
+  },
+  // A fish taking the bobber: a small plop (a quick, falling drop of a note) and a soft splash of water after it.
+  'fish/splash': (context, out, at, noise) => {
+    tone(context, out, { at, type: 'sine', from: 900 * vary(0.1), to: 380, length: 0.07, gain: 0.22 })
+    burst(context, out, noise, { at: at + 0.02, length: 0.22, gain: 0.2, filter: 'bandpass', frequency: 1800 * vary(0.15), to: 600, q: 0.9, attack: 0.005 })
+    burst(context, out, noise, { at: at + 0.05, length: 0.12, gain: 0.08, filter: 'highpass', frequency: 3500, attack: 0.01 })
+  },
   // A shot being wound up: a bowstring creaking back, or a sling's cord starting to whoosh round.
   'attack/draw': (context, out, at, noise) => {
     tone(context, out, { at, type: 'triangle', from: 140 * vary(0.08), to: 190, length: 0.22, gain: 0.08 })
@@ -288,7 +307,8 @@ const RECIPES = {
   },
   // A spin: two whooshes round, one after the other, a turn apart.
   'attack/spin': (context, out, at, noise) => {
-    for (const turn of [0, 0.27]) burst(context, out, noise, { at: at + turn, length: 0.22, gain: 0.28, filter: 'bandpass', frequency: 700 * vary(0.1), to: 2400, q: 1.1, attack: 0.06 })
+    for (const turn of [0, 0.27])
+      burst(context, out, noise, { at: at + turn, length: 0.22, gain: 0.28, filter: 'bandpass', frequency: 700 * vary(0.1), to: 2400, q: 1.1, attack: 0.06 })
   },
   // A slam or a big strike: a heavy whoosh down and a deep thud into the ground.
   'attack/slam': (context, out, at, noise) => {
@@ -308,7 +328,14 @@ const RECIPES = {
   },
   // A skeleton crouching to charge: a low, rising rattle and a long scrape of its blade, building to the dash.
   'monster/charge': (context, out, at, noise) => {
-    for (let i = 0; i < 10; i++) burst(context, out, noise, { at: at + i * 0.08 * vary(0.2), length: 0.03, gain: 0.08 + i * 0.015, filter: 'bandpass', frequency: (1200 + i * 120) * vary(0.2) })
+    for (let i = 0; i < 10; i++)
+      burst(context, out, noise, {
+        at: at + i * 0.08 * vary(0.2),
+        length: 0.03,
+        gain: 0.08 + i * 0.015,
+        filter: 'bandpass',
+        frequency: (1200 + i * 120) * vary(0.2),
+      })
     burst(context, out, noise, { at, length: 0.9, gain: 0.1, filter: 'bandpass', frequency: 2200, to: 4200, q: 7, attack: 0.5 })
     tone(context, out, { at, type: 'sawtooth', from: 70, to: 110, length: 0.9, gain: 0.07 })
   },
@@ -345,13 +372,15 @@ const RECIPES = {
   },
   // A scarab curling up: quick dry clicks of its legs drawing in, and a scrape of shell.
   'animal/curl': (context, out, at, noise) => {
-    for (let i = 0; i < 4; i++) burst(context, out, noise, { at: at + i * 0.035 * vary(0.2), length: 0.02, gain: 0.12, filter: 'bandpass', frequency: 3000 * vary(0.25), q: 4 })
+    for (let i = 0; i < 4; i++)
+      burst(context, out, noise, { at: at + i * 0.035 * vary(0.2), length: 0.02, gain: 0.12, filter: 'bandpass', frequency: 3000 * vary(0.25), q: 4 })
     burst(context, out, noise, { at: at + 0.1, length: 0.12, gain: 0.08, filter: 'bandpass', frequency: 1400, to: 2200, q: 2, attack: 0.04 })
   },
   // A scarab rolling: a low rumble over the ground, ticking as its shell turns over.
   'animal/roll': (context, out, at, noise) => {
     burst(context, out, noise, { at, length: 0.45, gain: 0.22, filter: 'lowpass', frequency: 260, attack: 0.03 })
-    for (let i = 0; i < 6; i++) burst(context, out, noise, { at: at + i * 0.07, length: 0.02, gain: 0.1, filter: 'bandpass', frequency: 1100 * vary(0.2), q: 3 })
+    for (let i = 0; i < 6; i++)
+      burst(context, out, noise, { at: at + i * 0.07, length: 0.02, gain: 0.1, filter: 'bandpass', frequency: 1100 * vary(0.2), q: 3 })
   },
   'animal/goblin': (context, out, at) => {
     tone(context, out, { at, type: 'sawtooth', from: 620 * vary(0.1), to: 900, length: 0.08, gain: 0.12 })
@@ -369,7 +398,8 @@ const RECIPES = {
   },
   // A skeleton: a dry rattle of bones.
   'animal/skeleton': (context, out, at, noise) => {
-    for (let i = 0; i < 4; i++) burst(context, out, noise, { at: at + i * 0.045 * vary(0.3), length: 0.03, gain: 0.22, filter: 'bandpass', frequency: 2200 * vary(0.25) })
+    for (let i = 0; i < 4; i++)
+      burst(context, out, noise, { at: at + i * 0.045 * vary(0.3), length: 0.03, gain: 0.22, filter: 'bandpass', frequency: 2200 * vary(0.25) })
   },
   // You are hurt: a heavy thud in the chest and a short grunt.
   hurt: (context, out, at, noise) => {
@@ -398,7 +428,13 @@ const RECIPES = {
   // Arriving at a waystone: a rush of air and a bright ringing chord.
   'warp/arrive': (context, out, at, noise) => {
     burst(context, out, noise, { at, length: 0.6, gain: 0.25, filter: 'bandpass', frequency: 3000, to: 500, q: 0.9, attack: 0.02 })
-    for (const [pitch, gain] of [[523, 0.1], [659, 0.08], [784, 0.07], [1047, 0.05]] as const) tone(context, out, { at, type: 'sine', from: pitch * 1.02, to: pitch, length: 1.4, gain })
+    for (const [pitch, gain] of [
+      [523, 0.1],
+      [659, 0.08],
+      [784, 0.07],
+      [1047, 0.05],
+    ] as const)
+      tone(context, out, { at, type: 'sine', from: pitch * 1.02, to: pitch, length: 1.4, gain })
     tone(context, out, { at, type: 'sine', from: 160, to: 60, length: 0.5, gain: 0.3 })
   },
   // A blizzard: a long, deep, howling gust.
@@ -490,7 +526,8 @@ const RECIPES = {
   },
   // Eating: a few soft, quick bites.
   eat: (context, out, at, noise) => {
-    for (let i = 0; i < 3; i++) burst(context, out, noise, { at: at + i * 0.09, length: 0.05, gain: 0.2, filter: 'bandpass', frequency: 900 * vary(0.2), q: 1.5 })
+    for (let i = 0; i < 3; i++)
+      burst(context, out, noise, { at: at + i * 0.09, length: 0.05, gain: 0.2, filter: 'bandpass', frequency: 900 * vary(0.2), q: 1.5 })
   },
   // Lying down to sleep: a low, falling hum.
   sleep: (context, out, at) => {
@@ -526,10 +563,7 @@ const RECIPES = {
   'step/wood': FOOTSTEPS.wood,
 } satisfies Record<string, Recipe>
 
-const files = import.meta.glob('../../../../res/sounds/**/*.{ogg,mp3,wav}', { eager: true, query: '?url', import: 'default' }) as Record<
-  string,
-  string
->
+const files = import.meta.glob('../../../../res/sounds/**/*.{ogg,mp3,wav}', { eager: true, query: '?url', import: 'default' }) as Record<string, string>
 
 // The files for a sound, from its name: `step/grass` is step-grass.ogg, step-grass-1.ogg and so on.
 function filesFor(id: SoundId): string[] {
@@ -668,16 +702,7 @@ function whiteNoise(context: AudioContext): AudioBuffer {
 
 // `count` tiny clicks scattered over `spread` seconds from `at`, loudest first, each a few milliseconds of noise
 // pitched somewhere in the middle of the range (times `pitch`).
-function crackles(
-  context: AudioContext,
-  out: AudioNode,
-  noise: AudioBuffer,
-  at: number,
-  spread: number,
-  count: number,
-  gain: number,
-  pitch = 1,
-): void {
+function crackles(context: AudioContext, out: AudioNode, noise: AudioBuffer, at: number, spread: number, count: number, gain: number, pitch = 1): void {
   for (let i = 0; i < count; i++) {
     const offset = spread * Math.random() ** 1.5
     burst(context, out, noise, {

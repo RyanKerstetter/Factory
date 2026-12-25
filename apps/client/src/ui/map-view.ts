@@ -15,13 +15,13 @@ import {
   coastAround,
   isShelf,
   plantsInChunk,
+  snowOnTile,
   waterAt,
-  ZOOM_MIN as ZOOM_OUT_MOST,
   type BuildingKind,
   type Terrain,
-} from '../../../../packages/shared/src/index.ts'
-import { groundSpan } from '../camera.ts'
-import { snowOnTile } from '../snow.ts'
+} from '@factory/shared'
+import { groundSpan, ZOOM_MIN as ZOOM_OUT_MOST } from '../camera.ts'
+import { mapGlyph } from '../render3d/building-looks.ts'
 import { element } from './dom.ts'
 
 // The map (M): the world as far as this player has explored it, PX pixels to a tile, with everyone playing on it. The
@@ -66,93 +66,6 @@ const SNOW: Rgb = [0xe8, 0xef, 0xf8]
 const MEADOW: Rgb = [0x7f, 0xa8, 0x48]
 // The fog over the far islands, for a player without truesight.
 const FOG: Rgb = [0xc4, 0xc8, 0xcc]
-// What stands on the ground, as a little picture: each row of PX letters, '.' the ground showing through.
-const LEAF: Rgb = [0x2f, 0x5a, 0x24]
-const LEAF_LIGHT: Rgb = [0x44, 0x75, 0x30]
-const TRUNK: Rgb = [0x5a, 0x3e, 0x26]
-const BUSH: Rgb = [0x3f, 0x7a, 0x34]
-const BERRY: Rgb = [0xc8, 0x32, 0x4f]
-const STONE: Rgb = [0x6a, 0x6e, 0x76]
-const STONE_LIGHT: Rgb = [0xa4, 0xa8, 0xae]
-const WOOD: Rgb = [0x9a, 0x6e, 0x42]
-const WOOD_DARK: Rgb = [0x6b, 0x4a, 0x2c]
-const SOIL: Rgb = [0x4e, 0x36, 0x24]
-const SPROUT: Rgb = [0x7c, 0xb0, 0x4a]
-const FIRE: Rgb = [0xf0, 0x8a, 0x2c]
-const BONE: Rgb = [0xe6, 0xdf, 0xc8]
-const STRAW: Rgb = [0xd8, 0xc2, 0x7a]
-const BLOOD: Rgb = [0x7a, 0x0f, 0x1a]
-const DARK_STONE: Rgb = [0x2c, 0x28, 0x30]
-const WAYSTONE: Rgb = [0x87, 0x8c, 0xa7]
-const ESSENCE: Rgb = [0x8f, 0xd6, 0xff]
-const PETAL: Rgb = [0xf2, 0xc4, 0x1c]
-const SEED: Rgb = [0x5a, 0x3a, 0x1c]
-const STEM: Rgb = [0x4f, 0x8a, 0x3a]
-const CLAY: Rgb = [0xa4, 0x9a, 0x9a]
-const CLAY_DARK: Rgb = [0x84, 0x7d, 0x7d]
-const BRICK: Rgb = [0xc1, 0x4e, 0x2f]
-const BRICK_DARK: Rgb = [0x8a, 0x32, 0x20]
-const COPPER: Rgb = [0xd2, 0x7a, 0x3c]
-const TIN: Rgb = [0xdc, 0xdf, 0xd4]
-const CACTUS: Rgb = [0x3c, 0x7a, 0x3a]
-const PALM_TRUNK: Rgb = [0xa4, 0x7d, 0x55]
-const PALM_FROND: Rgb = [0x58, 0x99, 0x3f]
-const SAND_DARK: Rgb = [0xc0, 0xa4, 0x68]
-const WEB: Rgb = [0xee, 0xee, 0xe8]
-const MUSHROOM_CAP: Rgb = [0xd2, 0x3a, 0x2a]
-const FROSTGRASS: Rgb = [0xcf, 0xe6, 0xf2]
-const HONEY: Rgb = [0xe8, 0xa8, 0x2c]
-const COMB: Rgb = [0xb8, 0x7a, 0x1c]
-const LINEN: Rgb = [0xf0, 0xec, 0xe0]
-const STRAW_DARK: Rgb = [0x9a, 0x6a, 0x22]
-type Glyph = { rows: readonly string[]; colors: Readonly<Record<string, Rgb>> }
-const GLYPHS: Partial<Record<BuildingKind, Glyph>> = {
-  tree: { rows: ['.ll.', 'lLLL', 'LLLL', '.tt.'], colors: { l: LEAF_LIGHT, L: LEAF, t: TRUNK } },
-  bush: { rows: ['....', '.bb.', 'brrb', '.bb.'], colors: { b: BUSH, r: BERRY } },
-  rock: { rows: ['....', '.ss.', 'sSSS', 'SSSS'], colors: { s: STONE_LIGHT, S: STONE } },
-  sapling: { rows: ['....', '.g..', '.gg.', '....'], colors: { g: SPROUT } },
-  sprout: { rows: ['....', '.g..', '.gg.', '....'], colors: { g: SPROUT } },
-  fence: { rows: ['....', 'wwww', 'w..w', '....'], colors: { w: WOOD } },
-  gate: { rows: ['....', 'wddw', 'w..w', '....'], colors: { w: WOOD, d: WOOD_DARK } },
-  plot: { rows: ['dddd', 'dgdg', 'dddd', 'dgdg'], colors: { d: SOIL, g: SPROUT } },
-  campfire: { rows: ['....', '.ff.', 'sffs', 'ssss'], colors: { f: FIRE, s: STONE } },
-  oven: { rows: ['.ss.', 'ssss', 'sffs', 'ssss'], colors: { f: FIRE, s: STONE } },
-  well: { rows: ['wwww', '.ss.', 'sPPs', '.ss.'], colors: { w: WOOD, s: STONE, P: POND } },
-  altar: { rows: ['b..b', 'bRRb', 'sRRs', 'ssss'], colors: { b: BONE, R: BLOOD, s: DARK_STONE } },
-  pedestal: { rows: ['ssss', '.s..', '.s..', 'ssss'], colors: { s: STONE } },
-  waystone: { rows: ['.ss.', 'sees', 'ssss', 'dddd'], colors: { s: WAYSTONE, e: ESSENCE, d: DARK_STONE } },
-  dummy: { rows: ['.hh.', 'hhhh', '.hh.', '.ww.'], colors: { h: STRAW, w: WOOD } },
-  worker: { rows: ['.bb.', '.eb.', 'bbbb', '.bb.'], colors: { b: BONE, e: ESSENCE } },
-  sunflower: { rows: ['.pp.', 'pssp', '.pp.', '.g..'], colors: { p: PETAL, s: SEED, g: STEM } },
-  seedling: { rows: ['....', '.g..', '.gg.', '....'], colors: { g: SPROUT } },
-  clay: { rows: ['....', '.cc.', 'cCCc', 'CCCC'], colors: { c: CLAY, C: CLAY_DARK } },
-  'copper-rock': { rows: ['....', '.so.', 'sSoS', 'SoSS'], colors: { s: STONE_LIGHT, S: STONE, o: COPPER } },
-  'tin-rock': { rows: ['....', '.so.', 'sSoS', 'SoSS'], colors: { s: STONE_LIGHT, S: STONE, o: TIN } },
-  cactus: { rows: ['.c..', 'cc.c', '.ccc', '.c..'], colors: { c: CACTUS } },
-  'young-cactus': { rows: ['....', '.c..', '.cc.', '....'], colors: { c: CACTUS } },
-  'palm-tree': { rows: ['f.f.', '.ff.', '.t..', 'tt..'], colors: { f: PALM_FROND, t: PALM_TRUNK } },
-  'young-palm': { rows: ['....', '.f..', '.t..', '....'], colors: { f: PALM_FROND, t: PALM_TRUNK } },
-  sand: { rows: ['....', '.dd.', 'dddd', '....'], colors: { d: SAND_DARK } },
-  cobweb: { rows: ['w..w', '.ww.', '.ww.', 'w..w'], colors: { w: WEB } },
-  mushroom: { rows: ['....', '.mm.', 'mmmm', '.ww.'], colors: { m: MUSHROOM_CAP, w: WEB } },
-  frostgrass: { rows: ['f.f.', '.ff.', 'f.ff', '.ff.'], colors: { f: FROSTGRASS } },
-  hive: { rows: ['.hh.', 'hcch', 'hcch', '.hh.'], colors: { h: HONEY, c: COMB } },
-  'beebox': { rows: ['wwww', 'whhw', 'whhw', 'wwww'], colors: { w: WOOD, h: HONEY } },
-  'wood-wall': { rows: ['dddd', 'dddd', 'dddd', 'dddd'], colors: { d: WOOD_DARK } },
-  'stone-wall': { rows: ['SsSS', 'SSsS', 'SsSS', 'SSsS'], colors: { s: STONE_LIGHT, S: STONE } },
-  'brick-wall': { rows: ['bbdb', 'dbbb', 'bbdb', 'dbbb'], colors: { b: BRICK, d: BRICK_DARK } },
-  'armor-stand': { rows: ['.ww.', 'wwww', '.ww.', 'w..w'], colors: { w: WOOD } },
-  torch: { rows: ['.f..', '.f..', '.w..', '.w..'], colors: { f: FIRE, w: WOOD } },
-  'straw-mat': { rows: ['....', 'hdhh', 'hhdh', '....'], colors: { h: STRAW, d: STRAW_DARK } },
-  'wood-bed': { rows: ['dddd', 'dlld', 'dssd', 'dssd'], colors: { d: WOOD_DARK, l: WEB, s: LINEN } },
-  'wood-door': { rows: ['dddd', 'wwww', 'wwww', 'dddd'], colors: { d: WOOD_DARK, w: WOOD } },
-  'wood-floor': { rows: ['wwww', 'dddd', 'wwww', 'dddd'], colors: { w: WOOD, d: WOOD_DARK } },
-  'stone-floor': { rows: ['sSss', 'ssSs', 'Ssss', 'ssSs'], colors: { s: STONE_LIGHT, S: STONE } },
-}
-// Anything else a player put down (a chest, the stations, a barrel...): a block of wood.
-const BUILT: Glyph = { rows: ['dddd', 'dwwd', 'dwwd', 'dddd'], colors: { d: WOOD_DARK, w: WOOD } }
-// Not drawn: grass (it would cover the forest), flint, the dungeon's door and the pyramid's walls.
-const UNDRAWN = new Set<BuildingKind>(['grass', 'loose', 'door', 'sandstone-wall'])
 
 // A square of explored ground: which of its cells are explored, and its picture (painted into `image`, then put on
 // `picture` when `changed`).
@@ -309,7 +222,7 @@ export function createMapView(container: HTMLElement): MapView {
         const fogged = !fogLifted && isFoggedAt(terrain, x, y)
         const ground = fogged ? FOG : tileColor(terrain, x, y, shelfAt)
         const kind = fogged ? undefined : thingAt(x, y)
-        const glyph = kind === undefined || UNDRAWN.has(kind) ? undefined : (GLYPHS[kind] ?? BUILT)
+        const glyph = kind === undefined ? undefined : mapGlyph(kind)
         for (let py = 0; py < PX; py++) {
           for (let px = 0; px < PX; px++) {
             const letter = glyph?.rows[py][px]
@@ -374,8 +287,8 @@ export function createMapView(container: HTMLElement): MapView {
     live.clear()
     try {
       const text = localStorage.getItem(STORAGE_PREFIX + key)
-      // Kept by region (an older map, kept as one block for a world with edges, is dropped).
-      const kept = text?.startsWith('{') ? (JSON.parse(text) as Record<string, string>) : {}
+      // Kept by region.
+      const kept = text ? (JSON.parse(text) as Record<string, string>) : {}
       for (const [name, bits] of Object.entries(kept)) {
         const [rx, ry] = name.split(',').map(Number)
         const bytes = atob(bits)
@@ -460,7 +373,16 @@ export function createMapView(container: HTMLElement): MapView {
     for (const mark of marks()) {
       if (!isExplored(mark.x, mark.y)) continue
       const [px, py] = at(mark.x + 0.5, mark.y + 0.5)
-      context.fillStyle = mark.kind === 'camp' ? '#d9483b' : mark.kind === 'goblins' ? '#7fae3a' : mark.kind === 'tomb' ? '#d9b56a' : mark.kind === 'pyramid' ? '#e8c050' : '#9fd6ff'
+      context.fillStyle =
+        mark.kind === 'camp'
+          ? '#d9483b'
+          : mark.kind === 'goblins'
+            ? '#7fae3a'
+            : mark.kind === 'tomb'
+              ? '#d9b56a'
+              : mark.kind === 'pyramid'
+                ? '#e8c050'
+                : '#9fd6ff'
       context.strokeStyle = '#0d1218'
       context.lineWidth = 2
       context.beginPath()
@@ -561,7 +483,10 @@ export function createMapView(container: HTMLElement): MapView {
     },
     { passive: false },
   )
-  for (const [button, factor] of [[zoomIn, ZOOM_STEP], [zoomOut, 1 / ZOOM_STEP]] as const) {
+  for (const [button, factor] of [
+    [zoomIn, ZOOM_STEP],
+    [zoomOut, 1 / ZOOM_STEP],
+  ] as const) {
     button.addEventListener('pointerdown', (event) => event.stopPropagation())
     button.addEventListener('click', (event) => {
       event.stopPropagation()
@@ -626,6 +551,12 @@ function tileColor(terrain: Terrain, x: number, y: number, shelfAt: (x: number, 
   // Snow where the ground's picture has it (see ground-colors.ts), its line as bumpy.
   if (biome?.key === 'mountain') return snowOnTile(terrain, x, y) ? SNOW : ROCK
   if (biome?.ground === 'sand') return SAND
-  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (isSeaAt(terrain, x + dx, y + dy)) return SAND
+  for (const [dx, dy] of [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ])
+    if (isSeaAt(terrain, x + dx, y + dy)) return SAND
   return biome?.key === 'meadow' ? MEADOW : GRASS
 }

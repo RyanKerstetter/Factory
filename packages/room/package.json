@@ -1,0 +1,14 @@
+{
+  "name": "@factory/room",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./save-schema": "./src/save-schema.ts"
+  },
+  "dependencies": {
+    "@factory/shared": "*",
+    "zod": "^4.0.0"
+  }
+}

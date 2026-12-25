@@ -1,5 +1,5 @@
-import { getItem, type ItemId } from '../../../../packages/shared/src/index.ts'
-import type { LiquidTone } from '../liquids.ts'
+import { getItem, type ItemId } from '@factory/shared'
+import type { LiquidTone } from './liquids.ts'
 import { iconUrl } from './icons.ts'
 import { itemTip } from './item-tip.ts'
 import { button, element, pixelImage } from './dom.ts'
@@ -74,7 +74,7 @@ function outputIcon(entry: BookEntry, className?: string): HTMLElement {
 }
 
 // What hovering a recipe's tile says: what it makes and how many, and what that is good for (a weapon's damage, a
-// food's healing, armour's warmth: see itemTip).
+// food's healing, armour's insulation: see itemTip).
 function tileTip(entry: BookEntry): string {
   if (entry.outputSmoke || entry.outputLiquid) return nameOf(entry)
   return [nameOf(entry), ...itemTip(entry.output).split('\n').slice(1)].join('\n')

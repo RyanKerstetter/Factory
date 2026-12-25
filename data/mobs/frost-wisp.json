@@ -1,0 +1,14 @@
+{
+  "name": "Frozen wisp",
+  "hp": 25,
+  "armor": 0,
+  "speed": 2.0,
+  "size": 0.6,
+  "halfSize": 0.22,
+  "unclump": 0,
+  "mass": 1.2,
+  "aggroRadius": 0,
+  "leash": 0,
+  "attack": { "kind": "touch", "damage": 30, "lifetime": 9 },
+  "drops": []
+}
