@@ -47,17 +47,18 @@ export type StationRecipe = {
   level: number
 }
 
-// Which slot of each station is which: its tool slot, the slots it works from (four, shown two by two: room for a
-// breakfast sandwich's four things), and the one what it makes goes to. (The numbers are as they are so saves from
-// when they had fewer input slots still load: the new ones came at the end.)
-export type StationLayout = { tool: number; inputs: readonly number[]; output: number; slots: number }
+// Which slot of each station is which: its tool slot (the alchemy table has none: none of its recipes takes a tool),
+// the slots it works from (four, shown two by two: room for a breakfast sandwich's four things), and the one what it
+// makes goes to. (The numbers are as they are so saves from when they had fewer input slots still load: the new ones
+// came at the end.)
+export type StationLayout = { tool?: number; inputs: readonly number[]; output: number; slots: number }
 export const STATION_LAYOUT: Readonly<Record<StationKind, StationLayout>> = {
   stump: { tool: 0, inputs: [1, 3, 4, 5], output: 2, slots: 6 },
   workbench: { tool: 4, inputs: [0, 1, 2, 5], output: 3, slots: 6 },
   carpenter: { tool: 0, inputs: [1, 2, 3, 4], output: 5, slots: 6 },
   pottery: { tool: 0, inputs: [1, 2, 3, 4], output: 5, slots: 6 },
   anvil: { tool: 0, inputs: [1, 2, 3, 4], output: 5, slots: 6 },
-  'alchemy-table': { tool: 0, inputs: [1, 2, 3, 4], output: 5, slots: 6 },
+  'alchemy-table': { inputs: [0, 1, 2, 3], output: 4, slots: 5 },
 }
 
 // The stations that keep a liquid (the alchemy table), and how many buckets of it each holds (a station's `tank` in
@@ -182,6 +183,7 @@ function parseRecipe(station: StationKind, entry: unknown, index: number, always
   const tier = raw.tier === undefined ? undefined : wholeField(raw, 'tier', fail, 1)
   if (named && always && named !== always) fail(`every ${station} recipe needs a ${always}: it cannot need a ${named} as well`)
   const tool = noTool ? undefined : (named ?? always)
+  if (tool && STATION_LAYOUT[station].tool === undefined) fail(`a ${station} has no tool slot for a "tool"`)
   const inputs = matchesOf(raw.inputs, fail)
   if (inputs.length === 0) fail('"inputs" must name at least one thing')
   const room = STATION_LAYOUT[station].inputs.length
@@ -250,7 +252,9 @@ export function tankHolds(tank: StationTank | undefined, recipe: Pick<StationRec
 // Whether a station has the tool a recipe needs (if it needs one) in its tool slot.
 export function stationHasTool(kind: StationKind, inv: Inventory, recipe: StationRecipe): boolean {
   if (!recipe.tool) return true
-  const slot = inv.slots[STATION_LAYOUT[kind].tool]
+  const at = STATION_LAYOUT[kind].tool
+  if (at === undefined) return false
+  const slot = inv.slots[at]
   return slot !== undefined && slot.count > 0 && fitsTool(recipe, slot.item)
 }
 
@@ -297,11 +301,11 @@ function emptiesToBucket(item: ItemId): boolean {
   return EMPTY_BUCKET !== 0 && def.category === 'tool' && def.bucket !== undefined && def.bucket !== 'empty'
 }
 
-// Which slots of a station an item put in by hand goes to: a tool to the tool slot (one); anything else to the input
-// slots (the stump only takes what one of its recipes works from); nothing goes into the output slot by hand.
+// Which slots of a station an item put in by hand goes to: a tool to the tool slot (one), at a station with one;
+// anything else to the input slots (the stump only takes what one of its recipes works from); nothing goes into the output slot by hand.
 export function stationSlotsFor(kind: StationKind, item: ItemId): { slots: readonly number[]; limit?: number } | undefined {
   const layout = STATION_LAYOUT[kind]
-  if (getItem(item).tool) return { slots: [layout.tool], limit: 1 }
+  if (getItem(item).tool && layout.tool !== undefined) return { slots: [layout.tool], limit: 1 }
   if (kind === 'stump' && !STATION_RECIPES.stump.some((recipe) => recipe.inputs.some(([input]) => matches(input, item)))) return undefined
   return { slots: layout.inputs }
 }

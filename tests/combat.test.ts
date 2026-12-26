@@ -187,7 +187,7 @@ test('a spear needs a knife: Craft puts the playerâ€™s knife into the workbenchâ
   assert.equal(client.results.at(-1)?.ok, true)
   const slots = (room.world.entity(bench.id) as { inv: { slots: Array<{ item: number; count: number }> } }).inv.slots
   assert.equal(slots[STATION_LAYOUT.workbench.output].item, itemId('wood-spear'))
-  assert.equal(slots[STATION_LAYOUT.workbench.tool].item, itemId('knife'), 'the knife is in the tool slot, still there')
+  assert.equal(slots[STATION_LAYOUT.workbench.tool!].item, itemId('knife'), 'the knife is in the tool slot, still there')
   assert.equal(countOf(client.player.inventory, itemId('knife')), 0)
 })
 

@@ -1,7 +1,9 @@
 import * as THREE from 'three'
 import { cameraPitch, PX_PER_TILE, VIEW_HEIGHT, type TileBounds } from '../camera.ts'
+import { DEFAULT_GRAPHICS, type Graphics } from '../settings.ts'
 import type { GameView, ViewStats } from './game-view.ts'
 import { Lighting } from './lighting.ts'
+import { frameDue, pixelRatioFor, shadowMost, shadowTexels } from './view-quality.ts'
 import { WorldScene } from './world-scene.ts'
 
 // How many screen pixels a tile is across at a zoom of 1, on a view VIEW_HEIGHT pixels tall (2560 × 1440). Every view
@@ -12,13 +14,12 @@ import { WorldScene } from './world-scene.ts'
 const CAMERA_DISTANCE = 80
 // The sun's shadows are worked out over what is in view (see `fitShadows`): the ground, and what stands on it up to
 // SHADOW_TOP tiles high (nothing is taller), and SHADOW_MARGIN tiles past that, for their soft edges. The shadow map
-// keeps SHADOW_TEXELS of its pixels to a tile, so they are as sharp (and as soft at their edges) however much is in
-// view; it is a whole number of SHADOW_STEP pixels each way, at most SHADOW_MOST, made afresh only when it must grow or
-// could shrink by more than a step (so not every frame as the view moves).
+// keeps as many of its pixels to a tile as the shadow quality has (see view-quality.ts), so they are as sharp (and as
+// soft at their edges) however much is in view; it is a whole number of SHADOW_STEP pixels each way, at most the
+// quality's most, made afresh only when it must grow or could shrink by more than a step (so not every frame as the
+// view moves).
 const SHADOW_TOP = 5
 const SHADOW_MARGIN = 1
-const SHADOW_MOST = 2048
-const SHADOW_TEXELS = SHADOW_MOST / 56
 const SHADOW_STEP = 128
 
 // The corners of the screen (as the camera has them: -1 to 1 each way).
@@ -31,10 +32,13 @@ const SCREEN_CORNERS: ReadonlyArray<readonly [number, number]> = [
 
 // The 3D view: the world in low-poly 3D (see models.ts), seen from above at an angle through an orthographic camera,
 // lit by the sun with shadows. Things on the ground (indicators, tile frames) are painted onto it (see paint.ts);
-// names and damage numbers are words that face the screen.
-export async function createThreeView(stage: HTMLElement): Promise<GameView> {
-  const renderer = new THREE.WebGLRenderer({ antialias: true })
-  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1))
+// names and damage numbers are words that face the screen. It is drawn as the Graphics settings say (see
+// `setGraphics`).
+export async function createThreeView(stage: HTMLElement, graphics: Readonly<Graphics> = DEFAULT_GRAPHICS): Promise<GameView> {
+  let settings: Graphics = { ...graphics }
+  // (Its edges are not smoothed: hard edges suit the low-poly world and its pixel art.)
+  const renderer = new THREE.WebGLRenderer({ antialias: false })
+  renderer.setPixelRatio(pixelRatioFor(settings.resolution, window.devicePixelRatio))
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = THREE.PCFSoftShadowMap
   renderer.setClearColor(0x19140f)
@@ -59,8 +63,11 @@ export async function createThreeView(stage: HTMLElement): Promise<GameView> {
   const sky = new THREE.HemisphereLight(0xfff1d6, 0x4a3a28, 1.6)
   scene.add(sky)
   const sun = new THREE.DirectionalLight(0xfff0d0, 2.4)
-  sun.castShadow = true
-  sun.shadow.mapSize.set(SHADOW_MOST, SHADOW_MOST)
+  // The shadows' quality: how many of the shadow map's pixels to a tile, and how many it has at most each way.
+  let texels = shadowTexels(settings.shadows)
+  let most = shadowMost(settings.shadows)
+  sun.castShadow = texels > 0
+  sun.shadow.mapSize.set(most || 1, most || 1)
   sun.shadow.camera.near = 1
   sun.shadow.camera.far = 120
   sun.shadow.bias = -0.0008
@@ -76,7 +83,7 @@ export async function createThreeView(stage: HTMLElement): Promise<GameView> {
   // What `pick` found for each point, and the tiles in view, until the camera moves or the page is resized.
   const picked = new Map<string, { x: number; y: number }>()
   let seen: TileBounds | undefined
-  let stats: ViewStats = { renderMs: 0, calls: 0, triangles: 0 }
+  let stats: ViewStats = { renderMs: 0, calls: 0, triangles: 0, fps: 0 }
   const raycaster = new THREE.Raycaster()
   const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
 
@@ -111,7 +118,7 @@ export async function createThreeView(stage: HTMLElement): Promise<GameView> {
     if (!Number.isFinite(left) || !Number.isFinite(bottom)) return
     // The pixels it takes each way, in steps: grown at once, shrunk only by more than a step.
     const pixels = (tiles: number, now: number): number => {
-      const needed = Math.min(SHADOW_MOST, Math.ceil(((tiles + 2 * SHADOW_MARGIN) * SHADOW_TEXELS) / SHADOW_STEP) * SHADOW_STEP)
+      const needed = Math.min(most, Math.ceil(((tiles + 2 * SHADOW_MARGIN) * texels) / SHADOW_STEP) * SHADOW_STEP)
       return needed > now || needed < now - SHADOW_STEP ? needed : now
     }
     const width = pixels(right - left, sun.shadow.mapSize.x)
@@ -124,22 +131,37 @@ export async function createThreeView(stage: HTMLElement): Promise<GameView> {
     }
     const middleX = (left + right) / 2
     const middleY = (bottom + top) / 2
-    shadowCamera.left = middleX - width / SHADOW_TEXELS / 2
-    shadowCamera.right = middleX + width / SHADOW_TEXELS / 2
-    shadowCamera.bottom = middleY - height / SHADOW_TEXELS / 2
-    shadowCamera.top = middleY + height / SHADOW_TEXELS / 2
+    shadowCamera.left = middleX - width / texels / 2
+    shadowCamera.right = middleX + width / texels / 2
+    shadowCamera.bottom = middleY - height / texels / 2
+    shadowCamera.top = middleY + height / texels / 2
     shadowCamera.updateProjectionMatrix()
   }
 
   let frameCallback: (() => void) | undefined
   let raf = 0
   let destroyed = false
-  const loop = (): void => {
+  // When the last frame was drawn (for the frame rate limit), and the frames drawn since `countSince` (counted each
+  // second, for the frames a second).
+  let drawnAt = Number.NEGATIVE_INFINITY
+  let counted = 0
+  let countSince = performance.now()
+  let fps = 0
+  const loop = (now: number): void => {
     if (destroyed) return
-    frameCallback?.()
-    const before = performance.now()
-    renderer.render(scene, camera)
-    stats = { renderMs: performance.now() - before, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }
+    if (frameDue(now, drawnAt, settings.frameLimit)) {
+      drawnAt = now
+      frameCallback?.()
+      const before = performance.now()
+      renderer.render(scene, camera)
+      counted++
+      if (now - countSince >= 1000) {
+        fps = Math.round((counted * 1000) / (now - countSince))
+        counted = 0
+        countSince = now
+      }
+      stats = { renderMs: performance.now() - before, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, fps }
+    }
     raf = requestAnimationFrame(loop)
   }
 
@@ -224,12 +246,28 @@ export async function createThreeView(stage: HTMLElement): Promise<GameView> {
       // In the depth of the night the sun gives no light, so its shadows (drawn afresh every frame, and the dearest part
       // of a frame for the computer) would not show: they are not drawn until it does again.
       sun.shadow.autoUpdate = sun.intensity > 0
-      if (sun.shadow.autoUpdate) fitShadows()
+      if (sun.castShadow && sun.shadow.autoUpdate) fitShadows()
       world.update(frame, view.visible(), camera, pxPerTile, (x, z) => lighting.lightAt(x, z))
     },
     start(frame) {
       frameCallback = frame
       raf = requestAnimationFrame(loop)
+    },
+    setGraphics(next) {
+      const was = settings
+      settings = { ...next }
+      if (settings.resolution !== was.resolution) {
+        renderer.setPixelRatio(pixelRatioFor(settings.resolution, window.devicePixelRatio))
+        renderer.setSize(width, height)
+      }
+      if (settings.shadows !== was.shadows) {
+        texels = shadowTexels(settings.shadows)
+        most = shadowMost(settings.shadows)
+        sun.castShadow = texels > 0
+        sun.shadow.map?.dispose()
+        sun.shadow.map = null
+        if (most > 0) sun.shadow.mapSize.set(Math.min(most, sun.shadow.mapSize.x), Math.min(most, sun.shadow.mapSize.y))
+      }
     },
     describe() {
       return `3D, ${Math.round(pxPerTile)} px a tile, ${width}×${height} at ${renderer.getPixelRatio()}×`

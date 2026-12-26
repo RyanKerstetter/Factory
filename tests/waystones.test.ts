@@ -56,7 +56,7 @@ test('every building that is hit has its hits in data/buildings.json, and they a
 
 test('a tool Craft put in a station goes back to the player when they leave it; one put in by hand stays; with no room it stays', () => {
   const planks = STATION_RECIPES.stump.find((recipe) => recipe.output === itemId('oak-plank'))!
-  const toolSlot = STATION_LAYOUT.stump.tool
+  const toolSlot = STATION_LAYOUT.stump.tool!
   const toolIn = (made: GameRoom, id: number): number => {
     const stump = made.world.entity(id)
     return stump && 'inv' in stump ? stump.inv.slots[toolSlot].count : -1

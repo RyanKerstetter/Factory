@@ -27,7 +27,8 @@ import {
 // fishing (see the room's movement step), and pulls by holding the mouse button (the `reel` command, sent as it
 // changes: the side pulled to, or let go). Everyone near is sent each line (the state message's `fishing`).
 
-// A player's line out: the rod and the slot it is in, the bait it was cast with, the water it landed in, where the
+// A player's line out: the rod and the slot it is in, the bait it was cast with (how good, and the item: given back if
+// the line is reeled in before a fish bites), the water it landed in, where the
 // bobber is (units) and the way it was cast (radians), when a fish bites, and once one has, the fish and the fight
 // (where it is, and the line's tension); the pull, while the player is pulling (its side: see `pullDirection`); and
 // whether the bobber is being reeled back in (clicked with no fish on: see `cast`).
@@ -35,6 +36,7 @@ export type FishingLine = {
   rod: RodDef
   slot: number
   bait: number
+  baitItem: ItemId
   water: FishingWater
   x: number
   y: number
@@ -49,8 +51,10 @@ export type FishingLine = {
 // A player as fishing sees them.
 export type Angler = { id: number; position: PlayerPosition; inventory: Inventory; fishing?: FishingLine }
 
-// How a line out came to an end on a tick: the fish landed (its item, to the player), or the line snapped.
-export type FishingEnd<A extends Angler = Angler> = { angler: A; outcome: 'caught'; item: ItemId } | { angler: A; outcome: 'snapped' }
+// How a line out came to an end on a tick: the fish landed (its item, to the player), the line snapped, or the bobber
+// reeled back in with nothing on it (its bait, to the player).
+export type FishingEnd<A extends Angler = Angler> =
+  { angler: A; outcome: 'caught'; item: ItemId } | { angler: A; outcome: 'snapped' } | { angler: A; outcome: 'reeled'; item: ItemId }
 
 export class Fishing {
   private readonly rng: Rng
@@ -74,14 +78,16 @@ export class Fishing {
     if (!rod) return 'noRod'
     let baitSlot = -1
     let bait = 0
+    let baitItem: ItemId | undefined
     angler.inventory.slots.forEach((candidate, i) => {
       const level = candidate.count > 0 ? baitOf(candidate.item) : undefined
       if (level !== undefined && level > bait) {
         bait = level
         baitSlot = i
+        baitItem = candidate.item
       }
     })
-    if (baitSlot < 0) return 'noBait'
+    if (baitSlot < 0 || baitItem === undefined) return 'noBait'
     const { x: px, y: py } = angler.position
     const angle = aim.x === px && aim.y === py ? 0 : Math.atan2(aim.y - py, aim.x - px)
     const x = Math.round(px + Math.cos(angle) * rod.castDistance)
@@ -90,7 +96,7 @@ export class Fishing {
     if (!water) return 'castOnLand'
     if (!waterAhead(terrain, angler.position, angle, FISHING.shoreReach)) return 'castFar'
     takeFromSlot(angler.inventory, baitSlot, 1)
-    angler.fishing = { rod, slot, bait, water, x, y, angle, biteAt: tick + biteTicks(bait, this.rng.next()) }
+    angler.fishing = { rod, slot, bait, baitItem, water, x, y, angle, biteAt: tick + biteTicks(bait, this.rng.next()) }
     return undefined
   }
 
@@ -109,7 +115,8 @@ export class Fishing {
   }
 
   // A tick of every line out: one whose rod has left its slot is let go; a bobber being reeled in comes the rod's
-  // `reel` nearer the player, and the line is gone once it is within `landReach` of them; a fish bites when it is time
+  // `reel` nearer the player, and the line is gone once it is within `landReach` of them (its bait back to them); a fish
+  // bites when it is time
   // (not on one being reeled in); and a fish on the line is fought (see `stepFight`), landed or lost. Gives how the
   // lines that came to an end with a fish on them did.
   step<A extends Angler>(anglers: readonly A[], terrain: Terrain, tick: number): Array<FishingEnd<A>> {
@@ -125,8 +132,10 @@ export class Fishing {
       if (line.reeling) {
         const { x, y } = angler.position
         const away = Math.hypot(line.x - x, line.y - y)
-        if (away - line.rod.reel <= FISHING.landReach) this.stop(angler)
-        else {
+        if (away - line.rod.reel <= FISHING.landReach) {
+          this.stop(angler)
+          ends.push({ angler, outcome: 'reeled', item: line.baitItem })
+        } else {
           line.x -= ((line.x - x) / away) * line.rod.reel
           line.y -= ((line.y - y) / away) * line.rod.reel
         }

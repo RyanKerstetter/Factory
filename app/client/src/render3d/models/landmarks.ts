@@ -2,8 +2,7 @@ import * as THREE from 'three'
 import { WARP_LIGHT_LEVELS } from '@factory/shared'
 import { ball, box, cone, cylinder, geometry, group, lump, PALETTE, part, SANDSTONE, stick } from './parts.ts'
 
-// What the world has in it already: camps, tombs, the mausoleum and what is in it, the pyramid, the sphinx, and
-// waystones.
+// What the world has in it already: camps, tombs, the mausoleum and what is in it, the pyramid, and waystones.
 
 // A smaller pyramid by the great one (see PYRAMID_GROUNDS): `size` tiles each way, stepped courses of sandstone as
 // the great one's are, in the same shades, to a gilded capstone; no way in.
@@ -20,49 +19,6 @@ export function smallPyramid(size: number): THREE.Group {
     made.add(part(box(), SANDSTONE.dark, [0, i * course + 0.01, 0], [half * 2 + 0.02, 0.02, half * 2 + 0.02]))
   }
   made.add(part(cone(4), 0xe8c050, [0, height + 0.1 * size, 0], [0.14 * size, 0.13 * size, 0.14 * size], [0, Math.PI / 4, 0]))
-  return made
-}
-
-// A sphinx by the great pyramid (see PYRAMID_GROUNDS): a lion of sandstone lying on a low plinth, a tile across and two
-// long, its forepaws stretched out before it and its head raised over them in a striped headdress, facing south (+z,
-// towards the camera, as the pyramid's doorway does), its tail curled along its side.
-export function sphinx(): THREE.Group {
-  const stone = SANDSTONE.main
-  const light = SANDSTONE.light
-  const dark = SANDSTONE.dark
-  const made = group(
-    // The plinth.
-    part(box(), dark, [0, 0.06, 0], [0.96, 0.12, 1.96]),
-    part(box(), SANDSTONE.deep, [0, 0.125, 0], [0.98, 0.01, 1.98]),
-    // Its body, lying down, its haunches higher at the back.
-    part(box(), stone, [0, 0.36, -0.25], [0.56, 0.42, 1.1]),
-    part(box(), light, [0, 0.5, -0.62], [0.6, 0.36, 0.42]),
-    part(box(), dark, [0, 0.58, -0.25], [0.5, 0.02, 1.0]),
-    // Its forepaws, stretched out before it.
-    part(box(), stone, [-0.17, 0.2, 0.52], [0.16, 0.14, 0.62]),
-    part(box(), stone, [0.17, 0.2, 0.52], [0.16, 0.14, 0.62]),
-    part(box(), light, [-0.17, 0.2, 0.84], [0.18, 0.14, 0.08]),
-    part(box(), light, [0.17, 0.2, 0.84], [0.18, 0.14, 0.08]),
-    // Its chest, rising to the head.
-    part(box(), stone, [0, 0.5, 0.25], [0.46, 0.5, 0.3]),
-    // Its head: the face, the headdress over it and hanging either side, striped, and the beard under the chin.
-    part(box(), light, [0, 0.92, 0.33], [0.3, 0.32, 0.26]),
-    part(box(), stone, [0, 1.1, 0.26], [0.38, 0.14, 0.34]),
-    part(box(), dark, [0, 1.1, 0.26], [0.39, 0.02, 0.35]),
-    part(box(), stone, [-0.2, 0.86, 0.3], [0.08, 0.4, 0.22]),
-    part(box(), stone, [0.2, 0.86, 0.3], [0.08, 0.4, 0.22]),
-    part(box(), dark, [-0.2, 0.8, 0.3], [0.085, 0.02, 0.225]),
-    part(box(), dark, [0.2, 0.8, 0.3], [0.085, 0.02, 0.225]),
-    part(box(), dark, [-0.2, 0.94, 0.3], [0.085, 0.02, 0.225]),
-    part(box(), dark, [0.2, 0.94, 0.3], [0.085, 0.02, 0.225]),
-    part(box(), dark, [0, 0.72, 0.42], [0.07, 0.14, 0.06]),
-    // Its eyes and nose.
-    part(box(), SANDSTONE.deep, [-0.07, 0.97, 0.465], [0.06, 0.025, 0.01]),
-    part(box(), SANDSTONE.deep, [0.07, 0.97, 0.465], [0.06, 0.025, 0.01]),
-    part(box(), dark, [0, 0.9, 0.47], [0.04, 0.06, 0.02]),
-    // Its tail, curled along its right side.
-    part(box(), dark, [0.3, 0.2, -0.55], [0.05, 0.05, 0.5]),
-  )
   return made
 }
 

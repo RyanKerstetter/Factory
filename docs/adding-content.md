@@ -83,9 +83,11 @@ Code: `entityFromSave` in the room's `save.ts`, `KEYED_LISTS` in `data-keys.ts`.
 
 Item pictures are PNGs under `res/`, at each item's `icon` path. If there's no file, a stand-in is drawn. Metal parts share one base picture per shape, drawn in a fixed palette that the page repaints in each metal's colours. So a new shape is one picture for every metal, and a new metal is one palette.
 
+Each picture can have a high resolution one too, at the same path under `res/high-res-icons/` instead of `res/icons/`, shown when a player picks that icon style (see Graphics settings in playing.md). Where there is none, the pixel picture is shown. Any picture wider than pixel art is drawn smooth. A metal's base picture is repainted by swapping its palette's exact colours, so a smooth high resolution one would not repaint cleanly.
+
 Every 3D model is built in code from simple shapes. A part the game moves (a lid, a flame, a leg) needs a `name`, so baking leaves it movable.
 
-Code: `render3d/models/`, `res/icons/materials/metals/metals.json`, `prepareIcons` in `ui/icons.ts`.
+Code: `render3d/models/`, `res/icons/materials/metals/metals.json`, `prepareIcons` and `setIconStyle` in `ui/icons.ts`, `ui/icon-files.ts`.
 
 ## Sounds
 

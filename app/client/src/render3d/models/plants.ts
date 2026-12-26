@@ -515,7 +515,7 @@ function cropGeometry(stage: number): THREE.BufferGeometry {
 const PLOT_RIDGES = [-0.28, 0, 0.28]
 const PLOT_SOILS: Readonly<Record<PlotSoil, { soil: number; furrow: number }>> = {
   plain: { soil: 0x9a7a52, furrow: 0x7a5e3c },
-  watered: { soil: 0x3a2616, furrow: 0x24170c },
+  watered: { soil: 0x523b25, furrow: 0x3a2918 },
   composted: { soil: 0x7a4a2a, furrow: 0x55321a },
 }
 const COMPOST_CRUMB = 0x2a1c10

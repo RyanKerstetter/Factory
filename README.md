@@ -62,7 +62,7 @@ The server reads these environment variables (`CLIENT_PORT` is the dev server's)
 | `WEBRTC_ICE_SERVERS` | Google STUN                      | Comma-separated STUN/TURN addresses, or empty for none                         |
 | `DESYNC_DUMPS`       | on, unless `NODE_ENV=production` | Keeps chunk copies so desyncs can be diffed                                    |
 
-In the game, **Esc → Settings** holds the controls (every key can be rebound), the volumes (master, effects, footsteps, other players), and the host's game settings: PvP, day and night, item spawning, flying, and the clock. Controls and volumes are kept in your browser.
+In the game, **Esc → Settings** holds the controls (every key can be rebound), the volumes (master, effects, footsteps, other players), the graphics (icon style, shadows, resolution, frame rate limit, interface size, weather effects, an FPS counter, fullscreen), and the host's game settings: PvP, day and night, item spawning, flying, and the clock. Controls, volumes and graphics are kept in your browser.
 
 ## Hosting
 
@@ -92,6 +92,8 @@ To bring local worlds to a server, copy their files from your saves folder into 
 ## Pictures and sounds
 
 **To replace an item's picture, save a PNG at its path.** Each item's path is its `icon` in `data/items.json`, under `res/`. The game uses the file wherever there is one and draws a stand-in where there isn't, so no code changes are needed. Square pixel art at 32 or 64 pixels looks best. The dev server picks a new file up on reload; a hosted build needs `npm run build`.
+
+**High resolution pictures go in `res/high-res-icons/`, at the same path as the pixel one.** They show when **Esc → Settings → Graphics → Icon style** is High resolution; any picture without one falls back to the pixel art. The biggest an icon is ever shown is about 144 pixels (the hotbar, on a sharp screen, at the largest interface size), so 256 pixels a side is plenty: bigger files only cost download and memory.
 
 **To replace a sound, save a file named after it** in a `sounds` folder under `res/` (create it if it isn't there). Use `.ogg`, `.mp3` or `.wav`. Several numbered files make variants, picked at random:
 

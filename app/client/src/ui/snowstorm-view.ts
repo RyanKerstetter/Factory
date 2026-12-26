@@ -12,19 +12,25 @@ export type Snowstorm = {
   // How heavy the snow should be now, the ms since the last frame, and the sky's light (0 to 1: see lighting.ts), which
   // the haze is as bright as, as the snow on the ground is.
   update(target: number, elapsedMs: number, light?: number): void
+  // How much of the haze is shown, as a share of all of it (the Graphics settings's weather effects).
+  setAmount(amount: number): void
   dispose(): void
 }
 
 export function createSnowstorm(container: HTMLElement): Snowstorm {
   const { canvas, context, size, dispose } = createOverlayCanvas(container, 'snowstorm')
   let strength = 0
+  let amount = 1
   // The strength the haze was last drawn at (it is drawn again only when that changes, or the view's size does).
   let drawn = { strength: -1, width: 0, height: 0, light: -1 }
 
   return {
+    setAmount(next) {
+      amount = next
+    },
     update(target, elapsedMs, light = 1) {
       if (!context) return
-      strength = easeToward(strength, target, EASE_PER_SECOND, elapsedMs / 1000)
+      strength = easeToward(strength, target * amount, EASE_PER_SECOND, elapsedMs / 1000)
       const { width, height, ratio } = size
       if (strength < 0.002) {
         if (canvas.style.opacity !== '0') {

@@ -126,18 +126,9 @@ export function smoke(): THREE.Group {
 export function fishingFloat(): THREE.Group {
   const bobber = group(part(ball(), 0xd83a2c, [0, 0.05, 0], [0.16, 0.12, 0.16]), part(ball(), 0xf2efe6, [0, -0.01, 0], [0.16, 0.1, 0.16]))
   bobber.name = 'bobber'
-  // While it runs, a wake behind it (`wake`): a pale V spreading back from its tail, and a little foam at its head.
-  const wake = group(
-    part(box(), 0xe8f2f6, [-0.42, 0.005, 0.09], [0.36, 0.012, 0.035], [0, 0.42, 0]),
-    part(box(), 0xe8f2f6, [-0.42, 0.005, -0.09], [0.36, 0.012, 0.035], [0, -0.42, 0]),
-    part(ball(), 0xf4f9fb, [0.2, 0.0, 0], [0.1, 0.03, 0.16]),
-  )
-  wake.name = 'wake'
-  wake.visible = false
   const fish = group(
     part(ball(), 0x2e3a40, [0, -0.04, 0], [0.42, 0.08, 0.2]),
     part(cone(3), 0x2e3a40, [-0.26, -0.04, 0], [0.16, 0.16, 0.06], [0, 0, Math.PI / 2]),
-    wake,
   )
   fish.name = 'fish'
   fish.visible = false

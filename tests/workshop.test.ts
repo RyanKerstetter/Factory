@@ -483,7 +483,7 @@ test('the workbench (not the stump) makes a mortar and pestle from stone with a 
   client.command({ k: 'work', id: stump.id, recipe: stumpRecipe('flour') })
   run(room, [client], 2 * flour.ticks + 2 * TPS)
   const done = at(room, stump.id)
-  assert.equal(done.inv.slots[STATION_LAYOUT.workbench.tool].item, itemId('mortar'), 'the mortar went in as the tool')
+  assert.equal(done.inv.slots[STATION_LAYOUT.workbench.tool!].item, itemId('mortar'), 'the mortar went in as the tool')
   assert.equal(countOf(client.player.inventory, itemId('pickaxe')), 1, 'and the pickaxe came back out')
   assert.deepEqual([done.inv.slots[out].item, done.inv.slots[out].count], [itemId('flour'), 2 * flour.count])
   assert.deepEqual(differingChunks(room, client), [])

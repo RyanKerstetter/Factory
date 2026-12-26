@@ -1,4 +1,20 @@
-import { ACTIONS, keyName, RESERVED_KEYS, VOLUME_CHANNELS, type Action, type Settings, type VolumeChannel } from '../settings.ts'
+import {
+  ACTIONS,
+  FRAME_LIMITS,
+  ICON_STYLES,
+  interfaceScaleOn,
+  interfaceSteps,
+  keyName,
+  RESERVED_KEYS,
+  RESOLUTIONS,
+  SHADOW_QUALITIES,
+  VOLUME_CHANNELS,
+  WEATHER_EFFECTS,
+  type Action,
+  type Graphics,
+  type Settings,
+  type VolumeChannel,
+} from '../settings.ts'
 import { DAY_TICKS, FLY_PERCENT_MAX, FLY_PERCENT_MIN, MAX_CLOCK_SPEED, TPS } from '@factory/shared'
 import { button, element } from './dom.ts'
 
@@ -18,7 +34,13 @@ const FIXED: ReadonlyArray<[string, string]> = [
   ['Menu', 'Esc'],
 ]
 
-type Tab = 'controls' | 'audio' | 'game'
+type Tab = 'controls' | 'audio' | 'graphics' | 'game'
+
+// How each graphics choice is named in its list.
+const ICON_NAMES: Record<Graphics['icons'], string> = { pixel: 'Pixel art', high: 'High resolution' }
+const SHADOW_NAMES: Record<Graphics['shadows'], string> = { off: 'Off', low: 'Low', high: 'High' }
+const WEATHER_NAMES: Record<Graphics['weather'], string> = { full: 'Full', reduced: 'Reduced', off: 'Off' }
+const percent = (share: number): string => `${Math.round(share * 100)}%`
 
 // How often a slider being dragged sends what it is set to (ms).
 const SLIDER_SEND_MS = 120
@@ -54,7 +76,12 @@ export function createSettingsView(settings: Settings, onBack: () => void, game?
 
   const tabButtons = new Map<Tab, HTMLButtonElement>()
   const tabBar = element('div', 'tabs')
-  const tabs: Array<[Tab, string]> = [['controls', 'Controls'], ['audio', 'Audio'], ...(game ? [['game', 'Game'] as [Tab, string]] : [])]
+  const tabs: Array<[Tab, string]> = [
+    ['controls', 'Controls'],
+    ['audio', 'Audio'],
+    ['graphics', 'Graphics'],
+    ...(game ? [['game', 'Game'] as [Tab, string]] : []),
+  ]
   for (const [id, label] of tabs) {
     const tabButton = button('tab', label, () => show(id))
     tabButton.setAttribute('role', 'tab')
@@ -111,6 +138,69 @@ export function createSettingsView(settings: Settings, onBack: () => void, game?
   audioRows.push(element('label', 'settings-row', element('span', 'controls-label', 'Mute'), mute))
   const resetAudio = button('btn btn-small', 'Reset to defaults', () => settings.resetAudio())
   const audioPanel = element('div', 'settings-panel', element('div', 'audio-rows', ...audioRows), element('div', 'settings-actions', resetAudio))
+
+  // ---- graphics (this browser's, as the other settings are; but fullscreen, which only a click can turn on)
+
+  // A list to choose a graphics setting from: each value, named; choosing one sets it.
+  const choice = <K extends keyof Graphics>(key: K, values: readonly Graphics[K][], name: (value: Graphics[K]) => string) => {
+    const select = element('select', 'select')
+    for (const value of values) select.append(Object.assign(element('option', '', name(value)), { value: String(value) }))
+    select.addEventListener('change', () => {
+      const value = values.find((each) => String(each) === select.value)
+      if (value !== undefined) settings.setGraphics({ [key]: value } as Partial<Graphics>)
+    })
+    return { select, show: () => (select.value = String(settings.graphics[key])) }
+  }
+  // A checkbox for a graphics setting that is on or off.
+  const toggle = (key: 'fpsCounter') => {
+    const box = element('input', 'checkbox')
+    box.type = 'checkbox'
+    box.addEventListener('change', () => settings.setGraphics({ [key]: box.checked }))
+    return { box, show: () => (box.checked = settings.graphics[key]) }
+  }
+  const icons = choice('icons', ICON_STYLES, (style) => ICON_NAMES[style])
+  const shadows = choice('shadows', SHADOW_QUALITIES, (quality) => SHADOW_NAMES[quality])
+  const resolution = choice('resolution', RESOLUTIONS, percent)
+  const frameLimit = choice('frameLimit', FRAME_LIMITS, (limit) => (limit === 0 ? 'Unlimited' : `${limit} FPS`))
+  const weather = choice('weather', WEATHER_EFFECTS, (effects) => WEATHER_NAMES[effects])
+  const fpsCounter = toggle('fpsCounter')
+  // The interface's size: the sizes this screen offers (see interfaceSteps), the one it is drawn at chosen.
+  const scaleSelect = element('select', 'select')
+  scaleSelect.addEventListener('change', () => settings.setGraphics({ interfaceScale: Number(scaleSelect.value) }))
+  // Fullscreen: whether the page is fullscreen now (the browser's own, from F11, is not the page's).
+  const fullscreenBox = element('input', 'checkbox')
+  fullscreenBox.type = 'checkbox'
+  fullscreenBox.addEventListener('change', () => {
+    const asked = fullscreenBox.checked ? document.documentElement.requestFullscreen?.() : document.exitFullscreen?.()
+    void asked?.catch(() => fill())
+  })
+  const graphicsRow = (label: string, ...controls: HTMLElement[]): HTMLElement =>
+    element('label', 'settings-row', element('span', 'controls-label', label), ...controls)
+  const resetGraphics = button('btn btn-small', 'Reset to defaults', () => settings.resetGraphics())
+  const graphicsPanel = element(
+    'div',
+    'settings-panel',
+    element(
+      'div',
+      'audio-rows graphics-rows',
+      graphicsRow('Icon style', icons.select),
+      graphicsRow('Shadow quality', shadows.select),
+      graphicsRow('Render resolution', resolution.select),
+      graphicsRow('Frame rate limit', frameLimit.select),
+      graphicsRow('Interface size', scaleSelect),
+      graphicsRow('Weather effects', weather.select),
+      graphicsRow('FPS counter', fpsCounter.box),
+      graphicsRow('Fullscreen', fullscreenBox),
+    ),
+    element('div', 'settings-actions', resetGraphics),
+  )
+  const showGraphics = (): void => {
+    for (const each of [icons, shadows, resolution, frameLimit, weather, fpsCounter]) each.show()
+    const steps = interfaceSteps(window.devicePixelRatio)
+    scaleSelect.replaceChildren(...steps.map((step) => Object.assign(element('option', '', percent(step)), { value: String(step) })))
+    scaleSelect.value = String(interfaceScaleOn(settings.graphics.interfaceScale, window.devicePixelRatio))
+    fullscreenBox.checked = document.fullscreenElement !== null
+  }
 
   // ---- game (the server's, for everyone in it)
 
@@ -224,6 +314,7 @@ export function createSettingsView(settings: Settings, onBack: () => void, game?
       input.disabled = settings.muted
     }
     mute.checked = settings.muted
+    showGraphics()
     if (game) {
       const { host, pvp, items, dayNight, time: now, speed: pace, isHost, fly, flySpeed: flyPercent } = game.get()
       flyBox.checked = fly > 0
@@ -253,7 +344,7 @@ export function createSettingsView(settings: Settings, onBack: () => void, game?
       tabButton.classList.toggle('is-active', id === tab)
       tabButton.setAttribute('aria-selected', String(id === tab))
     }
-    body.replaceChildren(tab === 'controls' ? controlsPanel : tab === 'audio' ? audioPanel : gamePanel)
+    body.replaceChildren(tab === 'controls' ? controlsPanel : tab === 'audio' ? audioPanel : tab === 'graphics' ? graphicsPanel : gamePanel)
   }
 
   const listen = (action: Action, which: 0 | 1, keyButton: HTMLButtonElement): void => {
@@ -292,6 +383,9 @@ export function createSettingsView(settings: Settings, onBack: () => void, game?
   }
   window.addEventListener('keydown', onKeyDown, true)
   window.addEventListener('pointerdown', onPointerDown, true)
+  document.addEventListener('fullscreenchange', fill)
+  // (The screen's scaling changes the interface sizes it offers.)
+  window.addEventListener('resize', fill)
   const unsubscribe = settings.subscribe(fill)
   const unsubscribeGame = game?.subscribe(fill)
   // The time of day goes on: shown as it goes, while the game tab is open.
@@ -311,6 +405,8 @@ export function createSettingsView(settings: Settings, onBack: () => void, game?
     dispose() {
       window.removeEventListener('keydown', onKeyDown, true)
       window.removeEventListener('pointerdown', onPointerDown, true)
+      document.removeEventListener('fullscreenchange', fill)
+      window.removeEventListener('resize', fill)
       unsubscribe()
       unsubscribeGame?.()
       window.clearInterval(ticking)

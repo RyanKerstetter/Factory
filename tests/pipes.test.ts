@@ -34,6 +34,11 @@ import {
   WELL_PIPE_TICKS,
   type Direction,
   type Entity,
+  type StationEntity,
+  createEntity,
+  loomState,
+  stepLoom,
+  type Loom,
 } from '@factory/shared'
 import { differingChunks, run, TestClient } from './helpers.ts'
 
@@ -191,7 +196,6 @@ test('water is piped from a well into a boiler a bucket a second, boiled into st
   const woven = (room.world.entity(loom.id) as Extract<Entity, { kind: 'loom' }>).inv.slots[LOOM_OUTPUT]
   assert.equal(woven.item, itemId('thread'))
   assert.ok(woven.count >= 2, `it wove (${woven.count})`)
-  assert.ok(LOOM.steam >= sheet.steam)
   assert.deepEqual(differingChunks(room, client), [], 'the page agrees all the way')
   assert.equal(client.desyncReports, 0)
   assert.ok(client.pipeResults > 0, 'having been told each bucket in and out')
@@ -406,4 +410,54 @@ test('a boiler is filled by the bucket, with fresh water only, until it is full;
   assert.equal(client.results.at(-1)?.why, 'tankFull')
   assert.equal(water(), BOILER.water)
   assert.deepEqual(differingChunks(room, client), [])
+})
+
+test('pipes fill the alchemy table with a liquid (they take none back out of it), and a page stays in step', () => {
+  assert.deepEqual(endModesFor('alchemy-table'), [END_EXPORT])
+  // well (3) <- pipe (2) -> alchemy table (1)
+  const { room, client } = workshop('ALCHEMYPIPE', { well: 1, 'copper-pipe': 1, 'alchemy-table': 1 })
+  place(room, client, 'well', 3, 3)
+  place(room, client, 'copper-pipe', 2, 3)
+  const table = place(room, client, 'alchemy-table', 1, 3)
+  assert.equal(end(room, 2, 3, WEST), END_EXPORT, 'the pipe gives into the table')
+  const tableNow = (): StationEntity => room.world.entity(table.id) as StationEntity
+  for (let i = 0; i < 10 * WELL_PIPE_TICKS && (tableNow().amount ?? 0) < 1; i++) run(room, [client], 1)
+  assert.deepEqual([tableNow().liquid, tableNow().amount], [LIQUID_WATER, 1], 'a bucket of water from the well, in the table')
+  assert.deepEqual(differingChunks(room, client), [])
+})
+
+// A loom with what a recipe takes for one in it, the recipe picked, and `steam` buckets of steam.
+function loomFor(recipe: (typeof LOOM_RECIPES)[number], steam: number): Loom {
+  const loom = { ...(createEntity(1, 'loom', 0, 0, 0) as Extract<Entity, { kind: 'loom' }>), recipe: recipe.number, steam }
+  recipe.inputs.forEach(([match, need], i) => (loom.inv.slots[i] = { item: match as number, count: need }))
+  return loom
+}
+
+test('a loom weaving uses a bucket of steam at the start of every stretch of its steam time, so a recipe uses a bucket for each', () => {
+  for (const recipe of LOOM_RECIPES) {
+    const loom = loomFor(recipe, LOOM.steam)
+    for (let tick = 0; tick < recipe.ticks; tick++) stepLoom(loom)
+    assert.equal(loom.inv.slots[LOOM_OUTPUT].count, recipe.count, `made a ${recipe.output}`)
+    assert.equal(LOOM.steam - loom.steam, Math.ceil(recipe.ticks / LOOM.steamTicks), `a bucket each ${LOOM.steamTicks} ticks of ${recipe.ticks}`)
+    assert.equal(recipe.steam, LOOM.steam - loom.steam, 'which is what the recipe says it uses')
+  }
+  // At a steady rate: one at the start, the next a stretch later.
+  const longest = [...LOOM_RECIPES].sort((a, b) => b.ticks - a.ticks)[0]
+  const loom = loomFor(longest, LOOM.steam)
+  stepLoom(loom)
+  assert.equal(loom.steam, LOOM.steam - 1)
+  for (let tick = 1; tick < LOOM.steamTicks; tick++) stepLoom(loom)
+  assert.equal(loom.steam, LOOM.steam - 1, 'none more within the stretch')
+  stepLoom(loom)
+  assert.equal(loom.steam, LOOM.steam - 2, 'the next as the next stretch starts')
+})
+
+test('a loom out of steam waits at the start of a stretch, keeping how far it had got', () => {
+  const recipe = [...LOOM_RECIPES].sort((a, b) => b.ticks - a.ticks)[0]
+  const loom = loomFor(recipe, 1)
+  for (let tick = 0; tick < LOOM.steamTicks + 10; tick++) stepLoom(loom)
+  assert.deepEqual([loom.progress, loom.steam, loomState(loom)], [LOOM.steamTicks, 0, 'noSteam'])
+  loom.steam = 1
+  stepLoom(loom)
+  assert.deepEqual([loom.progress, loom.steam], [LOOM.steamTicks + 1, 0], 'steam come, it goes on')
 })

@@ -232,19 +232,19 @@ export class RoomPlayers {
     }
   }
 
-  // Every fishing line out (see fishing.ts): a fish landed goes into its player's things (at their feet, with no room
-  // there), and they are told how the fight ended.
+  // Every fishing line out (see fishing.ts): a fish landed, or the bait of a bobber reeled back in, goes into its
+  // player's things (at their feet, with no room there), and they are told how a fight ended.
   stepFishing(): void {
     const { state, parts } = this
     const tick = state.now
     for (const end of parts.fishing.step(state.playerList, parts.terrain, tick)) {
       const player = end.angler
-      if (end.outcome === 'caught') {
+      if (end.outcome === 'caught' || end.outcome === 'reeled') {
         const drops = parts.contexts().drops
         if (addItems(player.inventory, end.item, 1) > 0) player.page.outbox.push(inventoryEvent(player.inventory, tick))
         else scatterAt(drops, drops.drops, player.position, player.id, end.item, 1)
       }
-      player.page.outbox.push({ k: 'fished', outcome: end.outcome, ...(end.outcome === 'caught' ? { item: end.item } : {}) })
+      if (end.outcome !== 'reeled') player.page.outbox.push({ k: 'fished', outcome: end.outcome, ...(end.outcome === 'caught' ? { item: end.item } : {}) })
     }
   }
 

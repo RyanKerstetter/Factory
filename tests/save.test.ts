@@ -190,7 +190,7 @@ test('a work station saved while it was working stops once the world is loaded, 
   const bench = createEntity(900_020, 'workbench', 3, 3, 0, 0) as StationEntity
   // Enough in it to go on making the recipe for a good while.
   recipe.inputs.forEach(([item, need], i) => (bench.inv.slots[layout.inputs[i]] = { item: item as number, count: need * 10 }))
-  if (recipe.tool) bench.inv.slots[layout.tool] = { item: ITEMS.find((one) => one.tool === recipe.tool)!.id, count: 1 }
+  if (recipe.tool) bench.inv.slots[layout.tool!] = { item: ITEMS.find((one) => one.tool === recipe.tool)!.id, count: 1 }
   Object.assign(bench, { recipe: recipe.number, active: 1 })
   room.world.addEntity(bench)
   const loaded = GameRoom.fromSave(throughFile(room.exportSave()), { wildAnimals: false, plants: false })

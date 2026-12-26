@@ -394,7 +394,7 @@ test("a fish bites from the water's own fish, and a careful player lands it into
   )
 })
 
-test('a click with no fish on reels the bobber all the way back in, nothing biting on the way, spending no more bait', () => {
+test('a click with no fish on reels the bobber all the way back in, nothing biting on the way, and gives the bait back', () => {
   const { room, client, east } = atTheShore({ earthworm: 3 })
   client.command({ k: 'cast', slot: 0, x: east.x, y: east.y })
   run(room, [client], 2)
@@ -410,7 +410,7 @@ test('a click with no fish on reels the bobber all the way back in, nothing biti
   const ticks = Math.ceil(out / rodOf(itemId('fishing-rod'))!.reel) + 5
   run(room, [client], ticks)
   assert.equal(line(), undefined, 'in, and the line is gone')
-  assert.equal(countOf(client, 'earthworm'), 2)
+  assert.equal(countOf(client, 'earthworm'), 3, 'the bait it was cast with is back')
   assert.ok(!client.fished.length, 'nothing caught or snapped')
 })
 

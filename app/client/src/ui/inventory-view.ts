@@ -10,7 +10,6 @@ import {
   HOTBAR_SLOTS,
   isFilled,
   NO_ITEM,
-  petOf,
   sameKind,
   STACK_SIZE,
   stackLimit,
@@ -19,11 +18,10 @@ import {
   type ItemId,
   type Slot,
 } from '@factory/shared'
-import { createGearPreview, type GearLook, type GearPreview } from '../render3d/gear-preview.ts'
 import type { LiquidTone } from './liquids.ts'
-import { iconUrl, showIcon } from './icons.ts'
+import { itemImage, showIcon } from './icons.ts'
 import { itemTip } from './item-tip.ts'
-import { button, element, pixelImage } from './dom.ts'
+import { button, element, interfaceScale, pixelImage } from './dom.ts'
 import { createItemSpawner } from './item-spawner.ts'
 import { createRecipeBook, type BookEntry, type RecipeBook } from './recipe-book.ts'
 
@@ -99,18 +97,6 @@ export type PanelsView = {
   recipes?: readonly BookEntry[]
   crafting?: { name: string; fraction: number; queued: number }
   spawning?: boolean
-}
-
-// What the Gear panel's picture shows (see gear-preview.ts): what the player wears, what is in the hotbar slot picked,
-// and the pet in the pet slot.
-function gearLook(view: PanelsView): GearLook {
-  const item = (slot: Slot | undefined): number => (slot && slot.count > 0 ? slot.item : 0)
-  const pet = item(view.player[PET_SLOT])
-  return {
-    armor: ARMOR_SLOTS.map((_, i) => item(view.player[ARMOR_SLOT + i])),
-    held: item(view.player[view.selected]),
-    ...(pet && petOf(pet as ItemId) ? { pet: getItem(pet as ItemId).key } : {}),
-  }
 }
 
 export type PanelHandlers = {
@@ -314,10 +300,6 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
   let petGrid: Grid | undefined
   let trashGrid: Grid | undefined
   let armourGrid: Grid | undefined
-  // The Gear panel's picture of the player and their pet: one for the game, made the first time the panels open, put
-  // into each Gear panel as it is made (see gear-preview.ts).
-  let preview: GearPreview | undefined
-  let pictureHolder: HTMLElement | undefined
   let buildingGrids: Grid[] = []
   let progressFill: HTMLElement | undefined
   let flameFill: HTMLElement | undefined
@@ -498,12 +480,13 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
         drag = undefined
         return
       }
-      const icon = pixelImage('slot-icon', iconUrl(slot.item))
+      const icon = itemImage('slot-icon', slot.item)
       drag.ghost = element('div', 'drag-ghost', icon, element('span', 'slot-count', String(drag.half ? Math.ceil(slot.count / 2) : slot.count)))
       document.body.append(drag.ghost)
       cellOf(drag.side, drag.index)?.button.classList.add('is-drag-source')
     }
-    drag.ghost.style.transform = `translate(${event.clientX}px, ${event.clientY}px)`
+    // (On the page, not in the interface: as big as the interface is drawn, see interfaceScale.)
+    drag.ghost.style.transform = `translate(${event.clientX}px, ${event.clientY}px) scale(${interfaceScale()})`
     const over = slotAt(event.clientX, event.clientY)
     if (over !== drag.over) {
       drag.over?.classList.remove('is-drop-target')
@@ -568,14 +551,14 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
         button('panel-close', '×', () => handlers.close()),
       ),
       playerGrid.root,
-      element('h3', 'grid-label', 'Hotbar'),
+      // (The hotbar under the rest, past a dashed line: see .is-hotbar.)
       hotbarGrid.root,
     )
   }
 
-  // The Gear panel, at the left of the others: what the player wears, in a column beside a picture of them and their
-  // pet; under those the accessory slots (boxes only, for now: not slots of the inventory, so nothing goes in them or
-  // is dropped on them); and along the bottom the ammunition, potion and pet slots, and the trash.
+  // The Gear panel, at the left of the others: what the player wears, in a row; under it the accessory slots (boxes
+  // only, for now: not slots of the inventory, so nothing goes in them or is dropped on them); and along the bottom the
+  // ammunition, potion and pet slots, and the trash.
   const gearPanel = (view: PanelsView): HTMLElement => {
     ammoGrid = createGrid('player', AMMO_SLOT, view.player.length > AMMO_SLOT ? 1 : 0, put, press, wasDrag, middleDown)
     ammoGrid.root.classList.add('is-ammo')
@@ -595,7 +578,7 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
     trashBox.dataset.tip = 'Trash: what is here is thrown away for good when something else is put here (or more of it than fits)'
     // What the player wears: head, body and feet, each keeping them warmer and taking some damage off each hit.
     armourGrid = createGrid('player', ARMOR_SLOT, view.player.length > ARMOR_SLOT ? ARMOR_SLOTS.length : 0, put, press, wasDrag, middleDown)
-    armourGrid.root.classList.add('armour-column')
+    armourGrid.root.classList.add('armour-row')
     const armour = marked(armourGrid, ['head', 'body', 'feet'], ['Armour: head, body and feet'])
     const accessories = Array.from({ length: ACCESSORY_SLOTS }, () => {
       const box = element('div', 'accessory-slot')
@@ -604,7 +587,7 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
     })
     return panel(
       'Gear',
-      element('div', 'gear-top', armour, (pictureHolder = element('div', 'gear-picture'))),
+      element('div', 'gear-top', armour),
       element('div', 'accessory-row', ...accessories),
       element(
         'div',
@@ -818,10 +801,7 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
         endDrag()
         endMiddle(false)
         build(view)
-        preview ??= createGearPreview()
-        if (pictureHolder) preview.attach(pictureHolder)
       }
-      preview?.show(gearLook(view))
       const depositing = building?.acceptsDeposits === true && building.inReach && !building.locked
       fillGrid(playerGrid!, view.player, depositing, true)
       fillGrid(ammoGrid!, view.player, depositing, true)
@@ -873,7 +853,6 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
       if (progressFill) progressFill.style.transform = `scaleX(${Math.min(1, Math.max(0, fraction))})`
     },
     dispose() {
-      preview?.dispose()
       endDrag()
       window.removeEventListener('pointermove', onPointerMove)
       window.removeEventListener('pointerup', onPointerUp)

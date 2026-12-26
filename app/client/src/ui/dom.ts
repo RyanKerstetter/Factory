@@ -39,3 +39,9 @@ export async function copyText(text: string): Promise<boolean> {
     return copied
   }
 }
+
+// How big the interface over the game is drawn (the Graphics settings' interface size: CSS zoom on it, set as --ui-scale
+// on the page). What is placed at a point on the screen inside it is placed at that point divided by this.
+export function interfaceScale(): number {
+  return Number(document.documentElement.style.getPropertyValue('--ui-scale')) || 1
+}

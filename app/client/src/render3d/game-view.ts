@@ -1,9 +1,10 @@
 import type { TileBounds } from '../camera.ts'
+import type { Graphics } from '../settings.ts'
 import type { WorldFrame } from './frame.ts'
 
 // How the world is shown on the page (three-view.ts: three.js, from above at a slant). The game (game.ts) works out
 // what to draw (a WorldFrame) and talks to the view only through this.
-export type ViewStats = { renderMs: number; calls: number; triangles: number }
+export type ViewStats = { renderMs: number; calls: number; triangles: number; fps: number }
 
 export interface GameView {
   readonly canvas: HTMLCanvasElement
@@ -20,10 +21,13 @@ export interface GameView {
   draw(frame: WorldFrame): void
   // Calls `frame` before drawing, every frame, from now on.
   start(frame: () => void): void
+  // Draws as the Graphics settings now say (see settings.ts): the shadows, the render resolution and the frame rate
+  // limit.
+  setGraphics(graphics: Readonly<Graphics>): void
   // A line about the view for the debug overlay.
   describe(): string
   // How much the last frame drawn took: the time spent drawing it (on the page: the graphics card's own time comes
-  // after), and how many draw calls and triangles it was.
+  // after), and how many draw calls and triangles it was; and how many frames it drew in the last second.
   stats(): ViewStats
   destroy(): void
 }

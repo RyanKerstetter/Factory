@@ -74,7 +74,7 @@
     { "category": "Buildings", "inputs": { "palm-plank": 20, "bronze-gear": 2, "bronze-rod": 2 }, "output": "mechanical-loom", "count": 1, "seconds": 8 }
   ] },
   "alchemy-table": { "speed": 1, "tank": 1, "recipes": [
-    { "category": "Glass", "tool": "blowpipe", "inputs": { "molten-glass": 1 }, "output": "empty-potion", "count": 1, "seconds": 3 },
+    { "category": "Glass", "inputs": { "glass": 1 }, "output": "empty-potion", "count": 1, "seconds": 3 },
     { "category": "Potions", "inputs": { "empty-potion": 1, "sunflower": 1, "mushroom": 1 }, "liquid": "honey", "output": "health-potion", "count": 1, "seconds": 5 },
     { "category": "Potions", "inputs": { "empty-potion": 1, "cactus": 1, "bronze-ingot": 1 }, "liquid": "frostgrass soup", "output": "defense-potion", "count": 1, "seconds": 5 }
   ] },
@@ -94,7 +94,6 @@
     { "category": "Materials", "inputs": { "bronze-ingot": 1 }, "output": "bronze-nail", "count": 4, "seconds": 2 },
     { "category": "Buildings", "inputs": { "copper-plate": 1 }, "output": "copper-pipe", "count": 3, "seconds": 2 },
     { "category": "Tools", "inputs": { "bronze-gear": 1, "bronze-ingot": 1 }, "output": "wrench", "count": 1, "seconds": 4 },
-    { "category": "Tools", "inputs": { "copper-rod": 2 }, "output": "glass-blowpipe", "count": 1, "seconds": 4 },
     { "category": "Tools", "inputs": { "bronze-ingot": 3, "stick": 2, "string": 2 }, "output": "bronze-axe", "count": 1, "seconds": 6 },
     { "category": "Tools", "inputs": { "bronze-ingot": 3, "stick": 2, "string": 2 }, "output": "bronze-pickaxe", "count": 1, "seconds": 6 },
     { "category": "Weapons", "inputs": { "bronze-plate": 1, "bronze-ingot": 2, "stick": 2, "string": 1 }, "output": "bronze-sword", "count": 1, "seconds": 6 },

@@ -152,6 +152,12 @@ export function setSnowLight(level: number): void {
   snowUniforms.light.value.setRGB(lit, lit, lit)
 }
 
+// How much of the snow falls, as a share of all of it (the Graphics settings's weather effects: see view-quality.ts).
+let snowAmount = 1
+export function setSnowAmount(amount: number): void {
+  snowAmount = amount
+}
+
 export class Snowfall {
   readonly points: THREE.Points
   private readonly geometry = new THREE.BufferGeometry()
@@ -231,7 +237,7 @@ export class Snowfall {
     // How many flakes: as many as the ground in view holds, as thick as it snows over it (sampled across it); and where
     // each starts, as often as it snows there compared with the heaviest snow in view.
     const thickness = this.thicknessOver(terrain, left, right, top, bottom, hallAir)
-    const wanted = Math.min(MAX_FLAKES, Math.round((right - left) * (bottom - top) * PER_TILE * thickness.mean))
+    const wanted = Math.min(MAX_FLAKES, Math.round((right - left) * (bottom - top) * PER_TILE * thickness.mean * snowAmount))
     // The wind gusts, the same for every flake (each blown as hard as it snows where it is).
     const gust = 0.6 + 0.4 * Math.sin(this.time * 0.7) * Math.sin(this.time * 1.9 + 1)
     let starts = STARTS_PER_FRAME

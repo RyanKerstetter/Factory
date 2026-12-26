@@ -353,13 +353,14 @@ const GROWING: Shape<YoungKind> = { fields: ['stage'] }
 const STATION_FIELDS = ['hp', 'recipe', 'progress', 'active'] as const
 const FIRE_FIELDS = ['hp', 'lit', 'burn', 'target', 'heat', 'cook', 'burnt'] as const
 // The server runs a work station, as it works only while a player who has it open is at it: working, it is a tick
-// further on each tick. (A station with a tank in its data, the alchemy table: any one liquid, by the bucket.)
+// further on each tick. (A station with a tank in its data, the alchemy table: any one liquid, by the bucket, poured in
+// or piped in, and drawn out by the bucket.)
 const station = (kind: StationKind): Shape<StationKind> => ({
   fields: STATION_FIELDS,
   slots: STATION_LAYOUT[kind].slots,
   refs: { recipe: kind },
   server: { running: { progress: (entity) => (entity.active !== 0 ? 1 : 0) } },
-  ...(STATION_TANKS[kind] ? { tanks: [tankFor(ANY_LIQUID, 'amount', STATION_TANKS[kind], { pourIn: true, drawOut: true })] } : {}),
+  ...(STATION_TANKS[kind] ? { tanks: [tankFor(ANY_LIQUID, 'amount', STATION_TANKS[kind], { pipeIn: true, pourIn: true, drawOut: true })] } : {}),
 })
 const FIRE: Shape<FireKind> = { fields: FIRE_FIELDS, slots: CAMPFIRE_SLOTS, step: stepCampfire }
 const RECORDS: { readonly [K in RecordKind]: Shape<K> } = {

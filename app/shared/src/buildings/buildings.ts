@@ -557,7 +557,7 @@ const DEFS: Record<BuildingKind, Omit<BuildingDef, 'kind' | 'code'>> = {
   'alchemy-table': {
     ...MACHINE,
     name: 'Alchemy table',
-    description: 'Blows glass, with a glass blowpipe in its tool slot: pick a recipe at the side and press Craft. It works while you stay at it.',
+    description: 'Makes empty potions from glass, and potions: pick a recipe at the side and press Craft. It works while you stay at it.',
     bounds: [FOOTPRINT.furniture],
   },
   'skeleton-camp': {

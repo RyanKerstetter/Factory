@@ -12,7 +12,7 @@ Code: `data/crops.json`, `farmland` in `data/plants.json`, `randomTick` in `sim/
 
 ## Fishing
 
-Holding a **fishing rod**, the attack button casts the line towards the mouse. A cast needs a **bug as bait** and uses up the best one carried. It's refused, costing nothing, if it would land on land or if you're too far from the water. Before a fish bites, a click reels the bobber all the way back in.
+Holding a **fishing rod**, the attack button casts the line towards the mouse. A cast needs a **bug as bait** and uses up the best one carried. It's refused, costing nothing, if it would land on land or if you're too far from the water. Before a fish bites, a click reels the bobber all the way back in, and the bait comes back (into your things, or at your feet if they are full).
 
 **The bite.** After a while (sooner with better bait), a fish bites: one of the fish of that water, with the better catch more likely with better bait. Shallow sea, rivers and deep sea each have their own fish.
 
@@ -24,7 +24,7 @@ Holding a **fishing rod**, the attack button casts the line towards the mouse. A
 - **Mirroring pays.** Pulling against the way the fish is running adds a bonus to the pull, but not to the strain. The bonus is largest straight against the run, smaller at an angle, and nothing side-on or between runs. So a fish running right is best pulled with the rod to the left.
 - **The ending.** The line snaps at too much tension, or if the fish gets too far away. A fish pulled close enough is landed into your things. Keep `landReach` larger than `shoreReach` in `fishing.json` (nothing enforces it), so a fish pulled to the shore can always be landed from wherever a cast was allowed. Switching slots, or being moved (a respawn, a knockout), ends the fight.
 
-**What it looks like:** the rod bends with the tension and turns with the arms towards the pull. The line runs to a red and white bobber, or once a fish is on, to a dark fish shape with a wake behind it while it runs. A bite makes a small splash, and the rod creaks more and more often as the tension nears breaking.
+**What it looks like:** the rod bends with the tension and turns with the arms towards the pull. The line runs to a red and white bobber, or once a fish is on, to a dark fish shape that turns to face the way it runs. A bite makes a small splash, and the rod creaks more and more often as the tension nears breaking.
 
 The fight runs on the server, so online a pull takes a round trip to show on the fish (your own rod shows it at once).
 

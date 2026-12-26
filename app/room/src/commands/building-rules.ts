@@ -98,6 +98,7 @@ function workStation(context: CommandContext, station: EntityOf<StationKind>, nu
   let lent: ItemId | undefined
   if (!stationHasTool(station.kind, inv, recipe)) {
     const toolSlot = STATION_LAYOUT[station.kind].tool
+    if (toolSlot === undefined) return { ok: false, why: 'needsTool' }
     const from = mine.slots.findIndex((slot) => slot.count > 0 && fitsTool(recipe, slot.item))
     if (from < 0) return { ok: false, why: 'needsTool' }
     const old = inv.slots[toolSlot]

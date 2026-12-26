@@ -142,9 +142,9 @@ test('palm logs make palm planks at the workbench (not the stump), with an axe o
   assert.ok(fitsTool(recipe, itemId('bronze-axe')), 'a bronze axe')
   assert.ok(!fitsTool(recipe, itemId('axe')), 'not the makeshift axe')
   const bench = createInventory(6)
-  bench.slots[STATION_LAYOUT.workbench.tool] = { item: itemId('axe'), count: 1 }
+  bench.slots[STATION_LAYOUT.workbench.tool!] = { item: itemId('axe'), count: 1 }
   assert.ok(!stationHasTool('workbench', bench, recipe), 'a makeshift axe in the tool slot will not do')
-  bench.slots[STATION_LAYOUT.workbench.tool] = { item: itemId('bronze-axe'), count: 1 }
+  bench.slots[STATION_LAYOUT.workbench.tool!] = { item: itemId('bronze-axe'), count: 1 }
   assert.ok(stationHasTool('workbench', bench, recipe))
   assert.equal(getItem(itemId('oak-log')).name, 'Oak log')
   assert.equal(getItem(itemId('oak-plank')).name, 'Oak plank')

@@ -268,6 +268,22 @@ input {
   position: absolute;
   inset: 0;
   pointer-events: none;
+  /* The interface's size (the Graphics settings), set by the game. */
+  zoom: var(--ui-scale, 1);
+}
+
+/* The frames drawn each second (the Graphics settings' FPS counter). */
+.fps-counter {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  padding: 0.15rem 0.5rem;
+  border: 1px solid var(--line);
+  background: rgba(23, 25, 21, 0.85);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  pointer-events: none;
 }
 
 .game-hud > * {
@@ -456,11 +472,11 @@ kbd {
   display: none;
 }
 
-/* Over the potion slot (the hotbar's right end: its panel's 4px padding and 1px border, then the 60px slot, the 40px
+/* Over the potion slot (the hotbar's right end: its panel's 4px padding and 1px border, then the 76px slot, the 40px
    picture centred over it), while the potion cooldown runs. */
 .potion-cooldown {
   position: absolute;
-  right: 15px;
+  right: 23px;
   bottom: 0;
   pointer-events: auto;
 }
@@ -557,8 +573,8 @@ kbd {
 
 .hotbar-slot {
   position: relative;
-  width: 60px;
-  height: 60px;
+  width: 76px;
+  height: 76px;
   padding: 0;
   border: 1px solid var(--line);
   background: var(--slot);
@@ -573,9 +589,10 @@ kbd {
   border: 2px solid var(--accent);
 }
 
+/* Four times the icons' 16 pixels (and every other icon twice: see interfaceSteps in settings.ts). */
 .hotbar-icon {
-  width: 48px;
-  height: 48px;
+  width: 64px;
+  height: 64px;
   margin-top: 4px;
 }
 
@@ -915,6 +932,11 @@ kbd {
   grid-template-columns: 6rem minmax(0, 1fr) 3rem;
 }
 
+/* The Graphics tab's names are longer. */
+.graphics-rows .settings-row {
+  grid-template-columns: 9.5rem minmax(0, 1fr) 3rem;
+}
+
 .controls-label {
   color: var(--text);
   font-size: 0.9rem;
@@ -993,18 +1015,10 @@ kbd {
   text-align: right;
 }
 
-/* The hotbar row of the inventory, under the rest of it, and the slot that is picked. */
-.grid-label {
-  margin: 0.7rem 0 0.35rem;
-  color: var(--muted);
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-
+/* The hotbar row of the inventory, under the rest of it past a dashed line, and the slot that is picked. */
 .slot-grid.is-hotbar {
-  padding-top: 0.35rem;
+  margin-top: 0.6rem;
+  padding-top: 0.6rem;
   border-top: 1px dashed var(--line);
 }
 
@@ -1286,8 +1300,8 @@ kbd {
 }
 
 .recipe-need .slot-icon {
-  width: 16px;
-  height: 16px;
+  width: 32px;
+  height: 32px;
 }
 
 .recipe-need-name {
@@ -1633,37 +1647,11 @@ kbd {
   grid-template-columns: 1fr;
 }
 
-/* The Gear panel: the armour in a column beside the picture of the player and their pet; the accessory slots under
-   them; the ammunition, potion, pet and trash slots along the bottom. */
+/* The Gear panel: the armour in a row; the accessory slots under it; the ammunition, potion, pet and trash slots along
+   the bottom. */
 .gear-top {
   display: flex;
-  align-items: flex-start;
-  gap: 8px;
   margin-bottom: 0.6rem;
-}
-
-.armour-column {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.gear-picture {
-  width: 176px;
-  height: 200px;
-  border: 1px solid var(--line);
-  background: var(--slot);
-}
-
-/* Turned by dragging sideways on the character or the pet. */
-.gear-canvas {
-  display: block;
-  cursor: grab;
-  touch-action: none;
-}
-
-.gear-canvas:active {
-  cursor: grabbing;
 }
 
 .accessory-row,

@@ -8,7 +8,7 @@ Hand crafting, the **stump**, the **workbench**, the **carpenter's bench**, the 
 
 - **Craft loads the station.** What one more takes goes into the input slots (Shift: five more; Ctrl: as many as you can). It counts what's in the station already, so half in the station and half on you is enough.
 - **The output slot counts too.** Something the station just made and still holds is moved back in first, so planks made there go straight into what's made from them next.
-- **Tools.** A recipe that needs a tool can be made if the tool is on you or already in the tool slot. Craft puts it in, swapping out a different one. Tools are never used up. A tool Craft lent you comes back when you leave the station, if you have room.
+- **Tools.** A recipe that needs a tool can be made if the tool is on you or already in the tool slot. Craft puts it in, swapping out a different one. (The alchemy table has no tool slot: none of its recipes needs a tool.) Tools are never used up. A tool Craft lent you comes back when you leave the station, if you have room.
 - **"Any of a kind" ingredients** (such as any cooked meat) go in as one kind only, so the input slots never fill with every kind you carry.
 - **You must stay.** A station only works while you have it open and stay in reach. Walk off and it stops, keeping its progress. This is why stations run on the server rather than in lockstep (see [architecture.md](architecture.md)).
 - **Progress shows in the panel.** An arrow fills as it works, and a line at the foot of the panel says what it's making.
@@ -21,7 +21,7 @@ Hand crafting, the **stump**, the **workbench**, the **carpenter's bench**, the 
 
 **Recipe books** are grids of pictures in the same groups everywhere (Materials, Weapons, Armour, Ammo, Tools, Buildings, Food), followed by a machine's own groups. What you can't make yet is greyed out.
 
-The **alchemy table** has a small tank holding one bucket of any liquid. Its potion recipes each take a bucket from it (honey for a health potion, frostgrass soup for a defense potion), and won't start without it.
+The **alchemy table** makes empty potions from glass (melted from sand in the kiln), and potions in them. It has a small tank holding one bucket of any liquid, filled by the bucket or by a pipe (see Pipes and steam). Its potion recipes each take a bucket from it (honey for a health potion, frostgrass soup for a defense potion), and won't start without it.
 
 Code: `app/shared/src/crafting/stations.ts` (`STATION_LAYOUT`, `fitsTool`, `oneKindEach`), `topUp` and `reuseMade` in `game/buildings/crafting.ts`, `returnLentTools` in the room's `upkeep.ts`, `handCraft` in the room's `commands.ts`, `GROUP_ORDER` in `recipe-book.ts`.
 
@@ -34,7 +34,7 @@ The **campfire**, **makeshift oven**, **kiln** and **bronze heater** are all fir
 - **Cooking.** Food in the cook slot cooks once the fire is hot enough, faster the hotter it is. Leaves cook into **smoke**, which calms angry bees nearby.
 - **Neighbours get the heat.** Barrels, drying racks and boilers beside a fire (or one tile further, at half) get its heat, across chunk edges too; a brick stack fires only right beside one. Any fire warms nearby players.
 - **The oven** includes what a campfire cooks and does it faster, and it also bakes dough into bread.
-- **The kiln** fires what nothing else will: unfired crucibles and ingot molds; scarab shells into hot shells (quenched in a full barrel of water into tempered shells, for bronze armour); sand into molten glass; logs into charcoal; and the metal in a crucible. It fires bricks one at a time, much faster than a stack does.
+- **The kiln** fires what nothing else will: unfired crucibles and ingot molds; scarab shells into hot shells (quenched in a full barrel of water into tempered shells, for bronze armour); sand into glass; logs into charcoal; and the metal in a crucible. It fires bricks one at a time, much faster than a stack does.
 - **The bronze heater** cooks nothing; it makes fuel last longer, to heat what's beside it.
 
 Firing clay and melting metal need more heat than wood gives, so **charcoal is the key to everything after the campfire**.
@@ -82,12 +82,13 @@ What a pipe can take or give is up to the building, through its **tanks**:
 - a **well** can only be drawn from, and gives water endlessly at a steady rate;
 - a **boiler** only takes water in, and only gives steam out;
 - a **loom** only takes steam in;
-- a **barrel** takes and gives any bucket liquid, so it can sit between a well and a boiler.
+- a **barrel** takes and gives any bucket liquid, so it can sit between a well and a boiler;
+- the **alchemy table** only takes a liquid in (into its tank, for its potions).
 
 A placed pipe picks the first end that makes sense. The wrench cycles an end through what it can be, which is also how two networks are joined or split. Right-clicking a pipe with anything else shows what its network holds. Joined networks with different liquids keep the liquid most of their pipes held; a broken pipe spills what it held.
 
 - **The bronze boiler** turns water into steam while it is hot enough. It holds water and steam separately, and its water never comes back out.
-- **The mechanical loom** weaves by itself on piped steam. Craft loads it as at a station; then it keeps making that recipe whenever it has the ingredients and the steam, whether or not anyone is there. Thread, sheets and fishing line are made here.
+- **The mechanical loom** weaves by itself on piped steam. Craft loads it as at a station; then it keeps making that recipe whenever it has the ingredients and the steam, whether or not anyone is there. Thread, sheets and fishing line are made here. It uses steam at a steady rate while it weaves, a bucket at the start of each stretch of time set in its data (`steamSeconds`), so a recipe costs as many buckets as stretches it takes. With no bucket for the next stretch it waits, keeping how far it had got.
 
 Code: `app/shared/src/buildings/pipes.ts` (`endModesFor`, `nextEnd`), `tanks.ts`, `steam.ts`. How the networks run on the server is in [architecture.md](architecture.md).
 

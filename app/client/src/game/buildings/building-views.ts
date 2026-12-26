@@ -179,8 +179,9 @@ export class BuildingViews {
         case 'carpenter':
         case 'pottery':
         case 'alchemy-table': {
-          const tool = entity.inv.slots[STATION_LAYOUT[entity.kind].tool]
-          const shown = isFilled(tool) ? { tool: tool.item } : {}
+          const toolSlot = STATION_LAYOUT[entity.kind].tool
+          const tool = toolSlot === undefined ? undefined : entity.inv.slots[toolSlot]
+          const shown = tool && isFilled(tool) ? { tool: tool.item } : {}
           if (entity.kind !== 'alchemy-table') return drawn(entity, shown)
           const tank = tanksOf(entity.kind)[0]
           return drawn(entity, {

@@ -1,4 +1,4 @@
-import { element } from './dom.ts'
+import { element, interfaceScale } from './dom.ts'
 
 // The name of whatever is under the mouse, in a small label beside it: anything with a `data-tip` (the slots, the
 // hotbar, the recipes' items). One label for the whole page, moved about, rather than the browser's slow `title`.
@@ -24,7 +24,8 @@ export function createTooltips(container: HTMLElement): () => void {
       tip.textContent = text
     }
     tip.hidden = false
-    tip.style.transform = `translate(${Math.round(x) + 14}px, ${Math.round(y) + 16}px)`
+    const scale = interfaceScale()
+    tip.style.transform = `translate(${Math.round(x / scale) + 14}px, ${Math.round(y / scale) + 16}px)`
   }
   const onMove = (event: PointerEvent): void => {
     mouse = { x: event.clientX, y: event.clientY }

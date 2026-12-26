@@ -1,8 +1,8 @@
 {
   "friction": 0.9,
   "cone": 120,
-  "landReach": 2.5,
-  "shoreReach": 2,
+  "landReach": 1,
+  "shoreReach": 0.75,
   "against": 2,
   "biteSeconds": { "min": 3, "max": 10 },
   "bait": { "faster": 0.3, "better": 1 },

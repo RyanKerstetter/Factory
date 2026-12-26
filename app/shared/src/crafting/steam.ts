@@ -61,11 +61,13 @@ export const LOOM_INPUTS: readonly number[] = [0, 1, 2, 3]
 export const LOOM_OUTPUT = 4
 export const LOOM_SLOTS = 5
 
-// What a loom makes, from data/machines.json ("loom": `steam`, how many buckets of steam it holds, and its `recipes`):
-// each takes its `inputs` (items, or "#tag" for any item with the tag) and `steam` buckets of steam, and makes `count`
-// of `output` in `seconds`. The player picks one and presses Craft (what it takes for one more goes in from their
-// inventory, as at a station); then it makes it again and again, by itself, while what is in it is enough and it has the
-// steam, whoever is there or not.
+// What a loom makes, from data/machines.json ("loom": `steam`, how many buckets of steam it holds; `steamSeconds`, how
+// long it weaves on a bucket; and its `recipes`): each takes its `inputs` (items, or "#tag" for any item with the tag)
+// and makes `count` of `output` in `seconds`. A loom weaving uses steam at a steady rate, a bucket at the start of each
+// `steamSeconds` it weaves, so a recipe uses a bucket for each `steamSeconds` it takes, or part of it (its `steam`,
+// worked out). The player picks one and presses Craft (what it takes for one more goes in from their inventory, as at a
+// station); then it makes it again and again, by itself, while what is in it is enough and it has the steam, whoever is
+// there or not.
 export type LoomRecipe = {
   // Its number: its place in the list plus one (what a `work` command at a loom names, and what a loom weaving it keeps;
   // 0 is none).
@@ -78,31 +80,36 @@ export type LoomRecipe = {
   steam: number
 }
 
-export const LOOM: { steam: number; recipes: readonly LoomRecipe[] } = (() => {
+export const LOOM: { steam: number; steamTicks: number; recipes: readonly LoomRecipe[] } = (() => {
   const fail = machineFail('loom')
   const raw = fieldsOf(machineEntry('loom'), 'it', fail)
-  onlyFields(raw, ['steam', 'recipes'], fail)
+  onlyFields(raw, ['steam', 'steamSeconds', 'recipes'], fail)
   if (!Array.isArray(raw.recipes)) fail('"recipes" must be a list of recipes')
-  return { steam: wholeField(raw, 'steam', fail, 1), recipes: (raw.recipes as unknown[]).map(loomRecipe) }
+  const steamTicks = secondsField(raw, 'steamSeconds', fail)
+  return {
+    steam: wholeField(raw, 'steam', fail, 1),
+    steamTicks,
+    recipes: (raw.recipes as unknown[]).map((entry, index) => loomRecipe(entry, index, steamTicks)),
+  }
 })()
 export const LOOM_RECIPES: readonly LoomRecipe[] = LOOM.recipes
 
-function loomRecipe(entry: unknown, index: number): LoomRecipe {
+function loomRecipe(entry: unknown, index: number, steamTicks: number): LoomRecipe {
   const fail: Fail = machineFail('loom', `recipe ${index + 1}`)
   const raw: Fields = fieldsOf(entry, 'it', fail)
-  onlyFields(raw, ['category', 'inputs', 'output', 'count', 'seconds', 'steam'], fail)
+  onlyFields(raw, ['category', 'inputs', 'output', 'count', 'seconds'], fail)
   const inputs = matchesOf(raw.inputs, fail)
   if (inputs.length === 0) fail('"inputs" must name at least one thing')
   if (inputs.length > LOOM_INPUTS.length) fail(`a loom recipe takes at most ${LOOM_INPUTS.length} kinds of input`)
-  const steam = wholeField(raw, 'steam', fail, 0, 1)
+  const ticks = secondsField(raw, 'seconds', fail)
   return {
     number: index + 1,
     category: textField(raw, 'category', fail, 'Recipes'),
     inputs,
     output: itemFromKey(raw.output, fail),
     count: wholeField(raw, 'count', fail, 1, 1),
-    ticks: secondsField(raw, 'seconds', fail),
-    steam,
+    ticks,
+    steam: Math.ceil(ticks / steamTicks),
   }
 }
 
@@ -116,19 +123,20 @@ export function loomHas(inv: Inventory, match: Match): number {
 }
 
 // What a loom is doing with its recipe: weaving, or why not (nothing picked; not enough of what it takes in it; its
-// output slot full of something else; waiting for steam).
+// output slot full of something else; at the start of a stretch of weaving, with no bucket of steam for it).
 export type LoomState = 'weaving' | 'noRecipe' | 'lacking' | 'full' | 'noSteam'
 export function loomState(loom: Loom): LoomState {
   const recipe = LOOM_RECIPES[loom.recipe - 1]
   if (!recipe) return 'noRecipe'
   if (!recipe.inputs.every(([match, need]) => loomHas(loom.inv, match) >= need)) return 'lacking'
   if (!fitsIn(loom.inv, LOOM_OUTPUT, recipe.output, recipe.count)) return 'full'
-  if (loom.steam < recipe.steam) return 'noSteam'
+  if (loom.progress % LOOM.steamTicks === 0 && loom.steam < 1) return 'noSteam'
   return 'weaving'
 }
 
-// A tick of a loom: it works on its recipe while it can, and makes it (using its steam) when the time is up. Waiting
-// for steam, it keeps how far it had got; without what it takes, or room for what it makes, it starts over.
+// A tick of a loom: it works on its recipe while it can, using a bucket of steam as each stretch of LOOM.steamTicks
+// starts, and makes it when the time is up. Waiting for steam, it keeps how far it had got; without what it takes, or
+// room for what it makes, it starts over (the steam for the stretch it was in is spent).
 export function stepLoom(loom: Loom): void {
   const state = loomState(loom)
   if (state === 'noSteam') return
@@ -137,12 +145,12 @@ export function stepLoom(loom: Loom): void {
     return
   }
   const recipe = LOOM_RECIPES[loom.recipe - 1]
+  if (loom.progress % LOOM.steamTicks === 0) loom.steam--
   loom.progress++
   if (loom.progress < recipe.ticks) return
   loom.progress = 0
   for (const [match, need] of recipe.inputs) takeIn(loom.inv, LOOM_INPUTS, (held) => matches(match, held), need)
   putIn(loom.inv, LOOM_OUTPUT, recipe.output, recipe.count)
-  loom.steam -= recipe.steam
 }
 
 // Whether a loom takes an item put in by hand: only what one of its recipes works from.

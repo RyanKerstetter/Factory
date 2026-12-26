@@ -30,9 +30,7 @@ import {
   type StationTank,
   type Tanked,
   LIQUIDS,
-  LIQUID_STEAM,
   matches,
-  NO_ITEM,
   type Match,
   cookFraction,
   cookingOf,
@@ -90,14 +88,14 @@ type Panel<K extends Entity['kind']> = {
   progress?(entity: EntityOf<K>, alpha: number): number
 }
 
-// The tool slot first (marked as one), then what it works from, then what comes out; one with a tank (the alchemy
+// The tool slot first (marked as one; the alchemy table has none), then what it works from, then what comes out; one with a tank (the alchemy
 // table): what is in it.
 const station: Panel<StationKind> = {
   view: (entity, player, inv) => {
     const layout = STATION_LAYOUT[entity.kind]
     const tank = stationTankOf(entity)
     return {
-      inputs: [{ index: layout.tool, tool: true }, ...layout.inputs.map((index) => ({ index }))],
+      inputs: [...(layout.tool === undefined ? [] : [{ index: layout.tool, tool: true }]), ...layout.inputs.map((index) => ({ index }))],
       outputs: [{ index: layout.output }],
       gauges: tankGauges(entity),
       buttons: [],
@@ -181,7 +179,7 @@ const PANELS: { readonly [K in Entity['kind']]?: Panel<K> } = {
         outputs: [{ index: LOOM_OUTPUT }],
         gauges: tankGauges(entity),
         buttons: [],
-        recipes: { title: 'Loom recipes', action: 'Craft', entries: loomBook(player, inv, entity.steam) },
+        recipes: { title: 'Loom recipes', action: 'Craft', entries: loomBook(player, inv) },
         status:
           making && state === 'weaving'
             ? `Weaving ${matchName(making.output, making.count > 1).toLowerCase()}`
@@ -367,26 +365,23 @@ function stationBook(kind: StationKind, player: Inventory, inv: Inventory, tank?
         recipe.tool
           ? {
               name: `${recipe.tool[0].toUpperCase()}${recipe.tool.slice(1)}${(recipe.tier ?? 1) > 1 ? `, tier ${recipe.tier} or better` : ''} (kept)`,
-              have: [...player.slots, inv.slots[layout.tool]].some((slot) => slot !== undefined && slot.count > 0 && fitsTool(recipe, slot.item)),
+              have: [...player.slots, layout.tool === undefined ? undefined : inv.slots[layout.tool]].some(
+                (slot) => slot !== undefined && slot.count > 0 && fitsTool(recipe, slot.item),
+              ),
             }
           : undefined,
       ),
     )
 }
 
-// A loom's recipes (see steam.ts): what each takes, what the player has to hand (in their inventory and already in the
-// loom), and the buckets of steam it uses, shown among what it takes as a liquid, against the buckets of it the loom
-// holds (`steam`). Steam is piped in, so it does not count for whether Craft can be pressed: a loom can be filled and
-// set going while it waits for steam.
-function loomBook(player: Inventory, inv: Inventory, steam: number): BookEntry[] {
+// A loom's recipes (see steam.ts): what each takes, and what the player has to hand (in their inventory and already in
+// the loom). The steam it weaves on is not shown: it is piped in as the loom goes.
+function loomBook(player: Inventory, inv: Inventory): BookEntry[] {
   return LOOM_RECIPES.map((recipe) => {
     const inputs: Array<BookEntry['inputs'][number]> = recipe.inputs.map(([match, need]) =>
       ingredient(match, need, haveForStation(player, inv, match, LOOM_INPUTS)),
     )
-    const made = entry(recipe.number, recipe.category, recipe.output, recipe.count, inputs, recipe.ticks / TPS)
-    if (recipe.steam === 0) return made
-    const label = `${recipe.steam === 1 ? 'A bucket' : 'Buckets'} of steam (piped in)`
-    return { ...made, inputs: [...inputs, { item: NO_ITEM, need: recipe.steam, have: steam, liquid: bookLiquid(LIQUID_STEAM), label }] }
+    return entry(recipe.number, recipe.category, recipe.output, recipe.count, inputs, recipe.ticks / TPS)
   })
 }
 
@@ -456,21 +451,15 @@ function barrelBook(player: Inventory, inv: Inventory, liquid: number, amount: n
     const inputs: Array<BookEntry['inputs'][number]> = []
     if (recipe.liquid) {
       const bucket = bucketFor(recipe.liquid)
-      const each = recipe.liquidPerSolid > 0 ? ` (${recipe.liquidPerSolid} per ${matchName(recipe.solids[0][0])})` : ''
-      const name = LIQUIDS[recipe.liquid][0].toUpperCase() + LIQUIDS[recipe.liquid].slice(1)
       inputs.push({
         item: bucket,
         need: recipe.liquidPerSolid || recipe.liquidMin,
         have: (liquid === recipe.liquid ? amount : 0) + countOf(player, bucket),
         liquid: bookLiquid(recipe.liquid),
-        ...(each ? { label: name + each } : {}),
       })
     }
     for (const [match, need] of recipe.solids) inputs.push(ingredient(match, need, solid(match)))
-    for (const [match, per] of recipe.perBucket) {
-      const input = ingredient(match, per, solid(match))
-      inputs.push({ ...input, label: `${input.label ?? getItem(input.item).name} (${per} per bucket)` })
-    }
+    for (const [match, per] of recipe.perBucket) inputs.push(ingredient(match, per, solid(match)))
     const how = barrelHow(recipe)
     // A dry recipe: nothing liquid may be in the barrel.
     const dry = recipe.dry ? { ok: amount === 0 } : undefined

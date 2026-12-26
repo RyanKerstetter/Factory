@@ -104,6 +104,7 @@ export class Upkeep {
       if (!left) continue
       this.lentTools.delete(id)
       const toolSlot = STATION_LAYOUT[station.kind].tool
+      if (toolSlot === undefined) continue
       const slot = station.inv.slots[toolSlot]
       if (slot.count === 0 || slot.item !== lent.item) continue
       if (roomFor(player.inventory, lent.item, 1) < 1) continue

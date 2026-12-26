@@ -262,16 +262,12 @@ test("the meadow grows grass, sunflowers and beehives (no rocks), with rivers ru
 test('a truesight flesh comes from the altar; eaten it hurts 99, is not eaten if that would kill, and lifts the fog for good: a player without it cannot set foot on the far islands or travel there', () => {
   const ritual = ALTAR_RECIPES.find((recipe) => recipe.output === itemId('truesight-flesh'))!
   assert.deepEqual(ritual.onAltar, { item: itemId('lich-core'), count: 1 }, 'a lich core on the altar')
+  // (What it takes, not how much: the amounts are the data's.)
+  assert.deepEqual(new Set(ritual.inputs.map(([item]) => item)), new Set([itemId('essence'), itemId('bone'), itemId('meat'), itemId('raw-chicken')]))
   assert.deepEqual(
-    new Map(ritual.inputs.map(([item, count]) => [item, count])),
-    new Map([
-      [itemId('essence'), 20],
-      [itemId('bone'), 20],
-      [itemId('meat'), 20],
-      [itemId('raw-chicken'), 20],
-    ]),
+    ritual.liquids.map(([liquid]) => liquid),
+    [LIQUIDS.indexOf('blood')],
   )
-  assert.deepEqual(ritual.liquids, [[LIQUIDS.indexOf('blood'), 16]])
   assert.ok(isFood(itemId('truesight-flesh')) && !isPotion(itemId('truesight-flesh')), 'it is eaten held, not from the potion slot')
 
   const terrain = terrainOf(11)

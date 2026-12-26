@@ -1,8 +1,8 @@
 import { getItem, type ItemId } from '@factory/shared'
 import type { LiquidTone } from './liquids.ts'
-import { iconUrl } from './icons.ts'
+import { itemImage } from './icons.ts'
 import { itemTip } from './item-tip.ts'
-import { button, element, pixelImage } from './dom.ts'
+import { button, element } from './dom.ts'
 
 // One recipe in a book: what it makes, what it takes (and how much of each the player has), the tool it needs (for a
 // work station's), the heat it needs (and how hot it is now), how long it takes, and whether it can be made now.
@@ -58,7 +58,7 @@ function noLiquidIcon(className = 'slot-icon'): HTMLElement {
 
 // An item's picture, with its tip.
 export function itemIcon(item: ItemId, className = 'slot-icon'): HTMLImageElement {
-  const icon = pixelImage(className, iconUrl(item))
+  const icon = itemImage(className, item)
   icon.dataset.tip = itemTip(item)
   return icon
 }

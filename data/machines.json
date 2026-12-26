@@ -12,7 +12,7 @@
     { "input": "unfired-crucible", "output": "crucible", "heat": 600, "seconds": 90 },
     { "input": "unfired-ingot-mold", "output": "ingot-mold", "heat": 600, "seconds": 10 },
     { "input": "scarab-shell", "output": "hot-scarab-shell", "heat": 700, "seconds": 90 },
-    { "input": "sand", "output": "molten-glass", "heat": 700, "seconds": 15 },
+    { "input": "sand", "output": "glass", "heat": 700, "seconds": 15 },
     { "input": "oak-log", "inputCount": 2, "output": "charcoal", "heat": 800, "seconds": 15 }
   ] },
   "bricks": { "input": "unfired-brick", "output": "brick", "seconds": 180, "most": 12, "heat": 600 },
@@ -47,7 +47,7 @@
   "casting": { "hardenSeconds": 15 },
   "altar": [
     { "onAltar": { "bone": 8}, "inputs": { "fang": 4, "leather": 4, "essence": 8, "oak-plank": 8, "charcoal": 4, "bread": 4, "compost": 4, "feather": 8 }, "liquids": { "blood": 4 }, "output": "lich-core", "count": 1, "seconds": 15 },
-    { "onAltar": { "lich-core": 1 }, "inputs": { "essence": 20, "bone": 20, "meat": 20, "raw-chicken": 20 }, "liquids": { "blood": 16 }, "output": "truesight-flesh", "count": 1, "seconds": 15 },
+    { "onAltar": { "lich-core": 1 }, "inputs": { "essence": 20, "bone": 20, "meat": 10, "raw-chicken": 10 }, "liquids": { "blood": 16 }, "output": "truesight-flesh", "count": 1, "seconds": 15 },
     { "onAltar": { "lich-core": 1 }, "inputs": { "leather": 12, "essence": 30, "bone": 20 }, "output": "skeleton-camp", "count": 1, "seconds": 15 },
     { "onAltar": { "lich-core": 1 }, "inputs": { "bone": 8, "leather": 4 }, "liquids": { "blood": 4 }, "output": "bone-helmet", "count": 1, "seconds": 15 },
     { "onAltar": { "lich-core": 1 }, "inputs": { "bone": 15, "leather": 8 }, "liquids": { "blood": 8 }, "output": "bone-chestplate", "count": 1, "seconds": 15 },
@@ -57,10 +57,10 @@
   ],
   "heater": { "fuelLasts": 2 },
   "boiler": { "heat": 600, "seconds": 2, "water": 8, "steam": 8 },
-  "loom": { "steam": 8, "recipes": [
-    { "category": "Materials", "inputs": { "string": 4 }, "output": "thread", "count": 1, "seconds": 6, "steam": 1 },
-    { "category": "Materials", "inputs": { "thread": 4 }, "output": "sheet", "count": 1, "seconds": 6, "steam": 2 },
-    { "category": "Fishing", "inputs": { "thread": 4 }, "output": "fishing-line", "count": 1, "seconds": 6, "steam": 3 }
+  "loom": { "steam": 8, "steamSeconds": 5, "recipes": [
+    { "category": "Materials", "inputs": { "string": 4 }, "output": "thread", "count": 1, "seconds": 15 },
+    { "category": "Materials", "inputs": { "thread": 4 }, "output": "sheet", "count": 1, "seconds": 20 },
+    { "category": "Fishing", "inputs": { "thread": 4 }, "output": "fishing-line", "count": 1, "seconds": 20 }
   ] },
   "well": { "seconds": 1 },
   "lunchbox": { "item": "lunchbox", "slots": 5 }

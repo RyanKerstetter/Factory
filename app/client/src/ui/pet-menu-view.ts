@@ -1,5 +1,5 @@
 import type { PetMode } from '@factory/shared'
-import { element } from './dom.ts'
+import { element, interfaceScale } from './dom.ts'
 
 // The menu over the player's own pet, held open with the right mouse button (pressed over the pet): a ring round where
 // it was pressed, cut into four wedges, the one the mouse is towards lit and picked as the button is let go (let go in
@@ -84,8 +84,10 @@ export function createPetMenu(): PetMenu {
     },
     open(at, mode) {
       centre = { ...at }
-      root.style.left = `${at.x}px`
-      root.style.top = `${at.y}px`
+      // (In the interface, drawn at its size: see interfaceScale.)
+      const scale = interfaceScale()
+      root.style.left = `${at.x / scale}px`
+      root.style.top = `${at.y / scale}px`
       mark('is-current', mode)
       light(undefined)
       root.hidden = false

@@ -37,14 +37,16 @@ import { Prediction } from './net/prediction.ts'
 import { RaftTracks } from './net/raft-tracks.ts'
 import { RemotePlayers } from './net/remote-players.ts'
 import { createThreeView } from './render3d/three-view.ts'
-import { Settings } from './settings.ts'
+import { interfaceScaleOn, Settings } from './settings.ts'
 import { createBossBar } from './ui/boss-bar-view.ts'
 import { createDebugOverlay } from './ui/debug-overlay.ts'
 import { copyText, element } from './ui/dom.ts'
 import { createFrostView } from './ui/frost-view.ts'
 import { createHotbarView } from './ui/hotbar-view.ts'
 import { createHudView } from './ui/hud-view.ts'
-import { prepareIcons } from './ui/icons.ts'
+import { setIconStyle } from './ui/icons.ts'
+import { setSnowAmount } from './render3d/snowfall.ts'
+import { weatherAmount } from './render3d/view-quality.ts'
 import { createInventoryPanels, type InventoryPanels } from './ui/inventory-view.ts'
 import { createMapView } from './ui/map-view.ts'
 import { createPetMenu } from './ui/pet-menu-view.ts'
@@ -80,9 +82,9 @@ export async function startGame({ container, code, name, onLeave, local: solo }:
   container.replaceChildren(root)
 
   const settings = new Settings()
-  const view = await createThreeView(stage)
-  // The metals' pictures, painted from their base pictures (see ui/icons.ts).
-  await prepareIcons()
+  const view = await createThreeView(stage, settings.graphics)
+  // The icons, in the style the player chose, the metals' pictures painted from their base pictures (see ui/icons.ts).
+  await setIconStyle(settings.graphics.icons)
 
   let disposed = false
   const session = new Session(solo ? 'Singleplayer' : code)
@@ -115,6 +117,8 @@ export async function startGame({ container, code, name, onLeave, local: solo }:
   const snow = createSnowstorm(stage)
   const frost = createFrostView(stage)
   const bossBar = createBossBar(hudRoot)
+  const fpsCounter = element('div', 'fps-counter')
+  hudRoot.append(fpsCounter)
   hud.setConnecting(solo ? (solo.make ? 'Making the world…' : 'Loading the world…') : `Connecting to ${code}…`)
   const hotbar = createHotbarView(hudRoot, (slot) => {
     selection.slot = slot
@@ -176,8 +180,33 @@ export async function startGame({ container, code, name, onLeave, local: solo }:
       roomSettings({ name, session, mirror, send, serverTickNow, roomListeners }),
     ),
   )
+  // How the game is drawn (the Graphics settings): the 3D view's quality, the icons, how much of the snow shows, how big
+  // the interface is (the size the screen offers nearest the one chosen: worked out again when the screen's scaling
+  // changes, the window moved to another screen or the page zoomed), and the frames a second (read from the view twice a
+  // second while shown).
+  let fpsTimer = 0
+  let pixelRatio = window.devicePixelRatio
+  const applyGraphics = (): void => {
+    const graphics = settings.graphics
+    view.setGraphics(graphics)
+    void setIconStyle(graphics.icons)
+    snow.setAmount(weatherAmount(graphics.weather))
+    setSnowAmount(weatherAmount(graphics.weather))
+    document.documentElement.style.setProperty('--ui-scale', String(interfaceScaleOn(graphics.interfaceScale, window.devicePixelRatio)))
+    fpsCounter.hidden = !graphics.fpsCounter
+    window.clearInterval(fpsTimer)
+    if (graphics.fpsCounter) fpsTimer = window.setInterval(() => (fpsCounter.textContent = `${view.stats().fps} FPS`), 500)
+  }
+  applyGraphics()
+  const onResize = (): void => {
+    if (window.devicePixelRatio === pixelRatio) return
+    pixelRatio = window.devicePixelRatio
+    applyGraphics()
+  }
+  window.addEventListener('resize', onResize)
   const unsubscribeSettings = settings.subscribe(() => {
     sounds.setLevels({ ...settings.volumes, muted: settings.muted })
+    applyGraphics()
   })
 
   // ---- the player, in the page's copy of the world, with the others as they were drawn on the last frame
@@ -267,6 +296,9 @@ export async function startGame({ container, code, name, onLeave, local: solo }:
     window.removeEventListener('beforeunload', onBeforeUnload)
     map.dispose()
     unsubscribeSettings()
+    window.clearInterval(fpsTimer)
+    window.removeEventListener('resize', onResize)
+    document.documentElement.style.removeProperty('--ui-scale')
     pause.dispose()
     panels.dispose()
     snow.dispose()

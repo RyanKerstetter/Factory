@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { ItemId } from '@factory/shared'
-import { iconUrl } from '../ui/icons.ts'
+import { isSmoothPicture } from '../ui/icon-files.ts'
+import { iconUrl, subscribeIcons } from '../ui/icons.ts'
 
 // Items drawn in the world by their icons: lying on the ground and held (a sprite, always facing the camera), or
 // floating over a pedestal or an altar and spinning (a flat picture, seen from both sides, that turns).
@@ -10,22 +11,38 @@ const textures = new Map<number, THREE.Texture>()
 function itemTexture(item: number): THREE.Texture {
   let made = textures.get(item)
   if (!made) {
-    made = loader.load(iconUrl(item as ItemId))
+    made = new THREE.Texture()
     made.colorSpace = THREE.SRGBColorSpace
-    made.magFilter = THREE.NearestFilter
+    loadPicture(made, item)
     textures.set(item, made)
   }
   return made
 }
 
+// Puts an item's picture (in the icon style shown) into its texture, once it loads: pixel art made bigger with hard
+// edges, a bigger picture smoothly. (Either is made smaller in steps, three.js's way, so it does not shimmer.)
+function loadPicture(texture: THREE.Texture, item: number): void {
+  const url = iconUrl(item as ItemId)
+  loader.load(url, (loaded) => {
+    if (iconUrl(item as ItemId) !== url) return
+    const image = loaded.image as HTMLImageElement
+    const smooth = isSmoothPicture(image.naturalWidth || image.width)
+    texture.image = image
+    texture.magFilter = smooth ? THREE.LinearFilter : THREE.NearestFilter
+    texture.needsUpdate = true
+  })
+}
+
+// When the icon style changes, every picture made so far is loaded again in it (the same textures, so what shows them
+// shows the new pictures).
+subscribeIcons(() => {
+  for (const [item, texture] of textures) loadPicture(texture, item)
+})
+
 // The light the pictures are in (red, green, blue: see lighting.ts), as they are not lit by the world's lights: what
 // players hold, by the light where the player is. (What lies on the ground, or floats over a pedestal, has a picture of
 // its own, in the light where it is.)
 const pictureLight = new THREE.Color(1, 1, 1)
-// (A copy of it as it is now: see gear-preview.ts, which draws in a light of its own and puts it back.)
-export function pictureLightNow(): THREE.Color {
-  return pictureLight.clone()
-}
 export function setPictureLight(r: number, g: number, b: number): void {
   pictureLight.setRGB(r, g, b)
   for (const made of spriteMaterials.values()) made.color.copy(pictureLight)

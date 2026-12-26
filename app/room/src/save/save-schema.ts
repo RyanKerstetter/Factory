@@ -3,7 +3,7 @@ import { DEFAULT_PLANT_GENERATION, KEYED_LISTS, type DataKeys, type ItemData, ty
 
 // The save format's version: a save of another is turned away (see checkSave). Raised for any change to what a save
 // holds; old worlds are then converted once, by a script, not by code here.
-export const SAVE_VERSION = 6
+export const SAVE_VERSION = 7
 
 // What a saved world is, checked: every part of a save (see save.ts) as a schema, which the types of a save are worked
 // out from (WorldSave and the rest), so a save's shape is written down once, and a file is checked through and through

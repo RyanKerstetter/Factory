@@ -572,7 +572,7 @@ test('a station swaps in the tool its recipe needs: with a knife in the stump, p
   run(room, [client], 3)
   assert.equal(client.results.at(-1)?.ok, true)
   const inv = (room.world.entity(stump.id) as { inv: { slots: Array<{ item: number; count: number }> } }).inv
-  assert.equal(inv.slots[STATION_LAYOUT.stump.tool].item, itemId('axe'), 'the axe in its tool slot')
+  assert.equal(inv.slots[STATION_LAYOUT.stump.tool!].item, itemId('axe'), 'the axe in its tool slot')
   assert.equal(countOf(client.player.inventory, itemId('knife')), 1, 'the knife back with the player')
   run(room, [client], planks.ticks + 5)
   assert.ok(

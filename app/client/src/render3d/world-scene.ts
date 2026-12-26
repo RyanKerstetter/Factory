@@ -371,10 +371,12 @@ export class WorldScene {
     const pyramid = pyramidSite(terrain)
     if (pyramid && fogLifted) {
       place(models.pyramid(), pyramid.x, pyramid.y)
-      // The smaller pyramids and the sphinx round it (see PYRAMID_GROUNDS), each on the middle of its tiles.
+      // The smaller pyramids round it (see PYRAMID_GROUNDS), each on the middle of its tiles.
       for (const piece of PYRAMID_GROUNDS) {
-        const made = piece.kind === 'pyramid' ? models.smallPyramid(piece.w) : models.sphinx()
-        place(made, pyramid.x + piece.dx, pyramid.y + piece.dy, { x: pyramid.x + piece.dx + piece.w / 2, y: pyramid.y + piece.dy + piece.h / 2 })
+        place(models.smallPyramid(piece.w), pyramid.x + piece.dx, pyramid.y + piece.dy, {
+          x: pyramid.x + piece.dx + piece.w / 2,
+          y: pyramid.y + piece.dy + piece.h / 2,
+        })
       }
     }
     for (let slot = 0; slot < DUNGEON_SLOTS; slot++) {
@@ -623,8 +625,8 @@ export class WorldScene {
   }
 
   // Each fishing line: from the tip of the rod (as the player holding it is posed) to its float on the water: a bobber,
-  // or the fish on it: facing the way it is running, with a wake behind it while it does (and between runs the way it
-  // last ran; at first, away from the player). Being cast, the bobber is at the rod's tip as it is swung back, then
+  // or the fish on it: facing the way it is running (and between runs the way it last ran; at first, away from the
+  // player). Being cast, the bobber is at the rod's tip as it is swung back, then
   // flies in an arc to where it lands (see CAST_WIND).
   private updateFishing(anglers: ReadonlyArray<{ player: PlayerView; object: THREE.Object3D }>): void {
     const line = this.fishingLines.geometry.getAttribute('position') as THREE.BufferAttribute
@@ -661,10 +663,8 @@ export class WorldScene {
       float.rotation.y = -(float.userData.heading as number)
       const bobber = float.getObjectByName('bobber')
       const fish = float.getObjectByName('fish')
-      const wake = float.getObjectByName('wake')
       if (bobber) bobber.visible = !out.hooked
       if (fish) fish.visible = out.hooked
-      if (wake) wake.visible = out.hooked && out.run !== undefined
     }
     line.needsUpdate = true
     this.fishingLines.geometry.setDrawRange(0, lines * 2)

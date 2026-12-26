@@ -605,15 +605,13 @@ export function pyramidDoorway(terrain: Terrain): { x: number; y: number } | und
   return pyramid ? { x: pyramid.x, y: pyramid.y + PYRAMID_HALF } : undefined
 }
 
-// Round the pyramid in its clearing, as round the great pyramid in the old desert: two smaller pyramids in a line off
-// behind it to the north-east (`size` tiles each way, one smaller than the other), and a sphinx lying before it to the
-// south-west, facing south as its doorway does. Each from its top left tile, in tiles from the pyramid's middle tile,
-// across (`w`) and down (`h`): nobody walks onto any of it, and nothing is built there.
-export type PyramidPiece = { kind: 'pyramid' | 'sphinx'; dx: number; dy: number; w: number; h: number }
+// Round the pyramid in its clearing: two smaller pyramids in a line off behind it to the north-east (`w` tiles each way,
+// one smaller than the other). Each from its top left tile, in tiles from the pyramid's middle tile, across (`w`) and
+// down (`h`): nobody walks onto either, and nothing is built there.
+export type PyramidPiece = { dx: number; dy: number; w: number; h: number }
 export const PYRAMID_GROUNDS: readonly PyramidPiece[] = [
-  { kind: 'pyramid', dx: 2, dy: -4, w: 2, h: 2 },
-  { kind: 'pyramid', dx: 5, dy: -4, w: 1, h: 1 },
-  { kind: 'sphinx', dx: -3, dy: 2, w: 1, h: 2 },
+  { dx: 2, dy: -4, w: 2, h: 2 },
+  { dx: 5, dy: -4, w: 1, h: 1 },
 ]
 function onPyramidGrounds(pyramid: { x: number; y: number }, x: number, y: number): boolean {
   const dx = x - pyramid.x
@@ -621,7 +619,7 @@ function onPyramidGrounds(pyramid: { x: number; y: number }, x: number, y: numbe
   return PYRAMID_GROUNDS.some((piece) => dx >= piece.dx && dx < piece.dx + piece.w && dy >= piece.dy && dy < piece.dy + piece.h)
 }
 
-// Whether a tile is under the pyramid (its 3 by 3, the doorway too) or the smaller pyramids and the sphinx round it
+// Whether a tile is under the pyramid (its 3 by 3, the doorway too) or the smaller pyramids round it
 // (nothing is built there); and whether any of it stands on it (all of that but the doorway: nobody walks there).
 export function onPyramid(terrain: Terrain, x: number, y: number): boolean {
   const pyramid = landmarksOf(terrain).pyramid

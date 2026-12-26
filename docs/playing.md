@@ -27,7 +27,7 @@ Every key can be rebound in **Esc → Settings → Controls**.
 
 The inventory is 27 slots, with the 9-slot hotbar under them. The **Gear** panel sits at the left whenever the inventory is open. It holds:
 
-- the three armour slots (head, body, feet) in a column, beside a 3D picture of your character and your pet, which can each be turned by dragging;
+- the three armour slots (head, body, feet) in a row;
 - a row of four accessory slots (empty boxes for now: accessories aren't in the game yet);
 - along the bottom, the **ammo** slot (arrows and sling stones, used first), the **potion** slot (drunk with F), the **pet** slot (the pet in it is out, at your side) and the **trash**.
 
@@ -43,7 +43,7 @@ Opening anything puts it to the right of the inventory. A machine's panel goes a
 
 Items on the ground are picked up by walking within a tile of them. Left lying, they disappear after a while. Hovering over an item shows a tooltip with what it's good for: damage, healing, armour, insulation, and the set a piece belongs to.
 
-Code: `gearPanel` and `transferItems` in `ui/inventory-view.ts`, `render3d/gear-preview.ts`, `takeFromBuilding`.
+Code: `gearPanel` and `transferItems` in `ui/inventory-view.ts`, `takeFromBuilding`.
 
 ## Health, food and potions
 
@@ -89,6 +89,25 @@ Code: `app/room/src/players/rafts.ts`, `app/shared/src/player/rafts.ts` (every n
 Every player, animal and monster takes up a round space, and none can stand on another. Anyone overlapping after a tick is pushed apart, the lighter one more (a boss never budges). Solid buildings block with their own shape, in one of a few standard footprints, and a player walking into the very corner of something slips round it.
 
 Code: `app/room/src/creatures/bodies.ts`, `FOOTPRINT` in `buildings.ts`, `slipAround`.
+
+## Graphics settings
+
+**Esc → Settings → Graphics** sets how the game is drawn, for this browser only, and each change shows at once:
+
+- **Icon style:** the pixel art, or the high resolution pictures. A high resolution picture is taken from the same path under `res/high-res-icons/`, and the pixel one is used where there is none. Any picture bigger than pixel art is drawn smooth, and pixel art keeps its hard edges, in the menus and in the world alike.
+- **Shadow quality:** high (sharp), low (softer, and cheaper for the computer), or off.
+- **Render resolution:** how many pixels the 3D view draws, as a share of the screen's own. Lower is faster and blurrier.
+- **Frame rate limit:** at most 30 or 60 frames a second, or as many as the screen shows.
+- **Interface size:** how big the hotbar, panels and menus over the game are. Only the sizes at which every pixel of the pixel art icons is a whole number of the screen's pixels are offered, so the icons stay crisp. Which those are depends on the screen's own scaling (Windows' display scaling, or a sharp laptop's): on a plain screen, every half from 50% to 200% (the icons are drawn at twice their size, and four times in the hotbar). The size chosen is kept, and drawn at the nearest one the screen offers, worked out again when the window moves to another screen.
+- **Weather effects:** all of the snow (its white haze over the view, and the flakes falling), less of it, or none. The frost creeping in as you get cold always shows: it is a warning.
+- **FPS counter:** the frames drawn each second, in the top right corner.
+- **Fullscreen:** the page fullscreen or not. It is not kept, as a browser only goes fullscreen on a click, and the browser's own fullscreen (F11) is not the page's.
+
+All but fullscreen are kept in the browser with the controls and volumes.
+
+The 3D view's edges are never smoothed (there is no antialiasing): hard edges suit the low-poly world and the pixel art.
+
+Code: `Graphics` in `app/client/src/settings.ts`, the Graphics tab in `ui/settings-view.ts`, `setGraphics` in `render3d/three-view.ts` and `render3d/view-quality.ts`, `setIconStyle` in `ui/icons.ts` and `ui/icon-files.ts`, `applyGraphics` in `game.ts`.
 
 ## Settings for the host
 

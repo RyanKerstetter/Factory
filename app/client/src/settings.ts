@@ -1,5 +1,5 @@
-// The player's settings: which keys do what, and how loud the game is. They are kept in this browser (localStorage),
-// so they last from one game to the next; anything missing or unreadable falls back to the default.
+// The player's settings: which keys do what, how loud the game is, and how it is drawn. They are kept in this browser
+// (localStorage), so they last from one game to the next; anything missing or unreadable falls back to the default.
 
 // What a key can be bound to. The mouse buttons (attack, place), Escape (the menu) and the wheel (zoom) are fixed.
 export type Action =
@@ -98,7 +98,107 @@ export const VOLUME_CHANNELS: ReadonlyArray<{ channel: VolumeChannel; label: str
 
 export const DEFAULT_VOLUMES: Readonly<Volumes> = { master: 0.5, effects: 1, footsteps: 0.8, others: 0.5 }
 
-type Stored = { bindings?: Partial<Record<string, unknown>>; volumes?: Partial<Record<string, unknown>>; muted?: unknown }
+// How the game is drawn (the Graphics tab). The icons: the pixel art under res/icons/, or the high resolution pictures
+// under res/high-res-icons/ (see ui/icons.ts). The sun's shadows: none, softer and cheaper, or as sharp as they come. How
+// many pixels the 3D view draws, as a share of the screen's own (at most 2 a CSS pixel). At most how many frames a second
+// it draws (0: as many as the screen shows). How big the interface over the game is (as chosen: it is drawn at the
+// nearest size the screen offers). How much of the snow (its haze over the view, and the snow falling) is shown: the
+// frost as the player cools always is. And whether the frames a second are shown. (The 3D view's edges are never
+// smoothed: it is drawn as hard edged as the pixel art.)
+export type IconStyle = 'pixel' | 'high'
+export type ShadowQuality = 'off' | 'low' | 'high'
+export type WeatherEffects = 'full' | 'reduced' | 'off'
+export type Graphics = {
+  icons: IconStyle
+  shadows: ShadowQuality
+  resolution: number
+  frameLimit: number
+  interfaceScale: number
+  weather: WeatherEffects
+  fpsCounter: boolean
+}
+
+export const ICON_STYLES: readonly IconStyle[] = ['pixel', 'high']
+export const SHADOW_QUALITIES: readonly ShadowQuality[] = ['off', 'low', 'high']
+export const RESOLUTIONS: readonly number[] = [0.5, 0.75, 1]
+export const FRAME_LIMITS: readonly number[] = [30, 60, 0]
+export const WEATHER_EFFECTS: readonly WeatherEffects[] = ['full', 'reduced', 'off']
+// The interface's size: from INTERFACE_SMALLEST to INTERFACE_LARGEST, as a screen offers it (see interfaceSteps).
+export const INTERFACE_SMALLEST = 0.5
+export const INTERFACE_LARGEST = 2
+
+// The pixel art icons (16 pixels a side) are shown at ICON_LEAST_TIMES their size or a whole multiple of it (32 CSS
+// pixels in the slots, the recipes and their ingredients; 64 in the hotbar: see style.css).
+const ICON_LEAST_TIMES = 2
+
+// The interface's sizes a screen offers, smallest first: those at which a pixel of the pixel art icons is a whole number
+// of the screen's pixels wherever they are shown, so each is as wide as the next. That is, the size times the screen's
+// own scaling (devicePixelRatio: Windows' display scaling, or a sharp laptop's 2) times ICON_LEAST_TIMES is whole: on a
+// screen without scaling, every half. (Kept to four places: a third is 0.3333.)
+export function interfaceSteps(devicePixelRatio: number): number[] {
+  const perStep = (devicePixelRatio || 1) * ICON_LEAST_TIMES
+  const steps: number[] = []
+  for (let whole = Math.ceil(INTERFACE_SMALLEST * perStep - 1e-9); whole / perStep <= INTERFACE_LARGEST + 1e-9; whole++) {
+    if (whole > 0) steps.push(Math.round((whole / perStep) * 10_000) / 10_000)
+  }
+  return steps.length > 0 ? steps : [1]
+}
+
+// The size the interface is drawn at on a screen: of the sizes it offers, the nearest to the one chosen (the smaller of
+// two as near).
+export function interfaceScaleOn(chosen: number, devicePixelRatio: number): number {
+  let best = 1
+  let bestOff = Number.POSITIVE_INFINITY
+  for (const step of interfaceSteps(devicePixelRatio)) {
+    const off = Math.abs(step - chosen)
+    if (off < bestOff - 1e-9) {
+      best = step
+      bestOff = off
+    }
+  }
+  return best
+}
+
+export const DEFAULT_GRAPHICS: Readonly<Graphics> = {
+  icons: 'pixel',
+  shadows: 'high',
+  resolution: 1,
+  frameLimit: 0,
+  interfaceScale: 1,
+  weather: 'full',
+  fpsCounter: false,
+}
+
+// A graphics setting as it can be, or undefined if it cannot be (the interface's size is held to its range, in steps).
+const GRAPHICS_CHECKS: { [K in keyof Graphics]: (value: unknown) => Graphics[K] | undefined } = {
+  icons: (value) => ICON_STYLES.find((style) => style === value),
+  shadows: (value) => SHADOW_QUALITIES.find((quality) => quality === value),
+  resolution: (value) => RESOLUTIONS.find((resolution) => resolution === value),
+  frameLimit: (value) => FRAME_LIMITS.find((limit) => limit === value),
+  interfaceScale: (value) =>
+    typeof value === 'number' && Number.isFinite(value)
+      ? Math.round(Math.min(INTERFACE_LARGEST, Math.max(INTERFACE_SMALLEST, value)) * 10_000) / 10_000
+      : undefined,
+  weather: (value) => WEATHER_EFFECTS.find((weather) => weather === value),
+  fpsCounter: (value) => (typeof value === 'boolean' ? value : undefined),
+}
+
+// Those of `values` that can be, checked.
+function checkedGraphics(values: Partial<Record<string, unknown>>): Partial<Graphics> {
+  const checked: Partial<Record<keyof Graphics, unknown>> = {}
+  for (const key of Object.keys(GRAPHICS_CHECKS) as Array<keyof Graphics>) {
+    const value = GRAPHICS_CHECKS[key](values[key])
+    if (value !== undefined) checked[key] = value
+  }
+  return checked as Partial<Graphics>
+}
+
+type Stored = {
+  bindings?: Partial<Record<string, unknown>>
+  volumes?: Partial<Record<string, unknown>>
+  muted?: unknown
+  graphics?: Partial<Record<string, unknown>>
+}
 
 export class Settings {
   private bindings: Bindings = cloneBindings(DEFAULT_BINDINGS)
@@ -106,6 +206,7 @@ export class Settings {
   private listeners = new Set<() => void>()
   volumes: Volumes = { ...DEFAULT_VOLUMES }
   muted = false
+  graphics: Graphics = { ...DEFAULT_GRAPHICS }
 
   constructor() {
     this.load()
@@ -152,6 +253,17 @@ export class Settings {
     this.changed()
   }
 
+  // Changes graphics settings: any that cannot be are left as they were.
+  setGraphics(change: Partial<Graphics>): void {
+    this.graphics = { ...this.graphics, ...checkedGraphics(change) }
+    this.changed()
+  }
+
+  resetGraphics(): void {
+    this.graphics = { ...DEFAULT_GRAPHICS }
+    this.changed()
+  }
+
   resetControls(): void {
     this.bindings = cloneBindings(DEFAULT_BINDINGS)
     this.changed()
@@ -195,6 +307,7 @@ export class Settings {
     const volume = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? clamp01(value) : undefined)
     for (const { channel } of VOLUME_CHANNELS) this.volumes[channel] = volume(stored.volumes?.[channel]) ?? this.volumes[channel]
     if (typeof stored.muted === 'boolean') this.muted = stored.muted
+    if (stored.graphics && typeof stored.graphics === 'object') this.graphics = { ...this.graphics, ...checkedGraphics(stored.graphics) }
     const saved = stored.bindings
     if (!saved || typeof saved !== 'object') return
     for (const { action } of ACTIONS) {
@@ -219,7 +332,7 @@ export class Settings {
 
   private save(): void {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ bindings: this.bindings, volumes: this.volumes, muted: this.muted }))
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ bindings: this.bindings, volumes: this.volumes, muted: this.muted, graphics: this.graphics }))
     } catch {
       // Storage is off or full: the settings still hold for this visit.
     }
