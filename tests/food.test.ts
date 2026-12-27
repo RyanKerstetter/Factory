@@ -3,7 +3,9 @@ import test from 'node:test'
 import { GameRoom } from '@factory/room'
 import {
   ALTAR_RECIPES,
+  BARREL_CAPACITY,
   BARREL_OUTPUT,
+  BARREL_RECIPES,
   BARREL_SOLIDS,
   createEntity,
   damageAfterArmor,
@@ -149,47 +151,49 @@ test('the potion slot only gives potions; a truesight flesh is eaten held', () =
   assert.ok(client.player.truesight)
 })
 
-test('frostgrass soup: water boiled in a barrel with four frostgrass a bucket all turns to soup at once; a bowl put in comes out a bowl of soup, using a bucket', () => {
+test('frostgrass soup: water boiled in a barrel with enough frostgrass for every bucket all turns to soup at once; a bowl put in comes out a bowl of soup, using soup', () => {
+  // (How much frostgrass a bucket, how hot, how long and how much a bowl takes are the data's.)
+  const boil = BARREL_RECIPES.find((recipe) => recipe.liquidInto === LIQUIDS.indexOf('frostgrass soup'))!
+  const perBucket = boil.perBucket[0][1]
+  const fill = BARREL_RECIPES.find((recipe) => recipe.output === itemId('bowl-frostgrass-soup'))!
   const barrel = createEntity(1, 'barrel', 0, 0, 0, 0) as BarrelEntity
   barrel.sealed = 0
   barrel.liquid = LIQUID_WATER
-  barrel.amount = 8
-  barrel.inv.slots[BARREL_SOLIDS[0]] = { item: itemId('frostgrass'), count: 31 }
-  barrel.heat = 300
-  for (let i = 0; i < 120 * TPS; i++) stepBarrel(barrel)
+  barrel.amount = BARREL_CAPACITY
+  barrel.inv.slots[BARREL_SOLIDS[0]] = { item: itemId('frostgrass'), count: perBucket * BARREL_CAPACITY - 1 }
+  barrel.heat = boil.heat
+  for (let i = 0; i < 2 * boil.ticks; i++) stepBarrel(barrel)
   assert.equal(LIQUIDS[barrel.liquid], 'water', 'not with too little frostgrass')
-  barrel.inv.slots[BARREL_SOLIDS[0]].count = 32
+  barrel.inv.slots[BARREL_SOLIDS[0]].count = perBucket * BARREL_CAPACITY
   barrel.heat = 0
-  for (let i = 0; i < 120 * TPS; i++) stepBarrel(barrel)
+  for (let i = 0; i < 2 * boil.ticks; i++) stepBarrel(barrel)
   assert.equal(LIQUIDS[barrel.liquid], 'water', 'not without boiling it')
-  barrel.heat = 300
-  for (let i = 0; i < 120 * TPS && LIQUIDS[barrel.liquid] === 'water'; i++) stepBarrel(barrel)
+  barrel.heat = boil.heat
+  for (let i = 0; i < 2 * boil.ticks && LIQUIDS[barrel.liquid] === 'water'; i++) stepBarrel(barrel)
   assert.equal(LIQUIDS[barrel.liquid], 'frostgrass soup')
-  assert.equal(barrel.amount, 8, 'eight buckets of it')
+  assert.equal(barrel.amount, BARREL_CAPACITY, 'a barrel full of it')
   assert.equal(barrel.inv.slots[BARREL_SOLIDS[0]].count, 0, 'all the frostgrass used')
   barrel.heat = 0
   barrel.inv.slots[BARREL_SOLIDS[0]] = { item: itemId('wood-bowl'), count: 2 }
-  for (let i = 0; i < 10 * TPS; i++) stepBarrel(barrel)
-  assert.deepEqual(barrel.inv.slots[BARREL_OUTPUT], { item: itemId('bowl-frostgrass-soup'), count: 2 }, 'the bowls, filled')
-  assert.equal(barrel.amount, 6, 'a bucket each')
+  for (let i = 0; i < 4 * fill.ticks; i++) stepBarrel(barrel)
+  assert.deepEqual(barrel.inv.slots[BARREL_OUTPUT], { item: itemId('bowl-frostgrass-soup'), count: 2 * fill.count }, 'the bowls, filled')
+  assert.equal(barrel.amount, BARREL_CAPACITY - 2 * fill.liquidUse, 'the soup they took')
   assert.ok(getItem(itemId('frostgrass-soup-bucket')).bucket === 'frostgrass soup', 'drawn off in a bucket, as any liquid')
 })
 
-test('a bowl is cut from a log with a knife at the stump; a poisonous mushroom is made at the altar from a mushroom and two essence', () => {
+test('a bowl is cut from a log with a knife at the stump; a poisonous mushroom is made at the altar from a mushroom and essence', () => {
   const bowl = STATION_RECIPES.stump.find((recipe) => recipe.output === itemId('wood-bowl'))!
   assert.equal(bowl.tool, 'knife')
-  assert.deepEqual(bowl.inputs, [[itemId('oak-log'), 1]])
-  assert.equal(bowl.count, 1)
+  assert.deepEqual(new Set(bowl.inputs.map(([item]) => item)), new Set([itemId('oak-log')]))
   const poison = ALTAR_RECIPES.find((recipe) => recipe.output === itemId('poisonous-mushroom'))!
-  assert.deepEqual(poison.onAltar, { item: itemId('mushroom'), count: 1 }, 'the mushroom on the altar itself')
-  assert.deepEqual(new Map(poison.inputs.map(([item, count]) => [item, count])), new Map([[itemId('essence'), 2]]))
+  assert.equal(poison.onAltar?.item, itemId('mushroom'), 'the mushroom on the altar itself')
+  assert.deepEqual(new Set(poison.inputs.map(([item]) => item)), new Set([itemId('essence')]))
 })
 
-test('the anvil makes nails of every metal, four from an ingot, and the bronze axe and pickaxe from ingots, string and sticks', () => {
+test('the anvil makes nails of every metal from its ingots, and the bronze axe and pickaxe from ingots, string and sticks', () => {
   for (const metal of ['tin', 'copper', 'bronze']) {
     const nail = STATION_RECIPES.anvil.find((recipe) => recipe.output === itemId(`${metal}-nail`))!
-    assert.deepEqual(nail.inputs, [[itemId(`${metal}-ingot`), 1]])
-    assert.equal(nail.count, 4)
+    assert.deepEqual(new Set(nail.inputs.map(([item]) => item)), new Set([itemId(`${metal}-ingot`)]))
     assert.equal(getItem(itemId(`${metal}-nail`)).metal, metal)
   }
   for (const [key, tool] of [

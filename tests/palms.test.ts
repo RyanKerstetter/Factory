@@ -131,14 +131,12 @@ test('a coconut is planted on sand (not grass) as a young palm, which grows into
   assert.equal(grown?.kind, 'palm-tree')
 })
 
-test('palm logs make palm planks at the workbench (not the stump), with an axe of tier 2 or better (a bronze axe, not the makeshift one); logs and planks are oak logs and oak planks', () => {
+test('palm logs make palm planks at the workbench (not the stump), with an axe better than the makeshift one (a bronze axe); logs and planks are oak logs and oak planks', () => {
   assert.ok(!STATION_RECIPES.stump.some((entry) => entry.output === itemId('palm-plank')), 'not at the stump')
   const recipe = STATION_RECIPES.workbench.find((entry) => entry.output === itemId('palm-plank'))!
-  assert.deepEqual(new Map(recipe.inputs), new Map([[itemId('palm-log'), 1]]))
-  assert.equal(recipe.count, 2)
+  assert.deepEqual(new Set(recipe.inputs.map(([item]) => item)), new Set([itemId('palm-log')]))
   assert.equal(recipe.tool, 'axe')
-  assert.equal(recipe.tier, 2)
-  assert.equal(getItem(itemId('axe')).tier, 1, 'the makeshift axe is the lowest tier')
+  assert.ok(recipe.tier! > getItem(itemId('axe')).tier!, 'better than the makeshift axe')
   assert.ok(fitsTool(recipe, itemId('bronze-axe')), 'a bronze axe')
   assert.ok(!fitsTool(recipe, itemId('axe')), 'not the makeshift axe')
   const bench = createInventory(6)

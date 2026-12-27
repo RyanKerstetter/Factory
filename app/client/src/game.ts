@@ -37,7 +37,7 @@ import { Prediction } from './net/prediction.ts'
 import { RaftTracks } from './net/raft-tracks.ts'
 import { RemotePlayers } from './net/remote-players.ts'
 import { createThreeView } from './render3d/three-view.ts'
-import { interfaceScaleOn, Settings } from './settings.ts'
+import { Settings } from './settings.ts'
 import { createBossBar } from './ui/boss-bar-view.ts'
 import { createDebugOverlay } from './ui/debug-overlay.ts'
 import { copyText, element } from './ui/dom.ts'
@@ -45,6 +45,7 @@ import { createFrostView } from './ui/frost-view.ts'
 import { createHotbarView } from './ui/hotbar-view.ts'
 import { createHudView } from './ui/hud-view.ts'
 import { setIconStyle } from './ui/icons.ts'
+import { applyInterfaceLook } from './ui/ui-pack.ts'
 import { setSnowAmount } from './render3d/snowfall.ts'
 import { weatherAmount } from './render3d/view-quality.ts'
 import { createInventoryPanels, type InventoryPanels } from './ui/inventory-view.ts'
@@ -181,9 +182,9 @@ export async function startGame({ container, code, name, onLeave, local: solo }:
     ),
   )
   // How the game is drawn (the Graphics settings): the 3D view's quality, the icons, how much of the snow shows, how big
-  // the interface is (the size the screen offers nearest the one chosen: worked out again when the screen's scaling
-  // changes, the window moved to another screen or the page zoomed), and the frames a second (read from the view twice a
-  // second while shown).
+  // the interface is and its UI pack (the size the screen offers nearest the one chosen: worked out again when the
+  // screen's scaling changes, the window moved to another screen or the page zoomed), and the frames a second (read
+  // from the view twice a second while shown).
   let fpsTimer = 0
   let pixelRatio = window.devicePixelRatio
   const applyGraphics = (): void => {
@@ -192,7 +193,7 @@ export async function startGame({ container, code, name, onLeave, local: solo }:
     void setIconStyle(graphics.icons)
     snow.setAmount(weatherAmount(graphics.weather))
     setSnowAmount(weatherAmount(graphics.weather))
-    document.documentElement.style.setProperty('--ui-scale', String(interfaceScaleOn(graphics.interfaceScale, window.devicePixelRatio)))
+    applyInterfaceLook(graphics)
     fpsCounter.hidden = !graphics.fpsCounter
     window.clearInterval(fpsTimer)
     if (graphics.fpsCounter) fpsTimer = window.setInterval(() => (fpsCounter.textContent = `${view.stats().fps} FPS`), 500)

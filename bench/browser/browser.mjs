@@ -50,7 +50,8 @@ function hook(code, file, anchor, add, after = false) {
 
 // The plugin: the smoke page, and, with a scenario (a module exporting `before(room)`, run on a new offline world
 // before the player joins it, and `after(room, player)`, once they have), the worker's hooks into it; and the page's
-// view and copy of the world on `window.zz`, for a check to find tiles on the screen and read buildings.
+// view, copy of the world and settings on `window.zz`, for a check to find tiles on the screen, read buildings and
+// change a setting with a panel open.
 function smoke(scenario) {
   return {
     name: 'factory-smoke',
@@ -67,7 +68,7 @@ function smoke(scenario) {
     transform(code, id) {
       const file = id.split('?')[0].replaceAll('\\', '/')
       if (file.endsWith('/src/game.ts'))
-        return hook(code, 'game.ts', '  const mirror = new FactoryMirror()\n', '  window.zz = { view, mirror, session }\n', true)
+        return hook(code, 'game.ts', '  const mirror = new FactoryMirror()\n', '  window.zz = { view, mirror, session, settings }\n', true)
       if (!scenario || !file.endsWith('/src/net/local-server.worker.ts')) return undefined
       const from = `/@fs/${resolve(repo, scenario).replaceAll('\\', '/')}`
       let hooked = `import { before as __before, after as __after } from '${from}'\n${code}`

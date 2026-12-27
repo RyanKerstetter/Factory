@@ -5,6 +5,7 @@ import {
   GameRoom,
   BOSS_AIR,
   BOSS_COLD_EVERY,
+  BOSS_HP_PER_PLAYER,
   TRAP_ACTIVE,
   TRAP_DAMAGE,
   TRAP_DELAY,
@@ -610,7 +611,7 @@ test("the door to the frost lich's rooms stays shut until every guard is dead; c
   assert.ok(room.dungeons.fighting(slot), 'the fight is on')
   assert.equal(room.world.entityAt(door.x, door.y)?.kind, 'door', 'and the door shut')
   const lich = room.mobs.monsters.list().find((monster) => monster.fight.dungeon === slot && monster.def.fight.boss)!
-  assert.equal(lich.maxHp, Math.round(monsterDef('frost-lich').hp * 1.8), 'two players: 1.8 times its health')
+  assert.equal(lich.maxHp, Math.round(monsterDef('frost-lich').hp * (1 + BOSS_HP_PER_PLAYER)), 'two players: more health, by BOSS_HP_PER_PLAYER')
   assert.equal(room.dungeons.airAt(line.x, line.y), BOSS_AIR, 'cold enough that only the warmest armour keeps a player moving')
   // The one in the waiting room can still go in; the one outside cannot.
   friend.player.position = center(line.x + 1, line.y)

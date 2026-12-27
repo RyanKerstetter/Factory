@@ -2,7 +2,9 @@ import './style.css'
 import { GAME_TITLE, seedFromText, type GameInfo, type SavedWorldInfo } from '@factory/shared'
 import type { OfflineWorld } from './net/local-server.worker.ts'
 import { browserWorlds, newOfflineCode } from './net/offline-worlds.ts'
+import { Settings } from './settings.ts'
 import { createMenuView } from './ui/menu-view.ts'
+import { applyInterfaceLook } from './ui/ui-pack.ts'
 
 // The page: the main menu, and a game once one is started or joined. The address says which game the page is in
 // (?game=ABC123), so it is the invite link, and opening it fills in the code to join.
@@ -53,7 +55,21 @@ async function api<T>(path: string, init?: RequestInit): Promise<{ ok: true; dat
   }
 }
 
+// Whether the main menu is up (rather than a game, which sets the interface's look itself).
+let menuUp = false
+// The main menu is drawn at the interface size and in the UI pack the Graphics settings have, as the game is; the size
+// worked out again when the screen's scaling changes (the window moved to another screen, or the page zoomed).
+let menuPixelRatio = window.devicePixelRatio
+window.addEventListener('resize', () => {
+  if (!menuUp || window.devicePixelRatio === menuPixelRatio) return
+  menuPixelRatio = window.devicePixelRatio
+  applyInterfaceLook(new Settings().graphics)
+})
+
 function showMenu(message?: string, isError = false): void {
+  menuUp = true
+  menuPixelRatio = window.devicePixelRatio
+  applyInterfaceLook(new Settings().graphics)
   const code = new URLSearchParams(window.location.search).get('game')?.toUpperCase() ?? ''
   const failed = (error: string): void => {
     menu.setBusy(false)
@@ -156,6 +172,7 @@ function showMenu(message?: string, isError = false): void {
 }
 
 async function enter(code: string, name: string, local?: OfflineWorld): Promise<void> {
+  menuUp = false
   // A singleplayer world has no code to share, so the address does not get one.
   setGameInAddress(local ? undefined : code)
   let left = false

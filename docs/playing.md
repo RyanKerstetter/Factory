@@ -49,13 +49,15 @@ Code: `gearPanel` and `transferItems` in `ui/inventory-view.ts`, `takeFromBuildi
 
 A player has a set amount of health. Eating a truesight flesh raises it for good, and so does wearing a set that gives more.
 
+The health bar over the hotbar grows as the player's most health does, and is marked off in equal steps. Once it reaches its full length, a second bar shows over it and grows the same way. The bars show no number.
+
 - **Food** is eaten by holding it and pressing attack. Most food heals over time, one at a time: eating another replaces the one working, from the start. Raw meat and raw eggs can't be eaten.
 - **Potions** heal at once and go in the potion slot. All potions share one cooldown; while it runs, the last potion taken greys out over the slot and fills back in clockwise. Mushrooms, health potions and mummy bandages are potions.
 - **Buffs:** frostgrass soup and the defense potion give extra armour for a while (one of them at a time). A poisonous mushroom poisons you. Whatever is working on you shows in the **buff bar**, greying out as it wears off.
 
 Being knocked out ends every effect.
 
-Code: `data/food.json`, the room's `food.ts` and `effects.ts`, `ui/buff-bar-view.ts`.
+Code: `data/food.json`, the room's `food.ts` and `effects.ts`, `ui/buff-bar-view.ts`, `ui/health-bars.ts` (how much health a bar holds and each mark marks off) and `ui/hotbar-view.ts`.
 
 ## Armour
 
@@ -95,10 +97,11 @@ Code: `app/room/src/creatures/bodies.ts`, `FOOTPRINT` in `buildings.ts`, `slipAr
 **Esc → Settings → Graphics** sets how the game is drawn, for this browser only, and each change shows at once:
 
 - **Icon style:** the pixel art, or the high resolution pictures. A high resolution picture is taken from the same path under `res/high-res-icons/`, and the pixel one is used where there is none. Any picture bigger than pixel art is drawn smooth, and pixel art keeps its hard edges, in the menus and in the world alike.
+- **UI pack:** Default, or Pixel art. Pixel art draws the panels, slots, health bars, scroll bars and close buttons with the pixel art pieces under `res/ui/material/` (see Pictures and models in adding-content.md), at twice their size, so they stay crisp at every interface size. Every panel gets the stone frame, the slots are the pack's square (a little smaller, to fit an icon inside its rim), what is picked is outlined in the pack's blue, and the colours inside the panels switch to its plum, stone and blue. Boxes too small for the frame (tooltips, messages, the top bar) get a stone outline instead. Firefox keeps its own scroll bars, in the pack's colours.
 - **Shadow quality:** high (sharp), low (softer, and cheaper for the computer), or off.
 - **Render resolution:** how many pixels the 3D view draws, as a share of the screen's own. Lower is faster and blurrier.
 - **Frame rate limit:** at most 30 or 60 frames a second, or as many as the screen shows.
-- **Interface size:** how big the hotbar, panels and menus over the game are. Only the sizes at which every pixel of the pixel art icons is a whole number of the screen's pixels are offered, so the icons stay crisp. Which those are depends on the screen's own scaling (Windows' display scaling, or a sharp laptop's): on a plain screen, every half from 50% to 200% (the icons are drawn at twice their size, and four times in the hotbar). The size chosen is kept, and drawn at the nearest one the screen offers, worked out again when the window moves to another screen.
+- **Interface size:** how big the hotbar, panels and menus over the game are, and the main menu. Only the sizes at which every pixel of the pixel art icons is a whole number of the screen's pixels are offered, so the icons stay crisp. Which those are depends on the screen's own scaling (Windows' display scaling, or a sharp laptop's): on a plain screen, every half from 50% to 200% (the icons are drawn at twice their size, and four times in the hotbar). The size chosen is kept, and drawn at the nearest one the screen offers, worked out again when the window moves to another screen.
 - **Weather effects:** all of the snow (its white haze over the view, and the flakes falling), less of it, or none. The frost creeping in as you get cold always shows: it is a warning.
 - **FPS counter:** the frames drawn each second, in the top right corner.
 - **Fullscreen:** the page fullscreen or not. It is not kept, as a browser only goes fullscreen on a click, and the browser's own fullscreen (F11) is not the page's.
@@ -107,7 +110,7 @@ All but fullscreen are kept in the browser with the controls and volumes.
 
 The 3D view's edges are never smoothed (there is no antialiasing): hard edges suit the low-poly world and the pixel art.
 
-Code: `Graphics` in `app/client/src/settings.ts`, the Graphics tab in `ui/settings-view.ts`, `setGraphics` in `render3d/three-view.ts` and `render3d/view-quality.ts`, `setIconStyle` in `ui/icons.ts` and `ui/icon-files.ts`, `applyGraphics` in `game.ts`.
+Code: `Graphics` in `app/client/src/settings.ts`, the Graphics tab in `ui/settings-view.ts`, `setGraphics` in `render3d/three-view.ts` and `render3d/view-quality.ts`, `setIconStyle` in `ui/icons.ts` and `ui/icon-files.ts`, `applyGraphics` in `game.ts`, `applyInterfaceLook` and `setUiPack` in `ui/ui-pack.ts` (the game and the main menu), `ui/ui-pack-layout.ts`, and the end of `style.css` for the Pixel art pack's look.
 
 ## Settings for the host
 

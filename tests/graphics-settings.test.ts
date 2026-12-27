@@ -46,6 +46,7 @@ test('kept graphics settings load as kept', () => {
     interfaceScale: 1.25,
     weather: 'reduced',
     fpsCounter: true,
+    uiPack: 'pixel',
   }
   stored.set(STORAGE_KEY, JSON.stringify({ graphics: kept }))
   assert.deepEqual(new Settings().graphics, kept)
@@ -101,6 +102,20 @@ test('the interface is drawn at the size the screen offers nearest the one chose
   assert.equal(interfaceScaleOn(1.8, 1), 2)
   assert.equal(interfaceScaleOn(1, 2), 1)
   assert.equal(interfaceScaleOn(1.25, 1), 1, 'halfway between two: the smaller')
+})
+
+test('the UI pack is Default unless set; a kept value that is not a pack is Default; Reset puts Default back', async () => {
+  const { UI_PACKS } = await import('../app/client/src/settings.ts')
+  assert.deepEqual(UI_PACKS, ['default', 'pixel'])
+  stored.clear()
+  const settings = new Settings()
+  assert.equal(settings.graphics.uiPack, 'default')
+  settings.setGraphics({ uiPack: 'pixel' })
+  assert.equal(new Settings().graphics.uiPack, 'pixel', 'kept for the next visit')
+  stored.set(STORAGE_KEY, JSON.stringify({ graphics: { uiPack: 'gold' } }))
+  assert.equal(new Settings().graphics.uiPack, 'default')
+  settings.resetGraphics()
+  assert.equal(settings.graphics.uiPack, 'default')
 })
 
 test('the graphics settings put back to their defaults', () => {

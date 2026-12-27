@@ -85,9 +85,19 @@ Item pictures are PNGs under `res/`, at each item's `icon` path. If there's no f
 
 Each picture can have a high resolution one too, at the same path under `res/high-res-icons/` instead of `res/icons/`, shown when a player picks that icon style (see Graphics settings in playing.md). Where there is none, the pixel picture is shown. Any picture wider than pixel art is drawn smooth. A metal's base picture is repainted by swapping its palette's exact colours, so a smooth high resolution one would not repaint cleanly.
 
+The Pixel art UI pack (see Graphics settings in playing.md) is drawn from pieces under `res/ui/material/`, cut out of the whole sheet, `res/ui/ui-pack.png`:
+
+- `panel/`: the frame, as nine pieces. The corners are drawn whole, the edges repeat along each side, and the middle repeats inside.
+- `inventory-background.png`: a slot. Its rim is what is left round a pixel art icon, so the inside holds one icon.
+- `healthbar/`: the health bar's two ends, drawn whole, and its middle, which repeats along it.
+- `scroll/`: the scroll bar's track (its top, middle and bottom: the middle repeats down it) and the thumb, `scrollbar.png`, which runs down the track's channel.
+- `x-button.png`: a panel's close button, drawn whole with its X on it.
+
+Each piece is drawn at twice its size, and the game reads its size from the file, so a piece redrawn at another size still fits: a corner's size is how much of the frame is never repeated, and the slot's size sets its rim. Three things come from the drawing instead, named in `ui/ui-pack-layout.ts`: how wide a framed box's border is (past the frame's stone band), how thick the health bar's rim is round the red, and how far the track's caps round off before the thumb can run. If a piece is missing, the game stays on the Default pack.
+
 Every 3D model is built in code from simple shapes. A part the game moves (a lid, a flame, a leg) needs a `name`, so baking leaves it movable.
 
-Code: `render3d/models/`, `res/icons/materials/metals/metals.json`, `prepareIcons` and `setIconStyle` in `ui/icons.ts`, `ui/icon-files.ts`.
+Code: `render3d/models/`, `res/icons/materials/metals/metals.json`, `prepareIcons` and `setIconStyle` in `ui/icons.ts`, `ui/icon-files.ts`, the UI pack in `ui/ui-pack-layout.ts` (how the pieces join) and `ui/ui-pack.ts` (loading them).
 
 ## Sounds
 

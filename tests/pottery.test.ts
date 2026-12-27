@@ -9,6 +9,7 @@ import {
   CAMPFIRE_FUEL,
   cookingOf,
   countOf,
+  getItem,
   itemId,
   STATION_LAYOUT,
   STATION_RECIPES,
@@ -18,6 +19,9 @@ import {
   type StationKind,
 } from '@factory/shared'
 import { differingChunks, run, TestClient } from './helpers.ts'
+
+// How long a lit fire on charcoal takes to get as hot as charcoal burns (a fire's heat rises 2 a tick).
+const charcoalWarmTicks = (): number => Math.ceil(getItem(itemId('charcoal')).fuel!.heat / 2)
 
 // A room with bare ground, no animals, a player at the spawn with what was asked for.
 function potter(code: string, items: Record<string, number>): { room: GameRoom; client: TestClient } {
@@ -136,7 +140,7 @@ test('unfired bricks punched before they fire come back unfired; with no fire be
   assert.equal(countOf(client.player.inventory, itemId('unfired-brick')), 3, 'both back, and the one never put down')
 })
 
-test('bricks beside a kiln fire as beside a campfire; in the kiln one fires in about 10 seconds; the kiln fires an unfired crucible into a crucible', () => {
+test('bricks beside a kiln fire as beside a campfire; in the kiln one fires in the time the kiln takes; the kiln fires an unfired crucible into a crucible', () => {
   const { room, client } = potter('KILN', { kiln: 2, campfire: 1, 'unfired-brick': 3, charcoal: 60, 'unfired-crucible': 1 })
   const kiln = place(room, client, 'kiln', 2, 2)
   assert.equal(kiln.kind, 'kiln')
@@ -153,8 +157,8 @@ test('bricks beside a kiln fire as beside a campfire; in the kiln one fires in a
   client.command({ k: 'put', id: inKiln.id, item: itemId('charcoal'), max: 20 })
   client.command({ k: 'put', id: inKiln.id, item: itemId('unfired-brick'), max: 1 })
   client.command({ k: 'machine', id: inKiln.id, action: 'light' })
-  // Charcoal's heat reached (800°, 2° a tick), and ten seconds more: the brick in the kiln has fired.
-  run(room, [client], 400 + 10 * TPS + 5)
+  // Charcoal's heat reached, and the kiln's time for a brick: the brick in the kiln has fired.
+  run(room, [client], charcoalWarmTicks() + cookingOf(itemId('unfired-brick'), 'kiln')!.ticks + 5)
   const kilnOut = (room.world.entity(inKiln.id) as Entity & { inv: { slots: Array<{ item: number; count: number }> } }).inv.slots[2]
   assert.deepEqual([kilnOut.item, kilnOut.count], [itemId('brick'), 1], 'fired in the kiln')
   assert.equal(stack(room, byKiln.id).item, itemId('unfired-brick'), 'not yet beside the kiln')
@@ -194,26 +198,30 @@ test('firing needs charcoal: logs never get a fire hot enough to fire bricks bes
   assert.deepEqual(differingChunks(room, client), [])
 })
 
-test('the kiln fires two logs into a charcoal in 15 seconds, only on charcoal (hot enough), never one log by itself', () => {
+test('the kiln fires logs into a charcoal, only on charcoal (hot enough), never fewer logs than it takes', () => {
   const recipe = cookingOf(itemId('oak-log'), 'kiln')!
-  assert.deepEqual([recipe.need, recipe.into, recipe.heat, recipe.ticks], [2, itemId('charcoal'), 800, 15 * TPS])
+  assert.equal(recipe.into, itemId('charcoal'))
+  assert.ok(recipe.heat > getItem(itemId('oak-log')).fuel!.heat, 'wood is not hot enough')
+  assert.ok(recipe.heat <= getItem(itemId('charcoal')).fuel!.heat, 'charcoal is')
+  // Enough for one charcoal and all but one log of another.
+  const logs = 2 * recipe.need - 1
   assert.equal(cookingOf(itemId('oak-log'), 'campfire'), undefined, 'not on a campfire')
-  const { room, client } = potter('COAL', { kiln: 1, 'oak-log': 3, charcoal: 10 })
+  const { room, client } = potter('COAL', { kiln: 1, 'oak-log': logs, charcoal: 10 })
   const me = here(client)
   const kiln = place(room, client, 'kiln', me.x + 2, me.y)
   client.command({ k: 'put', id: kiln.id, item: itemId('charcoal'), max: 10 })
-  client.command({ k: 'put', id: kiln.id, item: itemId('oak-log'), max: 3 })
+  client.command({ k: 'put', id: kiln.id, item: itemId('oak-log'), max: logs })
   run(room, [client], 2)
   const slots = (): Array<{ item: number; count: number }> =>
     (room.world.entity(kiln.id) as Entity & { inv: { slots: Array<{ item: number; count: number }> } }).inv.slots
-  assert.deepEqual(slots()[CAMPFIRE_COOK], { item: itemId('oak-log'), count: 3 }, 'logs put in go to be fired')
+  assert.deepEqual(slots()[CAMPFIRE_COOK], { item: itemId('oak-log'), count: logs }, 'logs put in go to be fired')
   client.command({ k: 'machine', id: kiln.id, action: 'light' })
-  // Warming up to 800 (2 a tick), then 15 seconds.
-  run(room, [client], 400 + 15 * TPS + 5)
+  // Warming up to charcoal's heat, then the recipe's time.
+  run(room, [client], charcoalWarmTicks() + recipe.ticks + 5)
   assert.deepEqual(slots()[CAMPFIRE_COOKED], { item: itemId('charcoal'), count: 1 }, 'a charcoal')
-  assert.equal(slots()[CAMPFIRE_COOK].count, 1, 'from two logs')
-  run(room, [client], 30 * TPS)
-  assert.equal(slots()[CAMPFIRE_COOKED].count, 1, 'one log alone is not fired')
+  assert.equal(slots()[CAMPFIRE_COOK].count, recipe.need - 1, `from ${recipe.need} logs`)
+  run(room, [client], 2 * recipe.ticks)
+  assert.equal(slots()[CAMPFIRE_COOKED].count, 1, 'too few logs are not fired')
   assert.deepEqual(differingChunks(room, client), [])
 })
 

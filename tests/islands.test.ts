@@ -95,7 +95,7 @@ function tilesOf(terrain: Terrain, site: BiomeSite, accept: (x: number, y: numbe
   return found
 }
 
-test('the meadow and the desert curve round from the first two islands, 70° then 45° to the same side, as big as the mountains, the meadow as far from them as they are from the forest and the desert overlapping it well, one land, under fog', () => {
+test('the meadow and the desert curve round from the first two islands, each by its own turn and both to the same side, as big as the mountains, the meadow as far from them as they are from the forest and the desert overlapping it well, one land, under fog', () => {
   const turnOf = (a: { x: number; y: number }, b: { x: number; y: number }): number => {
     let turn = Math.atan2(b.y, b.x) - Math.atan2(a.y, a.x)
     while (turn > Math.PI) turn -= Math.PI * 2
@@ -127,7 +127,6 @@ test('the meadow and the desert curve round from the first two islands, 70° the
         [turns[1], desert],
       ] as const)
         assert.ok(Math.abs(Math.abs(turn) - biome.biome.turn) < 1.5, `${size} ${seed}: turned ${turn}°`)
-      assert.deepEqual([meadow.biome.turn, desert.biome.turn], [70, 45])
       assert.equal(Math.sign(turns[0]), Math.sign(turns[1]), `${size} ${seed}: both the same way`)
       sides.add(Math.sign(turns[0]))
       assert.equal(meadow.radius, mountain.radius)
@@ -259,9 +258,9 @@ test("the meadow grows grass, sunflowers and beehives (no rocks), with rivers ru
   assert.ok(animalDef('spider').life.biomes.includes('desert') && animalDef('spider').life.solitary)
 })
 
-test('a truesight flesh comes from the altar; eaten it hurts 99, is not eaten if that would kill, and lifts the fog for good: a player without it cannot set foot on the far islands or travel there', () => {
+test('a truesight flesh comes from the altar; eaten it hurts as much as it says, is not eaten if that would kill, and lifts the fog for good: a player without it cannot set foot on the far islands or travel there', () => {
   const ritual = ALTAR_RECIPES.find((recipe) => recipe.output === itemId('truesight-flesh'))!
-  assert.deepEqual(ritual.onAltar, { item: itemId('lich-core'), count: 1 }, 'a lich core on the altar')
+  assert.equal(ritual.onAltar?.item, itemId('lich-core'), 'a lich core on the altar')
   // (What it takes, not how much: the amounts are the data's.)
   assert.deepEqual(new Set(ritual.inputs.map(([item]) => item)), new Set([itemId('essence'), itemId('bone'), itemId('meat'), itemId('raw-chicken')]))
   assert.deepEqual(
@@ -286,17 +285,19 @@ test('a truesight flesh comes from the altar; eaten it hurts 99, is not eaten if
   assert.equal(client.results.at(-1)?.why, 'fogged')
 
   give(client, { 'truesight-flesh': 2 })
-  client.player.health = 99
+  const hurts = getItem(itemId('truesight-flesh')).hurts!
+  assert.ok(hurts > 0 && hurts < PLAYER_MAX_HEALTH)
+  client.player.health = hurts
   client.command({ k: 'eat', slot: 0 })
   run(room, [client], 3)
   assert.equal(client.results.at(-1)?.why, 'wouldKill')
-  assert.equal(client.player.health, 99)
+  assert.equal(client.player.health, hurts)
   assert.equal(countOf(client.player.inventory, itemId('truesight-flesh')), 2, 'not eaten')
   client.player.health = PLAYER_MAX_HEALTH
   client.command({ k: 'eat', slot: 0 })
   run(room, [client], 3)
   assert.equal(client.results.at(-1)?.ok, true)
-  assert.equal(client.player.health, 1, 'it hurts 99')
+  assert.equal(client.player.health, PLAYER_MAX_HEALTH - hurts, 'it hurts')
   assert.equal(countOf(client.player.inventory, itemId('truesight-flesh')), 1)
   assert.equal(client.player.truesight, true)
   assert.ok(client.sight, 'the page is told: the fog lifts')

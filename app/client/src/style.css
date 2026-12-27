@@ -17,6 +17,14 @@
   --info: #6fa3a8;
   --font: 'Trebuchet MS', 'Bahnschrift', 'Segoe UI', system-ui, sans-serif;
   --mono: 'Cascadia Mono', 'Consolas', ui-monospace, monospace;
+  /* Round every number (a stack's count, a key, an amount): a crisp black line a pixel wide, so it reads over
+     anything. */
+  --number-outline: -1px -1px 0 #000, 0 -1px 0 #000, 1px -1px 0 #000, 1px 0 0 #000, 1px 1px 0 #000, 0 1px 0 #000, -1px 1px 0 #000, -1px 0 0 #000;
+  /* A slot's side and a hotbar slot's, and the hotbar panel's border and padding together (the UI pack changes them:
+     see the end of this file). */
+  --slot-size: 48px;
+  --hotbar-slot-size: 76px;
+  --hotbar-edge: 5px;
   color-scheme: dark;
 }
 
@@ -194,6 +202,8 @@ input {
 }
 
 .menu-layout {
+  /* The interface's size (the Graphics settings), as in a game. */
+  zoom: var(--ui-scale, 1);
   display: grid;
   grid-template-columns: minmax(0, 26rem);
   justify-content: center;
@@ -371,7 +381,7 @@ kbd {
    screen's pixels, and its pixel-art icons then drawn crooked). */
 .hotbar-wrap {
   position: absolute;
-  bottom: 0.9rem;
+  bottom: 6px;
   left: 0;
   right: 0;
   width: max-content;
@@ -396,7 +406,6 @@ kbd {
 
 .hotbar-panel {
   display: grid;
-  gap: 4px;
   padding: 4px;
   border: 1px solid var(--line);
   background: var(--panel);
@@ -472,11 +481,11 @@ kbd {
   display: none;
 }
 
-/* Over the potion slot (the hotbar's right end: its panel's 4px padding and 1px border, then the 76px slot, the 40px
-   picture centred over it), while the potion cooldown runs. */
+/* Over the potion slot (the hotbar's right end: its panel's padding and border, then the slot, the 40px picture centred
+   over it), while the potion cooldown runs. */
 .potion-cooldown {
   position: absolute;
-  right: 23px;
+  right: calc(var(--hotbar-edge) + (var(--hotbar-slot-size) - 40px) / 2);
   bottom: 0;
   pointer-events: auto;
 }
@@ -573,8 +582,8 @@ kbd {
 
 .hotbar-slot {
   position: relative;
-  width: 76px;
-  height: 76px;
+  width: var(--hotbar-slot-size);
+  height: var(--hotbar-slot-size);
   padding: 0;
   border: 1px solid var(--line);
   background: var(--slot);
@@ -608,11 +617,14 @@ kbd {
   font-family: var(--mono);
   font-size: 0.7rem;
   line-height: 1.3;
+  text-shadow: var(--number-outline);
 }
 
+/* The picked slot's key: dark on the accent, so it needs no outline. */
 .hotbar-slot.is-active .slot-key {
   background: var(--accent);
   color: var(--accent-ink);
+  text-shadow: none;
 }
 
 .toast {
@@ -736,14 +748,14 @@ kbd {
 
 .slot-grid {
   display: grid;
-  grid-template-columns: repeat(9, 48px);
+  grid-template-columns: repeat(9, var(--slot-size));
   gap: 3px;
 }
 
 .slot {
   position: relative;
-  width: 48px;
-  height: 48px;
+  width: var(--slot-size);
+  height: var(--slot-size);
   padding: 0;
   border: 1px solid var(--line);
   background: var(--slot);
@@ -801,6 +813,7 @@ kbd {
   font-family: var(--mono);
   font-size: 0.72rem;
   font-weight: 700;
+  text-shadow: var(--number-outline);
 }
 
 /* The Escape menu. */
@@ -1233,6 +1246,7 @@ kbd {
   font-family: var(--mono);
   font-size: 0.68rem;
   font-weight: 700;
+  text-shadow: var(--number-outline);
   pointer-events: none;
 }
 
@@ -1386,6 +1400,7 @@ kbd {
 .recipe-need-count {
   font-family: var(--mono);
   font-weight: 700;
+  text-shadow: var(--number-outline);
 }
 
 .recipe-need.is-enough .recipe-need-count,
@@ -1435,7 +1450,7 @@ kbd {
 }
 
 .station-slot .slot-grid {
-  grid-template-columns: 48px;
+  grid-template-columns: var(--slot-size);
 }
 
 /* A station: its tool slot to the left of the slots it works from, marked only by a small knife in its corner. */
@@ -1607,6 +1622,7 @@ kbd {
 .gauge-text {
   font-family: var(--mono);
   text-align: right;
+  text-shadow: var(--number-outline);
 }
 
 .repeat-label {
@@ -1617,13 +1633,21 @@ kbd {
   cursor: pointer;
 }
 
-/* Health, over the hotbar. */
+/* Health, just over the hotbar's panel, apart from it: its bars (see health-bars.ts) from its left end, 70% of the way
+   across at their longest, the second over the first. */
+.health-bars {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  width: 70%;
+}
+
 .health-bar {
   position: relative;
-  width: 100%;
   height: 14px;
   background: var(--slot);
   border: 1px solid var(--line-strong);
+  pointer-events: auto;
 }
 
 .health-fill {
@@ -1632,19 +1656,32 @@ kbd {
   transform-origin: left;
 }
 
-.health-text {
-  position: absolute;
-  inset: 0;
-  font-size: 0.65rem;
-  font-weight: 700;
-  line-height: 12px;
-  text-align: center;
+.health-bar[hidden] {
+  display: none;
 }
 
-/* Health. */
+/* A bar's marks, every HEALTH_TICK of health, across it: the colour of its outline, so they show on the red and on
+   what is empty alike. */
+.health-ticks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.health-ticks i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--line-strong);
+}
+
+/* The row over the hotbar's panel: the health bars, and the potion cooldown over the potion slot (see
+   .potion-cooldown). */
 .vitals {
-  display: grid;
-  grid-template-columns: 1fr;
+  position: relative;
+  width: 100%;
 }
 
 /* The Gear panel: the armour in a row; the accessory slots under it; the ammunition, potion, pet and trash slots along
@@ -1666,8 +1703,8 @@ kbd {
 
 /* Not in the game yet: an empty box where each will go, fainter than a slot. */
 .accessory-slot {
-  width: 48px;
-  height: 48px;
+  width: var(--slot-size);
+  height: var(--slot-size);
   border: 1px dashed var(--line);
   background: var(--slot);
   opacity: 0.6;
@@ -1679,7 +1716,7 @@ kbd {
 }
 
 .slot-grid.is-ammo {
-  grid-template-columns: 48px;
+  grid-template-columns: var(--slot-size);
 }
 
 /* What goes in a special slot, drawn faintly in it while it is empty. */
@@ -1976,9 +2013,7 @@ select.field-input {
   font-size: 0.75rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  text-shadow:
-    0 1px 2px #000,
-    0 0 3px #000;
+  text-shadow: var(--number-outline);
 }
 
 .boss-fill {
@@ -2189,4 +2224,272 @@ select.field-input {
   color: var(--muted);
   font-size: 0.8rem;
   white-space: nowrap;
+}
+
+/* ---- The pixel art UI pack: the Graphics settings' UI pack, ui/ui-pack.ts putting ui-pixel on the root element.
+   Ryan's pieces under res/ui/material/, joined into one picture each, are the --pack-… custom properties, with the
+   numbers that draw them (see ui/ui-pack-layout.ts): border images at twice the art's size, so the interface sizes
+   keep their pixels whole. Edges repeat rather than stretch, so they keep their texture; only flat runs stretch. */
+
+:root.ui-pixel {
+  /* The sheet's colours: plum inside, stone greys for the lines, its blue to pick things out. */
+  --panel: #352833;
+  --panel-raised: #3c2d3a;
+  --slot: #2f232d;
+  --line: #4a5b64;
+  --line-strong: #66797b;
+  --muted: #8ca7a3;
+  --accent: #3ff0fc;
+  --accent-dark: #0094de;
+  --accent-ink: #181523;
+  /* The light stone round the small boxes, and the see-through plum of those over the game. */
+  --stone: #8ca7a3;
+  --plum-over: rgba(53, 40, 51, 0.9);
+  --slot-size: var(--pack-slot-size);
+  --hotbar-slot-size: var(--pack-hotbar-slot-size);
+  --hotbar-edge: var(--pack-frame);
+}
+
+.ui-pixel .btn-primary:hover:not(:disabled) {
+  background: var(--accent-dark);
+}
+
+/* The frame, round every panel, in place of the line and the top bar. */
+.ui-pixel .panel,
+.ui-pixel .pause-card,
+.ui-pixel .menu-card,
+.ui-pixel .map-card,
+.ui-pixel .player-list,
+.ui-pixel .hotbar-panel,
+.ui-pixel .connecting {
+  min-height: var(--pack-panel-least-height);
+  border: var(--pack-frame) solid transparent;
+  background: transparent;
+  border-image: var(--pack-panel) var(--pack-panel-cut) fill / var(--pack-panel-edge) repeat;
+  image-rendering: pixelated;
+}
+
+.ui-pixel .hotbar-panel {
+  padding: 0;
+}
+
+/* Centred by layout rather than moved back by half their size, as the hotbar is: half a pixel off the screen's pixels,
+   a frame's pieces are drawn with gaps between them. */
+.ui-pixel .player-list,
+.ui-pixel .boss-bar {
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+  transform: none;
+}
+
+.ui-pixel .player-list {
+  width: max-content;
+}
+
+/* Its words in its middle, the frame making it taller than they are. */
+.ui-pixel .connecting {
+  inset: 0 0 10% 0;
+  display: grid;
+  align-content: center;
+  width: max-content;
+  height: max-content;
+  margin: auto;
+  transform: none;
+}
+
+/* image-rendering is inherited: what is inside a framed box, a slot or a bar is drawn as it is without the pack (a
+   pixel art icon still hard edged, by its own class; a high resolution one smooth). */
+:where(.ui-pixel)
+  :where(
+    .panel,
+    .pause-card,
+    .menu-card,
+    .map-card,
+    .player-list,
+    .hotbar-panel,
+    .connecting,
+    .slot,
+    .hotbar-slot,
+    .recipe-tile,
+    .accessory-slot,
+    .health-bar,
+    .boss-track
+  )
+  * {
+  image-rendering: auto;
+}
+
+/* Slots: the slot square, its inside an icon's size (32px; the hotbar's 64). What is picked is outlined in the blue and
+   what is under the mouse in stone, inside the square, so a slot never changes size. The empty boxes where the
+   accessories will go are slots too, fainter. */
+.ui-pixel .slot,
+.ui-pixel .hotbar-slot,
+.ui-pixel .recipe-tile,
+.ui-pixel .accessory-slot {
+  border: var(--pack-slot-edge) solid transparent;
+  background: transparent;
+  border-image: var(--pack-slot) var(--pack-slot-cut) fill / var(--pack-slot-edge) stretch;
+  image-rendering: pixelated;
+}
+
+/* The icon fills the inside exactly, rather than sitting on a line of text. */
+.ui-pixel .slot > .slot-icon,
+.ui-pixel .hotbar-slot > .hotbar-icon {
+  display: block;
+  margin: 0;
+}
+
+.ui-pixel .hotbar-slot .cooldown-picture {
+  margin-top: 0;
+}
+
+/* The recipe tiles are slots too, as big as the slot piece makes them. */
+.ui-pixel .recipe-grid {
+  grid-template-columns: repeat(auto-fill, var(--slot-size));
+}
+
+.ui-pixel .recipe-tile {
+  width: var(--slot-size);
+  height: var(--slot-size);
+}
+
+.ui-pixel .slot.is-movable:where(:hover),
+.ui-pixel .hotbar-slot:where(:hover),
+.ui-pixel .recipe-tile:where(:hover) {
+  outline: 2px solid var(--stone);
+  outline-offset: -2px;
+}
+
+.ui-pixel .slot.is-selected,
+.ui-pixel .slot.is-drop-target,
+.ui-pixel .hotbar-slot.is-active,
+.ui-pixel .recipe-tile.is-selected {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* The potion slot once a potion can be taken: gold, as without the pack. */
+.ui-pixel .potion-slot.is-ready {
+  outline: 2px solid #c9a24a;
+  outline-offset: -2px;
+}
+
+/* The health bar over the hotbar, and a boss's: the bar's frame, the red (or the boss's blue, and its notches) inside
+   its rim. */
+.ui-pixel .health-bar,
+.ui-pixel .boss-track {
+  height: var(--pack-health-height);
+  border: var(--pack-health-rim) solid transparent;
+  background: transparent;
+  border-image: var(--pack-health) var(--pack-health-cut) fill / var(--pack-health-edge) repeat stretch;
+  image-rendering: pixelated;
+}
+
+.ui-pixel .health-bar {
+  min-width: var(--pack-health-least-width);
+}
+
+/* A panel's close button: the X button, its X drawn on it, in place of the × and the line round it; brighter under the
+   mouse. */
+.ui-pixel .panel-close,
+.ui-pixel .panel-close:hover {
+  width: var(--pack-close-width);
+  height: var(--pack-close-height);
+  border: 0;
+  background: var(--pack-close) 0 0 / 100% 100% no-repeat;
+  color: transparent;
+  image-rendering: pixelated;
+}
+
+.ui-pixel .panel-close:hover {
+  filter: brightness(1.25);
+}
+
+/* Scroll bars: the track (its caps and its middle, repeated, squashed to fit a short list), drawn on the whole bar, and
+   the thumb in its channel, travelling between the caps' rounded ends. Chrome draws the parts only where scrollbar-width
+   and scrollbar-color are left as they are. */
+.ui-pixel .recipe-list,
+.ui-pixel .controls-scroll,
+.ui-pixel .world-list,
+.ui-pixel .waystone-list {
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+
+.ui-pixel .recipe-list::-webkit-scrollbar,
+.ui-pixel .controls-scroll::-webkit-scrollbar,
+.ui-pixel .world-list::-webkit-scrollbar,
+.ui-pixel .waystone-list::-webkit-scrollbar {
+  width: var(--pack-scroll-width);
+  border-image: var(--pack-track) var(--pack-track-cut) fill / var(--pack-track-edge) repeat;
+  image-rendering: pixelated;
+}
+
+.ui-pixel .recipe-list::-webkit-scrollbar-track,
+.ui-pixel .controls-scroll::-webkit-scrollbar-track,
+.ui-pixel .world-list::-webkit-scrollbar-track,
+.ui-pixel .waystone-list::-webkit-scrollbar-track {
+  margin: var(--pack-track-inset) 0;
+  background: transparent;
+}
+
+.ui-pixel .recipe-list::-webkit-scrollbar-thumb,
+.ui-pixel .controls-scroll::-webkit-scrollbar-thumb,
+.ui-pixel .world-list::-webkit-scrollbar-thumb,
+.ui-pixel .waystone-list::-webkit-scrollbar-thumb,
+.ui-pixel .recipe-list::-webkit-scrollbar-thumb:hover,
+.ui-pixel .controls-scroll::-webkit-scrollbar-thumb:hover,
+.ui-pixel .world-list::-webkit-scrollbar-thumb:hover,
+.ui-pixel .waystone-list::-webkit-scrollbar-thumb:hover {
+  border: 0;
+  background: transparent;
+  border-image: var(--pack-thumb) var(--pack-thumb-cut) fill / var(--pack-thumb-edge) stretch;
+  image-rendering: pixelated;
+}
+
+/* A browser without those parts (Firefox): its own scroll bars, in the pack's blue on plum. */
+@supports not selector(::-webkit-scrollbar) {
+  .ui-pixel .recipe-list,
+  .ui-pixel .controls-scroll,
+  .ui-pixel .world-list,
+  .ui-pixel .waystone-list {
+    scrollbar-color: var(--accent-dark) var(--slot);
+  }
+}
+
+/* Boxes too small for the frame: plum, with a stone outline (the toast's and the lines' coloured left edges kept). */
+.ui-pixel .tooltip,
+.ui-pixel .topbar,
+.ui-pixel .fps-counter,
+.ui-pixel .debug-overlay,
+.ui-pixel .hotbar-caption {
+  border: 2px solid var(--stone);
+}
+
+/* As big as without the pack (the potion cooldown over the potion slot is centred by it). */
+.ui-pixel .buff {
+  padding: 2px;
+  border: 2px solid var(--stone);
+}
+
+/* Over the hotbar, which the pack makes taller: its frame thicker than the panel's 5px edge, its health bar taller than
+   14px, and the caption over it 4px taller with its outline. */
+.ui-pixel .toast {
+  bottom: calc(9.8rem + 2 * (var(--pack-frame) - 5px) + (var(--pack-health-height) - 14px) + 4px);
+}
+
+.ui-pixel .toast,
+.ui-pixel .notice-line,
+.ui-pixel .pickup-line {
+  border-top: 2px solid var(--stone);
+  border-right: 2px solid var(--stone);
+  border-bottom: 2px solid var(--stone);
+}
+
+.ui-pixel .fps-counter,
+.ui-pixel .debug-overlay,
+.ui-pixel .hotbar-caption,
+.ui-pixel .pickup-line {
+  background: var(--plum-over);
 }

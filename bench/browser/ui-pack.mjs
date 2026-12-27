@@ -1,0 +1,237 @@
+// The UI pack check (npm run browser:ui-pack): in the gear scenario's world (see gear-scenario.ts), Pixel art chosen in
+// the Graphics settings (Escape, Settings, Graphics, the UI pack list) puts ui-pixel on the page. With the inventory
+// open, the panels have the pack's frame and the slots, the hotbar's slots and the health bar are the pack's sizes; the
+// pack switched to Default and back with it still open (through the game's settings, as the list does: the menu cannot
+// be open over the inventory) changes them at once; a slot picked, or under the mouse, keeps its size. Then a chest
+// opened in the pack, and back to Default: the slots as before. In both packs the health bar is over the hotbar's
+// panel, not in it, as long, as full and as marked as health-bars.ts says (drawn by a hotbar made for the check, for
+// health the player cannot have yet); every kind of number is outlined; the inventory's close button is the pack's X
+// button in Pixel art. Screenshots are kept.
+import { check, openChrome, servePage, wait } from './browser.mjs'
+
+await check('ui-pack', async ({ expect, keep }) => {
+  const page = keep(await servePage({ scenario: 'bench/browser/gear-scenario.ts' }))
+  const chrome = keep(await openChrome())
+  await chrome.goto(page.url('/smoke.html?solo=11&name=Pack'))
+  expect(await chrome.until("document.getElementById('status')?.textContent === 'started'"), 'the game started')
+  await wait(2500)
+
+  // Pixel art, chosen as a player chooses it.
+  await chrome.key('Escape', 'Escape', 27)
+  const chosen = await chrome.evaluate(`(() => {
+    const byText = (selector, text) => [...document.querySelectorAll(selector)].find((each) => each.textContent === text)
+    byText('.pause-card .btn', 'Settings')?.click()
+    byText('.tab', 'Graphics')?.click()
+    const row = [...document.querySelectorAll('.settings-row')].find((each) => each.querySelector('.controls-label')?.textContent === 'UI pack')
+    const select = row?.querySelector('select')
+    if (!select) return false
+    select.value = 'pixel'
+    select.dispatchEvent(new Event('change'))
+    return true
+  })()`)
+  expect(chosen === true, 'the Graphics tab has a UI pack list')
+  expect(await chrome.until("document.documentElement.classList.contains('ui-pixel')", 5000), 'Pixel art puts ui-pixel on the page')
+  console.log('screenshot:', await chrome.screenshot('ui-pack-settings.png'))
+  await chrome.key('Escape', 'Escape', 27)
+  await chrome.key('Escape', 'Escape', 27)
+
+  // What the pack sets, and the boxes it sets it on (the interface at 100%, so a CSS pixel is a pixel of the page).
+  const look = () =>
+    chrome.evaluate(`(() => {
+      const root = getComputedStyle(document.documentElement)
+      const px = (name) => parseFloat(root.getPropertyValue(name))
+      const size = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { w: r.width, h: r.height } }
+      const panels = [...document.querySelectorAll('.panels > .panel')].filter((panel) => panel.getClientRects().length > 0)
+      return {
+        pixel: document.documentElement.classList.contains('ui-pixel'),
+        frames: panels.map((panel) => getComputedStyle(panel).borderImageSource !== 'none'),
+        hotbarFrame: getComputedStyle(document.querySelector('.hotbar-panel')).borderImageSource !== 'none',
+        slotSize: px('--slot-size'),
+        packSlotSize: px('--pack-slot-size'),
+        hotbarSize: px('--hotbar-slot-size'),
+        healthHeight: px('--pack-health-height'),
+        slots: [...document.querySelectorAll('.panels .slot')].map(size),
+        hotbar: [...document.querySelectorAll('.hotbar-slot')].map(size),
+        health: size([...document.querySelectorAll('.health-bar')].find((bar) => bar.getClientRects().length > 0)),
+        healthAt: (() => {
+          const panel = document.querySelector('.hotbar-panel')
+          const bars = document.querySelector('.health-bars')
+          if (!bars) return null
+          const outer = panel.getBoundingClientRect()
+          const box = bars.getBoundingClientRect()
+          return { inPanel: panel.contains(bars), gap: outer.top - box.bottom, left: box.left - outer.left, share: box.width / outer.width }
+        })(),
+        // Every kind of number label: a crisp black outline (a shadow each way, none blurred).
+        outlined: ['slot-count', 'slot-key', 'recipe-tile-count', 'recipe-need-count', 'gauge-text', 'boss-hp'].filter((name) => {
+          const probe = document.createElement('span')
+          probe.className = name
+          document.querySelector('.game-hud').append(probe)
+          const shadow = getComputedStyle(probe).textShadow
+          probe.remove()
+          return !['-1px -1px', '1px -1px', '-1px 1px', '1px 1px'].every((offset) => shadow.includes('rgb(0, 0, 0) ' + offset + ' 0px'))
+        }),
+        picked: size(document.querySelector('.panels .slot.is-selected')),
+        closeSize: { w: px('--pack-close-width'), h: px('--pack-close-height') },
+        close: (() => {
+          const button = [...document.querySelectorAll('.panels .panel-close')].find((each) => each.getClientRects().length > 0)
+          if (!button) return null
+          const style = getComputedStyle(button)
+          return { ...size(button), picture: style.backgroundImage !== 'none', text: style.color !== 'rgba(0, 0, 0, 0)' }
+        })(),
+      }
+    })()`)
+  // In either pack: the health bars just over the hotbar's panel rather than in it, from its left end part of the way
+  // across; every number outlined.
+  const healthOver = (seen, what) => {
+    const at = seen.healthAt
+    expect(
+      at && !at.inPanel && at.gap > 0 && Math.abs(at.left) <= 0.5 && at.share < 1,
+      `${what}: the health bars over the hotbar's panel, not in it, from its left end part of the way across (${JSON.stringify(at)})`,
+    )
+    expect(seen.outlined.length === 0, `${what}: every number outlined in black (not: ${seen.outlined.join(', ')})`)
+  }
+
+  // The health bars for a player's health out of their most (see health-bars.ts), as a hotbar draws them: each as long,
+  // as full and marked where the numbers say, the second over the first, and no number on them.
+  const bars = (health, maxHealth) =>
+    chrome.evaluate(`(async () => {
+      const { createHotbarView } = await import('/src/ui/hotbar-view.ts')
+      const { healthBars } = await import('/src/ui/health-bars.ts')
+      const hud = document.querySelector('.game-hud')
+      const real = hud.querySelector('.hotbar-wrap')
+      real.style.visibility = 'hidden'
+      const holder = document.createElement('div')
+      holder.style.display = 'contents'
+      hud.append(holder)
+      const empty = { item: 0, count: 0 }
+      createHotbarView(holder, () => {}).update({
+        slots: Array.from({ length: 9 }, () => empty), selected: -1, keys: [], health: ${health}, maxHealth: ${maxHealth},
+        potion: empty, potionKey: 'F', potionReady: 1, buffs: [], now: 0,
+      })
+      const shapes = healthBars(${health}, ${maxHealth})
+      const full = holder.querySelector('.health-bars').getBoundingClientRect()
+      const shown = [...holder.querySelectorAll('.health-bar')].filter((bar) => bar.getClientRects().length > 0).reverse()
+      const wrong = []
+      if (shown.length !== shapes.length) wrong.push(\`\${shown.length} bars shown, not \${shapes.length}\`)
+      shapes.forEach((shape, i) => {
+        const bar = shown[i]
+        if (!bar) return
+        const box = bar.getBoundingClientRect()
+        const inside = bar.querySelector('.health-ticks').getBoundingClientRect()
+        const filled = bar.querySelector('.health-fill').getBoundingClientRect().width / inside.width
+        const marks = [...bar.querySelectorAll('.health-ticks i')].map((tick) => { const r = tick.getBoundingClientRect(); return ((r.left + r.right) / 2 - inside.left) / inside.width })
+        if (Math.abs(box.width - shape.length * full.width) > 1) wrong.push(\`bar \${i + 1} \${box.width}px long, not \${shape.length} of \${full.width}px\`)
+        if (Math.abs(filled - shape.fill) > 0.01) wrong.push(\`bar \${i + 1} \${filled} full, not \${shape.fill}\`)
+        if (marks.length !== shape.ticks.length || marks.some((at, j) => Math.abs(at - shape.ticks[j]) * inside.width > 1.5)) wrong.push(\`bar \${i + 1} marked at \${marks.map((at) => at.toFixed(3))}, not \${shape.ticks.map((at) => at.toFixed(3))}\`)
+        if (bar.textContent.trim() !== '') wrong.push(\`bar \${i + 1} says "\${bar.textContent}"\`)
+        if (i > 0 && box.bottom > shown[i - 1].getBoundingClientRect().top) wrong.push(\`bar \${i + 1} not over bar \${i}\`)
+      })
+      const heights = shown.map((bar) => bar.getBoundingClientRect().height)
+      holder.remove()
+      real.style.visibility = ''
+      return { wrong, heights }
+    })()`)
+  const barsRight = async (what, height) => {
+    for (const [health, maxHealth] of [
+      [60, 100],
+      [100, 100],
+      [200, 200],
+      [250, 300],
+      [450, 500],
+    ]) {
+      const seen = (await bars(health, maxHealth)) ?? { wrong: ['the page could not draw them'], heights: [] }
+      const tall = height === undefined || seen.heights.every((each) => each === height)
+      expect(
+        seen.wrong.length === 0 && tall,
+        `${what}: ${health} of ${maxHealth} health drawn as the bars say (${[...seen.wrong, ...(tall ? [] : [`heights ${seen.heights}`])].join('; ') || 'ok'})`,
+      )
+    }
+  }
+  const allOf = (boxes, side) => boxes.length > 0 && boxes.every((box) => box.w === side && box.h === side)
+  const inPack = (seen, what) => {
+    expect(seen.pixel, `${what}: ui-pixel on the page`)
+    expect(seen.frames.length > 0 && seen.frames.every(Boolean) && seen.hotbarFrame, `${what}: every panel and the hotbar framed (${seen.frames})`)
+    expect(
+      seen.slotSize === seen.packSlotSize && allOf(seen.slots, seen.slotSize),
+      `${what}: every slot the slot piece's size, ${seen.slotSize}px (${JSON.stringify(seen.slots[0])})`,
+    )
+    expect(allOf(seen.hotbar, seen.hotbarSize), `${what}: every hotbar slot ${seen.hotbarSize}px (${JSON.stringify(seen.hotbar[0])})`)
+    expect(seen.health?.h === seen.healthHeight, `${what}: the health bar ${seen.healthHeight}px tall (${seen.health?.h})`)
+    healthOver(seen, what)
+    expect(
+      seen.close?.picture && !seen.close.text && seen.close.w === seen.closeSize.w && seen.close.h === seen.closeSize.h,
+      `${what}: the close button is the X button, its size, its × hidden (${JSON.stringify(seen.close)})`,
+    )
+  }
+  const inDefault = (seen, what) => {
+    expect(!seen.pixel && seen.frames.length > 0 && !seen.frames.some(Boolean), `${what}: no ui-pixel, no frames`)
+    expect(allOf(seen.slots, 48), `${what}: every slot 48px again (${JSON.stringify(seen.slots[0])})`)
+    expect(allOf(seen.hotbar, 76), `${what}: every hotbar slot 76px (${JSON.stringify(seen.hotbar[0])})`)
+    healthOver(seen, what)
+    expect(seen.close && !seen.close.picture && seen.close.text, `${what}: the close button its ×, as before (${JSON.stringify(seen.close)})`)
+  }
+
+  await chrome.key('KeyE', 'e', 69)
+  inPack(await look(), 'the inventory')
+  await barsRight('Pixel art', (await look()).healthHeight)
+
+  // A slot piece redrawn bigger (the game reads its size from the file): every slot and recipe tile follows it.
+  const followed = await chrome.evaluate(`(() => {
+    const style = document.documentElement.style
+    const was = style.getPropertyValue('--pack-slot-size')
+    style.setProperty('--pack-slot-size', '52px')
+    const sides = [...document.querySelectorAll('.panels .slot, .panels .recipe-tile')].map((el) => el.getBoundingClientRect().width)
+    style.setProperty('--pack-slot-size', was)
+    return sides.length > 0 && sides.every((side) => side === 52)
+  })()`)
+  expect(followed, 'a bigger slot piece: every slot and recipe tile follows it')
+
+  // The box shown while connecting: its words in its middle, though the frame makes it taller than they are.
+  const centred = await chrome.evaluate(`(() => {
+    const box = document.createElement('div')
+    box.className = 'connecting'
+    box.textContent = 'Connecting…'
+    document.querySelector('.game-hud').append(box)
+    const outer = box.getBoundingClientRect()
+    const range = document.createRange()
+    range.selectNodeContents(box)
+    const words = range.getBoundingClientRect()
+    box.remove()
+    return Math.abs((words.top + words.bottom) / 2 - (outer.top + outer.bottom) / 2) <= 1
+  })()`)
+  expect(centred, "the connecting box's words in its middle")
+
+  // Switched with the inventory open.
+  await chrome.evaluate("window.zz.settings.setGraphics({ uiPack: 'default' })")
+  await wait(100)
+  inDefault(await look(), 'Default, the inventory open')
+  await barsRight('Default')
+  await chrome.evaluate("window.zz.settings.setGraphics({ uiPack: 'pixel' })")
+  expect(await chrome.until("document.documentElement.classList.contains('ui-pixel')", 5000), 'back to Pixel art')
+  inPack(await look(), 'Pixel art again, the inventory open')
+
+  // A slot picked (the second hotbar slot), and one under the mouse: the same size as the rest.
+  await chrome.key('Digit2', '2', 50)
+  const picked = await look()
+  expect(picked.picked?.w === picked.slotSize && picked.picked?.h === picked.slotSize, `the picked slot keeps its size (${JSON.stringify(picked.picked)})`)
+  expect(allOf(picked.hotbar, picked.hotbarSize), 'the picked hotbar slot keeps its size')
+  const first = await chrome.evaluate(
+    "(() => { const r = document.querySelector('.panels .slot.is-movable').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })()",
+  )
+  await chrome.mouseMove(first, false)
+  await wait(200)
+  expect(allOf((await look()).slots, picked.slotSize), 'a slot under the mouse keeps its size')
+  console.log('screenshot:', await chrome.screenshot('ui-pack-inventory.png'))
+
+  // A chest, in the pack; then Default with it open.
+  await chrome.key('Escape', 'Escape', 27)
+  await chrome.rightClick(await chrome.screenOf(2.5, 2.5))
+  const atChest = await look()
+  expect(atChest.frames.length === 3, `Gear, the inventory and the chest open (${atChest.frames.length} panels)`)
+  inPack(atChest, 'the chest')
+  console.log('screenshot:', await chrome.screenshot('ui-pack-chest.png'))
+  await chrome.evaluate("window.zz.settings.setGraphics({ uiPack: 'default' })")
+  await wait(100)
+  inDefault(await look(), 'Default, the chest open')
+  expect(chrome.errors.length === 0, `nothing went wrong on the page${chrome.errors.length ? `: ${chrome.errors.slice(0, 5).join(' | ')}` : ''}`)
+})

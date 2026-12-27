@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { GameRoom } from '@factory/room'
+import stationsData from '../data/stations.json' with { type: 'json' }
 import {
   AMMO_SLOT,
   POTION_SLOT,
@@ -34,6 +35,7 @@ import {
   type BarrelEntity,
   BARREL_CAPACITY,
   bucketFor,
+  cookingOf,
   getItem,
   LIQUIDS,
   monsterDef,
@@ -162,17 +164,19 @@ test('a campfire burns fuel for heat (charcoal hotter than wood), cooks, and lea
   client.command({ k: 'put', id: fire.id, item: itemId('oak-log'), max: 20 })
   client.command({ k: 'put', id: fire.id, item: itemId('meat'), max: 2 })
   client.command({ k: 'machine', id: fire.id, action: 'light' })
-  run(room, [client], 10 * TPS)
-  assert.equal(at(room, fire.id).heat, 400, 'a wood fire gets to 400')
-  run(room, [client], 20 * TPS)
+  // (A fire's heat rises 2 a tick, up to what its fuel burns at.)
+  const logHeat = getItem(itemId('oak-log')).fuel!.heat
+  run(room, [client], Math.ceil(logHeat / 2) + 5)
+  assert.equal(at(room, fire.id).heat, logHeat, 'a wood fire gets as hot as wood burns')
+  run(room, [client], cookingOf(itemId('meat'), 'campfire')!.ticks + 5)
   assert.ok(at(room, fire.id).inv.slots[2].count >= 1, 'it cooked a steak')
   assert.equal(at(room, fire.id).inv.slots[2].item, itemId('cooked-meat'))
   assert.deepEqual(differingChunks(room, client), [])
-  run(room, [], 20 * 20 * TPS)
+  run(room, [], 20 * getItem(itemId('oak-log')).fuel!.ticks + 5 * TPS)
   const burnt = at(room, fire.id)
   assert.equal(burnt.lit, 0, 'it went out when the logs ran out')
   assert.ok(burnt.inv.slots[3].count >= 2 && burnt.inv.slots[3].count <= 10, `about a quarter of the logs left charcoal (${burnt.inv.slots[3].count})`)
-  assert.ok(itemId('charcoal') && (burnt.heat as number) < 400, 'and it is cooling')
+  assert.ok((burnt.heat as number) < logHeat, 'and it is cooling')
 })
 
 test('a drying rack dries a hide, much faster beside a lit campfire', () => {
@@ -533,12 +537,15 @@ test('any meat in a sealed, heated barrel turns into a bucket of blood each; not
   assert.equal(barrelPlan(barrel).recipe, undefined)
 })
 
-test('the workbench makes a pedestal from 5 stone and an altar from stone, essence, bone and a lich core; the frost lich drops only its core', () => {
+test('the workbench makes a pedestal from stone and an altar from stone, essence, bone and a lich core; the frost lich drops only its core', () => {
   const pedestal = STATION_RECIPES.workbench.find((candidate) => candidate.output === itemId('pedestal'))!
-  assert.deepEqual(pedestal.inputs, [[itemId('stone'), 5]])
+  assert.deepEqual(new Set(pedestal.inputs.map(([item]) => item)), new Set([itemId('stone')]))
   const altar = STATION_RECIPES.workbench.find((candidate) => candidate.output === itemId('altar'))!
   assert.deepEqual(new Set(altar.inputs.map(([item]) => item)), new Set(['stone', 'essence', 'bone', 'lich-core'].map(itemId)))
-  assert.deepEqual(monsterDef('frost-lich').drops, [{ item: itemId('lich-core'), min: 1, max: 1 }])
+  assert.deepEqual(
+    monsterDef('frost-lich').drops.map((drop) => drop.item),
+    [itemId('lich-core')],
+  )
   const { room, client } = workshop('ALTAR', { altar: 1, pedestal: 1 })
   const tile = { x: Math.floor(client.player.position.x / 256) + 2, y: Math.floor(client.player.position.y / 256) }
   assert.equal(place(room, client, 0, tile.x, tile.y).kind, 'altar')
@@ -660,14 +667,18 @@ test('a well, made at the workbench from stone, rope, a bucket and planks with n
 
 test('a station makes what it includes faster by its speed, but its own recipes take their own time; hand recipes are the "player" station', () => {
   const at = (kind: 'stump' | 'workbench', key: string): number => STATION_RECIPES[kind].find((recipe) => recipe.output === itemId(key))!.ticks
+  // (The speeds and times are the data's: a recipe one station gets from another takes its time there × the speed
+  // of the one it comes from ÷ its own.)
+  const speed = (kind: 'player' | 'stump' | 'workbench'): number => stationsData[kind].speed
+  const moved = (ticks: number, from: 'player' | 'stump', to: 'stump' | 'workbench'): number => Math.max(1, Math.round((ticks * speed(from)) / speed(to)))
   const hand = RECIPES.find((recipe) => recipe.output === itemId('knife'))!
-  assert.equal(hand.ticks, 4 * TPS, 'the knife: 4 s at the player speed of 1')
-  assert.equal(at('stump', 'knife'), 2 * TPS, 'at the stump (speed 2): half that')
-  assert.equal(at('workbench', 'knife'), Math.round((4 * TPS) / 3), 'at the workbench (speed 3): a third')
-  assert.equal(at('stump', 'oak-plank'), 2 * TPS, 'the stump’s own planks take their own 2 s')
-  assert.equal(at('workbench', 'oak-plank'), Math.round((2 * TPS * 2) / 3), 'and 2 s × 2 / 3 at the workbench')
-  assert.equal(at('stump', 'club'), 3 * TPS, 'the stump’s own clubs take their own 3 s')
-  assert.equal(at('workbench', 'club'), Math.round((3 * TPS * 2) / 3), 'and 3 s × 2 / 3 at the workbench')
+  assert.equal(at('stump', 'knife'), moved(hand.ticks, 'player', 'stump'), 'a hand recipe at the stump, by its speed')
+  assert.equal(at('workbench', 'knife'), moved(at('stump', 'knife'), 'stump', 'workbench'), 'and at the workbench, which gets it from the stump')
+  for (const key of ['oak-plank', 'club']) {
+    const own = stationsData.stump.recipes.find((recipe) => recipe.output === key)!
+    assert.equal(at('stump', key), Math.max(1, Math.round(own.seconds * TPS)), `the stump’s own ${key} takes its own time`)
+    assert.equal(at('workbench', key), moved(at('stump', key), 'stump', 'workbench'), `and the workbench’s by its speed (${key})`)
+  }
   // Nothing is declared twice: each output once in each station's list.
   for (const kind of ['stump', 'workbench', 'carpenter'] as const) {
     const outputs = STATION_RECIPES[kind].map((recipe) => recipe.output)

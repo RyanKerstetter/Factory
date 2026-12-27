@@ -89,7 +89,7 @@ test('a potion (a mushroom) gives back health at once; not when unhurt, not agai
   assert.equal(client.player.health, PLAYER_MAX_HEALTH)
 })
 
-test('a sleeping bag, made of 3 leather, is where a player sleeps and wakes up when knocked out; gone, they wake at the spawn', () => {
+test('a sleeping bag is where a player sleeps and wakes up when knocked out; gone, they wake at the spawn', () => {
   const recipe = getItem(itemId('sleeping-bag')).places === 'bed'
   assert.ok(recipe, 'a sleeping bag puts down a bed')
   const { room, client } = arena('BED', { 'sleeping-bag': 1 })

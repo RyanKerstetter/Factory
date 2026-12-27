@@ -8,11 +8,13 @@ import {
   RESERVED_KEYS,
   RESOLUTIONS,
   SHADOW_QUALITIES,
+  UI_PACKS,
   VOLUME_CHANNELS,
   WEATHER_EFFECTS,
   type Action,
   type Graphics,
   type Settings,
+  type UiPack,
   type VolumeChannel,
 } from '../settings.ts'
 import { DAY_TICKS, FLY_PERCENT_MAX, FLY_PERCENT_MIN, MAX_CLOCK_SPEED, TPS } from '@factory/shared'
@@ -38,6 +40,7 @@ type Tab = 'controls' | 'audio' | 'graphics' | 'game'
 
 // How each graphics choice is named in its list.
 const ICON_NAMES: Record<Graphics['icons'], string> = { pixel: 'Pixel art', high: 'High resolution' }
+const UI_PACK_NAMES: Record<UiPack, string> = { default: 'Default', pixel: 'Pixel art' }
 const SHADOW_NAMES: Record<Graphics['shadows'], string> = { off: 'Off', low: 'Low', high: 'High' }
 const WEATHER_NAMES: Record<Graphics['weather'], string> = { full: 'Full', reduced: 'Reduced', off: 'Off' }
 const percent = (share: number): string => `${Math.round(share * 100)}%`
@@ -159,6 +162,7 @@ export function createSettingsView(settings: Settings, onBack: () => void, game?
     return { box, show: () => (box.checked = settings.graphics[key]) }
   }
   const icons = choice('icons', ICON_STYLES, (style) => ICON_NAMES[style])
+  const uiPack = choice('uiPack', UI_PACKS, (pack) => UI_PACK_NAMES[pack])
   const shadows = choice('shadows', SHADOW_QUALITIES, (quality) => SHADOW_NAMES[quality])
   const resolution = choice('resolution', RESOLUTIONS, percent)
   const frameLimit = choice('frameLimit', FRAME_LIMITS, (limit) => (limit === 0 ? 'Unlimited' : `${limit} FPS`))
@@ -184,6 +188,7 @@ export function createSettingsView(settings: Settings, onBack: () => void, game?
       'div',
       'audio-rows graphics-rows',
       graphicsRow('Icon style', icons.select),
+      graphicsRow('UI pack', uiPack.select),
       graphicsRow('Shadow quality', shadows.select),
       graphicsRow('Render resolution', resolution.select),
       graphicsRow('Frame rate limit', frameLimit.select),
@@ -195,7 +200,7 @@ export function createSettingsView(settings: Settings, onBack: () => void, game?
     element('div', 'settings-actions', resetGraphics),
   )
   const showGraphics = (): void => {
-    for (const each of [icons, shadows, resolution, frameLimit, weather, fpsCounter]) each.show()
+    for (const each of [icons, uiPack, shadows, resolution, frameLimit, weather, fpsCounter]) each.show()
     const steps = interfaceSteps(window.devicePixelRatio)
     scaleSelect.replaceChildren(...steps.map((step) => Object.assign(element('option', '', percent(step)), { value: String(step) })))
     scaleSelect.value = String(interfaceScaleOn(settings.graphics.interfaceScale, window.devicePixelRatio))

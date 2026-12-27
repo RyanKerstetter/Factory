@@ -4,6 +4,7 @@ import { GameRoom, type Monster } from '@factory/room'
 import {
   PUNCH_COOLDOWN_TICKS,
   ALTAR_RECIPES,
+  ARMOR_SETS,
   ARMOR_SLOT,
   CAMP_ROCKS,
   CAMPS,
@@ -22,6 +23,7 @@ import {
   playerInventory,
   playerMaxHealth,
   setBonus,
+  TRUESIGHT_HEALTH,
   SUB,
   TPS,
   WEAPONS,
@@ -393,20 +395,25 @@ test('the new weapons: a bone longbow, a skewer that dashes through what it hits
   }
 })
 
-test('armour sets: leather armour, boots and a wolf helmet hit 3 harder with everything; the bone armour gives 25 more health; each piece is made at an altar', () => {
+test('armour sets: leather armour, boots and a wolf helmet hit harder with everything; the bone armour gives more health; each piece is made at an altar', () => {
   const worn = (...keys: string[]): ReturnType<typeof playerInventory> => {
     const inventory = playerInventory()
     keys.forEach((key, i) => (inventory.slots[ARMOR_SLOT + i] = { item: itemId(key), count: 1 }))
     return inventory
   }
-  assert.equal(setBonus(worn('wolf-helmet', 'leather-armor', 'leather-boots')).attack, 3)
+  // (How much each set gives is the data's.)
+  const set = (key: string) => ARMOR_SETS.find((one) => one.key === key)!
+  const leather = set('leather')
+  assert.ok(leather.attack > 0)
+  assert.equal(setBonus(worn('wolf-helmet', 'leather-armor', 'leather-boots')).attack, leather.attack)
   assert.equal(setBonus(worn('wolf-helmet', 'leather-armor')).attack, 0, 'only the whole set')
   const bone = worn('bone-helmet', 'bone-chestplate', 'bone-greaves')
-  assert.deepEqual(setBonus(bone), { attack: 0, health: 25, healOnHit: 0, armor: 0 })
+  assert.ok(set('bone').health > 0)
+  assert.deepEqual(setBonus(bone), { attack: 0, health: set('bone').health, healOnHit: 0, armor: 0 })
   const bronze = worn('bronze-helmet', 'bronze-plate-armor', 'bronze-boots')
   assert.ok(setBonus(bronze).armor > 0, 'the bronze set gives armour')
   assert.equal(setBonus(worn('bronze-helmet', 'bronze-plate-armor')).armor, 0, 'only the whole set')
-  assert.equal(playerMaxHealth(bone, false), PLAYER_MAX_HEALTH + 25)
+  assert.equal(playerMaxHealth(bone, false), PLAYER_MAX_HEALTH + set('bone').health)
   for (const piece of ['bone-helmet', 'bone-chestplate', 'bone-greaves']) {
     const ritual = ALTAR_RECIPES.find((recipe) => recipe.output === itemId(piece))!
     const inputs = new Map(ritual.inputs)
@@ -428,7 +435,7 @@ test('armour sets: leather armour, boots and a wolf helmet hit 3 harder with eve
   client.player.inventory.slots[ARMOR_SLOT] = { item: itemId('wolf-helmet'), count: 1 }
   client.player.inventory.slots[ARMOR_SLOT + 1] = { item: itemId('leather-armor'), count: 1 }
   client.player.inventory.slots[ARMOR_SLOT + 2] = { item: itemId('leather-boots'), count: 1 }
-  assert.equal(swing(), plain + 3)
+  assert.equal(swing(), plain + leather.attack)
   // The bone set heals nothing (no `healOnHit` any more).
   client.player.inventory.slots[ARMOR_SLOT] = { item: itemId('bone-helmet'), count: 1 }
   client.player.inventory.slots[ARMOR_SLOT + 1] = { item: itemId('bone-chestplate'), count: 1 }
@@ -437,25 +444,26 @@ test('armour sets: leather armour, boots and a wolf helmet hit 3 harder with eve
   swing()
   assert.equal(client.player.health, 50)
   // Taken off, no more health than without it.
-  client.player.health = PLAYER_MAX_HEALTH + 25
+  client.player.health = PLAYER_MAX_HEALTH + set('bone').health
   run(room, [client], 2)
   client.player.inventory.slots[ARMOR_SLOT + 2] = { item: 0, count: 0 }
   run(room, [client], 2)
   assert.equal(client.player.health, PLAYER_MAX_HEALTH)
 })
 
-test('a truesight flesh gives 25 more health for good, but eaten it still leaves the player at 1', () => {
+test('a truesight flesh gives more health for good, but eaten it still hurts as much as it says', () => {
   const { room, client } = arena('FLESH', { 'truesight-flesh': 1, 'cooked-meat': 5 })
   assert.equal(client.player.health, PLAYER_MAX_HEALTH)
+  assert.ok(TRUESIGHT_HEALTH > 0)
   client.command({ k: 'eat', slot: 0 })
   run(room, [client], 3)
-  assert.equal(client.player.health, 1)
-  assert.equal(playerMaxHealth(client.player.inventory, client.player.truesight), PLAYER_MAX_HEALTH + 25)
+  assert.equal(client.player.health, PLAYER_MAX_HEALTH - itemByKey('truesight-flesh')!.hurts!)
+  assert.equal(playerMaxHealth(client.player.inventory, client.player.truesight), PLAYER_MAX_HEALTH + TRUESIGHT_HEALTH)
   // Cooked meat heals over a while, up to the new most.
-  client.player.health = PLAYER_MAX_HEALTH + 10
+  client.player.health = PLAYER_MAX_HEALTH + TRUESIGHT_HEALTH - 1
   client.command({ k: 'eat', slot: 1 })
   run(room, [client], 20 * TPS)
-  assert.equal(client.player.health, PLAYER_MAX_HEALTH + 25, 'healed up to the new most')
+  assert.equal(client.player.health, PLAYER_MAX_HEALTH + TRUESIGHT_HEALTH, 'healed up to the new most')
 })
 
 test('item spawning: only the host turns it on; then anyone can take any item, as many as they like', () => {
@@ -479,8 +487,9 @@ test('item spawning: only the host turns it on; then anyone can take any item, a
   assert.equal(GameRoom.fromSave(room.exportSave()).exportSave().itemSpawning, true)
 })
 
-test('every island has at least its share of camps (3 on a small world, more by area on a bigger one), spread out with none clumped together', () => {
-  assert.equal(leastCamps(terrainOf(1, { radius: WORLD_SIZES.small.radius }), WORLD_GEN.camps.least), 3)
+test('every island has at least its share of camps (its least on a small world, more by area on a bigger one), spread out with none clumped together', () => {
+  assert.equal(leastCamps(terrainOf(1, { radius: WORLD_SIZES.small.radius }), WORLD_GEN.camps.least), WORLD_GEN.camps.least)
+  assert.ok(leastCamps(terrainOf(1, { radius: WORLD_SIZES.medium.radius }), WORLD_GEN.camps.least) > WORLD_GEN.camps.least, 'more on a bigger world')
   for (const size of ['small', 'medium'] as const) {
     for (let seed = 1; seed <= 4; seed++) {
       const terrain = terrainOf(seed, { radius: WORLD_SIZES[size].radius })

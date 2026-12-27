@@ -3,6 +3,7 @@ import { showIcon } from './icons.ts'
 import { itemTip } from './item-tip.ts'
 import { element, pixelImage } from './dom.ts'
 import { cooldownPicture, createBuffBarView, type BuffView } from './buff-bar-view.ts'
+import { HEALTH_BARS, healthBars } from './health-bars.ts'
 
 export type HotbarState = {
   // The player's whole inventory; the hotbar is its first HOTBAR_SLOTS slots.
@@ -28,16 +29,22 @@ export type HotbarState = {
 export type HotbarView = { update(state: HotbarState): void }
 
 // The hotbar along the bottom: the first HOTBAR_SLOTS slots of the player's inventory, one of them picked (with its
-// key, or a click), or none for bare hands; and at its right end the potion slot. Joined to it along its top, the
-// player's health (how warm their body is is shown only by the frost over the view: see frost-view.ts); over both, the
-// name of what is picked; and over its left end the buff bar (see buff-bar-view.ts).
+// key, or a click), or none for bare hands; and at its right end the potion slot. Just over it, apart from its panel,
+// the player's health, from its left end part of the way across: a bar as long as their most health makes it, and past
+// a bar's worth a second over it (see health-bars.ts). How warm their body is is shown only by the frost over the view
+// (see frost-view.ts). Over those, the name of what is picked; and over the left end the buff bar (see
+// buff-bar-view.ts).
 export function createHotbarView(container: HTMLElement, onSelect: (slot: number) => void): HotbarView {
   const caption = element('div', 'hotbar-caption')
-  const healthFill = element('div', 'health-fill')
-  const healthText = element('span', 'health-text')
-  const healthBar = element('div', 'health-bar', healthFill, healthText)
-  healthBar.dataset.tip = 'Health'
-  const vitals = element('div', 'vitals', healthBar)
+  // The health bars, the first along the bottom: each filled red, and marked every HEALTH_TICK of health.
+  const healthBarViews = Array.from({ length: HEALTH_BARS }, () => {
+    const fill = element('div', 'health-fill')
+    const ticks = element('div', 'health-ticks')
+    const root = element('div', 'health-bar', fill, ticks)
+    root.dataset.tip = 'Health'
+    return { root, fill, ticks, ticksShown: '' }
+  })
+  const healthBarsRoot = element('div', 'health-bars', ...healthBarViews.map((bar) => bar.root).reverse())
   const cells = Array.from({ length: HOTBAR_SLOTS }, (_, index) => {
     const key = element('span', 'slot-key')
     const icon = pixelImage('hotbar-icon')
@@ -62,10 +69,10 @@ export function createHotbarView(container: HTMLElement, onSelect: (slot: number
   const cooldownIcon = cooldownPicture('buff-icon')
   const potionCooldown = element('div', 'buff potion-cooldown', cooldownIcon.root)
   potionCooldown.hidden = true
-  // The health bar is the top edge of the hotbar's own panel, so the two read as one; the buff bar sits over its left end.
-  container.append(
-    element('div', 'hotbar-wrap', element('div', 'hotbar-over', buffBar.root, caption, potionCooldown), element('div', 'hotbar-panel', vitals, bar)),
-  )
+  // The health bars sit just over the hotbar's panel, apart from it, and the potion cooldown at the same height over
+  // the potion slot; the buff bar and the name of what is picked go over them.
+  const vitals = element('div', 'vitals', healthBarsRoot, potionCooldown)
+  container.append(element('div', 'hotbar-wrap', element('div', 'hotbar-over', buffBar.root, caption), vitals, element('div', 'hotbar-panel', bar)))
 
   let shown = ''
   return {
@@ -86,8 +93,24 @@ export function createHotbarView(container: HTMLElement, onSelect: (slot: number
       potionSlot.dataset.tip = hasPotion ? itemTip(potion.item, potion.data) : 'Potion'
       potionCount.textContent = hasPotion && potion.count > 1 ? String(potion.count) : ''
       potionSlot.classList.toggle('is-ready', ready >= 1 && hasPotion)
-      healthFill.style.transform = `scaleX(${Math.max(0, Math.min(1, health / Math.max(1, maxHealth)))})`
-      if (healthText.textContent !== `${health}`) healthText.textContent = `${health}`
+      const shapes = healthBars(health, maxHealth)
+      healthBarViews.forEach((bar, index) => {
+        const shape = shapes[index]
+        bar.root.hidden = !shape
+        if (!shape) return
+        bar.root.style.width = `${shape.length * 100}%`
+        bar.fill.style.transform = `scaleX(${shape.fill})`
+        const marks = shape.ticks.join(',')
+        if (bar.ticksShown === marks) return
+        bar.ticksShown = marks
+        bar.ticks.replaceChildren(
+          ...shape.ticks.map((at) => {
+            const tick = element('i')
+            tick.style.left = `${at * 100}%`
+            return tick
+          }),
+        )
+      })
       const key = `${selected}|${keys.join(',')}|${slots
         .slice(0, HOTBAR_SLOTS)
         .map((slot) => `${slot.item}:${slot.count}:${dataKey(slot.data)}`)
