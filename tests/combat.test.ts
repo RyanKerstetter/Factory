@@ -31,8 +31,15 @@ import {
   pushOf,
   withPush,
   HURT_GRACE_TICKS,
+  HP_FROM_DATA,
+  AMMO_SLOT,
+  ammoFor,
+  getItem,
+  ITEMS,
+  NO_ITEM,
   type Entity,
 } from '@factory/shared'
+import { itemTip } from '../app/client/src/ui/item-tip.ts'
 import { differingChunks, run, TestClient } from './helpers.ts'
 
 const center = (x: number, y: number): { x: number; y: number } => ({ x: x * SUB + SUB / 2, y: y * SUB + SUB / 2 })
@@ -97,6 +104,62 @@ test('a bow shoots an arrow after a short windup, no charging: it hits the anima
   assert.ok(
     room.world.allDrops().some((drop) => drop.item === itemId('arrow')),
     'the missed arrow lies on the ground',
+  )
+})
+
+test('a bow shoots the arrows in the ammo slot (if it shoots those), else the first kind of its arrows the player has; a poison arrow poisons what it hits, a plain one does not', () => {
+  const poison = getItem(itemId('poison-arrow')).ammo?.poison
+  assert.ok(poison && poison.perSecond > 0, 'a poison arrow poisons')
+  const bow = WEAPONS.get('bow')!
+  const { room, client } = arena('POISONSHOT', { bow: 1, arrow: 2, 'poison-arrow': 2 })
+  const inventory = client.player.inventory
+  assert.equal(ammoFor(bow, inventory), itemId('arrow'), 'both carried: the plain ones first')
+  inventory.slots[AMMO_SLOT] = { item: itemId('poison-arrow'), count: 2 }
+  inventory.slots[2] = { item: NO_ITEM, count: 0 }
+  assert.equal(ammoFor(bow, inventory), itemId('poison-arrow'), 'the ones in the ammo slot')
+  const cow = (x: number, y: number) => {
+    const one = room.mobs.animals.spawn(animalDef('cow'), center(x, y).x, center(x, y).y)
+    one.stunnedUntil = Number.MAX_SAFE_INTEGER
+    return one
+  }
+  const hit = animalDef('cow').hp - after(bow.damage, animalDef('cow').armor)
+  const first = cow(5, 0)
+  attack(client, 0, center(5, 0))
+  run(room, [client], bow.windup + 20)
+  assert.equal(countOf(inventory, itemId('poison-arrow')), 1, 'a poison arrow shot')
+  assert.ok(first.hp <= hit, 'it hit')
+  run(room, [client], poison.ticks + TPS)
+  assert.ok(first.hp < hit, `and poisoned: ${first.hp} of ${hit} left after the hit`)
+  // The ammo slot empty: a plain arrow, which only hits.
+  inventory.slots[AMMO_SLOT] = { item: NO_ITEM, count: 0 }
+  const second = cow(0, 5)
+  attack(client, 0, center(0, 5))
+  run(room, [client], bow.windup + 20 + poison.ticks + TPS)
+  assert.equal(countOf(inventory, itemId('arrow')), 1, 'a plain arrow shot')
+  assert.equal(second.hp, hit, 'and it does not poison')
+})
+
+test('ammo.json is only for ammunition; a poison arrow says nothing of its poison, only its name', () => {
+  for (const item of ITEMS) if (item.ammo) assert.ok(item.tags.includes('ammo'), `${item.key} is ammunition`)
+  assert.deepEqual(itemTip(itemId('poison-arrow')).split('\n'), [getItem(itemId('poison-arrow')).name])
+})
+
+test('with PvP on, a poison arrow poisons the player it hits, and they are told', () => {
+  const room = new GameRoom('PVPPOISON', 11, { wildAnimals: false, plants: false, animals: false })
+  const host = new TestClient(room, 'Host')
+  const guest = new TestClient(room, 'Guest')
+  run(room, [host, guest], 5)
+  const bow = WEAPONS.get('bow')!
+  host.player.inventory.slots[0] = { item: itemId('bow'), count: 1 }
+  host.player.inventory.slots[AMMO_SLOT] = { item: itemId('poison-arrow'), count: 3 }
+  guest.player.position = { x: host.player.position.x + 5 * SUB, y: host.player.position.y }
+  run(room, [host, guest], 2)
+  attack(host, 0, guest.player.position)
+  run(room, [host, guest], bow.windup + 20)
+  assert.ok(guest.player.health < PLAYER_MAX_HEALTH, 'hit')
+  assert.ok(
+    guest.effects.some(([kind]) => kind === 'poison'),
+    'poisoned, and told so',
   )
 })
 
@@ -170,24 +233,24 @@ test('a hungry animal goes for the nearest grass in reach, every time', () => {
   assert.equal(room.mobs.animals.info(cow).doing, 'going to grass')
 })
 
-test('a spear needs a knife: Craft puts the player’s knife into the workbench’s tool slot, and it is not used up', () => {
-  const { room, client } = arena('SPEARS', { workbench: 1, 'oak-log': 2 })
+test('a spear needs a knife: Craft puts the player’s knife into the oak workbench’s tool slot, and it is not used up', () => {
+  const { room, client } = arena('SPEARS', { 'oak-workbench': 1, 'oak-log': 2 })
   client.command({ k: 'place', x: 2, y: 2, slot: 0 })
   run(room, [client], 5)
   const bench = room.world.entityAt(2, 2)!
-  const spear = STATION_RECIPES.workbench.find((recipe) => recipe.output === itemId('wood-spear'))!
+  const spear = STATION_RECIPES['oak-workbench'].find((recipe) => recipe.output === itemId('wood-spear'))!
   client.command({ k: 'put', id: bench.id, item: itemId('oak-log'), max: 2 })
   client.command({ k: 'work', id: bench.id, recipe: spear.number })
   run(room, [client], 3)
   assert.equal(client.results.at(-1)?.why, 'needsTool', 'no knife anywhere')
-  // A knife on the player is enough: it goes into the workbench's tool slot.
+  // A knife on the player is enough: it goes into the oak workbench's tool slot.
   client.player.inventory.slots[5] = { item: itemId('knife'), count: 1 }
   client.command({ k: 'work', id: bench.id, recipe: spear.number })
   run(room, [client], spear.ticks + 5)
   assert.equal(client.results.at(-1)?.ok, true)
   const slots = (room.world.entity(bench.id) as { inv: { slots: Array<{ item: number; count: number }> } }).inv.slots
-  assert.equal(slots[STATION_LAYOUT.workbench.output].item, itemId('wood-spear'))
-  assert.equal(slots[STATION_LAYOUT.workbench.tool!].item, itemId('knife'), 'the knife is in the tool slot, still there')
+  assert.equal(slots[STATION_LAYOUT['oak-workbench'].output].item, itemId('wood-spear'))
+  assert.equal(slots[STATION_LAYOUT['oak-workbench'].tool!].item, itemId('knife'), 'the knife is in the tool slot, still there')
   assert.equal(countOf(client.player.inventory, itemId('knife')), 0)
 })
 
@@ -223,7 +286,7 @@ test('a basic attack hits every plant and rock in its swing, not just the neares
 
 test('no weapon touches a placed building: it only comes down to the building hammer, a swing a hit', () => {
   const { room, client } = arena('HEAL', { axe: 1, 'building-hammer': 1 })
-  const kinds = ['fence', 'gate', 'stump', 'plot', 'feeder', 'workbench', 'campfire', 'barrel', 'rack', 'chest'] as const
+  const kinds = ['fence', 'gate', 'stump', 'plot', 'feeder', 'oak-workbench', 'campfire', 'barrel', 'rack', 'chest'] as const
   // Three tiles apart, so each swing reaches one.
   kinds.forEach((kind, i) => room.world.addEntity(createEntity(920 + i, kind, 1, i * 3 - 12, 0, 0)))
   for (const [i, kind] of kinds.entries()) {
@@ -233,6 +296,22 @@ test('no weapon touches a placed building: it only comes down to the building ha
     assert.equal((room.world.entity(920 + i) as { hp: number } | undefined)?.hp, BUILDINGS[kind].maxHp, `the axe did nothing to the ${kind}`)
     client.hammerDown(920 + i, 1, BUILDINGS[kind].maxHp)
     assert.equal(room.world.entity(920 + i), undefined, `the ${kind} came down in ${BUILDINGS[kind].maxHp} swings`)
+  }
+})
+
+test('the building hammer takes at least two swings to bring down anything a player built: one leaves it standing', () => {
+  const { room, client } = arena('TWICE', { 'building-hammer': 1 })
+  const built = HP_FROM_DATA.filter((kind) => BUILDINGS[kind].breakable)
+  assert.ok(built.length > 0)
+  for (const [i, kind] of built.entries()) {
+    const id = 960 + i
+    room.world.addEntity(createEntity(id, kind, 1, 0, 0, 0))
+    client.command({ k: 'hammer', x: 1, y: 0, slot: 0 })
+    run(room, [client], 2)
+    assert.ok(client.results.at(-1)?.ok, `the ${kind} was swung at`)
+    assert.ok(room.world.entity(id), `the ${kind} still stands after one swing`)
+    client.hammerDown(id, 0, BUILDINGS[kind].maxHp)
+    assert.equal(room.world.entity(id), undefined, `the ${kind} came down in ${BUILDINGS[kind].maxHp} swings`)
   }
 })
 

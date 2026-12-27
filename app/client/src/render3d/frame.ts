@@ -29,59 +29,62 @@ export type BuildingDetails<K extends BuildingKind> = K extends YoungKind
             ? // The same, and the kind of wall on each side of it along its run (west then east, or north then south; ''
               // for none), which its frame is built of.
               { connect: number; open: boolean; frame: readonly string[] }
-            : K extends 'wood-wall' | 'stone-wall' | 'brick-wall' | 'wood-floor' | 'stone-floor'
-              ? // Which of its neighbours it joins up with (a floor: which have a floor too).
+            : K extends 'wood-wall' | 'stone-wall' | 'brick-wall'
+              ? // Which of its neighbours it joins up with.
                 { connect: number }
-              : K extends 'plot'
-                ? // Farmland: how it was fertilised, and what grows in it (its crop's key: wheat, frostgrass,
-                  // sunflower) and how far it has got, as one of the 3D models' stages (see cropStage in
-                  // game/building-views.ts), if anything does.
-                  { soil: PlotSoil; cropStage?: number; cropKind?: string }
-                : K extends 'campfire' | 'oven' | 'kiln' | 'heater'
-                  ? // A fire: whether it is burning, and whether it smokes (cooking leaves).
-                    { lit: boolean; smoking?: boolean }
-                  : K extends 'torch'
-                    ? { lit: true }
-                    : K extends 'stump' | 'workbench' | 'anvil' | 'carpenter' | 'pottery'
-                      ? // A station: the tool in its tool slot (its item), shown stuck in it or resting on it.
-                        { tool?: ItemId }
-                      : K extends 'alchemy-table'
-                        ? // The same, and its basin: the liquid in it (by name, '' for none), and how full it is (0 to 1).
-                          { tool?: ItemId; tank?: { liquid: string; fill: number } }
-                        : K extends 'barrel'
-                          ? // Whether it is sealed, the liquid in it (by name, '' for none) and how full it is (0 to
-                            // 1), and whether it is making compost.
-                            { barrel: { sealed: boolean; liquid: string; fill: number; composting: boolean } }
-                          : K extends 'rack'
-                            ? // Nothing on it, a hide drying, or a dried hide waiting to be taken.
-                              { rack: 'empty' | 'drying' | 'done' }
-                            : K extends 'bricks'
-                              ? // How many are in it, and whether they have fired.
-                                { bricks: { count: number; fired: boolean } }
-                              : K extends 'mold'
-                                ? // The ingot being cast in it (0 for none), and how far it has filled and hardened,
-                                  // each 0 to 1.
-                                  { casting: { ingot: ItemId; fill: number; harden: number } }
-                                : K extends 'feeder'
-                                  ? // How full of food it is, 0 (empty) to 1 (every slot a full stack).
-                                    { feed: number }
-                                  : K extends 'pedestal' | 'altar'
-                                    ? // What is on it, floating over it.
-                                      { shown?: ItemId }
-                                    : K extends 'pipe'
-                                      ? // Its four ends (two bits each, by Direction: see pipes.ts), drawn where they
-                                        // join something; and the kind of building each end that is an input or an
-                                        // export takes from or gives to ('' for none), by Direction, which it reaches
-                                        // over to.
-                                        { ends: number; pipeTo: readonly string[] }
-                                      : K extends 'armor-stand'
-                                        ? // What it wears, head, body and feet (as ARMOR_SLOTS; 0 for nothing).
-                                          { armor: readonly ItemId[] }
-                                        : K extends 'loom'
-                                          ? // Whether it is weaving (its recipe picked, what that takes in it, and steam
-                                            // enough), which it is seen doing (see `weave` in models/machines.ts).
-                                            { weaving: boolean }
-                                          : unknown
+              : K extends 'wood-floor' | 'stone-floor'
+                ? // Which of its neighbours have a floor (or a path) too, and whether it is laid as a path.
+                  { connect: number; path: boolean }
+                : K extends 'plot'
+                  ? // Farmland: how it was fertilised, and what grows in it (its crop's key: wheat, flax,
+                    // frostgrass, sunflower) and how far it has got, as one of the 3D models' stages (see cropStage in
+                    // game/building-views.ts), if anything does.
+                    { soil: PlotSoil; cropStage?: number; cropKind?: string }
+                  : K extends 'campfire' | 'oven' | 'kiln' | 'heater'
+                    ? // A fire: whether it is burning, and whether it smokes (cooking leaves).
+                      { lit: boolean; smoking?: boolean }
+                    : K extends 'torch'
+                      ? { lit: true }
+                      : K extends 'stump' | 'oak-workbench' | 'anvil' | 'carpenter' | 'pottery'
+                        ? // A station: the tool in its tool slot (its item), shown stuck in it or resting on it.
+                          { tool?: ItemId }
+                        : K extends 'alchemy-table'
+                          ? // The same, and its basin: the liquid in it (by name, '' for none), and how full it is (0 to 1).
+                            { tool?: ItemId; tank?: { liquid: string; fill: number } }
+                          : K extends 'barrel'
+                            ? // Whether it is sealed, the liquid in it (by name, '' for none) and how full it is (0 to
+                              // 1), and whether it is making compost.
+                              { barrel: { sealed: boolean; liquid: string; fill: number; composting: boolean } }
+                            : K extends 'rack'
+                              ? // Nothing on it, a hide drying, or a dried hide waiting to be taken.
+                                { rack: 'empty' | 'drying' | 'done' }
+                              : K extends 'bricks'
+                                ? // How many are in it, and whether they have fired.
+                                  { bricks: { count: number; fired: boolean } }
+                                : K extends 'mold'
+                                  ? // The ingot being cast in it (0 for none), and how far it has filled and hardened,
+                                    // each 0 to 1.
+                                    { casting: { ingot: ItemId; fill: number; harden: number } }
+                                  : K extends 'feeder'
+                                    ? // How full of food it is, 0 (empty) to 1 (every slot a full stack).
+                                      { feed: number }
+                                    : K extends 'pedestal' | 'altar'
+                                      ? // What is on it, floating over it.
+                                        { shown?: ItemId }
+                                      : K extends 'pipe'
+                                        ? // Its four ends (two bits each, by Direction: see pipes.ts), drawn where they
+                                          // join something; and the kind of building each end that is an input or an
+                                          // export takes from or gives to ('' for none), by Direction, which it reaches
+                                          // over to.
+                                          { ends: number; pipeTo: readonly string[] }
+                                        : K extends 'armor-stand'
+                                          ? // What it wears, head, body and feet (as ARMOR_SLOTS; 0 for nothing).
+                                            { armor: readonly ItemId[] }
+                                          : K extends 'loom'
+                                            ? // Whether it is weaving (its recipe picked, what that takes in it, and steam
+                                              // enough), which it is seen doing (see `weave` in models/machines.ts).
+                                              { weaving: boolean }
+                                            : unknown
 // A shape painted on the ground: polygons (tiles), in a colour, filled and outlined this strongly (0 to 1).
 export type GroundMark = { polygons: Array<Array<{ x: number; y: number }>>; color: number; fill: number; stroke: number }
 // The fighting, in tiles: shapes on the ground (what is about to be hit, a spell coming, the debug view's hitboxes);
@@ -236,6 +239,8 @@ export type PlayerView = {
   // Lying in a bed (see PlayerViews' `sleep`): its head the way `head` points (radians, as `facing`), how far down they
   // are (`lie`, 0 standing to 1 flat on their back), and how high its top is (tiles).
   asleep?: { head: number; lie: number; height: number }
+  // Sitting in a seat (see seats.ts): facing the way it faces (radians, as `facing`), on its seat this high (tiles).
+  seated?: { facing: number; height: number }
   // Their fishing line out: where its bobber, or the fish on it, is (tiles), the line's tension (0 to 1: see the `fish`
   // pose), whether a fish is on it, the way the fish is running (radians, while it is), and while it is being cast, how
   // far through (0 to 1: see CAST_WIND).

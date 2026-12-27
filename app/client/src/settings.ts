@@ -43,7 +43,7 @@ export const ACTIONS: readonly ActionInfo[] = [
   { action: 'hotbar8', label: 'Hotbar slot 8', group: 'Inventory' },
   { action: 'hotbar9', label: 'Hotbar slot 9', group: 'Inventory' },
   { action: 'hand', label: 'Put away (bare hands)', group: 'Inventory' },
-  { action: 'eat', label: 'Drink from the potion slot', group: 'Inventory' },
+  { action: 'eat', label: 'Eat from the food slot', group: 'Inventory' },
   { action: 'rotate', label: 'Turn what you put down', group: 'Inventory' },
   { action: 'players', label: 'Who is playing (hold)', group: 'Other' },
   { action: 'map', label: 'Map', group: 'Other' },
@@ -104,10 +104,10 @@ export const DEFAULT_VOLUMES: Readonly<Volumes> = { master: 0.5, effects: 1, foo
 // it draws (0: as many as the screen shows). How big the interface over the game is (as chosen: it is drawn at the
 // nearest size the screen offers). How much of the snow (its haze over the view, and the snow falling) is shown: the
 // frost as the player cools always is. And whether the frames a second are shown. (The 3D view's edges are never
-// smoothed: it is drawn as hard edged as the pixel art.) And the UI pack the panels, slots, health bar, scroll bars and
-// close buttons are drawn in: today's look, or the pixel art pieces under res/ui/material/ (see ui/ui-pack.ts).
+// smoothed: it is drawn as hard edged as the pixel art.) And the UI pack the interface is drawn in: a folder under
+// res/ui/, by its name (see ui/ui-pack.ts; one with no such folder is drawn as DEFAULT_UI_PACK).
 export type IconStyle = 'pixel' | 'high'
-export type UiPack = 'default' | 'pixel'
+export type UiPack = string
 export type ShadowQuality = 'off' | 'low' | 'high'
 export type WeatherEffects = 'full' | 'reduced' | 'off'
 export type Graphics = {
@@ -126,7 +126,10 @@ export const SHADOW_QUALITIES: readonly ShadowQuality[] = ['off', 'low', 'high']
 export const RESOLUTIONS: readonly number[] = [0.5, 0.75, 1]
 export const FRAME_LIMITS: readonly number[] = [30, 60, 0]
 export const WEATHER_EFFECTS: readonly WeatherEffects[] = ['full', 'reduced', 'off']
-export const UI_PACKS: readonly UiPack[] = ['default', 'pixel']
+// What a UI pack's name can be: a folder's name, in lower case, of letters, digits, dashes and underscores. And the
+// one the interface is drawn in until another is chosen.
+const UI_PACK_NAME = /^[a-z0-9][a-z0-9_-]*$/
+export const DEFAULT_UI_PACK: UiPack = 'gray'
 // The interface's size: from INTERFACE_SMALLEST to INTERFACE_LARGEST, as a screen offers it (see interfaceSteps).
 export const INTERFACE_SMALLEST = 0.5
 export const INTERFACE_LARGEST = 2
@@ -171,7 +174,7 @@ export const DEFAULT_GRAPHICS: Readonly<Graphics> = {
   interfaceScale: 1,
   weather: 'full',
   fpsCounter: false,
-  uiPack: 'default',
+  uiPack: DEFAULT_UI_PACK,
 }
 
 // A graphics setting as it can be, or undefined if it cannot be (the interface's size is held to its range, in steps).
@@ -186,7 +189,7 @@ const GRAPHICS_CHECKS: { [K in keyof Graphics]: (value: unknown) => Graphics[K] 
       : undefined,
   weather: (value) => WEATHER_EFFECTS.find((weather) => weather === value),
   fpsCounter: (value) => (typeof value === 'boolean' ? value : undefined),
-  uiPack: (value) => UI_PACKS.find((pack) => pack === value),
+  uiPack: (value) => (typeof value === 'string' && UI_PACK_NAME.test(value) ? value : undefined),
 }
 
 // Those of `values` that can be, checked.

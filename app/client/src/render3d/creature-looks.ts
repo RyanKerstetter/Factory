@@ -23,6 +23,5 @@ export const ANIMAL_MODELS: Readonly<Record<string, (male: boolean) => THREE.Gro
   chicken: models.chicken,
   deer: models.deer,
   wolf: models.wolf,
-  spider: models.spider,
   scarab: models.scarab,
 }

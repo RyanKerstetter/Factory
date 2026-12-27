@@ -2,6 +2,7 @@ import {
   BOSS_MASS,
   coldSpeedPercent,
   isFoggedAt,
+  isSeatKind,
   mobDef,
   overlapsSolid,
   PLAYER_HALF_SIZE,
@@ -347,6 +348,11 @@ function surroundingsOf(page: Pick<Game, 'mirror' | 'session' | 'mobTracks' | 'r
     // The rafts, where they are drawn, to step aboard and ride; and the land, to step off one onto.
     rafts: () => raftTracks.posesAt(drawnTick()),
     canLand: (point) => solidForPlayer(tileOfUnits(point.x), tileOfUnits(point.y)) === false && !overlapsSolid(point, solidForPlayer),
+    // The seats, where the page's world has them, to sit in and get up from.
+    seatAt: (id) => {
+      const seat = mirror.world.entity(id)
+      return seat && isSeatKind(seat.kind) ? { x: seat.x, y: seat.y } : undefined
+    },
     // The mobs and the other players, where they are drawn, which the player is pushed off when on top of them.
     crowd: () => {
       const crowd: Array<{ x: number; y: number; half: number; mass: number }> = []

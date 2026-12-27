@@ -8,7 +8,6 @@ import {
   cloneInventory,
   countMatching,
   countTakeable,
-  fitsIn,
   getItem,
   getRecipe,
   isStation,
@@ -24,6 +23,7 @@ import {
   STATION_LAYOUT,
   STATION_RECIPES,
   stationHas,
+  stationHasRoom,
   fitsTool,
   stationHasTool,
   stationTankOf,
@@ -80,8 +80,8 @@ function craftSound(times: number): SoundId {
   return times === 1 ? 'craft/one' : Number.isFinite(times) ? 'craft/some' : 'craft/all'
 }
 
-// Making things: by hand (the recipes in the inventory), at a station (a stump, a workbench...), at a loom, and at an
-// altar; and machines' buttons. A craft that cannot be done only makes its sound.
+// Making things: by hand (the recipes in the inventory), at a station (a stump, an oak workbench...), at a loom, and at
+// an altar; and machines' buttons. A craft that cannot be done only makes its sound.
 
 // What a station made before and still has in its output slot, if a recipe takes it (and does not make it): moved into
 // its input slots (onto that item there, or an empty one) as far as it fits, in `station` (a copy) here and by a `slot`
@@ -198,7 +198,7 @@ export class Crafting {
     if (buttonId === 'sealing' && machine?.kind === 'barrel') this.game.send({ k: 'machine', id, action: machine.sealed ? 'unseal' : 'seal' })
   }
 
-  // The Craft button under a station's recipe (the stump's or the workbench's, which work alike): what it takes for
+  // The Craft button under a station's recipe (the stump's or the oak workbench's, which work alike): what it takes for
   // `times` more (or as many as the player has, with Infinity) that is not in it already goes in from the player's
   // inventory (what the station made before and still has in its output slot first, if this takes it: see
   // `reuseMade`), and it starts; the
@@ -222,7 +222,7 @@ export class Crafting {
     // A recipe that takes a liquid (at the alchemy table): only with it poured into the table.
     if (!tankHolds(stationTankOf(machine), recipe)) return this.failed()
     const reused = reuseMade(machine.kind, station, recipe)
-    if (!fitsIn(station, STATION_LAYOUT[machine.kind].output, recipe.output, recipe.count)) return this.failed()
+    if (!stationHasRoom(machine.kind, station, recipe)) return this.failed()
     // What it takes that is not in it yet, each one kind only (see `oneKindEach`), goes in from the player.
     const inputs = oneKindEach(machine.kind, station, player, recipe.inputs)
     const { ready, puts } = topUp(recipe.inputs, inputs, (match) => stationHas(machine.kind, station, match), player, times)

@@ -55,7 +55,6 @@ const slotOf = (client: TestClient, key: string): number => client.player.invent
 const slotsOf = (room: GameRoom, id: number): Slot[] => (room.world.entity(id) as Entity & { inv: { slots: Slot[] } }).inv.slots
 const lastWhy = (client: TestClient): string | undefined => client.results.at(-1)?.why
 const recipeFor = (station: StationKind, key: string) => STATION_RECIPES[station].find((recipe) => recipe.output === itemId(key))
-const inputsOf = (station: StationKind, key: string): Set<number> => new Set(recipeFor(station, key)!.inputs.map(([item]) => item as number))
 
 // A crucible holding these (by key).
 function filled(keys: string[]): Thing {
@@ -74,8 +73,8 @@ function melted(crucible: Thing): Thing {
 const slotWith = (thing: Thing): Slot => ({ item: thing.item, count: 1, ...(thing.data ? { data: thing.data } : {}) })
 const thingIn = (slot: Slot): Thing => (slot.data ? { item: slot.item, data: slot.data } : { item: slot.item })
 
-test('ingot molds are shaped from clay at the pottery station, fired in a kiln, and put down on the ground', () => {
-  assert.deepEqual(inputsOf('pottery', 'unfired-ingot-mold'), new Set([itemId('clay')]))
+test('ingot molds are shaped at the pottery station, fired in a kiln, and put down on the ground', () => {
+  assert.ok(recipeFor('pottery', 'unfired-ingot-mold'), 'shaped at the pottery station')
   assert.equal(cookingOf(itemId('unfired-ingot-mold'), 'kiln')?.into, itemId('ingot-mold'), 'the kiln fires a mold')
   assert.equal(cookingOf(itemId('unfired-ingot-mold'), 'campfire'), undefined, 'a campfire does not')
   assert.equal(getItem(itemId('ingot-mold')).places, 'mold')

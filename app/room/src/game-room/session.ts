@@ -121,6 +121,7 @@ export class Session {
     this.sendGear(players)
     const positions: Array<[number, number, number]> = players.map((player) => [player.id, player.position.x, player.position.y])
     const aboard: Array<[number, number]> = players.filter((player) => player.aboard).map((player) => [player.id, player.aboard!.raft])
+    const seats: Array<[number, number]> = players.filter((player) => player.seat).map((player) => [player.id, player.seat!.id])
     const lines = fishing.lines(players, this.state.now)
     for (const player of players) {
       const flying = combat.inChunks(player.page.chunks, tick)
@@ -138,6 +139,9 @@ export class Session {
         ...(aboard.length > 0 ? { aboard } : {}),
         ...(lines.length > 0 ? { fishing: lines } : {}),
         ...(player.aboard ? { standingOn: [player.aboard.raft, player.aboard.x, player.aboard.y] as [number, number, number] } : {}),
+        ...(seats.length > 0 ? { seats } : {}),
+        ...(player.seat ? { sittingIn: [player.seat.id, player.seat.held] as [number, number] } : {}),
+        ...(player.rising ? { rising: player.rising } : {}),
         ...(player.rope ? { rope: [Math.round(player.rope.x * 1000) / 1000, Math.round(player.rope.y * 1000) / 1000] as [number, number] } : {}),
         ...(player.crafting.queue.length > 0
           ? { crafting: [player.crafting.queue[0], player.crafting.ticks, player.crafting.queue.length] as [number, number, number] }

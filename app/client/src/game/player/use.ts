@@ -26,8 +26,9 @@ import {
   NO_ITEM,
   onRaft,
   playerMaxHealth,
-  POTION_COOLDOWN_TICKS,
-  POTION_SLOT,
+  FOOD_COOLDOWN_TICKS,
+  foodCoolsDown,
+  FOOD_SLOT,
   pourOut,
   RACK_OUTPUT,
   rackRecipe,
@@ -58,17 +59,18 @@ function sideUnder(point: { x: number; y: number }, x: number, y: number): Direc
   return Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 0 : 2) : dy >= 0 ? 1 : 3
 }
 
-// Using things: the right button, which uses what is under the mouse or puts down what is held, whatever is held
-// (opening a chest or a station, planting, leading an animal or a raft, tying one to a fence, pouring metal); and
-// eating: a potion from the potion slot (F), or the food held (the attack button).
+// Using things: the right button, which uses what is under the mouse, whatever is held (opening a chest or a station,
+// leading an animal or a raft, tying one to a fence, pouring metal, filling a bucket); putting down what is held, with
+// the left button (a building, an acorn or berries planted, a seed in farmland, a raft on the water); and eating: food
+// from the food slot (F), or the food or potion held (the attack button).
 export class Use {
   // Tying something to a fence: the fence right clicked first, kept until the next right click (on an animal or a raft
   // to tie it to the fence, or anywhere else to give up).
   private tyingTo: number | undefined
-  // When the player can take a potion again (page time), and the potion they took last (shown over the potion slot as
-  // its cooldown runs down).
-  private potionReadyAt = 0
-  private potionTaken = NO_ITEM
+  // When the player can eat again (page time), and the food they ate last (shown over the food slot as the cooldown
+  // runs down).
+  private foodReadyAt = 0
+  private foodTaken = NO_ITEM
   // When each tile this player turned with a spade was turned (page time, by "x,y"): not again for a while (see BUGS).
   private readonly turned = new Map<string, number>()
 
@@ -93,21 +95,68 @@ export class Use {
     if (ctrl && animal === undefined && this.quickUse(tile.x, tile.y)) return
     // An animal: a rope put on it (or taken off), or it is milked.
     if (animal !== undefined) send({ k: 'interact', animal, slot: this.game.selection.slot })
-    else if (raft === undefined || !this.raftClicked(raft)) this.place(tile.x, tile.y, false)
+    else if (raft === undefined || !this.raftClicked(raft)) this.useAt(tile.x, tile.y, false)
   }
 
-  // The right button held down and dragged onto another tile: what is held goes down there too, if it is something
-  // put down, planted or hung on a drying rack (see `holdsPlaceable`), passing quietly over where it cannot.
+  // The right button held down and dragged onto another tile: what is held is hung or stacked there too, if it is
+  // something hung on a drying rack or stacked on a stack of bricks (see `holdsHung`), passing quietly over where it
+  // cannot.
   drag(tile: { x: number; y: number }): void {
-    if (this.game.pointer.animal === undefined) this.place(tile.x, tile.y, true)
+    if (this.game.pointer.animal === undefined) this.useAt(tile.x, tile.y, true)
   }
 
-  // Whether the picked slot holds something put down, planted or hung on a drying rack with the right button (so a drag
-  // goes on doing it).
-  holdsPlaceable(): boolean {
+  // Whether the picked slot holds something hung on a drying rack or stacked on a stack of bricks with the right button
+  // (so a drag goes on doing it).
+  holdsHung(): boolean {
     const held = this.game.predictedInventory().slots[this.game.selection.slot]
     const item = held && held.count > 0 ? getItem(held.item) : undefined
-    return item !== undefined && (item.places !== undefined || item.crop !== undefined || rackRecipe(item.id) !== undefined)
+    return item !== undefined && (rackRecipe(item.id) !== undefined || item.places === 'bricks')
+  }
+
+  // Whether the picked slot holds something the left button puts down (a building, a plant, a seed for farmland, a
+  // raft) rather than attacking with it.
+  holdsPutDown(): boolean {
+    const held = this.game.predictedInventory().slots[this.game.selection.slot]
+    const item = held && held.count > 0 ? getItem(held.item) : undefined
+    return item !== undefined && (item.places !== undefined || item.crop !== undefined || isRaftItem(item.id))
+  }
+
+  // The left button pressed over a tile holding something put down (see `holdsPutDown`), or held and dragged onto
+  // another (`quiet`): it goes down there (an acorn is planted, a seed goes in farmland; a raft goes on the water,
+  // where the mouse is, its middle there). A click says why not; a drag passes quietly over where it cannot, and over
+  // an animal under the mouse.
+  putDown(tile: { x: number; y: number }, quiet: boolean): void {
+    const { hud, local, mirror, pointer, prediction, send, sounds, view } = this.game
+    const { x, y } = tile
+    if (!this.game.session.welcomed || this.game.inFog(x, y) || this.game.pointer.animal !== undefined) return
+    const slot = this.game.selection.slot
+    const inventory = this.game.predictedInventory()
+    const held = inventory.slots[slot]
+    if (!held || held.count === 0) return
+    // A raft goes down on the water, on the player's rope.
+    if (isRaftItem(held.item)) {
+      if (quiet) return
+      const spot = pointer.at ? this.raftSpot(view.pick(pointer.at)) : { why: 'raftWater' as const }
+      if ('why' in spot) return void hud.toast(REFUSALS[spot.why], 'error')
+      send({ k: 'place', x: floorDiv(spot.pose.x, SUB), y: floorDiv(spot.pose.y, SUB), slot, at: { x: spot.pose.x, y: spot.pose.y } })
+      sounds.play('plant')
+      return
+    }
+    if (!getItem(held.item).places && getItem(held.item).crop === undefined) {
+      if (!quiet) hud.toast(REFUSALS.notPlaceable, 'error')
+      return
+    }
+    if (prediction.occupies(x, y)) return
+    const check = checkPlace(mirror.world, local.position, inventory, slot, x, y, mirror.terrain)
+    if (!check.ok) {
+      if (!quiet) hud.toast(REFUSALS[check.why], 'error')
+      return
+    }
+    // Turned the way R has it, if it turns.
+    const places = getItem(held.item).places
+    const dir = places ? this.game.selection.facingFor(places) : 0
+    send({ k: 'place', x, y, slot, ...(dir ? { dir } : {}) })
+    sounds.play('plant')
   }
 
   // Where a raft put down at a point (in tiles: the mouse's) goes (its middle there), as the page sees it, or why it
@@ -121,9 +170,9 @@ export class Use {
     return terrain && raftFits(pose, (tx, ty) => waterAt(terrain, tx, ty), others) ? { pose } : { why: 'raftWater' }
   }
 
-  // F: drinks the potion in the potion slot.
+  // F: eats the food in the food slot.
   drink(): void {
-    this.eatFrom(POTION_SLOT)
+    this.eatFrom(FOOD_SLOT)
   }
 
   // The attack button pressed holding food, or a lunchbox: it is eaten instead of attacking with it (a lunchbox,
@@ -234,21 +283,20 @@ export class Use {
     const now = performance.now()
     let health = session.health
     const most = playerMaxHealth(this.game.predictedInventory(), session.truesight)
-    let potionReady = now >= this.potionReadyAt
+    let foodReady = now >= this.foodReadyAt
     let eaten = 0
     let sight = false
     for (const stack of lunchOf(lunchbox).slots) {
       for (let i = 0; i < stack.count; i++) {
         const food = getItem(stack.item)
-        if (food.hurts !== undefined) {
-          if (health <= food.hurts) break
-          health -= food.hurts
-        } else if (isPotion(food.id)) {
-          if (!potionReady || health >= most) break
-          potionReady = false
-          this.potionReadyAt = now + POTION_COOLDOWN_TICKS * TICK_MS
-          this.potionTaken = food.id
+        if (food.hurts !== undefined && health <= food.hurts) break
+        if (foodCoolsDown(food.id)) {
+          if (!foodReady || (food.heals && !food.effect && !food.hurts && health >= most)) break
+          foodReady = false
+          this.foodReadyAt = now + FOOD_COOLDOWN_TICKS * TICK_MS
+          this.foodTaken = food.id
         }
+        if (food.hurts !== undefined) health -= food.hurts
         if (food.heals) health = Math.min(most, health + food.heals)
         if (food.truesight) sight = true
         eaten++
@@ -264,10 +312,10 @@ export class Use {
     sounds.play('eat')
   }
 
-  // Eats one of what is in a slot, as the server would let them (else just a sound, or what is in the way said): a
-  // potion once its cooldown is over and they are hurt; food that works for a while (heals, armour, poison) whenever,
-  // taking the place of one of its kind still working, from the start; food that hurts (a truesight flesh) whatever
-  // their health, so long as it would not knock them out.
+  // Eats one of what is in a slot, as the server would let them (else just a sound, or what is in the way said): food
+  // that works at once once the cooldown is over (food that only heals, only when they are hurt), a soup whenever, a
+  // potion whenever (never from the food slot), what works for a while taking the place of one of its kind still
+  // working, from the start; food that hurts (a truesight flesh) so long as it would not knock them out.
   private eatFrom(slot: number): void {
     const { hud, session, sounds } = this.game
     const held = this.game.predictedInventory().slots[slot]
@@ -279,38 +327,38 @@ export class Use {
     }
     if (!food) return refuse()
     const potion = isPotion(food.id)
-    if (slot === POTION_SLOT && !potion) return refuse('notPotion')
-    if (food.hurts !== undefined) {
-      if (session.health <= food.hurts) return refuse('wouldKill')
-    } else if (potion) {
-      if (now < this.potionReadyAt) return refuse()
-      if (session.health >= playerMaxHealth(this.game.predictedInventory(), session.truesight)) return refuse()
-      this.potionReadyAt = now + POTION_COOLDOWN_TICKS * TICK_MS
-      this.potionTaken = food.id
+    if (slot === FOOD_SLOT && potion) return refuse('potionInFoodSlot')
+    if (food.hurts !== undefined && session.health <= food.hurts) return refuse('wouldKill')
+    if (foodCoolsDown(food.id)) {
+      if (now < this.foodReadyAt) return refuse()
+      const onlyHeals = food.heals && !food.effect && food.hurts === undefined
+      if (onlyHeals && session.health >= playerMaxHealth(this.game.predictedInventory(), session.truesight)) return refuse()
+      this.foodReadyAt = now + FOOD_COOLDOWN_TICKS * TICK_MS
+      this.foodTaken = food.id
     }
     this.game.send({ k: 'eat', slot })
     if (food.truesight) session.expectingSight = true
     sounds.play('eat')
   }
 
-  // The potion last taken while its cooldown runs: what it was, how far through the cooldown it is (0 to 1), and how
-  // long is left (ms); undefined once another can be taken.
-  potionCooldown(now: number): { item: ItemId; done: number; left: number } | undefined {
-    const left = this.potionReadyAt - now
-    if (left <= 0 || this.potionTaken === NO_ITEM) return undefined
-    return { item: this.potionTaken, done: 1 - left / (POTION_COOLDOWN_TICKS * TICK_MS), left }
+  // The food eaten last while the cooldown runs: what it was, how far through the cooldown it is (0 to 1), and how long
+  // is left (ms); undefined once more can be eaten.
+  foodCooldown(now: number): { item: ItemId; done: number; left: number } | undefined {
+    const left = this.foodReadyAt - now
+    if (left <= 0 || this.foodTaken === NO_ITEM) return undefined
+    return { item: this.foodTaken, done: 1 - left / (FOOD_COOLDOWN_TICKS * TICK_MS), left }
   }
 
-  // How far the cooldown on potions is over, 0 to 1 (for the hotbar's potion slot).
-  potionReady(now: number): number {
-    return 1 - Math.max(0, this.potionReadyAt - now) / (POTION_COOLDOWN_TICKS * TICK_MS)
+  // How far the cooldown on food is over, 0 to 1 (for the hotbar's food slot).
+  foodReady(now: number): number {
+    return 1 - Math.max(0, this.foodReadyAt - now) / (FOOD_COOLDOWN_TICKS * TICK_MS)
   }
 
-  // A right click on a tile: opens a building with an inventory there, or puts down what the picked hotbar slot holds
-  // (plants an acorn). A drag over tiles plants along it (`quiet`), skipping quietly where it cannot; a click says why
-  // not.
-  private place(x: number, y: number, quiet: boolean): void {
-    const { hud, local, mirror, open, pointer, prediction, send, sounds, view } = this.game
+  // A right click on a tile: uses what is there (opens a building with an inventory, works one that takes a right
+  // click, fills or pours a bucket), or opens the lunchbox or crucible held. A drag over tiles (`quiet`) goes on only
+  // hanging or stacking what is held (see `useOn`), skipping quietly where it cannot; a click says why not.
+  private useAt(x: number, y: number, quiet: boolean): void {
+    const { hud, local, mirror, open, pointer, send, sounds, view } = this.game
     if (!this.game.session.welcomed || this.game.inFog(x, y)) return
     const slot = this.game.selection.slot
     const there = mirror.world.entityAt(x, y)
@@ -360,8 +408,7 @@ export class Use {
       if (!quiet) open.show({ k: 'building', id: there.id })
       return
     }
-    const inventory = this.game.predictedInventory()
-    const held = inventory.slots[slot]
+    const held = this.game.predictedInventory().slots[slot]
     // Holding a lunchbox, a right click anywhere else opens it (see lunchbox.ts), as a crucible does.
     if (held && held.count > 0 && isLunchbox(held.item)) {
       if (!quiet) open.show({ k: 'lunchbox', slot })
@@ -372,40 +419,24 @@ export class Use {
       if (quiet) return
       if (isMolten(held)) return void hud.toast(REFUSALS.molten, 'error')
       open.show({ k: 'crucible', slot })
-      return
     }
-    if (!held || held.count === 0) return
-    // A raft goes down on the water, on the player's rope.
-    if (isRaftItem(held.item)) {
-      if (quiet) return
-      const spot = pointer.at ? this.raftSpot(view.pick(pointer.at)) : { why: 'raftWater' as const }
-      if ('why' in spot) return void hud.toast(REFUSALS[spot.why], 'error')
-      send({ k: 'place', x: floorDiv(spot.pose.x, SUB), y: floorDiv(spot.pose.y, SUB), slot, at: { x: spot.pose.x, y: spot.pose.y } })
-      sounds.play('plant')
-      return
-    }
-    if (!getItem(held.item).places && getItem(held.item).crop === undefined) {
-      if (!quiet) hud.toast(REFUSALS.notPlaceable, 'error')
-      return
-    }
-    if (prediction.occupies(x, y)) return
-    const check = checkPlace(mirror.world, local.position, inventory, slot, x, y, mirror.terrain)
-    if (!check.ok) {
-      if (!quiet) hud.toast(REFUSALS[check.why], 'error')
-      return
-    }
-    // Turned the way R has it, if it turns.
-    const places = getItem(held.item).places
-    const dir = places ? this.game.selection.facingFor(places) : 0
-    send({ k: 'place', x, y, slot, ...(dir ? { dir } : {}) })
-    sounds.play('plant')
   }
 
-  // A right click on a building that takes one (see `place`): the `use` command, holding the picked slot. A drag
+  // A right click on a building that takes one (see `useAt`): the `use` command, holding the picked slot. A drag
   // (`quiet`) goes on only over a drying rack or a stack of bricks, hanging or stacking what is held.
   private useOn(there: Entity, quiet: boolean): void {
     const use = (): void => void this.game.send({ k: 'use', id: there.id, slot: this.game.selection.slot })
     switch (there.kind) {
+      // A chair: sat in, in reach, if nobody else sits in it (see seats.ts).
+      case 'chair': {
+        if (quiet) return
+        const { hud, local, mirror, session } = this.game
+        if (!isWithinReach(local.position, there.x, there.y)) return void hud.toast(REFUSALS.reach, 'error')
+        const sitter = [...session.seats].find(([, seat]) => seat === there.id)?.[0]
+        if (sitter === mirror.playerId) return
+        if (sitter !== undefined) return void hud.toast(REFUSALS.seatTaken, 'error')
+        return use()
+      }
       // A gate or a wooden door: kept open, or shut.
       case 'gate':
       case 'wood-door':

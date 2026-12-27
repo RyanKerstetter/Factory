@@ -60,7 +60,7 @@ test('a player walking straight into the very edge of something slips round it, 
 })
 
 test('the stations and fires stand in the way with the same box, so walking along a row of them catches on nothing', () => {
-  const kinds = ['stump', 'workbench', 'campfire', 'oven', 'chest', 'feeder', 'well'] as const
+  const kinds = ['stump', 'oak-workbench', 'campfire', 'oven', 'chest', 'feeder', 'well'] as const
   const first = JSON.stringify(boundsOf(kinds[0]))
   for (const kind of kinds) assert.equal(JSON.stringify(boundsOf(kind)), first, kind)
 })

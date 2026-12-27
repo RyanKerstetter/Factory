@@ -19,6 +19,7 @@ import {
   type PipeNetInfo,
   type StateMessage,
   type RequestMessage,
+  type WorldEvent,
 } from '@factory/shared'
 
 // A tile of the desert's sand with nothing on it (nearest the desert's middle), and the tile west of it, to stand on.
@@ -50,6 +51,9 @@ export class TestClient {
   // How each of this player's fights with a fish ended (see `fished`), and the lines out in the last state message.
   readonly fished: string[] = []
   fishing: StateMessage['fishing']
+  // Who sits in which seat, and the seat this player sits in, in the last state message (see `seats` in protocol.ts).
+  seats: StateMessage['seats']
+  sittingIn: StateMessage['sittingIn']
   inventory: Inventory | undefined
   // The tiles the server has said were dug up with a spade (true) or put back (false), in order.
   readonly dug: Array<[number, number, boolean]> = []
@@ -69,6 +73,8 @@ export class TestClient {
   // were piped into or out of buildings this client simulates (see `pipe` in protocol.ts).
   readonly pipeNets = new Map<number, PipeNetInfo>()
   pipeResults = 0
+  // Every change to the world the server has told this client of, in order.
+  readonly worldEvents: WorldEvent[] = []
   private readonly receiver = new ReliableReceiver<LogMessage>()
   private readonly requests: ReliableSender<{ r: RequestMessage['r'] }>
   private inbox: LogMessage[] = []
@@ -124,6 +130,8 @@ export class TestClient {
         const sent = decodeFrame(encodeFrame({ k: 'state', message })).message as StateMessage
         this.states.push({ t: sent.tick, s: sent.logSeq })
         this.fishing = sent.fishing
+        this.seats = sent.seats
+        this.sittingIn = sent.sittingIn
       },
     }
     this.player = room.join(name, transport)
@@ -149,6 +157,7 @@ export class TestClient {
       for (const ready of this.receiver.receive(message)) {
         this.linkResults += ready.events.filter((event) => event.k === 'link').length
         this.pipeResults += ready.events.filter((event) => event.k === 'pipe').length
+        for (const event of ready.events) if (event.k === 'world') this.worldEvents.push(event.event)
         this.mirror.receiveLog(ready)
       }
     }
@@ -163,6 +172,18 @@ export class TestClient {
     }
     this.requests.resend()
     this.room.resend(Number.POSITIVE_INFINITY)
+  }
+
+  // Does something (`act`, which runs the room) with the player stood just north of a tile (their middle a tile from
+  // its middle, clear of it), so it is in their reach however far PLAYER_REACH is; then puts them back where they were.
+  beside<T>(x: number, y: number, act: () => T): T {
+    const was = this.player.position
+    this.player.position = { x: x * SUB + SUB / 2, y: (y - 1) * SUB + SUB / 2 }
+    try {
+      return act()
+    } finally {
+      this.player.position = was
+    }
   }
 
   // Swings the building hammer in slot `slot` at the tile of building `id` until it is gone (at most `most` swings).

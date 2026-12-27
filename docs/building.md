@@ -1,12 +1,12 @@
 # Building
 
-Walls, floors, doors, fences, chests and furniture are made at the **carpenter's bench**, a station like the others (see [crafting.md](crafting.md)) that includes no other station. Anything that puts a building down does so with a right click; R turns it first, except for things that take their shape from what they join (walls, doors, fences, gates, floors, pipes).
+Walls, floors, doors, fences, chests and furniture are made at the **carpenter's bench**, a station like the others (see [crafting.md](crafting.md)) that includes no other station. Anything that puts a building down does so with a left click (drag to put down a row); R turns it first, except for things that take their shape from what they join (walls, doors, fences, gates, floors, pipes).
 
 ## The building hammer
 
-The **building hammer** takes down what was built, and the camps' lean-tos and tombs; no axe, pickaxe or weapon touches them. Trees, rocks, the skeletons' statues and the pyramid's sandstone walls break to their own tools instead. A few things come apart at any hit: a stack of bricks (giving back every brick), an empty ingot mold or its hardened ingot, and a dried hide knocked off its rack. Holding the hammer, the tile under the mouse lights up when it's in reach and has something built on it. Each swing takes one hit, so a building's hits in `data/buildings.json` are how many swings it takes. What stands on a tile comes down first, then the floor under it. A building gives back its item and everything in it, except a straw mat, which comes apart.
+The **building hammer** takes down what was built, and the camps' lean-tos and tombs; no axe, pickaxe or weapon touches them. Trees, rocks, the skeletons' statues and the pyramid's sandstone walls break to their own tools instead. A few things come apart at any hit: a stack of bricks (giving back every brick), an empty ingot mold or its hardened ingot, and a dried hide knocked off its rack. Holding the hammer, the tile under the mouse lights up when it's in reach and has something built on it. Each swing takes one hit, so a building's hits in `data/buildings.json` are how many swings it takes. Every built thing takes at least two, so one stray click never takes a building down. What stands on a tile comes down first, then the floor under it. A building gives back its item and everything in it, except a straw mat, which comes apart.
 
-Anything hit (built things, and trees, bushes and rocks) heals back if left alone for a few seconds. Its health bar shows until it's whole.
+Anything hit (built things, and trees, bushes and rocks) heals back if left alone for a few seconds, built things a little sooner. Its health bar shows until it's whole. Anything a world is loaded with that isn't whole heals the same way.
 
 Code: `isHammered` in `breaking.ts`, `hammerAt` in the room's `hits.ts`.
 
@@ -14,7 +14,7 @@ Code: `isHammered` in `breaking.ts`, `hammerAt` in the room's `hits.ts`.
 
 - **Walls** (wooden, stone or brick) all join the walls and doors beside them, whatever they're made of. They are equally thick and tall, and stop players and animals. Stone walls are drawn with battlements; brick walls are plain.
 - **Doors** go in a wall of any kind and take their frame from the walls beside them. A door opens by itself for a player, and a right click holds it open or shut. Nothing runs across over a doorway.
-- **Floors** (wooden or stone) lie under whatever stands on their tile, so anything can be put down on a floor, and items lie on it. A floor reaches a little past its tile where there's no floor beside it, so it meets a wall cleanly. Nothing grows through a floor.
+- **Floors** (wooden or stone) lie under whatever stands on their tile, so anything can be put down on a floor, and items lie on it. A floor reaches a little past its tile where there's no floor beside it, so it meets a wall cleanly. Nothing grows through a floor. The building hammer's first swing at a floor lays it as a **path** instead: a narrow strip down the middle of its tile that joins the floors and paths beside it. The next swing takes it up, whatever its hits, and gives it back; a path never mends back into a floor.
 
 Light doesn't pass walls or a shut door (see [world.md](world.md)).
 
@@ -32,5 +32,8 @@ Fences join the fences and gates beside them, and block only where the post and 
 - An **armour stand** wears armour on show: three slots, each taking only armour for that part of the body.
 - A **feed trough** feeds animals (see [creatures.md](creatures.md)).
 - **Tables** and **chairs** are put down like buildings and stand in the way. Beds are in [playing.md](playing.md).
+- **Sitting:** right click a chair in reach to sit in it, facing the way it faces; one player sits in a chair at a time. A movement key stands you up onto the spot next to the chair that way (diagonals too); if that spot is blocked you stay seated, and another way works. Stood up, you are held still for a moment before you walk on. A key you were already holding as you sat down only counts once you let go of it and press it again. While seated you can't walk, but everything else works, and an attack's step forward doesn't move you. A hit that knocks you back knocks you off the chair, and if the chair is taken down you stand where it was. Leave the game seated and you come back standing beside it.
+
+Code: `seats.ts` (the shared rules, which the page plays too, so getting up is at once), `sit` and `knockedOffSeat` in the room's `room-players.ts`, `PlayerMoves.move`, and `sitDown` in `render3d/player-pose.ts`.
 
 An open chest or station closes as soon as you walk out of reach.

@@ -98,7 +98,7 @@ const scenarios: Record<string, () => void> = {
     const client = new TestClient(room, 'Idle')
     runTicks('idle (1 player)', room, [client], 600)
   },
-  // Four players, one on each island (the far ones with truesight): camps, bees, spiders, wolves all running.
+  // Four players, one on each island (the far ones with truesight): camps, bees, scarabs, wolves all running.
   explore() {
     const room = new GameRoom('EXPLORE', 11)
     const clients = room.terrain.sites.map((site, i) => {

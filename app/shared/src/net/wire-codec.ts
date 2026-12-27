@@ -29,7 +29,7 @@ s throughTick events k t event entity drop link result id kind x y dir lane inv 
 entities links drops last from to fromChunk toChunk entry blocked liquid delta info died poison seq ok why moved hash at
 dump tiles on list amount angle charged step slot trap delay spell radius ticks arrived net percent held armor players
 playerId seed code terrain host pvp items dayNight clock time speed sex stats growth hunger fed leader post milk doing angry
-act effects poisoned maxHp struck mode cast power target owner hp fishing outcome`
+act effects poisoned maxHp struck mode cast power target owner hp fishing outcome seats sittingIn rising`
 const KEYS: readonly string[] = [
   ...new Set([
     ...NAMES.split(/\s+/).filter(Boolean),

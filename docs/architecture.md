@@ -141,11 +141,11 @@ A save holds the seed, and for each chunk only what differs from what the seed g
 
 The data names items, liquids, crops and recipes by number, so a save keeps each number's key and puts them right on loading, which makes reordering the data safe. An item taken out of the game is dropped, and a recipe taken out is let go. Changing how the world grows changes the untouched parts of old saves, and the server logs each chunk that grows differently. A world's size is saved as a radius, not a preset, so changing the presets never changes an existing world. A save's shape is separate from what pages are sent. Dungeons are never saved.
 
-Any other change to what a save holds raises the save version, and saves from another version are refused. Old worlds are converted once with a script, not by compatibility code in the game. The host keeps saves across updates, so a version bump means converting the server's saves too.
+Any other change to what a save holds raises the save version. For now, a save from an older version is brought up to this one as it is read, wherever it is read from: one upgrade a version, each in its own file in `save/upgrades/`, so the host's worlds, kept across updates, come up to date by themselves. The server writes an upgraded world straight back, keeping the file as it was beside it (`<code>.json.gz.v<version>-backup`). A save from a newer version, or one older than the oldest upgrade, is refused. The upgrades go once the host's worlds are all up to date.
 
 An offline world runs the room in a Web Worker, through the same messages as online play, and is kept in the browser's IndexedDB.
 
-Code: `app/room/src/save/save.ts` (with `SAVE_VERSION` in `save/save-schema.ts`), `room-save.ts`, `data-keys.ts`, a building's `refs` in `sim/entity.ts`, `chunk-growth.ts`, `local-server.worker.ts`, `net/offline-worlds.ts`.
+Code: `app/room/src/save/save.ts` (with `SAVE_VERSION` and `checkSave` in `save/save-schema.ts`), the upgrades in `save/upgrades/`, `SaveFolder.read` in the server's `save-folder.ts`, `room-save.ts`, `data-keys.ts`, a building's `refs` in `sim/entity.ts`, `chunk-growth.ts`, `local-server.worker.ts`, `net/offline-worlds.ts`.
 
 ## The factory, put away
 

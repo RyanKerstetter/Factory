@@ -24,6 +24,12 @@ function styledUrl(file: string): string | undefined {
   return fileUrls.get(iconPath(file, style, (path) => fileUrls.has(path)))
 }
 
+// The address of a picture under res/ that is not an item's (a liquid's, the fire's), in the icon style shown, if
+// there is such a file.
+export function pictureUrl(file: string): string | undefined {
+  return styledUrl(file)
+}
+
 // The path under res/ an item's picture goes at (tests/client.test.ts looks for each the same way).
 function iconFile(item: ItemId): string {
   const def = getItem(item)

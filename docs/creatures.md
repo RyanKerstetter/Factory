@@ -4,7 +4,7 @@ Animals, pets and bees. Monsters are in [combat.md](combat.md). Each creature's 
 
 ## Animals
 
-**Each island keeps its own population** of each kind that lives there, scaled by the island's area: chickens and deer in the forest, wolves in the mountains, cows on the meadow, spiders and scarabs in the desert. A new world starts stocked. After that, every so often, a kind that's short on an island a player is on gets a new herd, out of sight of every player. Only wild animals count; tamed, led, fed or bred ones don't.
+**Each island keeps its own population** of each kind that lives there, scaled by the island's area: chickens and deer in the forest, wolves in the mountains, cows on the meadow, scarabs in the desert. A new world starts stocked. After that, every so often, a kind that's short on an island a player is on gets a new herd, out of sight of every player. Only wild animals count; tamed, led, fed or bred ones don't.
 
 **Animals only run where something is going on**: near a player, or in a chunk with something built in it, so a farm keeps going while its players are away. Everywhere else they wait as they are, not getting hungry, growing up or wandering. An animal on a rope always runs.
 
@@ -13,13 +13,12 @@ Animals, pets and bees. Monsters are in [combat.md](combat.md). Each creature's 
 - **Cows** wander the meadow. Their **bulls** defend the herd: hurt a cow and the grown bulls nearby charge you, butting until you're far enough away, then walk back.
 - **Wolves** are territorial and hunt in packs. Come close or hurt one and its pack goes for you, faster than you can run. They **never give up** while they can reach you: they only leave you alone for a while if they can't get at you (behind a fence or water). They circle you and dart in to bite. Hit one and it backs off before biting again. Packs keep away from each other.
 - **Scarabs** hunt in packs too. They chase and bite for a while, then curl up and **roll** at you in a straight line, through anyone in the way. Hit one and it stops rolling, but keeps coming.
-- **Spiders** live alone, each keeping near a home spot. They are skittish like deer, and spin cobwebs nearby, up to a limit.
 
 Hunters notice only players they can see, find their way round walls and fences, and spread apart rather than bunching up.
 
 **Hunger and feeding.** Hunger rises over time. A hungry animal eats grass, but grass never makes it well fed. A **feed trough** with food it likes does, for a while, and a hungry animal prefers a trough it can see. Penned animals with a trough nearby never graze, so planted grass is left alone. A gate must be open for an animal to pass, and even then only one led on a rope or going for food goes through, so herds don't wander out of an open gate.
 
-**Breeding.** Every animal is male or female, and the sexes look different at a glance. Two well-fed adults of a kind, one of each sex, near each other and not bred recently, have a baby. Breeding uses up being well fed. The baby's stats are the average of its parents', give or take a little. It starts small and grows up. Wild animals' stats are rolled from their kind's range. Wolves, scarabs and spiders are tamed by feeding them too, and breed the same way, though penned wolves and scarabs still go for you.
+**Breeding.** Every animal is male or female, and the sexes look different at a glance. Two well-fed adults of a kind, one of each sex, near each other and not bred recently, have a baby. Breeding uses up being well fed. The baby's stats are the average of its parents', give or take a little. It starts small and grows up. Wild animals' stats are rolled from their kind's range. Wolves and scarabs are tamed by feeding them too, and breed the same way, though penned wolves and scarabs still go for you.
 
 **Products.** Hens lay eggs. Cows build up milk, one bucket per right-click with an empty bucket. Killed, a grown animal drops meat by its meat stat, and a hide or feathers; a baby drops nothing. An animal hurt heals by itself if left alone. F3 over an animal shows what it's doing, its hunger and its stats.
 

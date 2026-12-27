@@ -12,8 +12,8 @@ import {
   KEY_DOWN,
   NO_ITEM,
   playerInventory,
-  POTION_COOLDOWN_TICKS,
-  POTION_SLOT,
+  FOOD_COOLDOWN_TICKS,
+  FOOD_SLOT,
   stackLimit,
   STATION_RECIPES,
   SUB,
@@ -126,13 +126,13 @@ test('a wolf bites only from close up', () => {
   assert.ok(closest < 0.9, `from close up (${closest.toFixed(2)} tiles between their middles)`)
 })
 
-test('pressing Craft while the workbench makes something else does not stop it', () => {
+test('pressing Craft while the oak workbench makes something else does not stop it', () => {
   const room = new GameRoom('BUSY', 11, { animals: false, plants: false })
   const client = new TestClient(room, 'Maker')
   run(room, [client], 5)
-  const bench = createEntity(500, 'workbench', 1, 0, 0, NO_ITEM) as Entity & { kind: 'workbench' }
+  const bench = createEntity(500, 'oak-workbench', 1, 0, 0, NO_ITEM) as Entity & { kind: 'oak-workbench' }
   room.world.addEntity(bench)
-  const recipes = STATION_RECIPES.workbench
+  const recipes = STATION_RECIPES['oak-workbench']
   // Two recipes with no tool, made from plain items (not "any of a kind").
   const plain = (i: number): boolean => !recipes[i].tool && recipes[i].inputs.every(([match]) => typeof match === 'number')
   const first = recipes.findIndex((_, i) => plain(i))
@@ -140,7 +140,7 @@ test('pressing Craft while the workbench makes something else does not stop it',
   // Into its input slots only, a kind to a slot (not spilling into its tool or output slot).
   const needs = new Map<number, number>()
   for (const [item, count] of [...recipes[first].inputs, ...recipes[second].inputs]) needs.set(item as number, (needs.get(item as number) ?? 0) + count * 2)
-  ;[...needs].forEach(([item, count], i) => putIn(bench.inv, STATION_LAYOUT.workbench.inputs[i], item, count))
+  ;[...needs].forEach(([item, count], i) => putIn(bench.inv, STATION_LAYOUT['oak-workbench'].inputs[i], item, count))
   client.command({ k: 'work', id: bench.id, recipe: recipes[first].number })
   run(room, [client], 3)
   assert.equal((room.world.entity(bench.id) as typeof bench).recipe, recipes[first].number)
@@ -150,28 +150,28 @@ test('pressing Craft while the workbench makes something else does not stop it',
   assert.equal((room.world.entity(bench.id) as typeof bench).recipe, recipes[first].number, 'still on the first')
 })
 
-test('the potion slot takes only potions, fills with more of what it holds, and is drunk from on a cooldown', () => {
+test('the food slot takes food but no potion, fills with more of what it holds, and is eaten from on a cooldown', () => {
   const inventory = playerInventory()
-  assert.equal(inventory.slots[POTION_SLOT].only, 'potion')
-  assert.ok(!fitsSlot(inventory.slots[POTION_SLOT], itemId('cooked-meat')), 'food that is not a potion does not go in')
-  assert.ok(!fitsSlot(inventory.slots[POTION_SLOT], itemId('poisonous-mushroom')), 'nor a poisonous mushroom')
-  assert.ok(!fitsSlot(inventory.slots[POTION_SLOT], itemId('truesight-flesh')), 'nor a truesight flesh')
-  inventory.slots[POTION_SLOT] = { ...inventory.slots[POTION_SLOT], item: itemId('mushroom'), count: 1 }
+  assert.equal(inventory.slots[FOOD_SLOT].only, 'food')
+  assert.ok(fitsSlot(inventory.slots[FOOD_SLOT], itemId('cooked-meat')), 'food goes in')
+  assert.ok(!fitsSlot(inventory.slots[FOOD_SLOT], itemId('defense-potion')), 'a potion does not')
+  assert.ok(!fitsSlot(inventory.slots[FOOD_SLOT], itemId('stone')), 'nor what is not eaten')
+  inventory.slots[FOOD_SLOT] = { ...inventory.slots[FOOD_SLOT], item: itemId('mushroom'), count: 1 }
   addItems(inventory, itemId('mushroom'), 3)
-  assert.equal(inventory.slots[POTION_SLOT].count, 4, 'more mushrooms go onto it')
+  assert.equal(inventory.slots[FOOD_SLOT].count, 4, 'more mushrooms go onto it')
   const { room, client } = arena('FOOD')
-  client.player.inventory.slots[POTION_SLOT] = { ...client.player.inventory.slots[POTION_SLOT], item: itemId('mushroom'), count: 3 }
+  client.player.inventory.slots[FOOD_SLOT] = { ...client.player.inventory.slots[FOOD_SLOT], item: itemId('mushroom'), count: 3 }
   client.player.health = 4
-  client.command({ k: 'eat', slot: POTION_SLOT })
+  client.command({ k: 'eat', slot: FOOD_SLOT })
   run(room, [client], 3)
-  client.command({ k: 'eat', slot: POTION_SLOT })
+  client.command({ k: 'eat', slot: FOOD_SLOT })
   run(room, [client], 3)
-  assert.equal(client.player.inventory.slots[POTION_SLOT].count, 2, 'once, then the cooldown')
+  assert.equal(client.player.inventory.slots[FOOD_SLOT].count, 2, 'once, then the cooldown')
   assert.equal(client.results.at(-1)?.why, 'eatTooSoon')
-  run(room, [client], POTION_COOLDOWN_TICKS)
-  client.command({ k: 'eat', slot: POTION_SLOT })
+  run(room, [client], FOOD_COOLDOWN_TICKS)
+  client.command({ k: 'eat', slot: FOOD_SLOT })
   run(room, [client], 3)
-  assert.equal(client.player.inventory.slots[POTION_SLOT].count, 1)
+  assert.equal(client.player.inventory.slots[FOOD_SLOT].count, 1)
 })
 
 test('holding something that is not a weapon or a tool, the attack is a punch, as with nothing in hand', () => {
@@ -239,10 +239,10 @@ test('a chest sorts, tops up the stacks it has (and no more), and takes a name',
   assert.equal(at().name, 'Wood store')
 })
 
-test('the stump makes a spear with a knife, and planks need an axe in the workbench too', () => {
+test('the stump makes a spear with a knife, and planks need an axe in the oak workbench too', () => {
   const stumpSpear = STATION_RECIPES.stump.find((recipe) => recipe.output === itemId('wood-spear'))
   assert.ok(stumpSpear && stumpSpear.tool === 'knife' && stumpSpear.inputs[0][0] === itemId('oak-log'))
-  const planks = STATION_RECIPES.workbench.find((recipe) => recipe.output === itemId('oak-plank'))
+  const planks = STATION_RECIPES['oak-workbench'].find((recipe) => recipe.output === itemId('oak-plank'))
   assert.equal(planks?.tool, 'axe')
 })
 

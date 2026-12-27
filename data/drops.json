@@ -4,7 +4,8 @@
       { "item": "oak-log", "min": 2, "max": 4 },
       { "item": "acorn", "min": 1, "max": 2 },
       { "item": "leaves", "min": 2, "max": 4 },
-      { "item": "stick", "min": 1, "max": 1 }
+      { "item": "stick", "min": 1, "max": 1 },
+      { "item": "gnarled-band", "min": 1, "max": 1, "chance": 1 }
     ],
     "punchesPerBranch": 5,
     "branch": [
@@ -29,7 +30,11 @@
     ]
   },
   "grass": {
-    "pulled": [{ "item": "wheat-seed", "min": 1, "max": 1, "chance": 30 }, { "item": "grass-seed", "min": 1, "max": 1, "chance": 50 }],
+    "pulled": [
+      { "item": "wheat-seed", "min": 1, "max": 1, "chance": 30 },
+      { "item": "grass-seed", "min": 1, "max": 1, "chance": 50 },
+      { "item": "flax-seed", "min": 1, "max": 1, "chance": 30, "biome": "meadow" }
+    ],
     "cut": [{ "item": "straw", "min": 1, "max": 1 }]
   },
   "sapling": {
@@ -63,9 +68,6 @@
   },
   "frostgrass": {
     "broken": [{ "item": "frostgrass", "min": 1, "max": 1 }, { "item": "frostgrass-seed", "min": 1, "max": 2 }]
-  },
-  "cobweb": {
-    "broken": [{ "item": "string", "min": 1, "max": 2 }]
   },
   "skeleton-camp": {
     "broken": []

@@ -1,5 +1,5 @@
 {
-  "spadeReach": 3,
+  "spadeReach": 5,
   "spadeCooldownSeconds": 3,
   "despawnSeconds": 120,
   "bugs": {

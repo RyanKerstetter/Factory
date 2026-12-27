@@ -11,7 +11,7 @@ import {
   chainTicks,
   comboStep,
   chunkOfTile,
-  countTakeable,
+  ammoFor,
   DASH_TICKS,
   dungeonBlocks,
   floorDiv,
@@ -151,8 +151,10 @@ export type PlayerTargets = {
   // The players other than `except` near a point (within `reach` and their size), where they were at the end of tick
   // `seen` (where the attacker saw them), or where they are without it.
   near: (point: PlayerPosition, reach: number, seen: number | undefined, except: number) => Array<{ id: number; x: number; y: number }>
-  // Hurts a player, from a point, pushing them `knockback` units away.
-  hurt: (id: number, damage: number, from: PlayerPosition, knockback: number) => void
+  // Hurts a player, from a point, pushing them `knockback` units away: whether it did, and they are still up.
+  hurt: (id: number, damage: number, from: PlayerPosition, knockback: number) => boolean | undefined
+  // Poisons a player, `perSecond` health a second for `ticks`, from what hit them (`item`: a poison arrow).
+  poison?: (id: number, item: ItemId, perSecond: number, ticks: number) => void
   // Every player near a point (within `reach` and their size), as they are now, PvP or not: for monsters' attacks.
   everyone: (point: PlayerPosition, reach: number) => Array<{ id: number; x: number; y: number }>
   // Where a player is now (undefined if they have gone).
@@ -216,12 +218,14 @@ export class Combat {
     const seen = command.seen === undefined ? undefined : Math.min(command.seen, tick - 1)
 
     if (weapon.basic === 'shot') {
-      if (weapon.ammo === undefined || countTakeable(player.inventory, weapon.ammo) === 0) return { ok: false, why: 'noAmmo' }
-      removeItems(player.inventory, weapon.ammo, 1)
+      // Of what it shoots, what is in the ammo slot, or else the first the player has (see ammoFor).
+      const ammo = ammoFor(weapon, player.inventory)
+      if (ammo === undefined) return { ok: false, why: 'noAmmo' }
+      removeItems(player.inventory, ammo, 1)
       // An arrow or a sling stone that misses (falls short at the end of its range, or hits a wall) lies where it came
       // down, to be picked up again. It flies once the windup is over; charged, it was drawn while the button was held,
       // so it flies at once, harder.
-      const lands = weapon.ammo
+      const lands = ammo
       if (charged) {
         const ttl = flightTicks(charged.range, charged.speed)
         const pierce = charged.pierce ? { pierce: true } : {}
@@ -230,7 +234,7 @@ export class Combat {
           this.winding.push({
             at: tick + charged.windup,
             owner: player.id,
-            item: weapon.ammo,
+            item: ammo,
             angle: facing,
             speed: charged.speed,
             damage: charged.damage + extra,
@@ -239,14 +243,14 @@ export class Combat {
             knockback,
             ...pierce,
           })
-        else this.launch(origin, facing, weapon.ammo, charged.speed, charged.damage + extra, lands, player.id, { ttl, knockback, ...pierce })
+        else this.launch(origin, facing, ammo, charged.speed, charged.damage + extra, lands, player.id, { ttl, knockback, ...pierce })
         player.attackReadyAt = tick + charged.windup + charged.cooldown
       } else {
         const ttl = flightTicks(weapon.range, weapon.speed)
         this.winding.push({
           at: tick + weapon.windup,
           owner: player.id,
-          item: weapon.ammo,
+          item: ammo,
           angle: facing,
           speed: weapon.speed,
           damage: weapon.damage + extra,
@@ -645,8 +649,11 @@ export class Combat {
         }
         const struck = shot.hostile ? this.players?.everyone(shot, shot.reach ?? HIT_MARGIN)[0] : this.players?.near(shot, HIT_MARGIN, undefined, shot.owner)[0]
         if (struck) {
-          this.players!.hurt(struck.id, shot.damage, from, shot.knockback ?? SHOT_KNOCKBACK)
-          if (!shot.hostile) this.players!.dealt?.(shot.owner)
+          const hurt = this.players!.hurt(struck.id, shot.damage, from, shot.knockback ?? SHOT_KNOCKBACK)
+          if (!shot.hostile) {
+            this.players!.dealt?.(shot.owner)
+            if (hurt) this.afflictWith(shot, context.tick, { player: struck.id })
+          }
           this.end(context, shot)
           this.stickIn(context, shot)
           done = true
@@ -665,6 +672,7 @@ export class Combat {
             shot.owner,
           )
           if (drops) context.dropRound({ x: target.x, y: target.y }, target.id, drops)
+          else this.afflictWith(shot, context.tick, { creatures, id: target.id })
           this.players?.dealt?.(shot.owner)
           this.players?.struck?.(shot.owner, creatures, target.id)
           this.end(context, shot)
@@ -685,8 +693,9 @@ export class Combat {
     for (const player of this.players?.near(shot, HIT_MARGIN, undefined, shot.owner) ?? []) {
       if (pierced.has(`p${player.id}`)) continue
       pierced.add(`p${player.id}`)
-      this.players!.hurt(player.id, shot.damage, from, shot.knockback ?? SHOT_KNOCKBACK)
+      const hurt = this.players!.hurt(player.id, shot.damage, from, shot.knockback ?? SHOT_KNOCKBACK)
       this.players!.dealt?.(shot.owner)
+      if (hurt) this.afflictWith(shot, context.tick, { player: player.id })
     }
     this.hurtable.forEach((creatures, set) => {
       for (const target of creatures.nearAt(shot, HIT_MARGIN)) {
@@ -701,10 +710,20 @@ export class Combat {
           shot.owner,
         )
         if (drops) context.dropRound({ x: target.x, y: target.y }, target.id, drops)
+        else this.afflictWith(shot, context.tick, { creatures, id: target.id })
         this.players?.dealt?.(shot.owner)
         this.players?.struck?.(shot.owner, creatures, target.id)
       }
     })
+  }
+
+  // What a player's shot does to what it hits (and did not kill, or miss in a player's moment of grace) besides hurting
+  // it: a poison arrow poisons it (see `ammo` in items.ts).
+  private afflictWith(shot: Projectile, tick: number, hit: { creatures: Creatures; id: number } | { player: number }): void {
+    const poison = getItem(shot.item).ammo?.poison
+    if (!poison) return
+    if ('player' in hit) this.players?.poison?.(hit.player, shot.item, poison.perSecond, poison.ticks)
+    else hit.creatures.afflict?.(hit.id, 'poison', poison.perSecond, poison.ticks, tick, shot.owner)
   }
 
   // Something in flight comes down: what lands (an arrow, a sling stone) lies there, and a thrown spear sticks in the ground.

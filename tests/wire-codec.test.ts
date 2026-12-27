@@ -70,7 +70,7 @@ test('random plain data comes back as JSON would bring it back: records (with na
     if (roll < 0.75) return -0
     return (random() - 0.5) * 10 ** Math.floor(random() * 8)
   }
-  const texts = ['', 'workbench', 'a "quoted" name', 'déjà vu 🌲', '\u0000\u001f', 'x'.repeat(300)]
+  const texts = ['', 'oak-workbench', 'a "quoted" name', 'déjà vu 🌲', '\u0000\u001f', 'x'.repeat(300)]
   const names = ['id', 'kind', 'x', 'entity', 'hp', 'inv', 'events', 'zz-not-a-name', 'naïve', '']
   const value = (depth: number): unknown => {
     const roll = random()

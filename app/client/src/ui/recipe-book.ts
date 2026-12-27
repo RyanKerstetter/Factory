@@ -1,6 +1,6 @@
 import { getItem, type ItemId } from '@factory/shared'
-import type { LiquidTone } from './liquids.ts'
-import { itemImage } from './icons.ts'
+import { liquidLook, type LiquidTone } from './liquids.ts'
+import { itemImage, pictureUrl } from './icons.ts'
 import { itemTip } from './item-tip.ts'
 import { button, element } from './dom.ts'
 
@@ -25,6 +25,8 @@ export type BookEntry = {
   seconds?: number
   // How it goes, in place of "Takes … s each" (a barrel's: "All every 60 seconds", or "1 every 30 seconds").
   how?: string
+  // What it gives, if it takes something apart (the disassembly table's: it is shown as what it takes apart).
+  gives?: ReadonlyArray<{ item: ItemId; count: number }>
   ready: boolean
 }
 
@@ -42,18 +44,32 @@ const roundSeconds = (seconds: number): number => Math.round(seconds * 100) / 10
 // A liquid's name as a title ("Salt water").
 const liquidName = (liquid: BookLiquid): string => liquid.name[0].toUpperCase() + liquid.name.slice(1)
 
-// A liquid's picture: a drop of it.
+// A liquid's picture (see liquids.ts), or, while it has none, a drop of it in its colour.
 export function liquidIcon(liquid: BookLiquid, className = 'slot-icon'): HTMLElement {
-  const drop = element('span', `${className} liquid-drop is-${liquid.tone}`)
-  drop.dataset.tip = liquidName(liquid)
-  return drop
+  return liquidMark(liquid.name, liquid.tone, className, liquidName(liquid))
 }
 
-// "No liquid": a drop of water, struck through.
+// "No liquid": water's picture, struck through.
 function noLiquidIcon(className = 'slot-icon'): HTMLElement {
-  const drop = element('span', `${className} liquid-drop is-water no-liquid`)
-  drop.dataset.tip = 'No liquid in the barrel'
-  return drop
+  const mark = liquidMark('water', 'water', `${className} no-liquid`, 'No liquid in the barrel')
+  return mark
+}
+
+function liquidMark(name: string, tone: LiquidTone, className: string, tip: string): HTMLElement {
+  const picture = liquidLook(name).picture
+  const url = picture ? pictureUrl(picture) : undefined
+  const mark = element('span', `${className} liquid-drop ${url ? 'has-picture' : `is-${tone}`}`)
+  if (url) mark.style.backgroundImage = `url("${url}")`
+  mark.dataset.tip = tip
+  return mark
+}
+
+// The heat a recipe needs: the fire's picture (a flame drawn in its place while there is none).
+function heatMark(): HTMLElement {
+  const url = pictureUrl('icons/general/fire.png')
+  const mark = element('span', `slot-icon heat-icon${url ? ' has-picture' : ''}`)
+  if (url) mark.style.backgroundImage = `url("${url}")`
+  return mark
 }
 
 // An item's picture, with its tip.
@@ -162,7 +178,7 @@ export function createRecipeBook(title: string, actionLabel: string, onAction: (
         element(
           'li',
           `recipe-need ${enough ? 'is-enough' : 'is-short'}`,
-          element('span', 'slot-icon heat-icon'),
+          heatMark(),
           element('span', 'recipe-need-name', 'Heat'),
           element('span', 'recipe-need-count', entry.heat.now === undefined ? `${entry.heat.need}°` : `${entry.heat.now}/${entry.heat.need}°`),
         ),
@@ -171,6 +187,21 @@ export function createRecipeBook(title: string, actionLabel: string, onAction: (
     // No liquid at all: a drop struck through.
     if (entry.dry) {
       needs.push(element('li', `recipe-need ${entry.dry.ok ? 'is-enough' : 'is-short'}`, noLiquidIcon(), element('span', 'recipe-need-name', 'No liquid')))
+    }
+    // What it gives, if it takes something apart.
+    if (entry.gives) {
+      needs.push(element('li', 'recipe-need recipe-gives', element('span', 'recipe-need-name', 'Gives')))
+      for (const give of entry.gives) {
+        needs.push(
+          element(
+            'li',
+            'recipe-need recipe-give',
+            itemIcon(give.item),
+            element('span', 'recipe-need-name', getItem(give.item).name),
+            element('span', 'recipe-need-count', `${give.count}`),
+          ),
+        )
+      }
     }
     detailNeeds.replaceChildren(...needs)
     const note = entry.how ?? (entry.seconds !== undefined ? `Takes ${roundSeconds(entry.seconds)} s each` : '')

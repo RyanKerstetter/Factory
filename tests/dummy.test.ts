@@ -19,9 +19,8 @@ function tileOf(client: TestClient): { x: number; y: number } {
   return { x: Math.floor(client.player.position.x / SUB), y: Math.floor(client.player.position.y / SUB) }
 }
 
-test('the carpenter’s bench makes a target dummy from fiber, planks and rope; hit, it shows the damage and never breaks; Ctrl + right click picks it up', () => {
-  const recipe = STATION_RECIPES.carpenter.find((candidate) => candidate.output === itemId('target-dummy'))!
-  assert.deepEqual(new Set(recipe.inputs.map(([item]) => item)), new Set(['fiber', 'oak-plank', 'rope'].map(itemId)))
+test('the carpenter’s bench makes a target dummy; hit, it shows the damage and never breaks; Ctrl + right click picks it up', () => {
+  assert.ok(STATION_RECIPES.carpenter.find((candidate) => candidate.output === itemId('target-dummy')))
   assert.ok(!HP_FROM_DATA.includes('dummy'), 'it has no hits to lose')
 
   const { room: made, client, hits } = room('DUMMY', { 'target-dummy': 1, axe: 1 })

@@ -2,7 +2,8 @@ import type { GameRoom, ServerPlayer } from '@factory/room'
 import { ARMOR_SLOT, chunkOfTile, createEntity, inventoryToWire, itemId, PET_SLOT, setSlot } from '@factory/shared'
 
 // The gear check's world (see gear.mjs): a chest at (2, 2) beside the spawn, at noon; the player wearing a wolf helmet,
-// leather armour and leather boots, holding an axe (hotbar slot 0), with a wolf in the pet slot (their page told of it).
+// leather armour and leather boots, holding an axe (hotbar slot 0), with a wolf in the pet slot, and in their
+// inventory arrows, bread, a gnarled band and a straw golem (slots 12 to 15; their page told of it all).
 
 export const CHEST = 61_000
 
@@ -21,5 +22,9 @@ export function after(room: GameRoom, player: ServerPlayer): void {
   setSlot(slots[ARMOR_SLOT + 2], itemId('leather-boots'), 1)
   setSlot(slots[0], itemId('axe'), 1)
   setSlot(slots[PET_SLOT], itemId('pet-wolf'), 1)
+  setSlot(slots[12], itemId('arrow'), 20)
+  setSlot(slots[13], itemId('bread'), 3)
+  setSlot(slots[14], itemId('gnarled-band'), 1)
+  setSlot(slots[15], itemId('straw-golem'), 1)
   player.page.outbox.push({ k: 'pinv', tick: room.tick, inv: inventoryToWire(player.inventory) })
 }

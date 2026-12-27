@@ -955,7 +955,7 @@ function projectileKind(item: number): 'arrow' | 'bolt' | 'spear' | 'stone' | 's
   if (key.endsWith('spear')) return 'spear'
   if (key === 'ice-shard') return 'shard'
   if (key === 'icicle') return 'icicle'
-  if (key === 'arrow') return 'arrow'
+  if (key === 'arrow' || key === 'poison-arrow') return 'arrow'
   if (key === 'bolt') return 'bolt'
   return 'stone'
 }

@@ -99,8 +99,6 @@ export type LifeState = {
   nextLayAt: number
   milk: number
   nextMilkAt: number
-  // Where it keeps to (units: its kind's `home`, see its file in data/mobs), until it is first led on a rope or tied up.
-  home?: { x: number; y: number }
   // The player leading it on a rope, or 0.
   leader: number
   // The fence it is tied to on a rope (its entity ID), or 0: it is held there as if led, pulled back to it.
@@ -122,10 +120,6 @@ export type LifeState = {
   pack: number
   // Food it could not get to (a tuft through a fence, a feed trough out of reach), let be until `until` (see `moveToward`).
   shunned?: { id: number; until: number }
-  // One that spins cobwebs (a spider): when it spins the next, and the cobwebs it has spun that still stand (their
-  // IDs; see `spin`).
-  nextWebAt?: number
-  webs?: number[]
 }
 
 // A hunter's hunting (see animal-hunting.ts), and an angry bull's.

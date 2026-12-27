@@ -1,7 +1,7 @@
 import { SUB, type PlayerPosition } from '@factory/shared'
 import { nearestPlayer } from './creatures.ts'
 
-// Hunting players, as every creature that hunts them does it: the hostile animals (wolves, spiders, scarabs: see
+// Hunting players, as every creature that hunts them does it: the hostile animals (wolves and scarabs: see
 // animal-hunting.ts), the monsters (skeletons, goblins, mummies: see monsters.ts) and the bees (whose stings are blows
 // like the rest: see bees.ts). Each kind has its own rules for whom it goes for, whom it calls onto them, when it gives
 // them up and how it fights; what they all do is here:

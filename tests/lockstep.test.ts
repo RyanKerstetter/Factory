@@ -32,6 +32,7 @@ import {
   STATION_LAYOUT,
   STATION_RECIPES,
   STACK_SIZE,
+  SUB,
   stackLimit,
   stepsEachTick,
   type BuildingKind,
@@ -195,6 +196,8 @@ test('a page has every building the server alone runs as the server has it, its 
   setUp(room, [station, altar, ...pedestals])
   const client = new TestClient(room, 'Maker')
   run(room, [client], 5)
+  // (Between the station and the altar, in reach of both.)
+  client.player.position = { x: 4 * SUB + SUB / 2, y: SUB + SUB / 2 }
   // Enough for three of the station's recipe, put in, and Craft pressed; and the ritual started.
   recipe.inputs.forEach(([match, need], slot) => (client.player.inventory.slots[slot] = { item: itemFor(match), count: 3 * need }))
   for (const [match, need] of recipe.inputs) client.command({ k: 'put', id: station.id, item: itemFor(match), max: 3 * need })

@@ -5,7 +5,7 @@ import type { Game } from '../context.ts'
 // The ID the open lunchbox's panel goes by in the panels (it is no building: see `Lunchbox`).
 export const LUNCHBOX_PANEL = -2
 
-// The lunchbox the player holds, opened with a right click (see Use.place): its panel, with its slots, and what goes
+// The lunchbox the player holds, opened with a right click (see Use.useAt): its panel, with its slots, and what goes
 // in and comes out, by the `lunchbox` command (for the lunchbox in that slot of the player's).
 export class Lunchbox {
   constructor(private readonly game: Game) {}

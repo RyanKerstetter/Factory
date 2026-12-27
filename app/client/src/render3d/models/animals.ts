@@ -363,63 +363,13 @@ export function pet(kind: string): THREE.Group {
   return group(part(box(), 0xd0a060, [0, 0.3, 0], [0.5, 0.6, 0.5]))
 }
 
-// A spider of the desert, cartoonish: a huge round abdomen, striped, a small head with two big eyes (and little ones
-// round them) and a pair of fangs, and eight thick legs arched high at the knee, each knee a knob. A male is slighter,
-// with a pale stripe. Each leg turns about its hip, named (`leg-l-0` to `leg-r-3`, front first; r is its right, +z) to
-// walk (see gaitCrawler in creature-poses.ts).
-export function spider(male: boolean): THREE.Group {
-  const coat = male ? 0x9a7a4a : 0x7a5a34
-  const stripe = male ? 0xd8b878 : 0x4a3220
-  const dark = 0x3a2a1a
-  const made = group(
-    // The abdomen: big, round, tipped up a little at the back, striped across.
-    part(ball(), coat, [-0.26, 0.38, 0], [0.64, 0.56, 0.58], [0, 0, -0.25]),
-    part(ball(), stripe, [-0.26, 0.38, 0], [0.46, 0.58, 0.6], [0, 0, -0.25]),
-    part(ball(), coat, [-0.26, 0.38, 0], [0.28, 0.6, 0.61], [0, 0, -0.25]),
-    // The head, small, low before it.
-    part(ball(), coat, [0.1, 0.24, 0], [0.24, 0.2, 0.24]),
-    // Two dark eyes, and four little ones round them.
-    part(ball(), 0x1a1410, [0.21, 0.3, -0.05], [0.06, 0.065, 0.06]),
-    part(ball(), 0x1a1410, [0.21, 0.3, 0.05], [0.06, 0.065, 0.06]),
-    ...(
-      [
-        [0.17, 0.35, -0.1],
-        [0.17, 0.35, 0.1],
-        [0.2, 0.25, -0.09],
-        [0.2, 0.25, 0.09],
-      ] as const
-    ).map((at) => part(ball(), 0x1a1410, [...at], [0.03, 0.03, 0.03])),
-    // Fangs.
-    part(cone(4), 0xe8dcc0, [0.21, 0.16, -0.035], [0.03, 0.07, 0.03], [0, 0, Math.PI]),
-    part(cone(4), 0xe8dcc0, [0.21, 0.16, 0.035], [0.03, 0.07, 0.03], [0, 0, Math.PI]),
-  )
-  // Four legs each side: up from the body, arched high to a knob of a knee, and down to a point on the ground.
-  for (const side of [-1, 1]) {
-    for (let i = 0; i < 4; i++) {
-      const along = 0.2 - i * 0.13
-      const hip: [number, number, number] = [0.06 - i * 0.03, 0.24, side * 0.1]
-      const knee: [number, number, number] = [along + 0.02, 0.46, side * 0.3]
-      const foot: [number, number, number] = [along + (i < 2 ? 0.14 : -0.1), 0.02, side * 0.46]
-      const leg = pivot(
-        hip,
-        stick(dark, hip, knee, 0.08, 6),
-        part(ball(), coat, knee, [0.12, 0.12, 0.12]),
-        stick(dark, knee, foot, 0.07, 6),
-        part(ball(), dark, foot, [0.07, 0.05, 0.07]),
-      )
-      leg.name = `leg-${side > 0 ? 'r' : 'l'}-${i}`
-      made.add(leg)
-    }
-  }
-  return made
-}
-
 // A scarab of the desert, cartoonish: a beetle with a huge, high-domed back of hard wing cases, split down the middle,
 // shining, and swelling out round and full behind; a little dome of a thorax before it, rimmed; a small head with a
 // broad toothed scoop and two big eyes; clubbed feelers; and six short, stout legs, each knee a knob. A male is dark
 // green-black, with a great horn curving up off his head and a short one on his thorax; a female is bronze-brown,
 // hornless. Its body (`body`, turning about the middle of its shell) curls up and rolls, and each leg turns about its
-// hip, named as a spider's are (`leg-l-0` to `leg-r-2`, front first), to walk and to be drawn in (see creature-poses.ts).
+// hip, named (`leg-l-0` to `leg-r-2`, front first; r is its right, +z) to walk and to be drawn in (see
+// creature-poses.ts).
 export function scarab(male: boolean): THREE.Group {
   const shell = male ? 0x1f3a36 : 0x5e4426
   const sheen = male ? 0x4f9a84 : 0xb88a4a

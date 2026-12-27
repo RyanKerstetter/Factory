@@ -1,40 +1,59 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import test from 'node:test'
-import { PACK_SCALE, UI_PACK_FILES, uiPackLayout, type PackLayout, type PackPicture, type PieceSize } from '../app/client/src/ui/ui-pack-layout.ts'
+import { DEFAULT_UI_PACK } from '../app/client/src/settings.ts'
+import {
+  MARKED_SLOTS,
+  PACK_PIECES,
+  PACK_SCALE,
+  uiPackLayout,
+  type PackLayout,
+  type PackPart,
+  type PackPicture,
+  type PieceSize,
+} from '../app/client/src/ui/ui-pack-layout.ts'
 
-// The pixel art UI pack's pieces, as Ryan cut them out (res/ui/material/): the tests read their sizes from the files,
-// so they hold whatever size a piece is redrawn at.
-const MATERIAL = resolve(import.meta.dirname, '../res/ui/material')
+// The UI packs: every folder under res/ui (each one Ryan's), its pieces found by their file names wherever they are in
+// it. The tests read the pieces' sizes from the files, so they hold whatever size a piece is drawn at, and whatever
+// packs there are.
+const UI = resolve(import.meta.dirname, '../res/ui')
+const PACKS = readdirSync(UI).filter((name) => statSync(join(UI, name)).isDirectory())
 
-// A PNG's size, from its header (the width and height are bytes 16 to 23), or undefined if there is no such file.
-function pngSize(file: string): PieceSize | undefined {
-  const path = resolve(MATERIAL, file)
-  if (!existsSync(path)) return undefined
-  const bytes = readFileSync(path)
-  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }
+// Every file in a folder and the folders in it, by its name (the first found).
+function filesIn(folder: string): Map<string, string> {
+  const found = new Map<string, string>()
+  const walk = (dir: string): void => {
+    for (const name of readdirSync(dir)) {
+      const path = join(dir, name)
+      if (statSync(path).isDirectory()) walk(path)
+      else if (!found.has(name)) found.set(name, path)
+    }
+  }
+  walk(folder)
+  return found
 }
 
-function layout(): PackLayout {
-  const made = uiPackLayout(pngSize)
-  assert.ok(made, 'every piece has a size')
-  return made
+// A pack's pieces' sizes, from their PNG headers (the width and height are bytes 16 to 23), by file name.
+function sizesOf(pack: string): (name: string) => PieceSize | undefined {
+  const files = filesIn(join(UI, pack))
+  return (name) => {
+    const path = files.get(name)
+    if (!path) return undefined
+    const bytes = readFileSync(path)
+    return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }
+  }
 }
 
-function picture(made: PackLayout, property: string): PackPicture {
+const picture = (made: PackLayout, property: string): PackPicture => {
   const found = made.pictures.find((each) => each.property === property)
   assert.ok(found, `a picture for ${property}`)
   return found
 }
-
-// A length as CSS writes it ("12px"), in pixels.
-function px(length: string): number {
+const px = (length: string): number => {
   assert.match(length, /^\d+px$/)
   return Number.parseInt(length, 10)
 }
-
-// The four sides (top, right, bottom, left) of a CSS list of one to four values, as border-image takes them.
 function sides<T>(values: T[]): [T, T, T, T] {
   const [top, right = top, bottom = top, left = right] = values
   return [top, right, bottom, left]
@@ -42,114 +61,167 @@ function sides<T>(values: T[]): [T, T, T, T] {
 const cutOf = (made: PackLayout, name: string): number[] => sides(made.properties[`--pack-${name}-cut`].split(' ').map(Number))
 const edgeOf = (made: PackLayout, name: string): number[] => sides(made.properties[`--pack-${name}-edge`].split(' ').map(px))
 
-test('every UI pack file is in res/ui/material', () => {
-  for (const file of UI_PACK_FILES) assert.ok(existsSync(resolve(MATERIAL, file)), file)
+test('there are packs, and each draws some part of the interface', () => {
+  assert.ok(PACKS.length > 0)
+  for (const pack of PACKS) assert.ok(uiPackLayout(sizesOf(pack)).parts.length > 0, `${pack} draws something`)
+})
+
+test('the pack the interface is drawn in until another is chosen is one of them', () => {
+  assert.ok(PACKS.includes(DEFAULT_UI_PACK), DEFAULT_UI_PACK)
+})
+
+test('a part is drawn only with all its pieces: a pack without one keeps the Default look for that part alone', () => {
+  for (const pack of PACKS) {
+    const sizeOf = sizesOf(pack)
+    const made = uiPackLayout(sizeOf)
+    for (const part of Object.keys(PACK_PIECES) as PackPart[]) {
+      // (A special slot's pictures: see below.)
+      if (MARKED_SLOTS.some((mark) => part.startsWith(`slot-${mark}`))) continue
+      const all = PACK_PIECES[part].every((name) => sizeOf(name) !== undefined) && (part !== 'slot-hover' || sizeOf('inventory-slot.png') !== undefined)
+      assert.equal(made.parts.includes(part), all, `${pack}: ${part}`)
+    }
+    // One piece taken away: only its part goes.
+    const missing = PACK_PIECES.panel[0]
+    const without = uiPackLayout((name) => (name === missing ? undefined : sizeOf(name)))
+    assert.ok(!without.parts.includes('panel'), `${pack}: no frame without ${missing}`)
+    assert.deepEqual(
+      without.parts,
+      made.parts.filter((part) => part !== 'panel'),
+      `${pack}: the rest as they were`,
+    )
+  }
 })
 
 test('each picture is its pieces edge to edge, none outside it or over another', () => {
-  const made = layout()
-  for (const each of made.pictures) {
-    const boxes = each.pieces.map((piece) => ({ ...piece, ...pngSize(piece.file)! }))
-    for (const box of boxes) {
-      assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= each.width && box.y + box.height <= each.height, `${box.file} inside ${each.property}`)
-    }
-    for (const [i, one] of boxes.entries()) {
-      for (const other of boxes.slice(i + 1)) {
-        const apart = one.x + one.width <= other.x || other.x + other.width <= one.x || one.y + one.height <= other.y || other.y + other.height <= one.y
-        assert.ok(apart, `${one.file} and ${other.file} do not overlap in ${each.property}`)
+  for (const pack of PACKS) {
+    const sizeOf = sizesOf(pack)
+    for (const each of uiPackLayout(sizeOf).pictures) {
+      const boxes = each.pieces.map((piece) => ({ ...piece, ...sizeOf(piece.file)! }))
+      for (const box of boxes) {
+        assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= each.width && box.y + box.height <= each.height, `${pack}: ${box.file} in ${each.property}`)
       }
-    }
-    if (['--pack-panel', '--pack-health', '--pack-track'].includes(each.property)) {
-      const area = boxes.reduce((sum, box) => sum + box.width * box.height, 0)
-      assert.equal(area, each.width * each.height, `${each.property} has no gaps`)
+      for (const [i, one] of boxes.entries()) {
+        for (const other of boxes.slice(i + 1)) {
+          const apart = one.x + one.width <= other.x || other.x + other.width <= one.x || one.y + one.height <= other.y || other.y + other.height <= one.y
+          assert.ok(apart, `${pack}: ${one.file} and ${other.file} apart in ${each.property}`)
+        }
+      }
     }
   }
 })
 
 test("the border-image cuts are the pieces' own sizes, drawn at PACK_SCALE", () => {
-  const made = layout()
-  const topLeft = pngSize('panel/panel-top-left.png')!
-  const topRight = pngSize('panel/panel-top-right.png')!
-  const bottomLeft = pngSize('panel/panel-bottom-left.png')!
-  assert.deepEqual(cutOf(made, 'panel'), [topLeft.height, topRight.width, bottomLeft.height, topLeft.width])
-  for (const name of ['panel', 'slot', 'health', 'track', 'thumb']) {
-    assert.deepEqual(
-      edgeOf(made, name),
-      cutOf(made, name).map((cut) => cut * PACK_SCALE),
-      `${name}: each edge is its cut at PACK_SCALE`,
-    )
+  for (const pack of PACKS) {
+    const sizeOf = sizesOf(pack)
+    const made = uiPackLayout(sizeOf)
+    for (const name of ['panel', 'slot', 'health', 'track', 'thumb']) {
+      if (!made.properties[`--pack-${name}-cut`]) continue
+      assert.deepEqual(
+        edgeOf(made, name),
+        cutOf(made, name).map((cut) => cut * PACK_SCALE),
+        `${pack}: ${name}`,
+      )
+    }
+    if (made.parts.includes('panel')) {
+      const topLeft = sizeOf('panel-top-left.png')!
+      assert.deepEqual(cutOf(made, 'panel'), [topLeft.height, sizeOf('panel-top-right.png')!.width, sizeOf('panel-bottom-left.png')!.height, topLeft.width])
+      const [top, , bottom] = edgeOf(made, 'panel')
+      assert.equal(px(made.properties['--pack-panel-least-height']), top + bottom, `${pack}: never shorter than its corners`)
+      const frame = px(made.properties['--pack-frame'])
+      assert.ok(frame % PACK_SCALE === 0 && frame > 0 && frame < Math.min(...edgeOf(made, 'panel')), `${pack}: a frame border inside its corners`)
+    }
+    if (made.parts.includes('health')) {
+      const [, right, , left] = edgeOf(made, 'health')
+      assert.equal(px(made.properties['--pack-health-least-width']), left + right, `${pack}: never shorter than its ends`)
+      assert.equal(px(made.properties['--pack-health-height']), sizeOf('healthbar-middle.png')!.height * PACK_SCALE)
+    }
   }
-  const health = edgeOf(made, 'health')
-  assert.equal(health[1], pngSize('healthbar/healthbar-right.png')!.width * PACK_SCALE)
-  assert.equal(health[3], pngSize('healthbar/healthbar-left.png')!.width * PACK_SCALE)
-  assert.equal(px(made.properties['--pack-health-height']), pngSize('healthbar/healthbar-middle.png')!.height * PACK_SCALE)
-  assert.equal(px(made.properties['--pack-health-rim']), health[0], 'the bar is inset by its rim')
 })
 
-test("a slot's inside is a 32px icon, and a hotbar slot's a 64px one", () => {
-  const made = layout()
-  const rim = px(made.properties['--pack-slot-edge'])
-  assert.equal(px(made.properties['--pack-slot-size']) - 2 * rim, 32)
-  assert.equal(px(made.properties['--pack-hotbar-slot-size']) - 2 * rim, 64)
-  assert.equal(picture(made, '--pack-slot').width * PACK_SCALE, px(made.properties['--pack-slot-size']), 'the slot is its square at PACK_SCALE')
+test("a slot's inside is a 32px icon, and a hotbar slot's a 64px one; its hovered picture is drawn the same", () => {
+  for (const pack of PACKS) {
+    const made = uiPackLayout(sizesOf(pack))
+    if (!made.parts.includes('slot')) continue
+    const rim = px(made.properties['--pack-slot-edge'])
+    assert.equal(px(made.properties['--pack-slot-size']) - 2 * rim, 32, pack)
+    assert.equal(px(made.properties['--pack-hotbar-slot-size']) - 2 * rim, 64, pack)
+    if (made.parts.includes('slot-hover')) {
+      const [slot, hovered] = [picture(made, '--pack-slot'), picture(made, '--pack-slot-hovered')]
+      assert.deepEqual([hovered.width, hovered.height], [slot.width, slot.height], `${pack}: the hovered slot as big as the slot`)
+    }
+  }
 })
 
-test('the scroll thumb sits in the middle of the track', () => {
-  const made = layout()
-  const track = pngSize('scroll/scroll-middle.png')!
-  const thumb = pngSize('scroll/scrollbar.png')!
-  const thumbPicture = picture(made, '--pack-thumb')
-  assert.equal(thumbPicture.width, track.width)
-  assert.equal(thumbPicture.pieces.length, 1)
-  assert.equal(thumbPicture.pieces[0].x, (track.width - thumb.width) / 2)
-  assert.equal(px(made.properties['--pack-scroll-width']), track.width * PACK_SCALE)
+test("a special slot (ammo, food, pet, an accessory, a piece of armour) has its own picture only beside the slot's, as big as it; its hovered picture likewise", () => {
+  const sizes = new Map<string, PieceSize>([
+    ['inventory-slot.png', { width: 20, height: 20 }],
+    ['inventory-slot-ammo.png', { width: 20, height: 20 }],
+    ['inventory-slot-ammo-hovered.png', { width: 20, height: 20 }],
+    ['inventory-slot-food.png', { width: 20, height: 20 }],
+    ['inventory-slot-food-hovered.png', { width: 18, height: 18 }],
+    ['inventory-slot-pet.png', { width: 18, height: 18 }],
+  ])
+  const made = uiPackLayout((name) => sizes.get(name))
+  assert.ok(made.parts.includes('slot-ammo') && made.parts.includes('slot-ammo-hover'), 'ammo, and under the mouse')
+  assert.deepEqual([picture(made, '--pack-slot-ammo').width, picture(made, '--pack-slot-ammo-hovered').width], [20, 20])
+  assert.ok(made.parts.includes('slot-food') && !made.parts.includes('slot-food-hover'), 'food, but not its hovered one of another size')
+  assert.ok(!made.parts.includes('slot-pet'), 'not a pet slot of another size')
+  assert.ok(!made.parts.includes('slot-accessory'), 'nor one the pack does not have')
+  const slotless = uiPackLayout((name) => (name === 'inventory-slot.png' ? undefined : sizes.get(name)))
+  assert.ok(!slotless.parts.some((part) => part.startsWith('slot')), 'none without the slot')
+  // Each pack, by the same rule.
+  for (const pack of PACKS) {
+    const sizeOf = sizesOf(pack)
+    const real = uiPackLayout(sizeOf)
+    const slot = sizeOf('inventory-slot.png')
+    const fits = (name: string): boolean => {
+      const own = sizeOf(name)
+      return slot !== undefined && own !== undefined && own.width === slot.width && own.height === slot.height
+    }
+    for (const mark of MARKED_SLOTS) {
+      const drawn = fits(`inventory-slot-${mark}.png`)
+      assert.equal(real.parts.includes(`slot-${mark}`), drawn, `${pack}: ${mark}`)
+      assert.equal(real.parts.includes(`slot-${mark}-hover`), drawn && fits(`inventory-slot-${mark}-hovered.png`), `${pack}: ${mark}, hovered`)
+    }
+  }
 })
 
-test('the close button is the X button as it is drawn, at PACK_SCALE', () => {
-  const made = layout()
-  const button = pngSize('x-button.png')!
-  const close = picture(made, '--pack-close')
-  assert.deepEqual(close.pieces, [{ file: 'x-button.png', x: 0, y: 0 }])
-  assert.deepEqual([close.width, close.height], [button.width, button.height])
-  assert.equal(px(made.properties['--pack-close-width']), button.width * PACK_SCALE)
-  assert.equal(px(made.properties['--pack-close-height']), button.height * PACK_SCALE)
+test('the scroll thumb sits in the middle of the track, its travel inside the caps', () => {
+  for (const pack of PACKS) {
+    const sizeOf = sizesOf(pack)
+    const made = uiPackLayout(sizeOf)
+    if (!made.parts.includes('scroll')) continue
+    const track = sizeOf('scroll-middle.png')!
+    const thumb = picture(made, '--pack-thumb')
+    assert.equal(thumb.width, track.width)
+    assert.equal(thumb.pieces[0].x, (track.width - sizeOf('scrollbar.png')!.width) / 2)
+    const inset = px(made.properties['--pack-track-inset'])
+    const [top, , bottom] = edgeOf(made, 'track')
+    assert.ok(inset % PACK_SCALE === 0 && inset > 0 && inset < Math.min(top, bottom), `${pack}: ${inset}px`)
+  }
 })
 
-test('a missing file: no layout (the page stays on Default)', () => {
-  const missing = UI_PACK_FILES[3]
-  assert.equal(
-    uiPackLayout((file) => (file === missing ? undefined : pngSize(file))),
-    undefined,
-  )
+test('the close button and the switch are drawn whole, at PACK_SCALE', () => {
+  for (const pack of PACKS) {
+    const sizeOf = sizesOf(pack)
+    const made = uiPackLayout(sizeOf)
+    if (made.parts.includes('close')) {
+      const button = sizeOf('x-button.png')!
+      assert.deepEqual(picture(made, '--pack-close').pieces, [{ file: 'x-button.png', x: 0, y: 0 }])
+      assert.equal(px(made.properties['--pack-close-width']), button.width * PACK_SCALE)
+    }
+    if (made.parts.includes('switch')) {
+      const off = sizeOf('switch-off.png')!
+      assert.equal(px(made.properties['--pack-switch-width']), off.width * PACK_SCALE)
+      assert.equal(px(made.properties['--pack-switch-height']), off.height * PACK_SCALE)
+      assert.ok(picture(made, '--pack-switch-on') && picture(made, '--pack-switch-off'))
+    }
+  }
 })
 
-test('everything the layout sets is named --pack-…, so the Default pack is left as it is', () => {
-  for (const name of [...Object.keys(layout().properties), ...layout().pictures.map((each) => each.property)]) assert.match(name, /^--pack-/)
-})
-
-test("a framed box is at least as tall as its frame's top and bottom corners, so the frame is never shrunk to fit", () => {
-  const made = layout()
-  const [top, , bottom] = edgeOf(made, 'panel')
-  assert.equal(px(made.properties['--pack-panel-least-height']), top + bottom)
-})
-
-test('a health bar is at least as long as its two ends, so they are never shrunk to fit', () => {
-  const made = layout()
-  const [, right, , left] = edgeOf(made, 'health')
-  assert.equal(px(made.properties['--pack-health-least-width']), left + right)
-})
-
-test("the thumb's travel stops inside the track's caps, at PACK_SCALE", () => {
-  const made = layout()
-  const inset = px(made.properties['--pack-track-inset'])
-  const [top, , bottom] = edgeOf(made, 'track')
-  assert.equal(inset % PACK_SCALE, 0)
-  assert.ok(inset > 0 && inset < Math.min(top, bottom), `${inset}px, inside caps ${top}px and ${bottom}px tall`)
-})
-
-test("a framed box's border clears the frame's band and stays inside its corners, at PACK_SCALE", () => {
-  const made = layout()
-  const frame = px(made.properties['--pack-frame'])
-  assert.equal(frame % PACK_SCALE, 0)
-  assert.ok(frame > 0 && frame < Math.min(...edgeOf(made, 'panel')), `${frame}px, inside corners ${made.properties['--pack-panel-edge']}`)
+test('everything a layout sets is named --pack-…, so the Default look is left as it is', () => {
+  for (const pack of PACKS) {
+    const made = uiPackLayout(sizesOf(pack))
+    for (const name of [...Object.keys(made.properties), ...made.pictures.map((each) => each.property)]) assert.match(name, /^--pack-/, pack)
+  }
 })

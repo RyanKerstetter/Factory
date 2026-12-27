@@ -27,8 +27,10 @@ type Look<V extends BuildingView = BuildingView> = {
   // it sparks (by what it is made of, if not given). See `hitLook`.
   hit?: 'stone' | 'soft'
   sparks?: number
-  // Something to lie on (a bed): how high on its model a sleeper lies, in tiles.
+  // Something to lie on (a bed): how high on its model a sleeper lies, in tiles. Something to sit on (a seat: see
+  // seats.ts): how high its seat is, in tiles.
   bedTop?: number
+  seatTop?: number
   // How it shows on the map (see the map view): a little picture, PX letters a row, each its colour ('.' the ground
   // showing through); 'none' for what is not drawn there (grass, which would cover the forest, flint, the dungeons' door
   // and walls); without one, a block of wood (anything else a player put down).
@@ -108,6 +110,10 @@ export function bedTopOf(kind: BuildingKind): number {
   return lookOf(kind).bedTop ?? 0.1
 }
 
+export function seatTopOf(kind: BuildingKind): number {
+  return lookOf(kind).seatTop ?? 0.4
+}
+
 // What a building's model depends on: when this changes, the model is made again.
 export function buildingKey(building: BuildingView): string {
   const key = lookOf(building.kind).key
@@ -141,8 +147,8 @@ const FRESH: { readonly [K in Detailed]: BuildingDetails<K> } = {
   'wood-wall': { connect: 0 },
   'stone-wall': { connect: 0 },
   'brick-wall': { connect: 0 },
-  'wood-floor': { connect: 0 },
-  'stone-floor': { connect: 0 },
+  'wood-floor': { connect: 0, path: false },
+  'stone-floor': { connect: 0, path: false },
   plot: { soil: 'plain' },
   campfire: unlit,
   oven: unlit,
@@ -150,7 +156,7 @@ const FRESH: { readonly [K in Detailed]: BuildingDetails<K> } = {
   heater: unlit,
   torch: { lit: true },
   stump: {},
-  workbench: {},
+  'oak-workbench': {},
   anvil: {},
   carpenter: {},
   pottery: {},
@@ -257,7 +263,6 @@ const LOOKS: { readonly [K in BuildingKind]: Look<BuildingViewOf<K>> } = {
   },
   cactus: { glyph: { rows: ['.c..', 'cc.c', '.ccc', '.c..'], colors: { c: CACTUS } }, ...placed(models.cactus), hit: 'soft' },
   sand: { glyph: { rows: ['....', '.dd.', 'dddd', '....'], colors: { d: SAND_DARK } }, ...placed(models.sandPile), hit: 'soft', sparks: 0xe3cd94 },
-  cobweb: { glyph: { rows: ['w..w', '.ww.', '.ww.', 'w..w'], colors: { w: WEB } }, ...placed(models.cobweb), hit: 'soft', sparks: 0xf2f2ee },
   'sandstone-wall': { glyph: 'none', ...placed(models.sandstoneWall), hit: 'stone', sparks: 0xc8784a },
   sapling: {
     glyph: { rows: ['....', '.g..', '.gg.', '....'], colors: { g: SPROUT } },
@@ -320,11 +325,13 @@ const LOOKS: { readonly [K in BuildingKind]: Look<BuildingViewOf<K>> } = {
     glyph: { rows: ['bbdb', 'dbbb', 'bbdb', 'dbbb'], colors: { b: BRICK, d: BRICK_DARK } },
   },
   'wood-floor': {
-    ...joined((b) => models.woodFloor(b.x, b.y, b.connect)),
+    key: (b) => `${b.connect}${b.path ? 'p' : ''}`,
+    make: (b) => models.woodFloor(b.x, b.y, b.connect, b.path),
     glyph: { rows: ['wwww', 'dddd', 'wwww', 'dddd'], colors: { w: WOOD, d: WOOD_DARK } },
   },
   'stone-floor': {
-    ...joined((b) => models.stoneFloor(b.x, b.y, b.connect)),
+    key: (b) => `${b.connect}${b.path ? 'p' : ''}`,
+    make: (b) => models.stoneFloor(b.x, b.y, b.connect, b.path),
     glyph: { rows: ['sSss', 'ssSs', 'Ssss', 'ssSs'], colors: { s: STONE_LIGHT, S: STONE } },
   },
   'wood-door': {
@@ -338,9 +345,9 @@ const LOOKS: { readonly [K in BuildingKind]: Look<BuildingViewOf<K>> } = {
     key: (b) => dungeonKindAt(b.x, b.y) ?? '',
     make: (b) => (dungeonKindAt(b.x, b.y) === 'pyramid' ? models.sandstoneDoor() : models.iceDoor()),
   },
-  // The stations: what is in a tool slot shows (in a stump, on a workbench or an anvil).
+  // The stations: what is in a tool slot shows (in a stump, on an oak workbench or an anvil).
   stump: { key: toolKey, make: (b) => models.stump(toolOf(b)) },
-  workbench: { key: toolKey, make: (b) => models.workbench(toolOf(b)) },
+  'oak-workbench': { key: toolKey, make: (b) => models.oakWorkbench(toolOf(b)) },
   anvil: { key: toolKey, make: (b) => models.anvil(toolOf(b)) },
   carpenter: plain(models.carpentersBench),
   pottery: plain(models.potteryStation),
@@ -349,6 +356,7 @@ const LOOKS: { readonly [K in BuildingKind]: Look<BuildingViewOf<K>> } = {
     key: (b) => `${b.tank?.liquid ?? ''}|${Math.round((b.tank?.fill ?? 0) * 4)}`,
     make: (b) => models.alchemyTable(b.tank?.liquid, b.tank?.fill),
   },
+  'disassembly-table': plain(models.disassemblyTable),
   // Fires.
   campfire: { ...fire(models.campfire), glyph: { rows: ['....', '.ff.', 'sffs', 'ssss'], colors: { f: FIRE, s: STONE } } },
   oven: { ...fire(models.oven), glyph: { rows: ['.ss.', 'ssss', 'sffs', 'ssss'], colors: { f: FIRE, s: STONE } } },
@@ -394,7 +402,7 @@ const LOOKS: { readonly [K in BuildingKind]: Look<BuildingViewOf<K>> } = {
   // Furniture.
   chest: plain(models.chest),
   table: plain(models.table),
-  chair: plain(models.chair),
+  chair: { ...plain(models.chair), seatTop: 0.385 },
   'low-table': plain(models.lowTable),
   'round-table': plain(models.roundTable),
   bed: { ...plain(models.sleepingBag), bedTop: 0.14 },

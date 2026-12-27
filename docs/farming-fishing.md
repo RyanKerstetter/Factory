@@ -2,11 +2,11 @@
 
 ## Farmland
 
-A **farmland** plot (made at the workbench) takes a seed with a right click. The crop grows on the plot's random ticks. When it's grown, hit it (your attack harvests everything it sweeps over, so a swing along a row takes several) for its harvest and a few seeds back, leaving the plot ready again. A crop still growing can only be dug up, for its seed, with a tool.
+A **farmland** plot (made at the oak workbench) takes a seed with a left click (holding seeds, a click never attacks, so a grown crop is harvested with something else in hand). The crop grows on the plot's random ticks. When it's grown, hit it (your attack harvests everything it sweeps over, so a swing along a row takes several) for its harvest and a few seeds back, leaving the plot ready again. A crop still growing can only be dug up, for its seed, with a tool.
 
 **A plot has one bonus at a time, for good.** Water it with a bucket of fresh water, or compost it with a compost; either makes its crop grow faster, compost more so. Compost on a watered plot replaces the water. Water on a composted plot is refused, so a bucket poured by mistake never throws the compost away, and the same bonus twice is refused too. The soil shows which bonus a plot has: pale and dry with none, dark and wet watered, reddish brown with crumbs composted.
 
-The crops are **wheat** (for flour, bread and animal feed), **sunflowers** (for health potions and bees), and **frostgrass** (for soup and the defense potion). Frostgrass grows only in farmland where snow lies. F3 over a plot shows its growth and its bonus.
+The crops are **wheat** (for flour, bread and animal feed), **flax** (for linen), **sunflowers** (for health potions and bees), and **frostgrass** (for soup and the defense potion). Frostgrass grows only in farmland where snow lies. Flax seeds first come from pulling grass on the meadow. Flax is ground into **linen** at the oak workbench with the mortar and pestle; linen goes into thread at the loom, and into the hammer and the bronze tools and weapons at the anvil. F3 over a plot shows its growth and its bonus.
 
 Code: `data/crops.json`, `farmland` in `data/plants.json`, `randomTick` in `sim/entity.ts`, the plot's `pour` rule in the room's `building-rules.ts`.
 

@@ -1,27 +1,12 @@
-import {
-  chunkOfTile,
-  chunksAround,
-  createEntity,
-  entityToState,
-  floorDiv,
-  groundBlocks,
-  HUNGER_MAX,
-  isInsideWorld,
-  NO_ITEM,
-  SUB,
-  tileOfUnits,
-  TPS,
-  type Entity,
-  type PlayerPosition,
-} from '@factory/shared'
+import { chunkOfTile, chunksAround, floorDiv, groundBlocks, HUNGER_MAX, isInsideWorld, SUB, TPS, type Entity, type PlayerPosition } from '@factory/shared'
 import { boundStat, isAdult, onRope, statOf, type Animal, type Goal } from '../mob.ts'
 import { nearestPlayer } from '../creatures.ts'
 import type { AnimalContext, Herd } from './animal-context.ts'
 
 // An animal's life with its herd (see animals.ts for what it does when, and each kind's `life` in its file in data/mobs
 // for the numbers): growing up and getting hungry, healing, laying eggs and making milk, eating (grass, or from a feed
-// trough), breeding, keeping with its herd (or to its home), wandering, and running away: a skittish one from players
-// who come near, with its herd, and any from a blow. And a spider's cobwebs.
+// trough), breeding, keeping with its herd, wandering, and running away: a skittish one from players
+// who come near, with its herd, and any from a blow.
 
 // A tuft of grass takes GRAZE_TICKS to eat; one this close (tiles) is nibbled even when the animal is only a little hungry.
 const GRAZE_TICKS = 45
@@ -42,8 +27,6 @@ const HERD_RADIUS = 10
 const HERD_SPREAD = 3
 const FEEDER_RADIUS = 10
 const MATE_RADIUS = 8
-// How far (tiles) one that keeps to a home (a spider) wanders from it before it goes back.
-const HOME_KEEP = 1.5
 // A pack keeps away from other packs of its kind: one of them within half its `territory` of it, it walks off away from
 // them, AVOID_TILES tiles at a time.
 const AVOID_TILES = 8
@@ -62,14 +45,13 @@ export class HerdLife {
     this.open = (x, y) => isInsideWorld(x, y) && context.isGrown(chunkOfTile(x, y)) && !groundBlocks(context.terrain, x, y)
   }
 
-  // A tick of its life, whatever it is doing: it grows older and hungrier, heals, lays or makes milk, and spins.
+  // A tick of its life, whatever it is doing: it grows older and hungrier, heals, and lays or makes milk.
   live(context: AnimalContext, animal: Animal): void {
     const { tick } = context
     animal.life.age++
     if (tick % animal.def.life.hungerEvery === 0) animal.life.hunger = Math.min(HUNGER_MAX, animal.life.hunger + 1)
     this.heal(animal, tick)
     this.produce(context, animal)
-    this.spin(context, animal)
   }
 
   // An animal hurt heals a little, now and then, once it has gone a while without being hurt (see ANIMAL_HEAL_DELAY_TICKS).
@@ -95,37 +77,6 @@ export class HerdLife {
     if (def.life.milk !== undefined && animal.life.milk < Math.round(statOf(animal, 'milk')) && context.tick >= animal.life.nextMilkAt) {
       if (animal.life.nextMilkAt !== 0) animal.life.milk++
       animal.life.nextMilkAt = context.tick + def.life.milkEvery
-    }
-  }
-
-  // A spider spins a cobweb now and then (its kind's `webs`: about every `every`, give or take a half), on a free tile
-  // of land within `radius` tiles of it, while fewer than `most` of the cobwebs it has spun still stand, wherever they
-  // are (it wanders off from them): once one is broken it may spin another.
-  private spin(context: AnimalContext, animal: Animal): void {
-    const webs = animal.def.life.webs
-    if (!webs) return
-    const { tick } = context
-    const next = (): number => tick + Math.round(webs.every * (0.5 + this.herd.random()))
-    if (animal.life.nextWebAt === undefined) {
-      animal.life.nextWebAt = next()
-      return
-    }
-    if (tick < animal.life.nextWebAt) return
-    animal.life.nextWebAt = next()
-    const standing = (animal.life.webs ?? []).filter((id) => context.world.entity(id)?.kind === 'cobweb')
-    animal.life.webs = standing
-    if (standing.length >= webs.most) return
-    const tx = tileOfUnits(animal.x)
-    const ty = tileOfUnits(animal.y)
-    const reach = webs.radius
-    for (let attempt = 0; attempt < 8; attempt++) {
-      const x = tx - reach + this.herd.rng.nextInt(reach * 2 + 1)
-      const y = ty - reach + this.herd.rng.nextInt(reach * 2 + 1)
-      if (!isInsideWorld(x, y) || !context.isGrown(chunkOfTile(x, y)) || context.world.entityAt(x, y) || groundBlocks(context.terrain, x, y)) continue
-      const id = context.nextEntityId()
-      context.emit({ t: 'add', entity: entityToState(createEntity(id, 'cobweb', x, y, 0, NO_ITEM)) })
-      standing.push(id)
-      return
     }
   }
 
@@ -157,25 +108,6 @@ export class HerdLife {
     if (animal.life.goal.k === 'graze' || animal.life.goal.k === 'mate' || animal.life.goal.k === 'hunt' || animal.life.goal.k === 'guard') return
     if (onRope(animal)) {
       animal.life.goal = this.wanderGoal(animal, 1.5, 0.35)
-      return
-    }
-    // One that keeps to a home (a spider) goes back to it whenever it is away from it, and wanders only a little way
-    // round it.
-    const home = animal.life.home
-    if (home) {
-      if (Math.hypot(home.x - animal.x, home.y - animal.y) > HOME_KEEP * SUB) {
-        animal.life.goal = { k: 'walk', x: home.x, y: home.y, pace: 0.8 }
-        return
-      }
-      animal.life.goal =
-        this.herd.rng.nextInt(100) < 30
-          ? {
-              k: 'walk',
-              x: home.x + Math.round((this.herd.random() * 2 - 1) * HOME_KEEP * SUB),
-              y: home.y + Math.round((this.herd.random() * 2 - 1) * HOME_KEEP * SUB),
-              pace: 0.4,
-            }
-          : { k: 'idle' }
       return
     }
     const fed = animal.life.fedUntil > tick
@@ -409,8 +341,6 @@ export class HerdLife {
   // The middle of the rest of an animal's herd within HERD_RADIUS of it (a pack of hunters is only its own pack: it does
   // not fall in with another pack that wanders near).
   private herdMiddle(animal: Animal): PlayerPosition | undefined {
-    // One that lives alone has no herd.
-    if (animal.def.life.solitary) return undefined
     let x = 0
     let y = 0
     let count = 0

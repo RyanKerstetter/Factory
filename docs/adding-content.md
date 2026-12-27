@@ -8,15 +8,17 @@ Everything worth tuning lives in `data/`. Each file is checked when the game sta
 
 - **`items.json`**: every item's key, name, picture, what it puts down (`places`), tool kind and `tier`, stack size, `tags` (such as `seed`, `meat`, `organic`), the crop a seed grows, fuel heat and burn time, and what a bucket holds.
 - **`weapons.json`**: each weapon's damage, harvest power, reach, timing, lunge, knockback and charged attack. The comment at the top of `weapons.ts` explains each field.
-- **`food.json`**: what eating each food does (healing over time, instant healing for potions, armour for a while, poison).
+- **`food.json`**: what eating each food does (healing at once; or, for soups and potions, healing or armour for a while; poison). A potion is tagged `potion` in `items.json`.
 - **`armor.json`** and **`armor-sets.json`**: each piece's slot, `insulation` and `defense`; each set's pieces and its bonus.
-- **`stations.json`**: what each work station makes, its speed, and which smaller stations it includes. Hand crafting is the `player` station.
+- **`accessories.json`**: what each accessory does while it is worn: `armor` (on top of the armour worn) and `regen` (health back a second). An accessory left out does nothing.
+- **`ammo.json`**: what ammunition does to what it hits besides hurting it: `poison` (health a second, through any armour) for `seconds`. Only items tagged `ammo` go here. A bow's `ammo` in `weapons.json` can be a list of what it shoots.
+- **`stations.json`**: what each work station makes, its speed, and which smaller stations it includes. Hand crafting is the `player` station. A recipe that takes something apart (the disassembly table's) has `products` (what it gives, each into an output slot) in place of `output` and `count`, and takes one of one thing; weapons and armour need none, as the table works out what each gives back from how it is made.
 - **`machines.json`**: what every other working building does: cooking, the oven and kiln, brick firing, the crucible, casting, the heater, boiler, loom, well, barrel, drying rack, the altar's rituals and the lunchbox.
 - **`crops.json`** and **`plants.json`**: what grows in farmland and how long it takes, how long wild plants take, and the farmland bonuses.
 - **`mobs/<kind>.json`**: one file per creature (not pets or bugs). An animal's file has `life`; a monster's has `attack`. The comment at the top of `mobs.ts` explains the fields.
 - **`pets.json`**: each pet's speed, size, fighting style and how it keeps to its owner.
 - **`buildings.json`**: how many hits each plant, rock and building takes. Every hittable kind must be listed, and nothing else.
-- **`drops.json`**: what plants, rocks and camps drop.
+- **`drops.json`**: what plants, rocks and camps drop. A drop can name a `biome`, so it only comes from what stood in that biome (pulled grass on the meadow gives flax seeds this way).
 - **`bees.json`**, **`bugs.json`** and **`fishing.json`**: the bees' colonies; the spade and the bugs; the rods and the fish.
 - **`world-gen.json`** and **`camps.json`**: how much grows where, the rivers, the camps, the pyramid and the dungeon entrance; and what keeps each kind of camp.
 
@@ -24,7 +26,7 @@ Saves store items by key, so the order of `items.json` is free to change. Changi
 
 ## An item, a recipe or a crop
 
-- **An item:** add it anywhere in `items.json`. Its key is how recipes, saves and the code refer to it. An item with `places` is put down as that building with a right click. Until it has a picture, a stand-in is drawn.
+- **An item:** add it anywhere in `items.json`. Its key is how recipes, saves and the code refer to it. An item with `places` is put down as that building with a left click. Until it has a picture, a stand-in is drawn.
 - **A recipe:** add it to its station in `stations.json`, or to its machine in `machines.json`.
 - **A crop:** add it to `crops.json`, give its seed a `crop`, and give it a model for each growth stage (`render3d/models/plants.ts`).
 
@@ -83,17 +85,21 @@ Code: `entityFromSave` in the room's `save.ts`, `KEYED_LISTS` in `data-keys.ts`.
 
 Item pictures are PNGs under `res/`, at each item's `icon` path. If there's no file, a stand-in is drawn. Metal parts share one base picture per shape, drawn in a fixed palette that the page repaints in each metal's colours. So a new shape is one picture for every metal, and a new metal is one palette.
 
+A liquid's picture is under `res/icons/liquids/`, named in `ui/liquids.ts` (a test fails for a picture there that no liquid uses); a liquid with none is drawn as a drop in its colour. A fire's flame in its panel is `res/icons/general/fire.png`.
+
 Each picture can have a high resolution one too, at the same path under `res/high-res-icons/` instead of `res/icons/`, shown when a player picks that icon style (see Graphics settings in playing.md). Where there is none, the pixel picture is shown. Any picture wider than pixel art is drawn smooth. A metal's base picture is repainted by swapping its palette's exact colours, so a smooth high resolution one would not repaint cleanly.
 
-The Pixel art UI pack (see Graphics settings in playing.md) is drawn from pieces under `res/ui/material/`, cut out of the whole sheet, `res/ui/ui-pack.png`:
+A UI pack (see Graphics settings in playing.md) is a folder under `res/ui/`, listed in the game by the folder's name. Its pieces are known by their file names, wherever they are in the folder:
 
-- `panel/`: the frame, as nine pieces. The corners are drawn whole, the edges repeat along each side, and the middle repeats inside.
-- `inventory-background.png`: a slot. Its rim is what is left round a pixel art icon, so the inside holds one icon.
-- `healthbar/`: the health bar's two ends, drawn whole, and its middle, which repeats along it.
-- `scroll/`: the scroll bar's track (its top, middle and bottom: the middle repeats down it) and the thumb, `scrollbar.png`, which runs down the track's channel.
+- `panel-top-left.png` to `panel-bottom-right.png`: the frame, as nine pieces (`top`, `middle` and `bottom` rows of `left`, `middle` and `right`). The corners are drawn whole, the edges repeat along each side, and the middle repeats inside.
+- `inventory-slot.png`: a slot. Its rim is what is left round a pixel art icon, so the inside holds one icon. `inventory-slot-hovered.png`, the same size, is the slot under the mouse, and the recipe picked in a crafting book.
+- `inventory-slot-<which>.png` (and `inventory-slot-<which>-hovered.png`), the same size as the slot: a special slot's own square, with what goes in it drawn in, shown while it is empty in place of the faint mark (or the trash's bin). `<which>` is `helmet`, `chest` or `boots` (the armour, on the Gear panel and an armour stand), `ammo`, `food`, `pet`, `accessory` or `trash`.
+- `healthbar-left.png`, `healthbar-middle.png`, `healthbar-right.png`: the health bar's two ends, drawn whole, and its middle, which repeats along it.
+- `scroll-top.png`, `scroll-middle.png`, `scroll-bottom.png`: the scroll bar's track (the middle repeats down it), and `scrollbar.png`, the thumb, which runs down the track's channel.
 - `x-button.png`: a panel's close button, drawn whole with its X on it.
+- `switch-off.png`, `switch-on.png`: a switch, drawn in place of every checkbox.
 
-Each piece is drawn at twice its size, and the game reads its size from the file, so a piece redrawn at another size still fits: a corner's size is how much of the frame is never repeated, and the slot's size sets its rim. Three things come from the drawing instead, named in `ui/ui-pack-layout.ts`: how wide a framed box's border is (past the frame's stone band), how thick the health bar's rim is round the red, and how far the track's caps round off before the thumb can run. If a piece is missing, the game stays on the Default pack.
+Each part is drawn only when the pack has all its pieces; what a pack leaves out stays as the game draws it without one, so a pack can be as small as one part. Gray is the pack the game starts in (`DEFAULT_UI_PACK` in `settings.ts`). Each piece is drawn at twice its size, and the game reads its size from the file, so a piece redrawn at another size still fits: a corner's size is how much of the frame is never repeated, and the slot's size sets its rim. The pack's colours are read from its pictures: the panels' inside from the frame's middle piece, the lines from the frame's band, the accent from the scroll thumb. Three things come from the layout every pack is drawn to instead, named in `ui/ui-pack-layout.ts`: how wide a framed box's border is (past the frame's band), how thick the health bar's rim is round the red, and how far the track's caps round off before the thumb can run.
 
 Every 3D model is built in code from simple shapes. A part the game moves (a lid, a flame, a leg) needs a `name`, so baking leaves it movable.
 

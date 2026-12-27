@@ -88,15 +88,15 @@ type Panel<K extends Entity['kind']> = {
   progress?(entity: EntityOf<K>, alpha: number): number
 }
 
-// The tool slot first (marked as one; the alchemy table has none), then what it works from, then what comes out; one with a tank (the alchemy
-// table): what is in it.
+// The tool slot first (marked as one; the alchemy table and the disassembly table have none), then what it works from,
+// then what comes out (the disassembly table's four); one with a tank (the alchemy table): what is in it.
 const station: Panel<StationKind> = {
   view: (entity, player, inv) => {
     const layout = STATION_LAYOUT[entity.kind]
     const tank = stationTankOf(entity)
     return {
       inputs: [...(layout.tool === undefined ? [] : [{ index: layout.tool, tool: true }]), ...layout.inputs.map((index) => ({ index }))],
-      outputs: [{ index: layout.output }],
+      outputs: layout.outputs.map((index) => ({ index })),
       gauges: tankGauges(entity),
       buttons: [],
       recipes: { title: STATION_BOOK_TITLES[entity.kind], action: 'Craft', entries: stationBook(entity.kind, player, inv, tank) },
@@ -141,11 +141,12 @@ const PANELS: { readonly [K in Entity['kind']]?: Panel<K> } = {
     progress: (entity) => ritualFraction(entity),
   },
   stump: station,
-  workbench: station,
+  'oak-workbench': station,
   carpenter: station,
   pottery: station,
   anvil: station,
   'alchemy-table': station,
+  'disassembly-table': station,
   campfire: fire,
   oven: fire,
   kiln: fire,
@@ -209,10 +210,11 @@ const PANELS: { readonly [K in Entity['kind']]?: Panel<K> } = {
 // The heading over each station's recipes.
 const STATION_BOOK_TITLES: Readonly<Record<StationKind, string>> = {
   stump: 'Stump recipes',
-  workbench: 'Workbench recipes',
+  'oak-workbench': 'Oak workbench recipes',
   carpenter: "Carpenter's bench recipes",
   pottery: 'Pottery station recipes',
   anvil: 'Anvil recipes',
+  'disassembly-table': 'Take apart',
   'alchemy-table': 'Alchemy table recipes',
 }
 const FIRE_BOOK_TITLES: Readonly<Record<FireKind, string>> = { campfire: 'Campfire', oven: 'Oven', kiln: 'Kiln', heater: 'Bronze heater' }
@@ -264,10 +266,11 @@ export function pipeView(net: PipeNetInfo | undefined): MachineView {
   }
 }
 
-// What a machine is doing now, in a few words for the foot of its panel ("Crafting planks"; "Not crafting" while it is
-// idle).
+// What a machine is doing now, in a few words for the foot of its panel ("Crafting planks", "Taking apart a skewer";
+// "Not crafting" while it is idle).
 function stationStatus(kind: StationKind, recipe: number, active: boolean | number): string {
   const making = active ? STATION_RECIPES[kind][recipe - 1] : undefined
+  if (making?.products) return `Taking apart ${matchName(making.output).toLowerCase()}`
   return making ? `Crafting ${matchName(making.output, making.count > 1).toLowerCase()}` : 'Not crafting'
 }
 function fireStatus(kind: FireKind, inv: Inventory, heat: number): string {
@@ -323,20 +326,21 @@ function ingredient(match: Match, need: number, have: number): BookEntry['inputs
   return { item: shown, need, have, label: `Any ${match.slice(1)} (${shown ? getItem(shown).name : '…'})` }
 }
 
-// A station's recipes (the stump's, the workbench's), in the order their categories first come, and in each, what it has
-// from the smaller stations first and what is new at it last (see `level` in stations.ts). What the player has
+// A station's recipes (the stump's, the oak workbench's), in the order their categories first come, and in each, what
+// it has from the smaller stations first and what is new at it last (see `level` in stations.ts). What the player has
 // counts what is already in the station (what it made before, in its output slot, too: Craft uses that first), and a
 // tool it needs counts whether it is on the player or in the station's tool slot (it goes in when Craft is pressed, and
-// is not used up).
-// A recipe that takes a liquid (from the alchemy table's tank) shows it among what it takes, had if the tank holds it.
+// is not used up). A recipe that takes a liquid (from the alchemy table's tank) shows it among what it takes, had if
+// the tank holds it. One that takes something apart (the disassembly table's) is shown as what it takes apart, and
+// what it gives is listed under that.
 function stationBook(kind: StationKind, player: Inventory, inv: Inventory, tank?: StationTank): BookEntry[] {
   const layout = STATION_LAYOUT[kind]
   const recipes = STATION_RECIPES[kind]
   const categories = [...new Set(recipes.map((recipe) => recipe.category))]
   return [...recipes]
     .sort((a, b) => categories.indexOf(a.category) - categories.indexOf(b.category) || a.level - b.level)
-    .map((recipe) =>
-      entry(
+    .map((recipe) => ({
+      ...entry(
         recipe.number,
         recipe.category,
         recipe.output,
@@ -371,7 +375,8 @@ function stationBook(kind: StationKind, player: Inventory, inv: Inventory, tank?
             }
           : undefined,
       ),
-    )
+      ...(recipe.products ? { gives: recipe.products.map(([item, count]) => ({ item, count })) } : {}),
+    }))
 }
 
 // A loom's recipes (see steam.ts): what each takes, and what the player has to hand (in their inventory and already in

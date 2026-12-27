@@ -62,7 +62,7 @@ export type BuildingDef = {
   // room's building-uses.ts). Without it, a right click opens its panel if it has one (or does nothing).
   use?: true
   // How long after it is found gone from where the world grew it it grows back on the same spot (ticks: clay dug up on
-  // a river bank, the desert's sand; see the room's wild-growth.ts).
+  // a river bank, the desert's sand, the forest's flint; see the room's wild-growth.ts).
   regrows?: number
 }
 
@@ -91,8 +91,8 @@ const MACHINE: Flags = { ...PLACED, hasInventory: true, acceptsDeposits: true, s
 
 // The standard sizes a solid building stands in the way with, in fractions of its tile ([left, top, right, bottom]).
 // Every building uses one of these rather than a size of its own, so two side by side line up exactly, with no small
-// lip between them to catch on (a stump a hair wider than the workbench beside it). Pick the nearest one to the model
-// and fit the model to it. (Players also slip round a corner they only just catch: CORNER_SLIP in movement.ts.)
+// lip between them to catch on (a stump a hair wider than the oak workbench beside it). Pick the nearest one to the
+// model and fit the model to it. (Players also slip round a corner they only just catch: CORNER_SLIP in movement.ts.)
 export const FOOTPRINT = {
   // Most things put down: the stations, fires, chests, feed troughs, the well, the altar; and rocks (copper and tin too) and clay.
   block: [0.1, 0.1, 0.9, 0.9],
@@ -277,14 +277,6 @@ const DEFS: Record<BuildingKind, Omit<BuildingDef, 'kind' | 'code'>> = {
     breaks: rock((t) => t.sand.broken),
     regrows: 10 * 60 * TPS,
   },
-  cobweb: {
-    ...NATURAL,
-    name: 'Cobweb',
-    description: 'Spun by a spider. Walking through it is slow. Break it for string.',
-    slowsPlayers: true,
-    breaks: popping((t) => t.cobweb.broken),
-    hits: 'one',
-  },
   frostgrass: {
     ...NATURAL,
     name: 'Frostgrass',
@@ -387,6 +379,8 @@ const DEFS: Record<BuildingKind, Omit<BuildingDef, 'kind' | 'code'>> = {
     name: 'Loose item',
     description: 'Something lying in the ground (a piece of flint): hit it to knock it loose.',
     hits: 'one',
+    // (Only what the world grew comes back: the forest's flint, not what a player left stuck in the ground.)
+    regrows: 10 * 60 * TPS,
   },
   grass: {
     ...NATURAL,
@@ -417,11 +411,11 @@ const DEFS: Record<BuildingKind, Omit<BuildingDef, 'kind' | 'code'>> = {
   plot: {
     ...PLACED,
     name: 'Farmland',
-    description: 'Plant a seed in it with a right click. Break the crop when it is grown for the harvest and more seeds.',
+    description: 'Plant a seed in it with a left click. Break the crop when it is grown for the harvest and more seeds.',
   },
-  workbench: {
+  'oak-workbench': {
     ...MACHINE,
-    name: 'Workbench',
+    name: 'Oak workbench',
     description: 'Pick a recipe at the side, put what it takes in, and press Craft. It works while you stay at it.',
     bounds: [FOOTPRINT.block],
   },
@@ -532,8 +526,9 @@ const DEFS: Record<BuildingKind, Omit<BuildingDef, 'kind' | 'code'>> = {
   },
   chair: {
     ...PLACED,
+    use: true,
     name: 'Chair',
-    description: 'A wooden chair.',
+    description: 'A wooden chair: right click it to sit down, and walk to get up.',
     solid: true,
     blocksAnimals: true,
     bounds: [FOOTPRINT.small],
@@ -558,6 +553,12 @@ const DEFS: Record<BuildingKind, Omit<BuildingDef, 'kind' | 'code'>> = {
     ...MACHINE,
     name: 'Alchemy table',
     description: 'Makes empty potions from glass, and potions: pick a recipe at the side and press Craft. It works while you stay at it.',
+    bounds: [FOOTPRINT.furniture],
+  },
+  'disassembly-table': {
+    ...MACHINE,
+    name: 'Disassembly table',
+    description: 'Takes things apart: pick what at the side and press Craft. It works while you stay at it.',
     bounds: [FOOTPRINT.furniture],
   },
   'skeleton-camp': {

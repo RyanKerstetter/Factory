@@ -5,7 +5,7 @@ import {
   chainTicks,
   CHARGE_TICKS,
   comboStep,
-  countTakeable,
+  ammoFor,
   KEY_CHARGE,
   KEY_SLOW,
   lungeOf,
@@ -264,7 +264,7 @@ export class Attacks {
     const inventory = this.game.predictedInventory()
     const weapon = this.heldWeapon()
     if (!this.game.session.welcomed || !weapon.charged) return
-    if (weapon.basic === 'shot' && (weapon.ammo === undefined || countTakeable(inventory, weapon.ammo) === 0)) return void this.attack(weapon)
+    if (weapon.basic === 'shot' && ammoFor(weapon, inventory) === undefined) return void this.attack(weapon)
     this.charging = { slot: this.game.selection.slot, weapon, since: performance.now(), ready: false }
     this.game.send({ k: 'charge', slot: this.game.selection.slot })
   }
@@ -289,7 +289,7 @@ export class Attacks {
       return
     }
     this.buffered = undefined
-    if (held.basic === 'shot' && (held.ammo === undefined || countTakeable(this.game.predictedInventory(), held.ammo) === 0)) {
+    if (held.basic === 'shot' && ammoFor(held, this.game.predictedInventory()) === undefined) {
       if (now - this.noAmmoToldAt > 2_000) hud.toast(REFUSALS.noAmmo, 'error')
       this.noAmmoToldAt = now
       this.lastAt = now

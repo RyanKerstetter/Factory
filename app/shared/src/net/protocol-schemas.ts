@@ -69,9 +69,9 @@ export const CommandSchema = z.discriminatedUnion('k', [
   z.object({ k: z.literal('charge'), slot: handSlot }),
   // Make a recipe (see recipes.ts) from what is in the player's inventory.
   z.object({ k: z.literal('craft'), recipe: int.min(1).max(1_000) }),
-  // Start a work station (the stump, the workbench) on recipe `recipe` (its number: see StationRecipe), putting the tool
-  // it needs in from the player's inventory; it makes it for as long as what is in it is enough, while the player stays
-  // at it (see `open`). At an altar: start ritual `recipe` (see altar.ts). At a loom: pick what it weaves.
+  // Start a work station (the stump, the oak workbench) on recipe `recipe` (its number: see StationRecipe), putting the
+  // tool it needs in from the player's inventory; it makes it for as long as what is in it is enough, while the player
+  // stays at it (see `open`). At an altar: start ritual `recipe` (see altar.ts). At a loom: pick what it weaves.
   z.object({ k: z.literal('work'), id: int.min(1), recipe: int.min(1).max(1_000) }),
   // Use what is in slot `slot` on a tile: fill a bucket at a pond (fresh water) or the sea (salt water) or from a barrel,
   // pour one into a barrel, water farmland, or empty it on bare ground.
@@ -114,11 +114,11 @@ export const CommandSchema = z.discriminatedUnion('k', [
   // Back to the world spawn, or to the bed last slept in (from the menu: for a player stuck somewhere, a raft lost out
   // at sea). They keep their health and their things.
   z.object({ k: z.literal('respawn'), at: z.enum(['spawn', 'bed']) }),
-  // Eat one of what is in slot `slot`: the potion slot (with F), or the hotbar slot held (the attack button, holding
-  // food). What it does is in data/food.json: a potion (a mushroom) heals at once, at most once every
-  // POTION_COOLDOWN_TICKS; other food heals over a while, gives armour or poisons (one of each kind on a player at once);
-  // a truesight flesh hurts and gives truesight. Holding a lunchbox, everything in it is eaten, from its left slot to its
-  // right, but what cannot be eaten now (a second potion, before its cooldown is over), which stays in it.
+  // Eat one of what is in slot `slot`: the food slot (with F), or the hotbar slot held (the attack button, holding food
+  // or a potion). What it does is in data/food.json: food heals at once (or, a soup, works for a while), at most once
+  // every FOOD_COOLDOWN_TICKS; a potion works for a while, whenever (one of each kind of effect on a player at once); a
+  // truesight flesh hurts and gives truesight. Holding a lunchbox, everything in it is eaten, from its left slot to its
+  // right, but what cannot be eaten now (a second food, before the cooldown is over), which stays in it.
   z.object({ k: z.literal('eat'), slot }),
   // Flying (from the settings, the host only): over and through everything, at `percent` of walking speed.
   z.object({ k: z.literal('fly'), on: z.boolean(), percent: int.min(FLY_PERCENT_MIN).max(FLY_PERCENT_MAX) }),

@@ -10,5 +10,8 @@
   "aggroRadius": 8,
   "leash": 30,
   "attack": { "kind": "lob", "range": 9, "aim": 0.8, "lead": 0, "cooldown": 1.2, "base": 0.6, "speed": 14, "peak": 1.5, "radius": 1.1, "damage": 54, "item": "hex-bolt" },
-  "drops": []
+  "drops": [
+    { "item": "goblin-meat", "min": 1, "max": 1 },
+    { "item": "essence", "min": 1, "max": 2 }
+  ]
 }

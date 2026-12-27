@@ -23,6 +23,10 @@ const ARM_SWING = 0.55
 // far their back is behind them (what they are lifted by, on top of the bed, flat on their back).
 const LIE_SHIFT = 0.5
 const LIE_BACK = 0.12
+// Sitting in a seat: how far (tiles) a player sits back from its middle, towards its back; and half a thigh's thickness
+// (tiles), which rests on the seat.
+const SIT_BACK = 0.05
+const THIGH_HALF = 0.04
 const STRIDE_LEAN = 0.12
 const STRIDE_TWIST = 0.14
 const STRIDE_EASE = 0.15
@@ -345,8 +349,20 @@ export function dressPlayer(kept: KeptPlayer, player: PlayerView): void {
   }
 }
 
+// Sits a player down: thighs straight out in front of them along the seat, shins hanging straight down from the knees,
+// and the body upright.
+function sitDown(object: THREE.Object3D): void {
+  for (const side of ['left', 'right']) {
+    const leg = object.getObjectByName(`leg-${side}`)
+    const knee = object.getObjectByName(`knee-${side}`)
+    if (leg) leg.rotation.z = Math.PI / 2
+    if (knee) knee.rotation.z = -Math.PI / 2
+  }
+  object.getObjectByName('body')?.rotation.set(0, 0, 0)
+}
+
 // A player posed for this frame: walking (or standing), turned, up in the air in a leap, flickering while they cannot be
-// hurt, their arms for what they are doing, lying in a bed, and lit up red while hurt.
+// hurt, their arms for what they are doing, lying in a bed, sitting in a seat, and lit up red while hurt.
 export function posePlayer(kept: KeptPlayer, player: PlayerView): void {
   const object = kept.object
   const moved = Math.hypot(player.x - kept.last.x, player.y - kept.last.y)
@@ -372,6 +388,18 @@ export function posePlayer(kept: KeptPlayer, player: PlayerView): void {
       (asleep.height + LIE_BACK) * asleep.lie,
       player.y + Math.sin(feet) * LIE_SHIFT * asleep.lie,
     )
+  }
+  // Sitting in a seat: facing its way, a little back from its middle, its thighs on its seat.
+  const seated = player.seated
+  if (seated) {
+    kept.angle = seated.facing
+    object.rotation.set(0, -seated.facing, 0)
+    object.position.set(
+      player.x - Math.cos(seated.facing) * SIT_BACK,
+      seated.height + THIGH_HALF - models.HIP_HEIGHT,
+      player.y - Math.sin(seated.facing) * SIT_BACK,
+    )
+    sitDown(object)
   }
   // Lit up red while it has just been hurt.
   const hurt = player.hurt === true

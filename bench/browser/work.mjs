@@ -1,10 +1,10 @@
 // The work check (npm run browser:work): in the work scenario's world (see work-scenario.ts), the things a player does
-// with buildings, as they do them. The workbench is right clicked open and Craft pressed (Ctrl: all it can): its bar
-// fills smoothly (no jump or stall between samples 50 ms apart) and it makes one; the gate is right clicked (the `use`
-// command): kept open, then shut; the altar's ritual is started: it does it, and again by itself.
+// with buildings, as they do them. The oak workbench is right clicked open and Craft pressed (Ctrl: all it can): its
+// bar fills smoothly (no jump or stall between samples 50 ms apart) and it makes one; the gate is right clicked (the
+// `use` command): kept open, then shut; the altar's ritual is started: it does it, and again by itself.
 import { check, openChrome, servePage, wait } from './browser.mjs'
 
-const WORKBENCH = 60_000
+const OAK_WORKBENCH = 60_000
 const ALTAR = 60_001
 const GATE = 60_002
 
@@ -29,10 +29,10 @@ await check('work', async ({ expect, keep }) => {
     })()`)
   const outputs = () => chrome.evaluate("[...document.querySelectorAll('.panels .slot')].map((s) => s.dataset.tip?.split('\\n')[0]).filter(Boolean)")
 
-  // The workbench.
+  // The oak workbench.
   await chrome.rightClick(await chrome.screenOf(2.5, 0.5))
   const made = await craftFirst(true)
-  expect(made !== undefined, `Craft pressed at the workbench (${made})`)
+  expect(made !== undefined, `Craft pressed at the oak workbench (${made})`)
   const samples = []
   for (const start = Date.now(); Date.now() - start < 6000; await wait(50)) samples.push(await fill())
   let biggest = 0
@@ -64,13 +64,13 @@ await check('work', async ({ expect, keep }) => {
   expect(modes.join() === '0,1,2', `a right click kept the gate open, another shut (${modes.join(' > ')})`)
 
   // The altar: started, it does its ritual, then again by itself.
-  await chrome.rightClick(await chrome.screenOf(6.5, 4.5))
+  await chrome.rightClick(await chrome.screenOf(-2.5, -2.5))
   const ritual = await craftFirst(false)
   expect(ritual !== undefined, `a ritual started (${ritual})`)
   await chrome.key('Escape', 'Escape', 27)
   const madeTwo = await chrome.until(`window.zz.mirror.world.entity(${ALTAR})?.inv.slots[0].count === 2`, 40_000)
   expect(madeTwo, 'the altar did its ritual, and again by itself (two made)')
   console.log('screenshot:', await chrome.screenshot('work-altar.png'))
-  expect(await chrome.evaluate(`!!window.zz.mirror.world.entity(${WORKBENCH})`), 'the workbench is still there')
+  expect(await chrome.evaluate(`!!window.zz.mirror.world.entity(${OAK_WORKBENCH})`), 'the oak workbench is still there')
   expect(chrome.errors.length === 0, `nothing went wrong on the page${chrome.errors.length ? `: ${chrome.errors.slice(0, 5).join(' | ')}` : ''}`)
 })

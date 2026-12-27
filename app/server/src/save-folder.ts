@@ -57,10 +57,20 @@ export class SaveFolder {
     await rename(temporary, this.file(save.code))
   }
 
+  // A save, checked (see checkSave). For now (see the room's save/upgrades): one from an older version, upgraded as it
+  // is read, is written back as it is now, the file as it was kept beside it (`<code>.json.gz.v<version>-backup`).
   async read(code: string): Promise<WorldSave | undefined> {
     try {
-      const checked = checkSave(fromBytes(await readFile(this.file(code))))
-      return checked.ok ? checked.save : undefined
+      const bytes = await readFile(this.file(code))
+      const data = fromBytes(bytes)
+      const checked = checkSave(data)
+      if (!checked.ok) return undefined
+      const was = (data as { version?: unknown }).version
+      if (was !== checked.save.version) {
+        await writeFile(`${this.file(code)}.v${String(was)}-backup`, bytes, { flag: 'wx' }).catch(() => undefined)
+        await this.write(checked.save)
+      }
+      return checked.save
     } catch {
       // Not there, or not a save.
       return undefined

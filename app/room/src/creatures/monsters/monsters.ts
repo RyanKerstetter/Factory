@@ -8,6 +8,7 @@ import {
   dungeonBlocks,
   floorDiv,
   getItem,
+  pickReward,
   graveyardBoxes,
   groundBlocks,
   inSwing,
@@ -272,9 +273,9 @@ export class Monsters {
   // ---- being hit (see combat.ts)
 
   // A monster is hurt by `amount` (less its armour, never all of it), from a point, by a player (`by`): knocked back
-  // and stunned (unless it is winding up or making an attack, or is a boss), and it goes for whoever hurt it, calling the
-  // others. Gives what it drops if that killed it: a boss also leaves everyone who hurt it one of its `rewards`, bound
-  // to them.
+  // and stunned (unless it is winding up or making an attack, or is a boss), and it goes for whoever hurt it, calling
+  // the others. Gives what it drops if that killed it. A boss leaves everyone who hurt it what it drops (its core) and
+  // one of its `rewards`, each their own, bound to them (what it drops lying loose, once, if no player hurt it).
   damage(id: number, amount: number, from: PlayerPosition, tick: number, effects: HitEffects = {}, by = 0): Dropped | undefined {
     const monster = this.get(id)
     if (!monster) return undefined
@@ -297,14 +298,16 @@ export class Monsters {
       return undefined
     }
     const drops: Dropped = []
-    for (const drop of monster.def.drops) {
-      const count = drop.min + this.rng.nextInt(drop.max - drop.min + 1)
-      if (count > 0) drops.push([getItem(drop.item).key, count])
+    const fought = monster.def.fight.boss ? [...(monster.fight.hurtBy ?? [])].sort((a, b) => a - b) : []
+    for (const player of fought.length > 0 ? fought : [undefined]) {
+      for (const drop of monster.def.drops) {
+        const count = drop.min + this.rng.nextInt(drop.max - drop.min + 1)
+        if (count > 0) drops.push(player === undefined ? [getItem(drop.item).key, count] : [getItem(drop.item).key, count, 'bound', player])
+      }
     }
     const rewards = monster.def.fight.rewards
     if (rewards.length > 0) {
-      for (const player of [...(monster.fight.hurtBy ?? [])].sort((a, b) => a - b))
-        drops.push([getItem(rewards[this.rng.nextInt(rewards.length)]).key, 1, 'bound', player])
+      for (const player of fought) drops.push([getItem(pickReward(rewards, this.rng.nextU32() / 0x1_0000_0000)).key, 1, 'bound', player])
     }
     return drops
   }

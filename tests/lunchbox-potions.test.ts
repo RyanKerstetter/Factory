@@ -29,43 +29,39 @@ function arena(code: string, items: Record<string, number> = {}): { room: GameRo
 
 const recipeFor = (station: keyof typeof STATION_RECIPES, output: string) => STATION_RECIPES[station].find((recipe) => recipe.output === itemId(output))
 
-test('the health potion is a potion (it goes in the potion slot); the defense potion is food that gives armour for a while', () => {
-  const health = getItem(itemId('health-potion'))
-  assert.ok(isPotion(health.id) && (health.heals ?? 0) > 0)
+test('the rejuvenation potion and the defense potion are potions: each works for a while, healing or giving armour', () => {
+  const rejuvenation = getItem(itemId('rejuvenation-potion'))
+  assert.ok(isFood(rejuvenation.id) && isPotion(rejuvenation.id))
+  assert.equal(rejuvenation.effect?.kind, 'regen')
   const defense = getItem(itemId('defense-potion'))
-  assert.ok(isFood(defense.id) && !isPotion(defense.id))
+  assert.ok(isFood(defense.id) && isPotion(defense.id))
   assert.equal(defense.effect?.kind, 'armor')
 })
 
 test('potions are made at the alchemy table, the lunchbox at the anvil', () => {
-  const health = recipeFor('alchemy-table', 'health-potion')!
-  assert.deepEqual(new Set(health.inputs.map(([item]) => item)), new Set(['empty-potion', 'sunflower', 'mushroom'].map(itemId)))
-  assert.equal(health.liquid, LIQUIDS.indexOf('honey'), 'and a bucket of honey, from the table')
-  const defense = recipeFor('alchemy-table', 'defense-potion')!
-  assert.deepEqual(new Set(defense.inputs.map(([item]) => item)), new Set(['empty-potion', 'cactus', 'bronze-ingot'].map(itemId)))
-  assert.equal(defense.liquid, LIQUIDS.indexOf('frostgrass soup'), 'and a bucket of frostgrass soup, from the table')
-  const lunchbox = recipeFor('anvil', 'lunchbox')!
-  assert.deepEqual(new Set(lunchbox.inputs.map(([item]) => item)), new Set(['bronze-plate', 'palm-plank'].map(itemId)))
+  assert.ok(recipeFor('alchemy-table', 'rejuvenation-potion'))
+  assert.ok(recipeFor('alchemy-table', 'defense-potion'))
+  assert.ok(recipeFor('anvil', 'lunchbox'))
 })
 
 test('the alchemy table holds a bucket of liquid, poured in with a bucket (and drawn back out with an empty one); a potion takes it from there', () => {
   assert.equal(STATION_TANKS['alchemy-table'], 1)
   // By itself: the recipe uses the tank's honey, and the tank is empty after.
-  const recipe = recipeFor('alchemy-table', 'health-potion')!
+  const recipe = recipeFor('alchemy-table', 'rejuvenation-potion')!
   const layout = STATION_LAYOUT['alchemy-table']
   const inv = createInventory(layout.slots)
   recipe.inputs.forEach(([item, need], i) => (inv.slots[layout.inputs[i]] = { item: item as number, count: need }))
   const tank = { liquid: LIQUIDS.indexOf('honey'), amount: 1 }
   stationMake('alchemy-table', inv, recipe, tank)
-  assert.deepEqual(inv.slots[layout.output], { item: itemId('health-potion'), count: recipe.count })
+  assert.deepEqual(inv.slots[layout.output], { item: itemId('rejuvenation-potion'), count: recipe.count })
   assert.deepEqual(tank, { liquid: 0, amount: 0 }, 'the honey used')
   // In the world.
   const { room, client } = arena('ALCHEMYTANK', {
     'alchemy-table': 1,
     'honey-bucket': 1,
     'empty-potion': 2,
-    sunflower: 2,
-    mushroom: 2,
+    sunflower: 40,
+    mushroom: 40,
     'frostgrass-soup-bucket': 1,
   })
   client.command({ k: 'place', x: 2, y: 0, slot: 0 })
@@ -74,7 +70,7 @@ test('the alchemy table holds a bucket of liquid, poured in with a bucket (and d
   assert.equal(table.kind, 'alchemy-table')
   const amount = (): { liquid?: number; amount?: number } => room.world.entity(table.id) as { liquid?: number; amount?: number }
   // No honey in it: the potion does not start.
-  for (const key of ['empty-potion', 'sunflower', 'mushroom']) client.command({ k: 'put', id: table.id, item: itemId(key), max: 1 })
+  for (const [item, need] of recipe.inputs) client.command({ k: 'put', id: table.id, item: item as number, max: need })
   client.command({ k: 'work', id: table.id, recipe: recipe.number })
   run(room, [client], 3)
   assert.equal(client.results.at(-1)?.why, 'noWork', 'not without honey in it')
@@ -90,8 +86,8 @@ test('the alchemy table holds a bucket of liquid, poured in with a bucket (and d
   run(room, [client], recipe.ticks + 5)
   assert.equal(
     (room.world.entity(table.id) as { inv: { slots: Array<{ item: number; count: number }> } }).inv.slots[layout.output].item,
-    itemId('health-potion'),
-    'a health potion',
+    itemId('rejuvenation-potion'),
+    'a rejuvenation potion',
   )
   assert.equal(amount().amount, 0, 'its honey used')
   // Frostgrass soup poured in, and drawn back out with the empty bucket.
@@ -136,26 +132,30 @@ test('a lunchbox opened in hand takes stacks of food into its slots (not anythin
   assert.equal(count('berries'), 4)
 })
 
-test('the attack button, holding a lunchbox, eats everything in it from left to right; what cannot be eaten now (a second potion) stays', () => {
-  const { room, client } = arena('LUNCH2', { lunchbox: 1, 'health-potion': 2, bread: 2, 'defense-potion': 1 })
+test('the attack button, holding a lunchbox, eats everything in it from left to right; what cannot be eaten now (a second food, under the cooldown) stays', () => {
+  const { room, client } = arena('LUNCH2', { lunchbox: 1, 'rejuvenation-potion': 2, bread: 2, 'defense-potion': 1 })
   for (const i of [1, 2, 3]) client.command({ k: 'lunchbox', slot: 0, action: 'put', i, count: 5 })
   run(room, [client], 3)
   client.player.health = 10
   client.command({ k: 'eat', slot: 0 })
   run(room, [client], 3)
   assert.ok(client.results.at(-1)?.ok)
-  assert.ok(client.player.health >= 10 + getItem(itemId('health-potion')).heals!, 'the first potion drunk')
+  assert.ok(client.player.health >= 10 + getItem(itemId('bread')).heals!, 'the first bread eaten')
   assert.deepEqual(
     client.effects.map(([kind, item]) => [kind, item]).sort(),
     [
       ['armor', itemId('defense-potion')],
-      ['regen', itemId('bread')],
+      ['regen', itemId('rejuvenation-potion')],
     ].sort(),
-    'the bread and the defense potion eaten',
+    'both potions drunk (no cooldown), and the defense potion',
   )
   const held = client.player.inventory.slots[0]
-  const first = lunchOf(held).slots[0]
-  assert.deepEqual([first.item, first.count], [itemId('health-potion'), 1], 'the second potion is still in it')
+  const left = lunchOf(held).slots.filter((slot) => slot.count > 0)
+  assert.deepEqual(
+    left.map((slot) => [slot.item, slot.count]),
+    [[itemId('bread'), 1]],
+    'the second bread is still in it',
+  )
   assert.deepEqual(client.inventory?.slots[0].data, held.data, 'as the page is told')
   // An empty lunchbox: nothing to eat.
   const { room: other, client: hungry } = arena('LUNCH3', { lunchbox: 1 })

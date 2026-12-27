@@ -1,13 +1,13 @@
 import weaponsData from '../../../../data/weapons.json' with { type: 'json' }
 import { BUILDINGS } from '../buildings/buildings.ts'
-import { SUB, TPS } from '../core/constants.ts'
+import { AMMO_SLOT, SUB, TPS } from '../core/constants.ts'
 import { failIn, fieldsOf, numberField, onlyFields, secondsField, speedField, ticksField, tilesField, type Fail, type Fields } from '../core/data-check.ts'
 import { floorDiv, tileMiddle, type PlayerPosition } from '../core/geometry.ts'
 import { dungeonBlocks } from '../world/dungeon.ts'
 import { isHittable, type Entity } from '../sim/entity.ts'
 import type { FactoryWorld } from '../sim/factory-world.ts'
 import { PUSH_MAX, PUSH_STEP } from './movement.ts'
-import type { Inventory } from '../items/inventory.ts'
+import { countTakeable, type Inventory } from '../items/inventory.ts'
 import { getItem, itemByKey, itemFromKey } from '../items/items.ts'
 import { NO_ITEM, type ItemId } from '../core/item-id.ts'
 
@@ -21,7 +21,8 @@ import { NO_ITEM, type ItemId } from '../core/item-id.ts'
 // - `name`: what it is called (bare hands only: a weapon item is called what the item is).
 // - `harvest`: what it does to a plant, a rock or something put down: an axe to trees and what was put down, a pickaxe
 //   to rocks, anything to a bush (see `resourceDamage`).
-// - `ammo`: what a "shot" uses up (an arrow, a sling stone, a bolt).
+// - `ammo`: what a "shot" uses up (an arrow, a sling stone, a bolt), or a list of what it can (a bow: arrows, or poison
+//   arrows): the one in the ammo slot if it is one of them, else the first of them the player has (see `ammoFor`).
 // - `catches`: a bug net's: what its swing covers that can be caught (a bug, a bee) is caught instead of hurt.
 // - `attacks`: its plain attack, with everything about it (the fields below): a list of one.
 // - `comboWindow`: a melee weapon whose plain attack chains (seconds; see below). With the top-level `comboSteps` more
@@ -200,7 +201,7 @@ export type Weapon = {
   cooldown: number
   chain: number
   basic: BasicStyle
-  ammo?: ItemId
+  ammo?: readonly ItemId[]
   // What a cast sends flying (drawn only).
   projectile?: ItemId
   // How long after the button its attack lands (a melee attack) or flies (a shot, a cast), in ticks; how fast what it
@@ -298,7 +299,7 @@ function parseWeapons(data: unknown): Map<string, Weapon> {
     const raw = fieldsOf(entry, 'it', fail)
     onlyFields(raw, WEAPON_FIELDS, fail)
     if (key !== 'hand' && !itemByKey(key)) fail('there is no item of that key')
-    const ammo = raw.ammo === undefined ? undefined : itemFromKey(raw.ammo, fail)
+    const ammo = raw.ammo === undefined ? undefined : ammoOf(raw.ammo, fail)
     if (!Array.isArray(raw.attacks) || raw.attacks.length !== 1)
       fail('"attacks" must be a list of one attack (an attack sequence is that one over again: see "comboSteps")')
     const chains = raw.comboWindow !== undefined
@@ -336,7 +337,23 @@ type Attack = Omit<Weapon, 'key' | 'name' | 'harvest' | 'ammo' | 'charged' | 'ca
 
 // A weapon's plain attack, from its entry in "attacks" (`ammo` is the weapon's; `inSequence`: it chains, having a
 // "comboWindow").
-function attackOf(raw: Fields, ammo: ItemId | undefined, inSequence: boolean, fail: Fail): Attack {
+// A weapon's `ammo`: one item's key, or a list of them.
+function ammoOf(value: unknown, fail: Fail): readonly ItemId[] {
+  const keys = Array.isArray(value) ? value : [value]
+  if (keys.length === 0) fail('"ammo" must be an item, or a list of items')
+  return keys.map((key) => itemFromKey(key, fail))
+}
+
+// What a "shot" weapon shoots next, of its `ammo`: what is in the ammo slot, if it shoots that, else the first of its
+// ammo the player has (none: undefined).
+export function ammoFor(weapon: Weapon, inventory: Inventory): ItemId | undefined {
+  const kinds = weapon.ammo ?? []
+  const slot = inventory.slots[AMMO_SLOT]
+  if (slot && slot.count > 0 && slot.data === undefined && kinds.includes(slot.item)) return slot.item
+  return kinds.find((kind) => countTakeable(inventory, kind) > 0)
+}
+
+function attackOf(raw: Fields, ammo: readonly ItemId[] | undefined, inSequence: boolean, fail: Fail): Attack {
   onlyFields(raw, ATTACK_FIELDS, fail)
   const basic = raw.basic as BasicStyle
   if (!BASICS.includes(basic)) fail(`"basic" must be one of ${BASICS.join(', ')}`)

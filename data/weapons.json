@@ -36,13 +36,13 @@
   "flint-spear": { "harvest": 5, "comboWindow": 0.4, "attacks": [
     { "basic": "thrust", "damage": 26, "range": 2, "width": 0.4, "windup": 0, "lunge": 0.3, "lungeHit": 1, "endLag": 0.2, "chain": 0.5, "cooldown": 0.55, "knockback": 0.6, "swing": 0.28 }
   ], "charged": { "kind": "throw", "damage": 36, "range": 9, "speed": 18, "windup": 0, "cooldown": 0.6, "knockback": 0.3, "swing": 0.28 } },
-  "bow": { "harvest": 4, "ammo": "arrow", "attacks": [
+  "bow": { "harvest": 4, "ammo": ["arrow", "poison-arrow"], "attacks": [
     { "basic": "shot", "damage": 17, "range": 16, "speed": 24, "windup": 0.15, "cooldown": 0.45, "knockback": 0.3, "swing": 0.28 }
   ], "charged": { "kind": "shot", "damage": 36, "range": 22, "speed": 38, "charge": 1.2, "windup": 0, "cooldown": 0.45, "knockback": 0.3, "swing": 0.28 } },
   "sling": { "harvest": 2, "ammo": "sling-stone", "attacks": [
     { "basic": "shot", "damage": 14, "range": 11, "speed": 18, "windup": 0.1, "cooldown": 0.35, "knockback": 0.3, "swing": 0.28 }
   ], "charged": { "kind": "shot", "damage": 24, "range": 15, "speed": 30, "windup": 0, "cooldown": 0.35, "knockback": 0.3, "swing": 0.28 } },
-  "bone-longbow": { "harvest": 4, "ammo": "arrow", "attacks": [
+  "bone-longbow": { "harvest": 4, "ammo": ["arrow", "poison-arrow"], "attacks": [
     { "basic": "shot", "damage": 30, "range": 18, "speed": 28, "windup": 0.15, "cooldown": 0.45, "knockback": 0.3, "swing": 0.28 }
   ], "charged": { "kind": "shot", "damage": 58, "range": 26, "speed": 42, "charge": 1.4, "windup": 0, "cooldown": 0.45, "knockback": 0.3, "swing": 0.28 } },
   "skewer": { "harvest": 5, "comboWindow": 0.4, "attacks": [

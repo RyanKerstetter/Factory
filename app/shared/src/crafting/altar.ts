@@ -4,7 +4,7 @@ import { fitsIn, putIn, takeFromSlot, type Inventory } from '../items/inventory.
 import { itemFromKey, matches, matchesOf, type Match } from '../items/items.ts'
 import { machineFail, machineList } from './machine-data.ts'
 import { LIQUIDS } from './machines.ts'
-import { type ItemId } from '../core/item-id.ts'
+import { NO_ITEM, type ItemId } from '../core/item-id.ts'
 
 // The altar's rituals. An altar draws what a ritual takes from the pedestals round it (in the 5 × 5 square on it,
 // ALTAR_REACH tiles each way) and the liquid it takes from the barrels there. The player picks a ritual at the altar
@@ -22,7 +22,7 @@ import { type ItemId } from '../core/item-id.ts'
 // must be on the altar itself (`onAltar`: an item and how many, such as a lich core), in its own slot (ALTAR_CORE),
 // apart from the slot what it makes goes in (0). That stays there through the ritual and is used up at its end; taking
 // it out before then stops the ritual, and what it took goes back where it came from (see `stopRitual` in the room's
-// rituals.ts).
+// rituals.ts). (Taking things apart is the disassembly table's: see stations.ts.)
 
 export const ALTAR_REACH = 2
 // The altar's own slot for what a ritual takes from the altar itself (a lich core); its slot 0 is what it makes.
@@ -37,6 +37,7 @@ export type AltarRecipe = {
   inputs: ReadonlyArray<readonly [Match, number]>
   // Each liquid (its number in LIQUIDS) and how many buckets of it.
   liquids: ReadonlyArray<readonly [number, number]>
+  // What it makes, and how many.
   output: ItemId
   count: number
   ticks: number
@@ -58,8 +59,8 @@ export const ALTAR_RECIPES: readonly AltarRecipe[] = (() => {
       if (liquid <= 0) fail(`there is no liquid "${name}" (a liquid is what a bucket item holds)`)
       return [liquid, wholeField(liquidsRaw, name, fail, 1)] as const
     })
-    const inputs = matchesOf(raw.inputs, fail)
-    if (inputs.length === 0 && liquids.length === 0) fail('it needs something to take')
+    const inputs = raw.inputs === undefined ? [] : matchesOf(raw.inputs, fail)
+    if (inputs.length === 0 && liquids.length === 0 && !onAltar) fail('it needs something to take')
     return {
       number: index + 1,
       inputs,
@@ -191,7 +192,7 @@ export function altarBusy(altar: Pick<Altar, 'recipe'>): boolean {
 
 // Whether there is room on an altar for what a ritual makes.
 export function altarRoomFor(altar: Pick<Altar, 'inv'>, recipe: AltarRecipe): boolean {
-  return fitsIn(altar.inv, 0, recipe.output, recipe.count)
+  return recipe.output === NO_ITEM || fitsIn(altar.inv, 0, recipe.output, recipe.count)
 }
 
 // The end of an altar's ritual (see the room's server-machines.ts): what it makes goes into its slot, what it takes
@@ -199,7 +200,7 @@ export function altarRoomFor(altar: Pick<Altar, 'inv'>, recipe: AltarRecipe): bo
 // makes nothing.)
 export function finishRitual(altar: Altar): void {
   const recipe = ALTAR_RECIPES[altar.recipe - 1]
-  if (recipe) putIn(altar.inv, 0, recipe.output, recipe.count)
+  if (recipe && recipe.output !== NO_ITEM) putIn(altar.inv, 0, recipe.output, recipe.count)
   if (recipe?.onAltar) takeFromSlot(altar.inv, ALTAR_CORE, recipe.onAltar.count)
   altar.recipe = 0
   altar.progress = 0

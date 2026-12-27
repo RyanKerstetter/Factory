@@ -1,5 +1,5 @@
-import { ARMOR_SLOT, HURT_GRACE_TICKS, isBedKind, SUB, TICK_MS, toRaft } from '@factory/shared'
-import { bedTopOf } from '../../render3d/building-looks.ts'
+import { ARMOR_SLOT, HURT_GRACE_TICKS, isBedKind, isSeatKind, seatFacing, SUB, TICK_MS, toRaft } from '@factory/shared'
+import { bedTopOf, seatTopOf } from '../../render3d/building-looks.ts'
 import type { PlayerPose, PlayerView } from '../../render3d/frame.ts'
 import type { Attacks } from '../combat/attacks.ts'
 import type { Game } from '../context.ts'
@@ -84,6 +84,13 @@ export class PlayerViews {
     return { head: -Math.PI / 2 + (dir * Math.PI) / 2, lie, height: bedTopOf(bed.kind) }
   }
 
+  // How a player sits in the seat with an ID, if they sit in one and it is there: facing its way, on its seat.
+  private seatedIn(id: number | undefined): PlayerView['seated'] {
+    const seat = id !== undefined ? this.game.mirror.world.entity(id) : undefined
+    if (!seat || !isSeatKind(seat.kind)) return undefined
+    return { facing: seatFacing('dir' in seat ? seat.dir : 0), height: seatTopOf(seat.kind) }
+  }
+
   // What another player holds and wears now.
   dress({ id, held, armor }: { id: number; held: number; armor: number[] }): void {
     this.gear.set(id, { held, armor })
@@ -121,6 +128,11 @@ export class PlayerViews {
       if (this.blinking(mirror.playerId, now)) me.blink = true
       const asleep = this.lying(mirror.playerId, me.x, me.y, now)
       if (asleep) me.asleep = asleep
+      const seated = this.seatedIn(local.seat?.id)
+      if (seated) {
+        me.seated = seated
+        me.facing = seated.facing
+      }
       list.push(me)
     }
     const present = new Set<number>()
@@ -155,6 +167,12 @@ export class PlayerViews {
       const pose = this.attacks.poseOf(remote.id, now)
       const lift = this.attacks.liftOf(remote.id, now)
       const asleep = this.lying(remote.id, remote.x / SUB, remote.y / SUB, now)
+      // Sitting: facing the way the seat faces (and still, once up, until they walk).
+      const seated = this.seatedIn(session.seats.get(remote.id))
+      if (seated) {
+        facing = seated.facing
+        this.facing.set(remote.id, facing)
+      }
       list.push({
         id: remote.id,
         name: session.roster.get(remote.id) ?? '',
@@ -168,6 +186,7 @@ export class PlayerViews {
         ...(pose ? { pose } : {}),
         ...(lift > 0 ? { lift } : {}),
         ...(asleep ? { asleep } : {}),
+        ...(seated ? { seated } : {}),
       })
     }
     for (const id of this.facing.keys()) if (!present.has(id)) this.facing.delete(id)

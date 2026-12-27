@@ -1,9 +1,10 @@
 import { z } from 'zod/mini'
 import { DEFAULT_PLANT_GENERATION, KEYED_LISTS, type DataKeys, type ItemData, type KeyedList, type PlantGeneration } from '@factory/shared'
+import { upgradeSave } from './upgrades/upgrades.ts'
 
-// The save format's version: a save of another is turned away (see checkSave). Raised for any change to what a save
-// holds; old worlds are then converted once, by a script, not by code here.
-export const SAVE_VERSION = 7
+// The save format's version: a save of another is turned away (see checkSave), unless it is an older one there is an
+// upgrade from (for now: see upgrades/upgrades.ts). Raised for any change to what a save holds.
+export const SAVE_VERSION = 10
 
 // What a saved world is, checked: every part of a save (see save.ts) as a schema, which the types of a save are worked
 // out from (WorldSave and the rest), so a save's shape is written down once, and a file is checked through and through
@@ -13,7 +14,6 @@ export const SAVE_VERSION = 7
 const int = z.int()
 // (Neither takes Infinity or NaN.)
 const num = z.number()
-const pair = z.tuple([num, num])
 
 // What an item carries (see item-data.ts): a crucible's metal, or a lunchbox's food.
 const itemData = z.custom<ItemData>((value) => {
@@ -113,10 +113,6 @@ export const AnimalSaveSchema = z.object({
       wild: z.boolean(),
       pack: z.optional(int),
       post: z.optional(int),
-      // A spider's cobwebs still standing (see `spin`).
-      webs: z.optional(z.array(int)),
-      // Where it keeps to (units), if it still has a home.
-      home: z.optional(pair),
     }),
   ),
 })
@@ -178,10 +174,17 @@ export const WorldSaveSchema = z.object({
   bound: z.optional(z.array(z.tuple([int, z.string()]))),
 })
 
-// Whether a file's contents are a save this server can load, and if not, why not.
+// Whether a file's contents are a save this server can load, and if not, why not: one from an older version brought up
+// to this one first (for now: see upgrades/upgrades.ts).
 export function checkSave(data: unknown): { ok: true; save: z.infer<typeof WorldSaveSchema> } | { ok: false; why: string } {
   if (typeof data !== 'object' || data === null) return { ok: false, why: 'That is not a saved world.' }
-  const checked = WorldSaveSchema.safeParse(data)
+  let upgraded: object
+  try {
+    upgraded = upgradeSave(data, SAVE_VERSION)
+  } catch {
+    return { ok: false, why: 'That save could not be read (it could not be brought up to this version of the game).' }
+  }
+  const checked = WorldSaveSchema.safeParse(upgraded)
   if (checked.success) return { ok: true, save: checked.data }
   const issue = checked.error.issues[0]
   if (issue?.path[0] === 'version') return { ok: false, why: 'That save is from another version of the game.' }

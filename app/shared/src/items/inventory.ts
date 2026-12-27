@@ -1,4 +1,4 @@
-import { AMMO_SLOT, ARMOR_SLOT, PET_SLOT, PLAYER_SLOTS, POTION_SLOT, STACK_SIZE, TRASH_SLOT } from '../core/constants.ts'
+import { ACCESSORY_SLOT, ACCESSORY_SLOTS, AMMO_SLOT, ARMOR_SLOT, PET_SLOT, PLAYER_SLOTS, FOOD_SLOT, STACK_SIZE, TRASH_SLOT } from '../core/constants.ts'
 import { copyValue } from '../core/info-change.ts'
 import { sameData, sameKind, type ItemData } from './item-data.ts'
 import { ARMOR_SLOTS, getItem, stackLimit, type ArmorSlot } from './items.ts'
@@ -12,12 +12,13 @@ import { NO_ITEM, type ItemId } from '../core/item-id.ts'
 // wherever one is made (see `playerInventory`). Nothing goes into a marked slot by itself but ammunition into the
 // ammunition slot: armour is put on by moving it there. One marked 'trash' takes anything, but only moved there, and
 // what is in it is thrown away when another kind of item is put there, or more of its kind than it has room for (see
-// `moveBetween`); it does not count as had. One marked 'potion' takes only potions (see `isPotion`), and one marked
-// 'pet' only a pet (see `isPet`), which nothing puts there by itself.
+// `moveBetween`); it does not count as had. One marked 'food' takes only food that is not a potion (see
+// `fitsFoodSlot`), one marked 'pet' only a pet (see `isPet`), which nothing puts there by itself, and one marked
+// 'accessory' only an accessory.
 // What a slot's item carries (`data`: what a crucible or a lunchbox holds, see item-data.ts) goes with it wherever it
 // goes. An item that carries something is one of a kind: it never stacks, and what goes by an item alone (counting,
 // taking, adding, what a recipe takes) goes by the plain item, carrying nothing, unless it is given what it carries.
-export type Slot = { item: ItemId; count: number; data?: ItemData; only?: 'ammo' | 'potion' | 'trash' | 'pet' | ArmorSlot }
+export type Slot = { item: ItemId; count: number; data?: ItemData; only?: 'ammo' | 'food' | 'trash' | 'pet' | 'accessory' | ArmorSlot }
 export type Inventory = { slots: Slot[]; stack: number }
 
 export function createInventory(size: number, stack = STACK_SIZE): Inventory {
@@ -58,15 +59,16 @@ export function isAmmo(item: ItemId): boolean {
 export function fitsSlot(slot: Slot, item: ItemId): boolean {
   if (slot.only === undefined || slot.only === 'trash') return true
   if (slot.only === 'ammo') return isAmmo(item)
-  if (slot.only === 'potion') return isPotion(item)
+  if (slot.only === 'food') return fitsFoodSlot(item)
   if (slot.only === 'pet') return isPet(item)
+  if (slot.only === 'accessory') return item !== NO_ITEM && getItem(item).category === 'accessory'
   return item !== NO_ITEM && getItem(item).armor?.slot === slot.only
 }
 
 // Whether an item goes into a slot by itself (picked up, crafted, taken from a chest): a plain slot, the ammunition
 // slot for ammunition, or the potion slot for more of what it already holds; never an armour slot.
 function fillsBySelf(slot: Slot, item: ItemId): boolean {
-  return slot.only === undefined || (slot.only === 'ammo' && isAmmo(item)) || (slot.only === 'potion' && slot.count > 0 && slot.item === item)
+  return slot.only === undefined || (slot.only === 'ammo' && isAmmo(item)) || (slot.only === 'food' && slot.count > 0 && slot.item === item)
 }
 
 // Whether an item can be eaten (held, with the attack button; see data/food.json): what heals, at once or for a while,
@@ -77,12 +79,21 @@ export function isFood(item: ItemId): boolean {
   return (def.heals ?? 0) > 0 || def.effect !== undefined || (def.hurts ?? 0) > 0
 }
 
-// Whether an item is a potion: it only heals, at once (a mushroom), with no other effect; potions go in the potion
-// slot (drunk from there with F), and share a cooldown however they are taken (POTION_COOLDOWN_TICKS).
+// Whether an item is a potion (tagged "potion" in items.json): it works for a while, and is drunk from the hand,
+// whenever (no cooldown), never from the food slot.
 export function isPotion(item: ItemId): boolean {
-  if (item === NO_ITEM) return false
-  const def = getItem(item)
-  return (def.heals ?? 0) > 0 && def.effect === undefined && def.hurts === undefined
+  return item !== NO_ITEM && getItem(item).tags.includes('potion')
+}
+
+// Whether eating a food starts the food cooldown, and waits for it (see FOOD_COOLDOWN_TICKS): food that works at once
+// (heals, or hurts). What works for a while (a soup, a potion, a poisonous mushroom: its `effect`) is eaten whenever.
+export function foodCoolsDown(item: ItemId): boolean {
+  return isFood(item) && getItem(item).effect === undefined
+}
+
+// Whether an item goes in the food slot (eaten from there with F): any food but a potion.
+export function fitsFoodSlot(item: ItemId): boolean {
+  return isFood(item) && !isPotion(item)
 }
 
 // What a player wears: its insulation, every piece's added together (see INSULATION_WARMTH in cold.ts), and how much
@@ -99,6 +110,24 @@ export function wornArmor(inventory: Inventory): { insulation: number; defense: 
   return { insulation, defense }
 }
 
+// What a player's accessories give them, every kind worn in an accessory slot added together, each once (a second of
+// the same kind adds nothing: see `accessory` in items.ts): armour, on top of what they wear, and health back a second.
+export function wornAccessories(inventory: Inventory): { armor: number; regen: number } {
+  const worn = new Set<ItemId>()
+  for (let i = ACCESSORY_SLOT; i < ACCESSORY_SLOT + ACCESSORY_SLOTS; i++) {
+    const slot = inventory.slots[i]
+    if (slot && slot.count > 0) worn.add(slot.item)
+  }
+  let armor = 0
+  let regen = 0
+  for (const item of worn) {
+    const accessory = getItem(item).accessory
+    armor += accessory?.armor ?? 0
+    regen += accessory?.regen ?? 0
+  }
+  return { armor, regen }
+}
+
 // The damage a hit does through armour: less by its defense, but never less than 1.
 export function damageAfterArmor(damage: number, defense: number): number {
   return Math.max(1, Math.round(damage) - defense)
@@ -112,9 +141,10 @@ export function playerInventory(from?: Inventory): Inventory {
   from?.slots.slice(0, PLAYER_SLOTS).forEach((slot, i) => setSlot(made.slots[i], slot.item, slot.count, slot.data))
   made.slots[AMMO_SLOT].only = 'ammo'
   ARMOR_SLOTS.forEach((part, i) => (made.slots[ARMOR_SLOT + i].only = part))
-  made.slots[POTION_SLOT].only = 'potion'
+  made.slots[FOOD_SLOT].only = 'food'
   made.slots[TRASH_SLOT].only = 'trash'
   made.slots[PET_SLOT].only = 'pet'
+  for (let i = 0; i < ACCESSORY_SLOTS; i++) made.slots[ACCESSORY_SLOT + i].only = 'accessory'
   return made
 }
 
@@ -122,8 +152,8 @@ export function playerInventory(from?: Inventory): Inventory {
 // does not fit.
 function fillOrder(inventory: Inventory, item: ItemId): Slot[] {
   const fitting = inventory.slots.filter((slot) => fillsBySelf(slot, item))
-  // Ammunition, and more of the potion in the potion slot, go to their own slot first.
-  return isAmmo(item) || isPotion(item) ? [...fitting.filter((slot) => slot.only), ...fitting.filter((slot) => !slot.only)] : fitting
+  // Ammunition, and more of the food in the food slot, go to their own slot first.
+  return isAmmo(item) || fitsFoodSlot(item) ? [...fitting.filter((slot) => slot.only), ...fitting.filter((slot) => !slot.only)] : fitting
 }
 
 // How many of an item (carrying `data`, or plain) an inventory holds: everywhere but the trash slot (what is worn
@@ -137,7 +167,7 @@ export function countOf(inventory: Inventory, item: ItemId, data?: ItemData): nu
 // Whether what is in a slot can be taken out by itself, to be used (crafted with, shot): any slot but the armour slots
 // (what is worn is only ever moved off by hand) and the trash slot (which does not count as had).
 function takenFrom(slot: Slot): boolean {
-  return slot.only === undefined || slot.only === 'ammo' || slot.only === 'potion'
+  return slot.only === undefined || slot.only === 'ammo' || slot.only === 'food'
 }
 
 // How many of an item (plain) can be taken out to be used (see `takenFrom`), which is how many `removeItems` will take.

@@ -55,20 +55,20 @@ const rng = new Rng(seed * 7919 + 13)
 const pick = <T>(list: readonly T[]): T => list[rng.nextInt(list.length)]
 const int = (lo: number, hi: number): number => lo + rng.nextInt(hi - lo + 1)
 
-const USEFUL = `chest campfire barrel drying-rack workbench stump oven kiln carpenters-bench pottery-station anvil alchemy-table
+const USEFUL = `chest campfire barrel drying-rack oak-workbench stump oven kiln carpenters-bench pottery-station anvil alchemy-table
 altar pedestal waystone well bronze-boiler bronze-heater mechanical-loom copper-pipe ingot-mold feed-trough farmland beebox
 armor-stand torch fence gate wood-wall wood-door wood-floor stone-floor sleeping-bag bed straw-mat raft target-dummy
 unfired-brick acorn berries wheat-seed sunflower-seed coconut cactus grass-seed mushroom
 axe pickaxe knife hammer building-hammer bronze-spade wrench bucket water-bucket honey-bucket crucible lunchbox rope bug-net
 bronze-axe bronze-pickaxe bow arrow sling sling-stone wood-spear bronze-crossbow bolt bronze-hammer bronze-sword oar
 oak-log oak-plank stone fiber stick charcoal leaves hide copper-chunk tin-chunk copper-ingot tin-ingot bronze-ingot
-meat raw-chicken cooked-meat bread health-potion truesight-flesh lich-core salt clay fire-clay empty-potion
+meat raw-chicken cooked-meat bread rejuvenation-potion truesight-flesh lich-core salt clay fire-clay empty-potion
 leather-armor bronze-helmet pet-wolf earthworm bee queen-bee`
   .split(/\s+/)
   .filter(Boolean)
 for (const key of USEFUL) itemId(key)
 const PLACEABLE =
-  'chest campfire barrel drying-rack workbench stump oven kiln carpenters-bench pottery-station anvil alchemy-table altar pedestal waystone well bronze-boiler bronze-heater mechanical-loom copper-pipe ingot-mold farmland beebox fence gate wood-door sleeping-bag target-dummy unfired-brick'.split(
+  'chest campfire barrel drying-rack oak-workbench stump oven kiln carpenters-bench pottery-station anvil alchemy-table altar pedestal waystone well bronze-boiler bronze-heater mechanical-loom copper-pipe ingot-mold farmland beebox fence gate wood-door sleeping-bag target-dummy unfired-brick'.split(
     ' ',
   )
 
@@ -100,7 +100,7 @@ if (flags.includes('--seed-data')) {
 // Herds of every animal, and the camps' kinds of monster, round the spawn (a ring of them, each a few tiles out).
 if (flags.includes('--creatures')) {
   const context = room.testing.mobContext()
-  const animals = ['cow', 'chicken', 'deer', 'wolf', 'spider', 'scarab']
+  const animals = ['cow', 'chicken', 'deer', 'wolf', 'scarab']
   const monsters = ['skeleton', 'skeleton-archer', 'goblin', 'goblin-archer', 'goblin-shaman', 'mummy', 'dust-elemental']
   animals.forEach((kind, i) => {
     const angle = (i / animals.length) * Math.PI * 2
@@ -208,7 +208,7 @@ function command(client: Client): unknown {
       5,
       () => ({
         k: 'work',
-        id: nearOf(client, (entity) => ['stump', 'workbench', 'carpenter', 'pottery', 'anvil', 'alchemy-table', 'altar', 'loom'].includes(entity.kind)),
+        id: nearOf(client, (entity) => ['stump', 'oak-workbench', 'carpenter', 'pottery', 'anvil', 'alchemy-table', 'altar', 'loom'].includes(entity.kind)),
         recipe: int(1, 31),
       }),
     ],

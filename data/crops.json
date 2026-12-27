@@ -11,6 +11,17 @@
     "seedsMax": 3
   },
   {
+    "key": "flax",
+    "name": "Flax",
+    "seed": "flax-seed",
+    "growTicks": 70,
+    "produce": "flax",
+    "produceMin": 1,
+    "produceMax": 2,
+    "seedsMin": 1,
+    "seedsMax": 3
+  },
+  {
     "key": "frostgrass",
     "name": "Frostgrass",
     "seed": "frostgrass-seed",

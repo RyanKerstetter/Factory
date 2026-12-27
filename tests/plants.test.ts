@@ -32,6 +32,8 @@ import {
   type Terrain,
   boundsOf,
   type Box,
+  tileKey,
+  TPS,
 } from '@factory/shared'
 import { differingChunks, run, TestClient } from './helpers.ts'
 
@@ -301,6 +303,36 @@ test('flint lies in the ground from the start, the same from the same seed, and 
     room.world.allDrops().some((drop) => drop.item === itemId('flint')),
     'and lies there to be picked up',
   )
+})
+
+test('flint knocked loose comes back on the same spot, slowly (its `regrows`), not before', () => {
+  const regrows = BUILDINGS.loose.regrows
+  assert.ok(regrows !== undefined, 'flint grows back')
+  const room = new GameRoom('FLINTBACK', 11, { wildAnimals: false })
+  const client = new TestClient(room, 'Finder')
+  run(room, [client], 5)
+  const piece = room.world.chunkIds.flatMap((chunk) => room.world.chunk(chunk)!.entities).find((entity) => entity.kind === 'loose')!
+  const spot = { x: piece.x, y: piece.y }
+  client.beside(spot.x, spot.y, () => {
+    client.command({ k: 'punch', id: piece.id, slot: -1 })
+    run(room, [client], 3)
+  })
+  assert.equal(room.world.entityAt(spot.x, spot.y), undefined, 'knocked loose')
+  // Noticed gone at the next look.
+  run(room, [client], 5 * TPS + 1)
+  const gone = room.wild.gone
+  assert.notEqual(gone.get(tileKey(spot.x, spot.y)), undefined, 'noticed gone')
+  // Just short of its time: not yet.
+  gone.set(tileKey(spot.x, spot.y), room.tick - (regrows - 10 * TPS))
+  run(room, [client], 5 * TPS + 1)
+  assert.equal(room.world.entityAt(spot.x, spot.y), undefined, 'not back yet')
+  // Its time on: flint again, where it was, on the page too.
+  gone.set(tileKey(spot.x, spot.y), room.tick - regrows)
+  run(room, [client], 5 * TPS + 1)
+  const back = room.world.entityAt(spot.x, spot.y)
+  assert.equal(back?.kind, 'loose', 'back on its spot')
+  assert.equal((back as Extract<Entity, { kind: 'loose' }>).item, itemId('flint'), 'as flint')
+  assert.deepEqual(differingChunks(room, client), [], 'the page has it too')
 })
 
 test('a punch too soon after the last does nothing', () => {

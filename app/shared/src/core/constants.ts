@@ -38,19 +38,22 @@ export const FEEDER_SLOTS = 6
 // The player's inventory: the hotbar (its first HOTBAR_SLOTS slots, picked with 1 to 9), the rest of the inventory,
 // the ammunition slot (AMMO_SLOT), which only takes ammunition (items tagged "ammo": arrows, sling stones), and last
 // the three armour slots (head, body, feet, from ARMOR_SLOT on), which each take only armour worn there, and last the
-// potion slot (POTION_SLOT), which takes only potions (what heals at once: a mushroom), and is what F drinks from; and
-// the trash slot (TRASH_SLOT), which takes anything, nothing goes into by itself, and which throws away what is in it
-// when something else is put there. A potion is taken at most once every POTION_COOLDOWN_TICKS, from the potion slot or
-// from the hand.
+// food slot (FOOD_SLOT), which takes any food but a potion, and is what F eats from; and the trash slot (TRASH_SLOT),
+// which takes anything, nothing goes into by itself, and which throws away what is in it when something else is put
+// there. Food is eaten at most once every FOOD_COOLDOWN_TICKS, from the food slot or from the hand; what works for a
+// while (a soup, a potion) whenever (see `foodCoolsDown`).
 export const HOTBAR_SLOTS = 9
 export const AMMO_SLOT = 36
 export const ARMOR_SLOT = AMMO_SLOT + 1
-export const POTION_SLOT = ARMOR_SLOT + 3
-export const TRASH_SLOT = POTION_SLOT + 1
+export const FOOD_SLOT = ARMOR_SLOT + 3
+export const TRASH_SLOT = FOOD_SLOT + 1
 // The pet slot (PET_SLOT): only a pet goes in it, and the pet in it is out, at the player's side (see pets.ts).
 export const PET_SLOT = TRASH_SLOT + 1
-export const PLAYER_SLOTS = PET_SLOT + 1
-export const POTION_COOLDOWN_TICKS = 10 * TPS
+// The accessory slots (the Gear panel's row of them), each taking one accessory.
+export const ACCESSORY_SLOT = PET_SLOT + 1
+export const ACCESSORY_SLOTS = 4
+export const PLAYER_SLOTS = ACCESSORY_SLOT + ACCESSORY_SLOTS
+export const FOOD_COOLDOWN_TICKS = 10 * TPS
 
 // Plants. Each tick, RANDOM_TICKS_PER_CHUNK tiles of every chunk are picked at random (from the seed, the tick and the
 // chunk, so every copy picks the same ones), and whatever stands on a picked tile gets a random tick: a sapling grows
@@ -116,7 +119,7 @@ export const HURT_GRACE_TICKS = Math.round(0.5 * TPS)
 export const PLAYER_HALF_SIZE = 77
 // How far from the middle of the player the middle of a tile can be for the player to build on it, remove what is
 // on it or use it, in units.
-export const PLAYER_REACH = 10 * SUB
+export const PLAYER_REACH = 5 * SUB
 // Where a player starts: the middle of tile 0,0.
 export const PLAYER_SPAWN = { x: SUB / 2, y: SUB / 2 }
 // The most movement inputs the server plays for one player in a tick, so a client that sends extra cannot go faster.

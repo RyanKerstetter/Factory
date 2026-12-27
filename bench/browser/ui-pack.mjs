@@ -1,12 +1,12 @@
-// The UI pack check (npm run browser:ui-pack): in the gear scenario's world (see gear-scenario.ts), Pixel art chosen in
-// the Graphics settings (Escape, Settings, Graphics, the UI pack list) puts ui-pixel on the page. With the inventory
-// open, the panels have the pack's frame and the slots, the hotbar's slots and the health bar are the pack's sizes; the
-// pack switched to Default and back with it still open (through the game's settings, as the list does: the menu cannot
-// be open over the inventory) changes them at once; a slot picked, or under the mouse, keeps its size. Then a chest
-// opened in the pack, and back to Default: the slots as before. In both packs the health bar is over the hotbar's
-// panel, not in it, as long, as full and as marked as health-bars.ts says (drawn by a hotbar made for the check, for
-// health the player cannot have yet); every kind of number is outlined; the inventory's close button is the pack's X
-// button in Pixel art. Screenshots are kept.
+// The UI pack check (npm run browser:ui-pack): in the gear scenario's world (see gear-scenario.ts), the game starts in
+// Gray, and Material chosen in the Graphics settings (Escape, Settings, Graphics, the UI pack list, which has no
+// Default) puts its pictures on the page. With the inventory open, the panels have the pack's frame and the slots, the
+// hotbar's slots and the health bar are the pack's sizes; the pack switched to Gray and back with it still open
+// (through the game's settings, as the list does: the menu cannot be open over the inventory) changes them at once; a
+// slot picked, or under the mouse, keeps its size. Then a chest opened in the pack, and Gray again. In both packs the
+// health bar is over the hotbar's panel, not in it, as long, as full and as marked as health-bars.ts says (drawn by a
+// hotbar made for the check, for health the player cannot have yet); every kind of number is outlined; the
+// inventory's close button is the pack's X button. Screenshots are kept.
 import { check, openChrome, servePage, wait } from './browser.mjs'
 
 await check('ui-pack', async ({ expect, keep }) => {
@@ -15,8 +15,15 @@ await check('ui-pack', async ({ expect, keep }) => {
   await chrome.goto(page.url('/smoke.html?solo=11&name=Pack'))
   expect(await chrome.until("document.getElementById('status')?.textContent === 'started'"), 'the game started')
   await wait(2500)
+  // Gray from the start.
+  const panelPicture = () => chrome.evaluate("document.documentElement.style.getPropertyValue('--pack-panel')")
+  const panelIs = (picture, same) =>
+    `document.documentElement.classList.contains('ui-pack-panel') && (document.documentElement.style.getPropertyValue('--pack-panel') === ${JSON.stringify(picture)}) === ${same}`
+  expect(await chrome.until(panelIs('', false), 5000), 'the game starts in a pack')
+  expect((await chrome.evaluate('window.zz.settings.graphics.uiPack')) === 'gray', 'Gray, until another is chosen')
+  const grayPanel = await panelPicture()
 
-  // Pixel art, chosen as a player chooses it.
+  // Material, chosen as a player chooses it.
   await chrome.key('Escape', 'Escape', 27)
   const chosen = await chrome.evaluate(`(() => {
     const byText = (selector, text) => [...document.querySelectorAll(selector)].find((each) => each.textContent === text)
@@ -25,12 +32,24 @@ await check('ui-pack', async ({ expect, keep }) => {
     const row = [...document.querySelectorAll('.settings-row')].find((each) => each.querySelector('.controls-label')?.textContent === 'UI pack')
     const select = row?.querySelector('select')
     if (!select) return false
-    select.value = 'pixel'
+    select.value = 'material'
     select.dispatchEvent(new Event('change'))
     return true
   })()`)
   expect(chosen === true, 'the Graphics tab has a UI pack list')
-  expect(await chrome.until("document.documentElement.classList.contains('ui-pixel')", 5000), 'Pixel art puts ui-pixel on the page')
+  expect(await chrome.until(panelIs(grayPanel, false), 5000), 'Material puts its pictures on the page')
+  // The list names every pack under res/ui by its folder's name, and nothing else; Material's switches stand in for
+  // the checkboxes.
+  const names = await chrome.evaluate(
+    "[...[...document.querySelectorAll('.settings-row')].find((each) => each.querySelector('.controls-label')?.textContent === 'UI pack').querySelectorAll('option')].map((option) => option.textContent)",
+  )
+  expect(['Gray', 'Material'].every((name) => names?.includes(name)) && !names.includes('Default'), `the packs by their names, no Default (${names})`)
+  const box = () =>
+    chrome.evaluate(
+      "(() => { const box = document.querySelector('.settings-row input[type=checkbox]'); const s = getComputedStyle(box); return { appearance: s.appearance, picture: s.backgroundImage.startsWith('url(') } })()",
+    )
+  const asSwitch = await box()
+  expect(asSwitch.appearance === 'none' && asSwitch.picture, `a checkbox is the pack's switch (${JSON.stringify(asSwitch)})`)
   console.log('screenshot:', await chrome.screenshot('ui-pack-settings.png'))
   await chrome.key('Escape', 'Escape', 27)
   await chrome.key('Escape', 'Escape', 27)
@@ -43,7 +62,7 @@ await check('ui-pack', async ({ expect, keep }) => {
       const size = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { w: r.width, h: r.height } }
       const panels = [...document.querySelectorAll('.panels > .panel')].filter((panel) => panel.getClientRects().length > 0)
       return {
-        pixel: document.documentElement.classList.contains('ui-pixel'),
+        pixel: document.documentElement.classList.contains('ui-pack'),
         frames: panels.map((panel) => getComputedStyle(panel).borderImageSource !== 'none'),
         hotbarFrame: getComputedStyle(document.querySelector('.hotbar-panel')).borderImageSource !== 'none',
         slotSize: px('--slot-size'),
@@ -80,13 +99,13 @@ await check('ui-pack', async ({ expect, keep }) => {
         })(),
       }
     })()`)
-  // In either pack: the health bars just over the hotbar's panel rather than in it, from its left end part of the way
-  // across; every number outlined.
+  // In either pack: the health bars just over the hotbar's panel rather than in it, from its left end and no wider;
+  // every number outlined.
   const healthOver = (seen, what) => {
     const at = seen.healthAt
     expect(
-      at && !at.inPanel && at.gap > 0 && Math.abs(at.left) <= 0.5 && at.share < 1,
-      `${what}: the health bars over the hotbar's panel, not in it, from its left end part of the way across (${JSON.stringify(at)})`,
+      at && !at.inPanel && at.gap > 0 && Math.abs(at.left) <= 0.5 && at.share <= 1 + 1e-6,
+      `${what}: the health bars over the hotbar's panel, not in it, from its left end and no wider (${JSON.stringify(at)})`,
     )
     expect(seen.outlined.length === 0, `${what}: every number outlined in black (not: ${seen.outlined.join(', ')})`)
   }
@@ -96,7 +115,7 @@ await check('ui-pack', async ({ expect, keep }) => {
   const bars = (health, maxHealth) =>
     chrome.evaluate(`(async () => {
       const { createHotbarView } = await import('/src/ui/hotbar-view.ts')
-      const { healthBars } = await import('/src/ui/health-bars.ts')
+      const { healthBar } = await import('/src/ui/health-bars.ts')
       const hud = document.querySelector('.game-hud')
       const real = hud.querySelector('.hotbar-wrap')
       real.style.visibility = 'hidden'
@@ -106,26 +125,39 @@ await check('ui-pack', async ({ expect, keep }) => {
       const empty = { item: 0, count: 0 }
       createHotbarView(holder, () => {}).update({
         slots: Array.from({ length: 9 }, () => empty), selected: -1, keys: [], health: ${health}, maxHealth: ${maxHealth},
-        potion: empty, potionKey: 'F', potionReady: 1, buffs: [], now: 0,
+        food: empty, foodKey: 'F', foodReady: 1, buffs: [], now: 0,
       })
-      const shapes = healthBars(${health}, ${maxHealth})
+      const shape = healthBar(${health}, ${maxHealth})
       const full = holder.querySelector('.health-bars').getBoundingClientRect()
-      const shown = [...holder.querySelectorAll('.health-bar')].filter((bar) => bar.getClientRects().length > 0).reverse()
+      const shown = [...holder.querySelectorAll('.health-bar')].filter((bar) => bar.getClientRects().length > 0)
       const wrong = []
-      if (shown.length !== shapes.length) wrong.push(\`\${shown.length} bars shown, not \${shapes.length}\`)
-      shapes.forEach((shape, i) => {
-        const bar = shown[i]
-        if (!bar) return
+      if (shown.length !== 1) wrong.push(\`\${shown.length} bars shown, not one\`)
+      const bar = shown[0]
+      if (bar) {
         const box = bar.getBoundingClientRect()
-        const inside = bar.querySelector('.health-ticks').getBoundingClientRect()
-        const filled = bar.querySelector('.health-fill').getBoundingClientRect().width / inside.width
+        const ticks = bar.querySelector('.health-ticks')
+        const inside = ticks.getBoundingClientRect()
+        const share = (selector) => bar.querySelector(selector).getBoundingClientRect().width / inside.width
         const marks = [...bar.querySelectorAll('.health-ticks i')].map((tick) => { const r = tick.getBoundingClientRect(); return ((r.left + r.right) / 2 - inside.left) / inside.width })
-        if (Math.abs(box.width - shape.length * full.width) > 1) wrong.push(\`bar \${i + 1} \${box.width}px long, not \${shape.length} of \${full.width}px\`)
-        if (Math.abs(filled - shape.fill) > 0.01) wrong.push(\`bar \${i + 1} \${filled} full, not \${shape.fill}\`)
-        if (marks.length !== shape.ticks.length || marks.some((at, j) => Math.abs(at - shape.ticks[j]) * inside.width > 1.5)) wrong.push(\`bar \${i + 1} marked at \${marks.map((at) => at.toFixed(3))}, not \${shape.ticks.map((at) => at.toFixed(3))}\`)
-        if (bar.textContent.trim() !== '') wrong.push(\`bar \${i + 1} says "\${bar.textContent}"\`)
-        if (i > 0 && box.bottom > shown[i - 1].getBoundingClientRect().top) wrong.push(\`bar \${i + 1} not over bar \${i}\`)
-      })
+        const clipped = Number(/inset\\(0(?:px)? ([\\d.]+)%/.exec(ticks.style.clipPath)?.[1] ?? 0) / 100
+        if (Math.abs(box.width - shape.length * full.width) > 1) wrong.push(\`\${box.width}px long, not \${shape.length} of \${full.width}px\`)
+        if (Math.abs(share('.health-fill') - shape.fill) > 0.01) wrong.push(\`\${share('.health-fill')} red, not \${shape.fill}\`)
+        if (Math.abs(share('.health-over') - shape.over) > 0.01) wrong.push(\`\${share('.health-over')} yellow, not \${shape.over}\`)
+        if (marks.length !== shape.ticks.length || marks.some((at, j) => Math.abs(at - shape.ticks[j]) * inside.width > 1.5)) wrong.push(\`marked at \${marks.map((at) => at.toFixed(3))}, not \${shape.ticks.map((at) => at.toFixed(3))}\`)
+        if (Math.abs(clipped - (1 - shape.fill)) > 0.005) wrong.push(\`marks shown over \${1 - clipped} of it, not the red's \${shape.fill}\`)
+        if (bar.textContent.trim() !== '') wrong.push(\`it says "\${bar.textContent}"\`)
+      }
+      // The food cooldown, while it runs: over the food slot, clear of the bars however long they are.
+      const cooling = holder.querySelector('.food-cooldown')
+      cooling.hidden = false
+      const cool = cooling.getBoundingClientRect()
+      const food = holder.querySelector('.food-slot').getBoundingClientRect()
+      if (Math.abs((cool.left + cool.right) / 2 - (food.left + food.right) / 2) > 1) wrong.push('the food cooldown not over the food slot')
+      if (cool.bottom > food.top) wrong.push('the food cooldown not over the hotbar')
+      for (const bar of shown) {
+        const box = bar.getBoundingClientRect()
+        if (cool.left < box.right && box.left < cool.right && cool.top < box.bottom && box.top < cool.bottom) wrong.push('the food cooldown over a health bar')
+      }
       const heights = shown.map((bar) => bar.getBoundingClientRect().height)
       holder.remove()
       real.style.visibility = ''
@@ -149,7 +181,7 @@ await check('ui-pack', async ({ expect, keep }) => {
   }
   const allOf = (boxes, side) => boxes.length > 0 && boxes.every((box) => box.w === side && box.h === side)
   const inPack = (seen, what) => {
-    expect(seen.pixel, `${what}: ui-pixel on the page`)
+    expect(seen.pixel, `${what}: ui-pack on the page`)
     expect(seen.frames.length > 0 && seen.frames.every(Boolean) && seen.hotbarFrame, `${what}: every panel and the hotbar framed (${seen.frames})`)
     expect(
       seen.slotSize === seen.packSlotSize && allOf(seen.slots, seen.slotSize),
@@ -163,17 +195,66 @@ await check('ui-pack', async ({ expect, keep }) => {
       `${what}: the close button is the X button, its size, its × hidden (${JSON.stringify(seen.close)})`,
     )
   }
-  const inDefault = (seen, what) => {
-    expect(!seen.pixel && seen.frames.length > 0 && !seen.frames.some(Boolean), `${what}: no ui-pixel, no frames`)
-    expect(allOf(seen.slots, 48), `${what}: every slot 48px again (${JSON.stringify(seen.slots[0])})`)
-    expect(allOf(seen.hotbar, 76), `${what}: every hotbar slot 76px (${JSON.stringify(seen.hotbar[0])})`)
-    healthOver(seen, what)
-    expect(seen.close && !seen.close.picture && seen.close.text, `${what}: the close button its ×, as before (${JSON.stringify(seen.close)})`)
-  }
 
   await chrome.key('KeyE', 'e', 69)
   inPack(await look(), 'the inventory')
-  await barsRight('Pixel art', (await look()).healthHeight)
+  // Lines a pixel of the art wide; a slot under the mouse drawn in the pack's hovered square, not outlined.
+  const lines = await chrome.evaluate("getComputedStyle(document.querySelector('.panels .panel-header')).borderBottomWidth")
+  expect(lines === '2px', `a panel's line a pixel of the art (${lines})`)
+  const hoverSlot = await chrome.evaluate(
+    "(() => { const s = [...document.querySelectorAll('.panels .slot.is-movable')].find((e) => e.getClientRects().length); const r = s.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })()",
+  )
+  const plainSquare = await chrome.evaluate("getComputedStyle(document.querySelector('.panels .slot')).borderImageSource")
+  await chrome.mouseMove(hoverSlot, false)
+  await wait(200)
+  const hovered = await chrome.evaluate(
+    `(() => { const s = document.elementFromPoint(${hoverSlot.x}, ${hoverSlot.y}).closest('.slot'); const c = getComputedStyle(s); return { square: c.borderImageSource, outline: c.outlineStyle } })()`,
+  )
+  expect(
+    hovered.square !== plainSquare && hovered.square.startsWith('url(') && hovered.outline === 'none',
+    `a hovered slot swaps to the hovered square (${hovered.outline})`,
+  )
+  // An empty slot under the mouse too (a click on it moves nothing, but it is a slot all the same).
+  const middleOf = (selector) =>
+    chrome.evaluate(
+      `(() => { const s = [...document.querySelectorAll("${selector}")].find((e) => e.getClientRects().length); const r = s.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })()`,
+    )
+  const squareAt = (at) => chrome.evaluate(`getComputedStyle(document.elementFromPoint(${at.x}, ${at.y}).closest('.slot')).borderImageSource`)
+  const emptySlot = await middleOf('.panels .slot.is-empty:not([data-mark])')
+  await chrome.mouseMove(emptySlot, false)
+  await wait(200)
+  expect((await squareAt(emptySlot)) === hovered.square, 'an empty slot under the mouse swaps to the hovered square too')
+  // An empty special slot (the ammunition's) in its own square, and under the mouse in its own hovered one.
+  const ammoSlot = await middleOf(".panels .slot.is-empty[data-mark='ammo']")
+  const ammoSquare = await squareAt(ammoSlot)
+  await chrome.mouseMove(ammoSlot, false)
+  await wait(200)
+  const ammoHovered = await squareAt(ammoSlot)
+  expect(
+    ammoSquare.startsWith('url(') && ![plainSquare, hovered.square, ammoSquare].includes(ammoHovered),
+    'an empty ammunition slot in its own square, and its own hovered one under the mouse',
+  )
+  await chrome.mouseMove({ x: 5, y: 5 }, false)
+  // A recipe picked in the crafting book, and the held slot both on the hotbar and in the inventory's hotbar row: drawn
+  // in the hovered square, not outlined.
+  await chrome.evaluate("[...document.querySelectorAll('.panels .recipe-tile')].filter((t) => t.getClientRects().length)[1].click()")
+  await wait(200)
+  const recipePick = await chrome.evaluate(`(() => {
+    const tile = getComputedStyle(document.querySelector('.panels .recipe-tile.is-selected'))
+    const held = getComputedStyle(document.querySelector('.hotbar-slot.is-active'))
+    const row = getComputedStyle(document.querySelector('.panels .slot.is-selected'))
+    return {
+      square: tile.borderImageSource,
+      outline: tile.outlineStyle,
+      held: [held.borderImageSource, held.outlineStyle],
+      row: [row.borderImageSource, row.outlineStyle],
+    }
+  })()`)
+  expect(recipePick.square === hovered.square && recipePick.outline === 'none', `the picked recipe drawn in the hovered square (${recipePick.outline})`)
+  expect(recipePick.held[0] === hovered.square && recipePick.held[1] === 'none', `the held hotbar slot in the hovered square (${recipePick.held[1]})`)
+  expect(recipePick.row[0] === hovered.square && recipePick.row[1] === 'none', `the inventory's held slot in the hovered square (${recipePick.row[1]})`)
+  await barsRight('Material', (await look()).healthHeight)
+  const materialPanel = await panelPicture()
 
   // A slot piece redrawn bigger (the game reads its size from the file): every slot and recipe tile follows it.
   const followed = await chrome.evaluate(`(() => {
@@ -201,14 +282,15 @@ await check('ui-pack', async ({ expect, keep }) => {
   })()`)
   expect(centred, "the connecting box's words in its middle")
 
-  // Switched with the inventory open.
-  await chrome.evaluate("window.zz.settings.setGraphics({ uiPack: 'default' })")
-  await wait(100)
-  inDefault(await look(), 'Default, the inventory open')
-  await barsRight('Default')
-  await chrome.evaluate("window.zz.settings.setGraphics({ uiPack: 'pixel' })")
-  expect(await chrome.until("document.documentElement.classList.contains('ui-pixel')", 5000), 'back to Pixel art')
-  inPack(await look(), 'Pixel art again, the inventory open')
+  // Switched to Gray with the inventory open (its own pictures, every part drawn), and back.
+  await chrome.evaluate("window.zz.settings.setGraphics({ uiPack: 'gray' })")
+  expect(await chrome.until(panelIs(grayPanel, true), 5000), 'Gray, the inventory open')
+  const inGray = await look()
+  inPack(inGray, 'Gray, the inventory open')
+  await barsRight('Gray', inGray.healthHeight)
+  await chrome.evaluate("window.zz.settings.setGraphics({ uiPack: 'material' })")
+  expect(await chrome.until(panelIs(materialPanel, true), 5000), 'back to Material')
+  inPack(await look(), 'Material again, the inventory open')
 
   // A slot picked (the second hotbar slot), and one under the mouse: the same size as the rest.
   await chrome.key('Digit2', '2', 50)
@@ -223,15 +305,15 @@ await check('ui-pack', async ({ expect, keep }) => {
   expect(allOf((await look()).slots, picked.slotSize), 'a slot under the mouse keeps its size')
   console.log('screenshot:', await chrome.screenshot('ui-pack-inventory.png'))
 
-  // A chest, in the pack; then Default with it open.
+  // A chest, in the pack; then Gray with it open.
   await chrome.key('Escape', 'Escape', 27)
   await chrome.rightClick(await chrome.screenOf(2.5, 2.5))
   const atChest = await look()
   expect(atChest.frames.length === 3, `Gear, the inventory and the chest open (${atChest.frames.length} panels)`)
   inPack(atChest, 'the chest')
   console.log('screenshot:', await chrome.screenshot('ui-pack-chest.png'))
-  await chrome.evaluate("window.zz.settings.setGraphics({ uiPack: 'default' })")
-  await wait(100)
-  inDefault(await look(), 'Default, the chest open')
+  await chrome.evaluate("window.zz.settings.setGraphics({ uiPack: 'gray' })")
+  expect(await chrome.until(panelIs(grayPanel, true), 5000), 'Gray, the chest open')
+  inPack(await look(), 'Gray, the chest open')
   expect(chrome.errors.length === 0, `nothing went wrong on the page${chrome.errors.length ? `: ${chrome.errors.slice(0, 5).join(' | ')}` : ''}`)
 })

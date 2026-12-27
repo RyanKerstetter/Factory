@@ -32,7 +32,9 @@
     "browser:online": "node bench/browser/online.mjs",
     "browser:fishing": "node bench/browser/fishing.mjs",
     "browser:gear": "node bench/browser/gear.mjs",
-    "browser:ui-pack": "node bench/browser/ui-pack.mjs"
+    "browser:ui-pack": "node bench/browser/ui-pack.mjs",
+    "browser:place": "node bench/browser/place.mjs",
+    "browser:sit": "node bench/browser/sit.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

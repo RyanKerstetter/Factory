@@ -90,11 +90,11 @@ export class AnimalRopes {
       }
     }
     // Each player pulled by the ropes they hold (and still moving on from a pull: `rope`). Aboard a raft, they keep to
-    // its deck.
+    // its deck; sitting, to their seat.
     for (const player of context.players) {
       const force = onPlayers.get(player.id)
       if (!force && !player.rope) continue
-      if (player.aboard) {
+      if (player.aboard || player.seat) {
         player.rope = undefined
         continue
       }
@@ -121,7 +121,6 @@ export class AnimalRopes {
       if (onRope(animal)) return { ok: false, why: 'leadTaken' }
       takeFromSlot(player.inventory, slot, 1)
       animal.life.leader = player.id
-      animal.life.home = undefined
       animal.life.wild = false
       animal.life.goal = { k: 'idle' }
       return { ok: true }
@@ -143,7 +142,6 @@ export class AnimalRopes {
     }
     animal.life.leader = 0
     animal.life.post = fence.id
-    animal.life.home = undefined
     animal.life.wild = false
     animal.life.goal = { k: 'idle' }
     return { ok: true }

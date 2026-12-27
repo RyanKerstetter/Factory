@@ -51,6 +51,7 @@ const ROOM_FOLDERS: Record<string, (typeof ROOM_LAYERS)[number]> = {
   players: 'parts',
   world: 'parts',
   save: 'parts',
+  'save/upgrades': 'parts',
   buildings: 'parts',
   combat: 'parts',
   commands: 'commands',

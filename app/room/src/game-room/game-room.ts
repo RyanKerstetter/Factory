@@ -223,7 +223,7 @@ export class GameRoom {
     // The mobs' context, for putting a herd down or stocking the world by hand.
     mobContext: (): MobContext => this.contexts.mobs,
     // A player hurt from a point, as a creature's blow hurts them.
-    hurtPlayer: (id: number, damage: number, from: PlayerPosition, knockback = 0): void => this.players.hurt(id, damage, from, knockback),
+    hurtPlayer: (id: number, damage: number, from: PlayerPosition, knockback = 0): void => void this.players.hurt(id, damage, from, knockback),
     // Whether a tile stands in players' way.
     solid: (x: number, y: number): ReturnType<IsSolid> => this.solid(x, y),
     // The time of day set (ticks into it), as if the clock had come round to it.
@@ -270,7 +270,7 @@ export class GameRoom {
     this.wild = new WildGrowth(this.growth, rng)
     this.dungeons = new Dungeons(seed)
     this.rafts = new Rafts(this.terrain)
-    this.moves = new PlayerMoves(this.terrain, this.rafts, this.solid, slowIn(this.world))
+    this.moves = new PlayerMoves(this.terrain, this.rafts, this.solid, slowIn(this.world), this.world)
     this.warps = new Warps(this.world, this.terrain, this.solid)
     this.fishing = new Fishing(seed)
     this.bugs = new Bugs(seed)
@@ -284,6 +284,7 @@ export class GameRoom {
     this.combat = new Combat(this.world, [this.mobs, this.bugs], {
       near: (point, reach, seen, except) => this.players.near(point, reach, seen, except),
       hurt: (id, damage, from, knockback) => this.players.hurt(id, damage, from, knockback),
+      poison: (id, item, perSecond, ticks) => this.players.poison(id, item, perSecond, ticks),
       position: (id) => state.players.get(id)?.position,
       // What a player hurts, a neutral pet of theirs goes for (see pets.ts).
       struck: (id, creatures, creature) => {
@@ -463,9 +464,9 @@ export class GameRoom {
 
   // Every player, animal and monster as a body, and those on top of each other pushed apart (see bodies.ts).
   private separateBodies(): void {
-    // (A player dashing goes straight through: see combat.ts.)
+    // (A player dashing goes straight through: see combat.ts. One sitting stays put.)
     const bodies: Body[] = this.state.playerList
-      .filter((player) => !player.aboard && player.fly === undefined && (player.dashingUntil ?? 0) <= this.state.tick)
+      .filter((player) => !player.aboard && !player.seat && player.fly === undefined && (player.dashingUntil ?? 0) <= this.state.tick)
       .map((player) => ({
         x: player.position.x,
         y: player.position.y,
@@ -714,6 +715,7 @@ export class GameRoom {
       releaseBug: (item, x, y, tick) => this.releaseBug(item, x, y, tick),
       dummyHit: (id, amount) => this.dummyHit(id, amount),
       sleptIn: (player, bed) => this.players.sleptIn(player, bed),
+      sit: (player, seat) => this.players.sit(player, seat),
     }
   }
 
@@ -753,6 +755,8 @@ export class GameRoom {
       wholeWorld: false,
     })
     loadSave(room.state, room.saveParts(), save)
+    // What it was saved with not whole heals (see Upkeep.noteDamaged).
+    room.upkeep.noteDamaged(room.world, room.state.tick)
     // Land it did not have when it was saved is grown now (its animals are as they were saved).
     if (options.wholeWorld ?? true) room.growIslands(false)
     return room

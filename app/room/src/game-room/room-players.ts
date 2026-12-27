@@ -19,6 +19,7 @@ import {
   INPUT_BACKLOG_TICKS,
   isBedKind,
   itemByKey,
+  MOVE_KEYS,
   itemId,
   MAX_INPUTS_PER_TICK,
   moveBox,
@@ -38,15 +39,19 @@ import {
   warmthAround,
   withoutPush,
   withPush,
+  wornAccessories,
   wornArmor,
+  type Entity,
   type FactoryWorld,
+  type ItemId,
   type PlayerPosition,
+  type Refusal,
   type Terrain,
   type WorldEvent,
 } from '@factory/shared'
 import type { Upkeep } from '../buildings/upkeep.ts'
 import { scatterAt } from '../combat/drops.ts'
-import { armorFromEffects, effectsEvent, stepEffects } from '../combat/effects.ts'
+import { addEffect, armorFromEffects, effectsEvent, stepEffects } from '../combat/effects.ts'
 import { handCraft } from '../commands/commands.ts'
 import type { Mobs } from '../creatures/mobs.ts'
 import type { Pets } from '../creatures/pets.ts'
@@ -210,6 +215,8 @@ export class RoomPlayers {
     const { state, parts } = this
     const tick = state.now
     for (const player of state.playerList) {
+      // Their seat gone (broken, picked up), they are standing where it was.
+      if (player.seat && !parts.moves.seatTile(player.seat.id)) player.seat = undefined
       player.input.backlog = player.input.waiting.length >= 2 ? player.input.backlog + 1 : 0
       const catchUp = player.input.waiting.length > 3 || player.input.backlog >= INPUT_BACKLOG_TICKS
       if (catchUp) player.input.backlog = 0
@@ -228,6 +235,7 @@ export class RoomPlayers {
         // (Fishing, they are rooted: see fishing.ts.)
         parts.moves.move(player, player.warp || player.fishing ? 0 : keys, speed)
         player.input.lastPlayed = seq
+        player.input.lastKeys = keys
       }
     }
   }
@@ -261,7 +269,7 @@ export class RoomPlayers {
 
   // Bodies warm and cool towards the air round them (or a campfire); one in deadly cold loses health. And what they ate
   // works on them: food healing them over a while, poison hurting them (through any armour), and what has run out wears
-  // off (their page is told).
+  // off (their page is told). Accessories that heal heal them all the time.
   stepBodies(): void {
     const { state, parts } = this
     const tick = state.now
@@ -277,8 +285,17 @@ export class RoomPlayers {
       const heal = (amount: number): void => {
         player.health = Math.min(playerMaxHealth(player.inventory, player.truesight), player.health + amount)
       }
-      const hurt = (amount: number): void => this.hurt(player.id, amount, player.position, 0, true, true)
+      const hurt = (amount: number): void => void this.hurt(player.id, amount, player.position, 0, true, true)
       if (stepEffects(player, tick, heal, hurt)) player.page.outbox.push(effectsEvent(player, tick))
+      // A point at a time as each comes due, as an effect heals; at their most, nothing builds up.
+      const regen = wornAccessories(player.inventory).regen
+      if (regen <= 0 || player.health >= playerMaxHealth(player.inventory, player.truesight)) player.regenCarry = undefined
+      else {
+        const carry = (player.regenCarry ?? 0) + Math.round(regen * 100)
+        const whole = Math.floor(carry / (100 * TPS))
+        player.regenCarry = carry - whole * 100 * TPS
+        if (whole > 0) heal(whole)
+      }
     }
   }
 
@@ -361,23 +378,23 @@ export class RoomPlayers {
 
   // A player is hurt (less what their armour stops, but always at least 1; `pierce`: all of it, armour or not, like the
   // cold): knocked back, or, with no health left, back where they last slept (or the spawn) with all of it. Everyone
-  // is told, to show it.
-  hurt(id: number, damage: number, from: PlayerPosition, knockback: number, pierce = false, poison = false): void {
+  // is told, to show it. Whether it hurt them, and they are still up.
+  hurt(id: number, damage: number, from: PlayerPosition, knockback: number, pierce = false, poison = false): boolean {
     const { state } = this
     const player = state.players.get(id)
-    if (!player) return
+    if (!player) return false
     // Leaping, rushing or dashing (see combat.ts): nothing hurts them.
     const tick = state.tick + 1
-    if (tick <= (player.invulnerableUntil ?? -1)) return
+    if (tick <= (player.invulnerableUntil ?? -1)) return false
     // Just hurt: a moment's grace (but not from the cold).
     if (!pierce) {
-      if (tick < player.graceUntil) return
+      if (tick < player.graceUntil) return false
       player.graceUntil = tick + HURT_GRACE_TICKS
     }
-    // (Armour worn, with a whole set's bonus, and armour from what they ate.)
-    const amount = pierce
-      ? Math.max(1, Math.round(damage))
-      : damageAfterArmor(damage, wornArmor(player.inventory).defense + setBonus(player.inventory).armor + armorFromEffects(player))
+    // (Armour worn, with a whole set's bonus, their accessories' armour, and armour from what they ate.)
+    const { inventory } = player
+    const armor = wornArmor(inventory).defense + setBonus(inventory).armor + wornAccessories(inventory).armor + armorFromEffects(player)
+    const amount = pierce ? Math.max(1, Math.round(damage)) : damageAfterArmor(damage, armor)
     player.health -= amount
     const died = player.health <= 0
     if (died) {
@@ -396,6 +413,7 @@ export class RoomPlayers {
       const dx = player.position.x - from.x
       const dy = player.position.y - from.y
       const length = Math.hypot(dx, dy) || 1
+      if (player.seat) this.knockedOffSeat(player, dx / length, dy / length)
       player.slide = {
         vx: Math.round((dx / length) * (knockback / KNOCKBACK_TICKS)),
         vy: Math.round((dy / length) * (knockback / KNOCKBACK_TICKS)),
@@ -403,6 +421,16 @@ export class RoomPlayers {
       }
     }
     tellAll(state.players.values(), { k: 'hurt', id, amount, died, ...(poison ? { poison: true } : {}) })
+    return !died
+  }
+
+  // A player poisoned by what hit them (`item`: a poison arrow), `perSecond` health a second for `ticks` (see
+  // effects.ts), and told so.
+  poison(id: number, item: ItemId, perSecond: number, ticks: number): void {
+    const player = this.state.players.get(id)
+    if (!player) return
+    addEffect(player, item, { kind: 'poison', amount: perSecond, ticks }, this.state.tick + 1)
+    player.page.outbox.push(effectsEvent(player, this.state.tick + 1))
   }
 
   // Where a knocked-out player wakes up: beside the bed they last slept in, if it is still there; else the
@@ -421,13 +449,42 @@ export class RoomPlayers {
     return tileMiddle(player.bed.x, player.bed.y)
   }
 
+  // A seated player knocked out of their seat, the way `dx`, `dy` points (a unit length): stood up onto the tile next
+  // to it that way (the nearest of the eight round it), as a movement key that way would, if they can stand there; else
+  // knocked on from where they sat.
+  private knockedOffSeat(player: ServerPlayer, dx: number, dy: number): void {
+    const seat = player.seat && this.parts.moves.seatTile(player.seat.id)
+    player.seat = undefined
+    if (!seat || (dx === 0 && dy === 0)) return
+    // The nearest of the eight ways round, an eighth of a turn each.
+    const eighth = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4)
+    const off = tileMiddle(seat.x + Math.round(Math.cos(eighth)), seat.y + Math.round(Math.sin(eighth)))
+    if (this.parts.moves.canLandFor(player)(off)) player.position = off
+  }
+
+  // A player sits down in a seat (see seats.ts), one nobody else sits in: put on it until a movement key stands them up
+  // (those held down as they sit do not count until let go: see Seat). Off any raft, no longer knocked along or pulled
+  // by a rope, and a fishing line they had out let go.
+  sit(player: ServerPlayer, seat: Entity): Refusal | undefined {
+    if (this.state.playerList.some((other) => other.id !== player.id && other.seat?.id === seat.id)) return 'seatTaken'
+    player.position = tileMiddle(seat.x, seat.y)
+    player.aboard = undefined
+    player.slide = undefined
+    player.rope = undefined
+    this.parts.fishing.stop(player)
+    player.seat = { id: seat.id, held: player.input.lastKeys & MOVE_KEYS }
+    return undefined
+  }
+
   // Puts a player somewhere else at once (respawning from the menu, waking up knocked out, going down a dungeon's stairs
-  // or up them): off any raft, no longer knocked along or pulled by a rope, and the inputs they already sent dropped
-  // (they were for where they were), so their page starts again from there. A rope they held snaps once they are far
-  // enough from what is on it (LEAD_BREAK).
+  // or up them): off any raft or seat, no longer knocked along or pulled by a rope, and the inputs they already sent
+  // dropped (they were for where they were), so their page starts again from there. A rope they held snaps once they
+  // are far enough from what is on it (LEAD_BREAK).
   moveTo(player: ServerPlayer, position: PlayerPosition): void {
     player.position = { ...position }
     player.aboard = undefined
+    player.seat = undefined
+    player.rising = undefined
     player.slide = undefined
     player.rope = undefined
     player.input.waiting = []

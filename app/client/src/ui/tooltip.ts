@@ -10,6 +10,15 @@ export function createTooltips(container: HTMLElement): () => void {
   // Where the mouse last was (and whether it has been anywhere yet).
   let mouse: { x: number; y: number } | undefined
   let checking = 0
+  // While the label shows, it is looked after every frame: it goes as soon as what it belongs to does (its panel closed
+  // with E or Esc, or as the player walks out of reach), whatever closed it and whenever.
+  let watching = 0
+  const watch = (): void => {
+    watching = 0
+    if (tip.hidden || !over) return
+    if (!over.isConnected || over.getClientRects().length === 0) return hide()
+    watching = requestAnimationFrame(watch)
+  }
 
   // The label for whatever has a tip under a point, beside it; none over anything else.
   const show = (target: Element | null, x: number, y: number): void => {
@@ -24,6 +33,7 @@ export function createTooltips(container: HTMLElement): () => void {
       tip.textContent = text
     }
     tip.hidden = false
+    if (!watching) watching = requestAnimationFrame(watch)
     const scale = interfaceScale()
     tip.style.transform = `translate(${Math.round(x / scale) + 14}px, ${Math.round(y / scale) + 16}px)`
   }
@@ -58,6 +68,7 @@ export function createTooltips(container: HTMLElement): () => void {
     window.removeEventListener('keydown', onKey)
     window.removeEventListener('blur', hide)
     if (checking) cancelAnimationFrame(checking)
+    if (watching) cancelAnimationFrame(watching)
     tip.remove()
   }
 }

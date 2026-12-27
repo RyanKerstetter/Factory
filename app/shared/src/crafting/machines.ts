@@ -178,8 +178,8 @@ export type RackRecipe = { index: number; input: ItemId; output: ItemId; ticks: 
 // - `liquid`: the liquid it needs (by name: what a bucket item holds, see `bucket` in items.json), at least
 //   `liquidMin` buckets of it (or `liquidUse`);
 // - `solids`: how many of each solid it takes ("#tag" for any item with that tag); `perBucket`: as many of each for
-//   every bucket of liquid in it; `liquidPerSolid`: instead, it works on every one of its (first) solid in it at once,
-//   using this many buckets of the liquid for each (and not starting without enough for them all), and makes `count`
+//   every bucket of liquid in it; `liquidPerSolid`: instead, it works on as many of its (first) solid at once as there
+//   is liquid for, using this many buckets of it for each (any more of the solid left for later), and makes `count`
 //   for each;
 // - `heat`: how hot it has to be kept, by a campfire beside it;
 // - what it makes: `output` (`count` of it) into its out slot; the liquid turned into `liquidInto`; `liquidUse` buckets
@@ -520,8 +520,7 @@ export function barrelPlan(barrel: Barrel, words = true): { recipe?: BarrelRecip
   })
   const lots = batchOf(barrel, recipe)
   if (recipe.liquidPerSolid > 0) {
-    if (barrel.amount < lots * recipe.liquidPerSolid)
-      return notStarted(() => `${lots} need ${lots * recipe.liquidPerSolid} buckets of ${LIQUIDS[recipe.liquid]}.`)
+    if (lots === 0) return notStarted(() => `each needs ${recipe.liquidPerSolid} buckets of ${LIQUIDS[recipe.liquid]} (${barrel.amount} in).`)
   } else if (recipe.liquid && barrel.amount < recipe.liquidMin) {
     return notStarted(() => `it needs ${recipe.liquidMin} buckets of ${LIQUIDS[recipe.liquid]} (${barrel.amount} in).`)
   }
@@ -548,9 +547,11 @@ export function barrelPlan(barrel: Barrel, words = true): { recipe?: BarrelRecip
   }
 }
 
-// How many lots a `liquidPerSolid` recipe works on at once: every one of its first solid in the barrel.
+// How many lots a `liquidPerSolid` recipe works on at once: as many of its first solid in the barrel as there is liquid
+// for.
 function batchOf(barrel: Barrel, recipe: BarrelRecipe): number {
-  return recipe.liquidPerSolid > 0 ? Math.floor(solidsOf(barrel, recipe.solids[0][0]) / recipe.solids[0][1]) : 1
+  if (recipe.liquidPerSolid === 0) return 1
+  return Math.min(Math.floor(solidsOf(barrel, recipe.solids[0][0]) / recipe.solids[0][1]), Math.floor(barrel.amount / recipe.liquidPerSolid))
 }
 
 // What a barrel is working on, as a number: its recipe's (plus one; 0 for none), and, for a recipe that works on all of

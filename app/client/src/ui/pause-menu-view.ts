@@ -41,7 +41,6 @@ export function createPauseMenu(container: HTMLElement, settings: Settings, hand
     'pause-card',
     element('h2', 'pause-title', 'Respawn'),
     element('div', 'stripe'),
-    element('p', 'settings-note', 'For when you are stuck somewhere (a raft lost at sea). You keep your health and your things.'),
     toSpawn,
     button('btn', 'At my bed', respawnTo('bed')),
     button('btn', 'Back', () => showMain()),

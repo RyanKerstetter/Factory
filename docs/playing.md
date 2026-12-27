@@ -6,30 +6,30 @@ What a player does and sees, apart from crafting, building and fighting.
 
 Every key can be rebound in **Esc → Settings → Controls**.
 
-| Key                | Action                                                                                                                        |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| W A S D, arrows    | Walk                                                                                                                          |
-| Left click (hold)  | Attack towards the mouse with what the picked slot holds; eat held food; harvest crops by sweeping over them                  |
-| Right click        | Use: open a chest or station, put down what you hold, sleep, lead or milk an animal, fill or pour a bucket. It never attacks. |
-| Ctrl + right click | Pick a target dummy back up; otherwise the same as right click                                                                |
-| Q                  | Put away what you hold (bare hands); again to go back                                                                         |
-| R                  | Turn what you're about to put down a quarter turn                                                                             |
-| F                  | Drink from the potion slot                                                                                                    |
-| 1–9, mouse wheel   | Pick a hotbar slot (1–9 over the inventory swaps that stack into the hotbar)                                                  |
-| E                  | Inventory                                                                                                                     |
-| Tab (hold)         | Who is playing                                                                                                                |
-| M                  | Map of what you've explored (drag to look around, scroll to zoom)                                                             |
-| Alt + mouse wheel  | Zoom                                                                                                                          |
-| Esc                | Close panels, or open the menu (settings, respawn, invite link, leave)                                                        |
-| F3                 | Debug view: numbers, hitboxes, and details of what's under the mouse                                                          |
+| Key                | Action                                                                                                                                                |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| W A S D, arrows    | Walk                                                                                                                                                  |
+| Left click (hold)  | Attack towards the mouse with what the picked slot holds; put down what you hold (drag for a row); eat held food; harvest crops by sweeping over them |
+| Right click        | Use: open a chest or station, sit in a chair, sleep, lead or milk an animal, fill or pour a bucket. It never attacks.                                 |
+| Ctrl + right click | Pick a target dummy back up; otherwise the same as right click                                                                                        |
+| Q                  | Put away what you hold (bare hands); again to go back                                                                                                 |
+| R                  | Turn what you're about to put down a quarter turn                                                                                                     |
+| F                  | Eat from the food slot                                                                                                                                |
+| 1–9, mouse wheel   | Pick a hotbar slot (1–9 over the inventory swaps that stack into the hotbar)                                                                          |
+| E                  | Inventory                                                                                                                                             |
+| Tab (hold)         | Who is playing                                                                                                                                        |
+| M                  | Map of what you've explored (drag to look around, scroll to zoom)                                                                                     |
+| Alt + mouse wheel  | Zoom                                                                                                                                                  |
+| Esc                | Close panels, or open the menu (settings, respawn, invite link, leave)                                                                                |
+| F3                 | Debug view: numbers, hitboxes, and details of what's under the mouse                                                                                  |
 
 ## Inventory and gear
 
 The inventory is 27 slots, with the 9-slot hotbar under them. The **Gear** panel sits at the left whenever the inventory is open. It holds:
 
 - the three armour slots (head, body, feet) in a row;
-- a row of four accessory slots (empty boxes for now: accessories aren't in the game yet);
-- along the bottom, the **ammo** slot (arrows and sling stones, used first), the **potion** slot (drunk with F), the **pet** slot (the pet in it is out, at your side) and the **trash**.
+- a row of four **accessory** slots, each taking an accessory, which works only while it is worn there (see Accessories below);
+- along the bottom, the **ammo** slot (arrows and sling stones, used first), the **food** slot (eaten from with F; any food but a potion), the **pet** slot (the pet in it is out, at your side) and the **trash**.
 
 The trash holds one stack. Put a different item in and the old stack is gone for good; put in more of the same than fits and the oldest goes.
 
@@ -39,7 +39,7 @@ Opening anything puts it to the right of the inventory. A machine's panel goes a
 
 - **Dragging:** drag a stack onto a slot to merge or swap it, with the right button to move half, or with the middle button to drop one on each slot passed. Drag it out over the world to drop it on the ground.
 - **Clicking with a building open:** click moves a stack across, right click moves half, middle click moves one, and Shift-click moves every stack of that kind. Items go in from the stack clicked first, then from your ordinary slots, never from the special slots. Taking out, the slot clicked comes out first.
-- **Inventory alone:** clicking moves a stack between the hotbar and the inventory.
+- **Inventory alone:** clicking armour puts it on (or takes it off); clicking ammunition, food, a pet or an accessory puts it in its slot if that slot is empty or holds the same with room; anything else moves between the hotbar and the inventory.
 
 Items on the ground are picked up by walking within a tile of them. Left lying, they disappear after a while. Hovering over an item shows a tooltip with what it's good for: damage, healing, armour, insulation, and the set a piece belongs to.
 
@@ -49,15 +49,17 @@ Code: `gearPanel` and `transferItems` in `ui/inventory-view.ts`, `takeFromBuildi
 
 A player has a set amount of health. Eating a truesight flesh raises it for good, and so does wearing a set that gives more.
 
-The health bar over the hotbar grows as the player's most health does, and is marked off in equal steps. Once it reaches its full length, a second bar shows over it and grows the same way. The bars show no number.
+The health bar over the hotbar grows as the player's most health does, and is marked off in equal steps, its marks a lighter shade of the bar. Once it reaches its full length, health past that shows as yellow over the red, from its left end. The bar shows no number.
 
-- **Food** is eaten by holding it and pressing attack. Most food heals over time, one at a time: eating another replaces the one working, from the start. Raw meat and raw eggs can't be eaten.
-- **Potions** heal at once and go in the potion slot. All potions share one cooldown; while it runs, the last potion taken greys out over the slot and fills back in clockwise. Mushrooms, health potions and mummy bandages are potions.
-- **Buffs:** frostgrass soup and the defense potion give extra armour for a while (one of them at a time). A poisonous mushroom poisons you. Whatever is working on you shows in the **buff bar**, greying out as it wears off.
+- **Food** heals at once, each kind by its own amount, and goes in the **food slot** (F eats from it) or is eaten held, with the attack button. All such food shares one cooldown, however it's eaten; while it runs, what was eaten last greys out over the food slot and fills back in clockwise. Food that only heals isn't eaten at full health. Raw meat and raw eggs can't be eaten. Mummy bandages work as food.
+- **Soups** work for a while instead, both as long: rejuvenation soup heals a little every second, and frostgrass soup gives extra armour. Like potions, they're eaten whenever, with no cooldown, and don't start the food cooldown.
+- **Potions** (the rejuvenation potion, which heals a little every second, and the defense potion, which gives armour) are drunk held, with the attack button, whenever: no cooldown, and never from the food slot.
+- **Buffs:** what works for a while, one of each kind at a time (another takes its place, from the start). A poisonous mushroom poisons you. Whatever is working on you shows in the **buff bar**, greying out as it wears off.
+- **A lunchbox** eats everything in it at once, left to right, except what can't be eaten yet (a second food under the cooldown), which stays in it.
 
 Being knocked out ends every effect.
 
-Code: `data/food.json`, the room's `food.ts` and `effects.ts`, `ui/buff-bar-view.ts`, `ui/health-bars.ts` (how much health a bar holds and each mark marks off) and `ui/hotbar-view.ts`.
+Code: `data/food.json`, the room's `food.ts` and `effects.ts`, `isPotion` and `fitsFoodSlot` in `inventory.ts`, `ui/buff-bar-view.ts`, `ui/health-bars.ts` (how much health the bar holds at its full length and each mark marks off) and `ui/hotbar-view.ts`.
 
 ## Armour
 
@@ -68,6 +70,16 @@ Armour goes in the three slots on the Gear panel. Each piece has a **defense** a
 - **Sets:** wearing every piece of a set gives a bonus on top: leather adds damage to every attack, bone adds health, and bronze adds armour.
 
 Code: `data/armor.json`, `data/armor-sets.json`, `damageAfterArmor`.
+
+## Accessories
+
+Accessories go in the four accessory slots on the Gear panel, and work only while they are there. Each kind worn adds its own, once (a second of the same kind adds nothing):
+
+- **Gnarled band:** armour, on top of what you wear. A felled tree drops one now and then.
+- **Biomass:** heals you a little all the time, until your health is full. It is made at the altar.
+- **Ice crystal:** does nothing yet. Breaking down the permafrost gives one.
+
+Code: `data/accessories.json`, `wornAccessories` in `inventory.ts`, `stepBodies` in the room's `room-players.ts`.
 
 ## Sleeping and respawning
 
@@ -97,7 +109,7 @@ Code: `app/room/src/creatures/bodies.ts`, `FOOTPRINT` in `buildings.ts`, `slipAr
 **Esc → Settings → Graphics** sets how the game is drawn, for this browser only, and each change shows at once:
 
 - **Icon style:** the pixel art, or the high resolution pictures. A high resolution picture is taken from the same path under `res/high-res-icons/`, and the pixel one is used where there is none. Any picture bigger than pixel art is drawn smooth, and pixel art keeps its hard edges, in the menus and in the world alike.
-- **UI pack:** Default, or Pixel art. Pixel art draws the panels, slots, health bars, scroll bars and close buttons with the pixel art pieces under `res/ui/material/` (see Pictures and models in adding-content.md), at twice their size, so they stay crisp at every interface size. Every panel gets the stone frame, the slots are the pack's square (a little smaller, to fit an icon inside its rim), what is picked is outlined in the pack's blue, and the colours inside the panels switch to its plum, stone and blue. Boxes too small for the frame (tooltips, messages, the top bar) get a stone outline instead. Firefox keeps its own scroll bars, in the pack's colours.
+- **UI pack:** one of the packs under `res/ui/`, each listed by its folder's name (Gray, the one the game starts in, and Material). A pack draws the panels' frames, the slots (a slot under the mouse, the recipe picked in a crafting book and the hotbar slot held, in its hovered square), the health bars, the scroll bars, the close buttons and switches (in place of every checkbox) with its own pieces (see Pictures and models in adding-content.md), at twice their size, so they stay crisp at every interface size; what a pack has no pieces for stays as the game draws it without one. Its colours are taken from its pictures, and every line inside its panels is a pixel of the art wide (the line over the inventory's hotbar row dotted a pixel at a time). Boxes too small for the frame (tooltips, messages, the top bar) get an outline instead. Firefox keeps its own scroll bars, in the pack's colours.
 - **Shadow quality:** high (sharp), low (softer, and cheaper for the computer), or off.
 - **Render resolution:** how many pixels the 3D view draws, as a share of the screen's own. Lower is faster and blurrier.
 - **Frame rate limit:** at most 30 or 60 frames a second, or as many as the screen shows.

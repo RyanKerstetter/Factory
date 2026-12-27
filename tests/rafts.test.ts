@@ -244,10 +244,10 @@ test('a pet rides the raft with its owner, staying on its deck as it is rowed, a
   assert.ok(!onDeck(), 'off again with its owner')
 })
 
-test('a raft and an oar are made at the stump (and so at the workbench too)', () => {
+test('a raft and an oar are made at the stump (and so at the oak workbench too)', () => {
   assert.ok(STATION_RECIPES.stump.some((recipe) => recipe.output === itemId('raft')))
   assert.ok(STATION_RECIPES.stump.some((recipe) => recipe.output === itemId('oar')))
-  assert.ok(STATION_RECIPES.workbench.some((recipe) => recipe.output === itemId('raft')))
+  assert.ok(STATION_RECIPES['oak-workbench'].some((recipe) => recipe.output === itemId('raft')))
 })
 
 test('a player aboard one raft walks across onto another right beside it', () => {

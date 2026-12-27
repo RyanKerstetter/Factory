@@ -27,8 +27,8 @@ import {
 } from './parts.ts'
 import { heldModel } from './people.ts'
 
-// The work stations (the stump, the workbench, the carpenter's bench, the pottery station, the anvil, the alchemy
-// table), and the tools that rest on them.
+// The work stations (the stump, the oak workbench, the carpenter's bench, the pottery station, the anvil, the alchemy
+// table, the disassembly table), and the tools that rest on them.
 
 // A stump, with `tool` (an item key) in it: an axe is sunk blade first into its top, its handle up at a slant; a knife
 // stuck point first into it, its handle up; any other tool lies on its top (see `restingTool`).
@@ -111,10 +111,10 @@ function axe(): THREE.Group {
   return made
 }
 
-// A workbench: a thick top of three planks on four legs, braced by rails under the top and stretchers low down, a
+// An oak workbench: a thick top of three planks on four legs, braced by rails under the top and stretchers low down, a
 // shelf with logs on it, a block for a vice at one end, and on top a stone hammer, a flint knife, a few planks and
 // curls of shavings; and the tool in its tool slot (`tool`, an item key), resting on its top at the back.
-export function workbench(tool?: string): THREE.Group {
+export function oakWorkbench(tool?: string): THREE.Group {
   const made = group()
   // The top: three planks, seams between them.
   for (const z of [-0.23, 0, 0.23]) made.add(part(box(), z === 0 ? PALETTE.woodLight : PALETTE.wood, [0, 0.54, z], [0.96, 0.08, 0.225]))
@@ -221,7 +221,7 @@ export function carpentersBench(): THREE.Group {
 // A pottery station, after its icon (icons/buildings/station/pottery-station.png): a shallow, straight-sided wooden tub
 // of staves bound by two dark hoops, on three splayed legs braced by rails, with a spindle down its middle to a foot. On
 // top, inside a thick wooden rim, the wheel: a bevelled grey stone disc, paler at its edge, with throwing rings worn
-// into it and a dark hub. Its wood in the same oak browns as the stump's, the workbench's and the other stations'
+// into it and a dark hub. Its wood in the same oak browns as the stump's, the oak workbench's and the other stations'
 // (PALETTE.wood, woodLight, bark and barkDark), the staves a shade apart.
 const POTTERY = {
   staves: [PALETTE.wood, 0xa47b4d, 0x936d43, 0xab8455],
@@ -435,12 +435,51 @@ export function anvil(tool?: string): THREE.Group {
   return made
 }
 
+// The disassembly table, after its icon (icons/buildings/disassembly-table.png): a low, flat table, four square legs of
+// oak under a thick slab of hard blue-grey stone; and lying on it a small saw, its toothed grey blade, and its wooden
+// handle.
+const DISASSEMBLY = {
+  woodDark: 0x753d20,
+  leg: 0x542d19,
+  stone: 0x4f607e,
+  blade: 0x9aa3b8,
+  teeth: 0x646882,
+  handle: 0xc17638,
+}
+export function disassemblyTable(): THREE.Group {
+  const made = group()
+  const top = 0.5
+  // The top: a thick slab of stone, the whole of it, on the legs.
+  made.add(part(box(), DISASSEMBLY.stone, [0, top - 0.025, 0], [0.98, 0.11, 0.66]))
+  // The legs, square, and stretchers low down between them.
+  for (const [lx, lz] of [
+    [-0.42, -0.26],
+    [0.42, -0.26],
+    [-0.42, 0.26],
+    [0.42, 0.26],
+  ])
+    made.add(part(box(), DISASSEMBLY.leg, [lx, (top - 0.08) / 2, lz], [0.1, top - 0.08, 0.1]))
+  for (const lz of [-0.26, 0.26]) made.add(part(box(), DISASSEMBLY.woodDark, [0, 0.12, lz], [0.78, 0.05, 0.05]))
+  // The saw: its blade lying on the stone with its toothed edge towards the front, its handle at the back; small, three
+  // fifths of a long one.
+  const saw = group()
+  saw.add(part(box(), DISASSEMBLY.blade, [0, 0, 0], [0.5, 0.012, 0.14]))
+  for (let i = 0; i < 9; i++) saw.add(part(cone(3), DISASSEMBLY.teeth, [-0.22 + i * 0.055, 0, 0.08], [0.03, 0.012, 0.03], [Math.PI / 2, 0, 0]))
+  saw.add(part(box(), DISASSEMBLY.handle, [-0.31, 0.02, -0.01], [0.13, 0.05, 0.15]))
+  saw.add(part(box(), DISASSEMBLY.leg, [-0.31, 0.046, -0.01], [0.07, 0.008, 0.07]))
+  saw.scale.setScalar(0.6)
+  saw.position.set(0.06, top + 0.035, 0.08)
+  saw.rotation.set(0, -0.35, 0)
+  made.add(saw)
+  return made
+}
+
 // An alchemy table, after its icon (icons/buildings/station/alchemy-table.png), built as the other stations are (the
-// workbench's way): a top of three palm planks (a lighter wood than oak) with seams between, rails under it all round,
-// four square legs braced by stretchers low down and a shelf on them with a jar and a stoppered bottle; and on top, a
-// small round bottle of green potion, a tall flask of purple with a glass neck and a cork, a rack of three vials, a
-// mortar and pestle, and at the back its tank: a copper basin on three stubby feet that holds a bucket of liquid
-// (`liquid`, by name; `fill` 0 to 1), its surface showing in the liquid's colour.
+// oak workbench's way): a top of three palm planks (a lighter wood than oak) with seams between, rails under it all
+// round, four square legs braced by stretchers low down and a shelf on them with a jar and a stoppered bottle; and on
+// top, a small round bottle of green potion, a tall flask of purple with a glass neck and a cork, a rack of three
+// vials, a mortar and pestle, and at the back its tank: a copper basin on three stubby feet that holds a bucket of
+// liquid (`liquid`, by name; `fill` 0 to 1), its surface showing in the liquid's colour.
 const ALCHEMY = {
   plank: 0xc99a64,
   plankLight: 0xd8ad78,

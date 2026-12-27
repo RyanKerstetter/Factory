@@ -422,13 +422,13 @@ kbd {
   width: 10px;
 }
 
-.potion-slot {
+.food-slot {
   overflow: hidden;
   cursor: default;
   border-color: #6a5a3a;
 }
 
-.potion-slot.is-ready {
+.food-slot.is-ready {
   border-color: #c9a24a;
 }
 
@@ -483,7 +483,7 @@ kbd {
 
 /* Over the potion slot (the hotbar's right end: its panel's padding and border, then the slot, the 40px picture centred
    over it), while the potion cooldown runs. */
-.potion-cooldown {
+.food-cooldown {
   position: absolute;
   right: calc(var(--hotbar-edge) + (var(--hotbar-slot-size) - 40px) / 2);
   bottom: 0;
@@ -594,10 +594,6 @@ kbd {
   border-color: var(--line-strong);
 }
 
-.hotbar-slot.is-active {
-  border: 2px solid var(--accent);
-}
-
 /* Four times the icons' 16 pixels (and every other icon twice: see interfaceSteps in settings.ts). */
 .hotbar-icon {
   width: 64px;
@@ -645,7 +641,9 @@ kbd {
 }
 
 /* The inventory and the open building. */
-/* Centred by layout (a little above the middle), not by a transform: see .hotbar-wrap. */
+/* Centred by layout (a little above the middle), not by a transform: see .hotbar-wrap. Only the panels themselves take
+   the mouse: under a shorter one (beside a taller one) and between them is the world, where a stack dragged out of a
+   panel is dropped. */
 .panels {
   position: absolute;
   inset: 0 0 10% 0;
@@ -656,6 +654,11 @@ kbd {
   align-items: flex-start;
   gap: 0.75rem;
   max-width: calc(100% - 2rem);
+  pointer-events: none;
+}
+
+.panels > * {
+  pointer-events: auto;
 }
 
 .panel {
@@ -1268,6 +1271,11 @@ kbd {
   transform: translateY(-50%) rotate(90deg);
 }
 
+/* (A picture is drawn upright, not turned as a drop is: its stroke turned to match.) */
+.no-liquid.has-picture::after {
+  transform: translateY(-50%) rotate(45deg);
+}
+
 .recipe-tile-heat {
   position: absolute;
   top: 0;
@@ -1334,6 +1342,17 @@ kbd {
     inset 2px 2px 0 rgba(255, 255, 255, 0.3);
 }
 
+/* A liquid with a picture of its own (see ui/liquids.ts): the picture, as an item's icon is drawn. */
+.liquid-drop.has-picture {
+  width: 32px;
+  height: 32px;
+  border-radius: 0;
+  background: center / contain no-repeat;
+  box-shadow: none;
+  transform: none;
+  image-rendering: pixelated;
+}
+
 .liquid-drop.is-water {
   background: #4d8fd1;
 }
@@ -1366,6 +1385,10 @@ kbd {
   background: #8fb8a0;
 }
 
+.liquid-drop.is-rejuvenation {
+  background: #d8403a;
+}
+
 /* Smoke, as what a fire makes from leaves: a grey puff. */
 .smoke-puff {
   display: inline-block;
@@ -1388,13 +1411,22 @@ kbd {
   height: 32px;
 }
 
-/* The heat a recipe needs: a little flame, and on its row in the list, the degrees. */
+/* The heat a recipe needs: the fire's picture (a little flame while there is none), and on its row in the list, the
+   degrees. */
 .heat-icon {
   display: inline-block;
   width: 14px;
   height: 18px;
   border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
   background: radial-gradient(circle at 50% 70%, #ffe08a 0 30%, #ff8a2a 31% 70%, #d9483b 71%);
+}
+
+.heat-icon.has-picture {
+  width: 32px;
+  height: 32px;
+  border-radius: 0;
+  background: center / contain no-repeat;
+  image-rendering: pixelated;
 }
 
 .recipe-need-count {
@@ -1465,7 +1497,7 @@ kbd {
   gap: 0.6rem;
 }
 
-/* A station's four input slots, two by two. */
+/* A station's four input slots, two by two (and the disassembly table's four output slots). */
 .station-input-square {
   display: grid;
   grid-template-columns: repeat(2, auto);
@@ -1486,19 +1518,28 @@ kbd {
 }
 
 /* A campfire's flame, between what cooks and the fuel: it burns down as the fuel does. */
+/* A fire's flame: its picture (res/icons/general/fire.png, set as --fire), grey, filling in colour from the bottom as
+   long as what it burns has left to go. */
 .station-flame {
   position: relative;
-  width: 22px;
-  height: 22px;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-7 0 2 1 3 2 3 0-3 0-5 1-8z' fill='%23555a63'/%3E%3C/svg%3E")
-    center / contain no-repeat;
+  width: 32px;
+  height: 32px;
 }
 
+.station-flame::before,
 .station-flame-fill {
   position: absolute;
   inset: 0;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-7 0 2 1 3 2 3 0-3 0-5 1-8z' fill='%23f08a2c'/%3E%3C/svg%3E")
-    center / contain no-repeat;
+  background: var(--fire) center / contain no-repeat;
+  image-rendering: pixelated;
+}
+
+.station-flame::before {
+  content: '';
+  filter: grayscale(1) brightness(0.45);
+}
+
+.station-flame-fill {
   clip-path: inset(calc(100% * (1 - var(--burn, 0))) 0 0 0);
 }
 
@@ -1615,6 +1656,10 @@ kbd {
   background: #8fb8a0;
 }
 
+.gauge-fill.is-rejuvenation {
+  background: #d8403a;
+}
+
 .gauge-fill.is-plain {
   background: var(--accent);
 }
@@ -1633,35 +1678,40 @@ kbd {
   cursor: pointer;
 }
 
-/* Health, just over the hotbar's panel, apart from it: its bars (see health-bars.ts) from its left end, 70% of the way
-   across at their longest, the second over the first. */
+/* Health, just over the hotbar's panel, apart from it: its bar (see health-bars.ts) from its left end, as wide as it at
+   its longest. What is empty a dull red; the health red, in bands from light at the top to dark at the bottom; health
+   past a whole bar's worth yellow over the red, in bands the same way. */
 .health-bars {
   display: grid;
   justify-items: start;
-  gap: 4px;
-  width: 70%;
+  width: 100%;
 }
 
 .health-bar {
   position: relative;
   height: 14px;
-  background: var(--slot);
+  background: #5c4448;
   border: 1px solid var(--line-strong);
   pointer-events: auto;
 }
 
-.health-fill {
-  height: 100%;
-  background: #d9483b;
+.health-fill,
+.health-over {
+  position: absolute;
+  inset: 0;
   transform-origin: left;
 }
 
-.health-bar[hidden] {
-  display: none;
+.health-fill {
+  background: linear-gradient(to bottom, #ff7b6b 0 3px, #f8473f 3px 6px, #e3343d 6px 9px, #b5203a 9px 11px, #8c1430 11px);
 }
 
-/* A bar's marks, every HEALTH_TICK of health, across it: the colour of its outline, so they show on the red and on
-   what is empty alike. */
+.health-over {
+  background: linear-gradient(to bottom, #ffdc4a 0 3px, #ffbe2e 3px 6px, #ff9a22 6px 9px, #ff6a1c 9px 11px, #f23c18 11px);
+}
+
+/* Its marks, every HEALTH_TICK of health, down from its top: shown only over what is filled, each a lighter shade of
+   the red or yellow under it. */
 .health-ticks {
   position: absolute;
   inset: 0;
@@ -1671,17 +1721,10 @@ kbd {
 .health-ticks i {
   position: absolute;
   top: 0;
-  bottom: 0;
+  height: 6px;
   width: 2px;
   margin-left: -1px;
-  background: var(--line-strong);
-}
-
-/* The row over the hotbar's panel: the health bars, and the potion cooldown over the potion slot (see
-   .potion-cooldown). */
-.vitals {
-  position: relative;
-  width: 100%;
+  background: rgba(255, 255, 255, 0.35);
 }
 
 /* The Gear panel: the armour in a row; the accessory slots under it; the ammunition, potion, pet and trash slots along
@@ -1697,17 +1740,8 @@ kbd {
   gap: 3px;
 }
 
-.accessory-row {
+.gear-accessories {
   margin-bottom: 0.6rem;
-}
-
-/* Not in the game yet: an empty box where each will go, fainter than a slot. */
-.accessory-slot {
-  width: var(--slot-size);
-  height: var(--slot-size);
-  border: 1px dashed var(--line);
-  background: var(--slot);
-  opacity: 0.6;
 }
 
 /* Between the ammunition, potion and pet slots and the trash. */
@@ -2226,42 +2260,74 @@ select.field-input {
   white-space: nowrap;
 }
 
-/* ---- The pixel art UI pack: the Graphics settings' UI pack, ui/ui-pack.ts putting ui-pixel on the root element.
-   Ryan's pieces under res/ui/material/, joined into one picture each, are the --pack-… custom properties, with the
-   numbers that draw them (see ui/ui-pack-layout.ts): border images at twice the art's size, so the interface sizes
-   keep their pixels whole. Edges repeat rather than stretch, so they keep their texture; only flat runs stretch. */
+/* ---- UI packs: the Graphics settings' UI pack (see ui/ui-pack.ts), a folder of Ryan's pieces under res/ui/, joined
+   into one picture each: the --pack-… custom properties, with the numbers that draw them (see ui/ui-pack-layout.ts),
+   border images at twice the art's size, so the interface sizes keep their pixels whole. Edges repeat rather than
+   stretch, so they keep their texture; only flat runs stretch. While one is on, the root element has ui-pack (and the
+   colours the stylesheet colours by, read from the pack's pictures, set on it), and ui-pack-<part> for each part the
+   pack draws: what it does not draw stays as the stylesheet draws it without a pack, in the pack's colours. */
 
-:root.ui-pixel {
-  /* The sheet's colours: plum inside, stone greys for the lines, its blue to pick things out. */
-  --panel: #352833;
-  --panel-raised: #3c2d3a;
-  --slot: #2f232d;
-  --line: #4a5b64;
-  --line-strong: #66797b;
-  --muted: #8ca7a3;
-  --accent: #3ff0fc;
-  --accent-dark: #0094de;
-  --accent-ink: #181523;
-  /* The light stone round the small boxes, and the see-through plum of those over the game. */
-  --stone: #8ca7a3;
-  --plum-over: rgba(53, 40, 51, 0.9);
-  --slot-size: var(--pack-slot-size);
-  --hotbar-slot-size: var(--pack-hotbar-slot-size);
-  --hotbar-edge: var(--pack-frame);
-}
-
-.ui-pixel .btn-primary:hover:not(:disabled) {
+.ui-pack .btn-primary:hover:not(:disabled) {
   background: var(--accent-dark);
 }
 
+/* Lines a pixel of the art wide (two of the page's), never finer than the art. */
+.ui-pack .btn,
+.ui-pack .field-input,
+.ui-pack kbd,
+.ui-pack .progress,
+.ui-pack .key-fixed,
+.ui-pack .select,
+.ui-pack .player-list-tag,
+.ui-pack .gauge-bar,
+.ui-pack .world-row,
+.ui-pack .map-zoom-button,
+.ui-pack .waystone-destination,
+.ui-pack .slot,
+.ui-pack .hotbar-slot,
+.ui-pack .recipe-tile,
+.ui-pack .panel-close,
+.ui-pack .health-bar,
+.ui-pack .panel,
+.ui-pack .pause-card,
+.ui-pack .menu-card,
+.ui-pack .map-card,
+.ui-pack .player-list,
+.ui-pack .hotbar-panel,
+.ui-pack .connecting {
+  border-width: 2px;
+}
+
+.ui-pack .panel-header,
+.ui-pack .tabs,
+.ui-pack .menu-tabs,
+.ui-pack .recipe-list {
+  border-bottom-width: 2px;
+}
+
+.ui-pack .topbar-code,
+.ui-pack .topbar-item {
+  border-right-width: 2px;
+}
+
+/* The line between the inventory and its hotbar row, dotted a pixel of the art at a time. */
+.ui-pack .slot-grid.is-hotbar {
+  border-top: 0;
+  background: repeating-linear-gradient(to right, var(--line) 0 2px, transparent 2px 4px) top left / 100% 2px no-repeat;
+}
+
 /* The frame, round every panel, in place of the line and the top bar. */
-.ui-pixel .panel,
-.ui-pixel .pause-card,
-.ui-pixel .menu-card,
-.ui-pixel .map-card,
-.ui-pixel .player-list,
-.ui-pixel .hotbar-panel,
-.ui-pixel .connecting {
+:root.ui-pack-panel {
+  --hotbar-edge: var(--pack-frame);
+}
+
+.ui-pack-panel .panel,
+.ui-pack-panel .pause-card,
+.ui-pack-panel .menu-card,
+.ui-pack-panel .map-card,
+.ui-pack-panel .player-list,
+.ui-pack-panel .hotbar-panel,
+.ui-pack-panel .connecting {
   min-height: var(--pack-panel-least-height);
   border: var(--pack-frame) solid transparent;
   background: transparent;
@@ -2269,26 +2335,26 @@ select.field-input {
   image-rendering: pixelated;
 }
 
-.ui-pixel .hotbar-panel {
+.ui-pack-panel .hotbar-panel {
   padding: 0;
 }
 
 /* Centred by layout rather than moved back by half their size, as the hotbar is: half a pixel off the screen's pixels,
    a frame's pieces are drawn with gaps between them. */
-.ui-pixel .player-list,
-.ui-pixel .boss-bar {
+.ui-pack-panel .player-list,
+.ui-pack-panel .boss-bar {
   left: 0;
   right: 0;
   margin: 0 auto;
   transform: none;
 }
 
-.ui-pixel .player-list {
+.ui-pack-panel .player-list {
   width: max-content;
 }
 
 /* Its words in its middle, the frame making it taller than they are. */
-.ui-pixel .connecting {
+.ui-pack-panel .connecting {
   inset: 0 0 10% 0;
   display: grid;
   align-content: center;
@@ -2300,33 +2366,24 @@ select.field-input {
 
 /* image-rendering is inherited: what is inside a framed box, a slot or a bar is drawn as it is without the pack (a
    pixel art icon still hard edged, by its own class; a high resolution one smooth). */
-:where(.ui-pixel)
-  :where(
-    .panel,
-    .pause-card,
-    .menu-card,
-    .map-card,
-    .player-list,
-    .hotbar-panel,
-    .connecting,
-    .slot,
-    .hotbar-slot,
-    .recipe-tile,
-    .accessory-slot,
-    .health-bar,
-    .boss-track
-  )
+:where(.ui-pack)
+  :where(.panel, .pause-card, .menu-card, .map-card, .player-list, .hotbar-panel, .connecting, .slot, .hotbar-slot, .recipe-tile, .health-bar, .boss-track)
   * {
   image-rendering: auto;
 }
 
-/* Slots: the slot square, its inside an icon's size (32px; the hotbar's 64). What is picked is outlined in the blue and
-   what is under the mouse in stone, inside the square, so a slot never changes size. The empty boxes where the
-   accessories will go are slots too, fainter. */
-.ui-pixel .slot,
-.ui-pixel .hotbar-slot,
-.ui-pixel .recipe-tile,
-.ui-pixel .accessory-slot {
+/* Slots: the slot square, its inside an icon's size (32px; the hotbar's 64), so a slot never changes size. Any slot
+   under the mouse, the recipe picked in a book, and the held slot (on the hotbar and in the inventory's hotbar row) in
+   the pack's hovered square (else a light outline inside it, and the picked ones outlined in the accent; the hotbar's
+   told by its number alone); a slot dragged over outlined in the accent. */
+:root.ui-pack-slot {
+  --slot-size: var(--pack-slot-size);
+  --hotbar-slot-size: var(--pack-hotbar-slot-size);
+}
+
+.ui-pack-slot .slot,
+.ui-pack-slot .hotbar-slot,
+.ui-pack-slot .recipe-tile {
   border: var(--pack-slot-edge) solid transparent;
   background: transparent;
   border-image: var(--pack-slot) var(--pack-slot-cut) fill / var(--pack-slot-edge) stretch;
@@ -2334,51 +2391,137 @@ select.field-input {
 }
 
 /* The icon fills the inside exactly, rather than sitting on a line of text. */
-.ui-pixel .slot > .slot-icon,
-.ui-pixel .hotbar-slot > .hotbar-icon {
+.ui-pack-slot .slot > .slot-icon,
+.ui-pack-slot .hotbar-slot > .hotbar-icon {
   display: block;
   margin: 0;
 }
 
-.ui-pixel .hotbar-slot .cooldown-picture {
+.ui-pack-slot .hotbar-slot .cooldown-picture {
   margin-top: 0;
 }
 
 /* The recipe tiles are slots too, as big as the slot piece makes them. */
-.ui-pixel .recipe-grid {
+.ui-pack-slot .recipe-grid {
   grid-template-columns: repeat(auto-fill, var(--slot-size));
 }
 
-.ui-pixel .recipe-tile {
+.ui-pack-slot .recipe-tile {
   width: var(--slot-size);
   height: var(--slot-size);
 }
 
-.ui-pixel .slot.is-movable:where(:hover),
-.ui-pixel .hotbar-slot:where(:hover),
-.ui-pixel .recipe-tile:where(:hover) {
+:root.ui-pack-slot:not(.ui-pack-slot-hover) .slot:where(:hover),
+:root.ui-pack-slot:not(.ui-pack-slot-hover) .hotbar-slot:where(:hover),
+:root.ui-pack-slot:not(.ui-pack-slot-hover) .recipe-tile:where(:hover) {
   outline: 2px solid var(--stone);
   outline-offset: -2px;
 }
 
-.ui-pixel .slot.is-selected,
-.ui-pixel .slot.is-drop-target,
-.ui-pixel .hotbar-slot.is-active,
-.ui-pixel .recipe-tile.is-selected {
+.ui-pack-slot-hover .slot:hover,
+.ui-pack-slot-hover .hotbar-slot:hover,
+.ui-pack-slot-hover .recipe-tile:hover,
+.ui-pack-slot-hover .recipe-tile.is-selected,
+.ui-pack-slot-hover .slot.is-selected,
+.ui-pack-slot-hover .hotbar-slot.is-active {
+  border-image-source: var(--pack-slot-hovered);
+}
+
+.ui-pack-slot .slot.is-drop-target,
+:root.ui-pack-slot:not(.ui-pack-slot-hover) .slot.is-selected,
+:root.ui-pack-slot:not(.ui-pack-slot-hover) .recipe-tile.is-selected {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 
-/* The potion slot once a potion can be taken: gold, as without the pack. */
-.ui-pixel .potion-slot.is-ready {
+/* The food slot once more can be eaten: gold, as without the pack. */
+.ui-pack-slot .food-slot.is-ready {
   outline: 2px solid #c9a24a;
   outline-offset: -2px;
 }
 
+/* A special slot (see MARKED_SLOTS in ui-pack-layout.ts) with a square of its own in the pack, while it is empty: that
+   square, with what goes in it drawn in (so not the faint mark, nor the trash's bin), and its hovered one under the
+   mouse. With something in it, it is a slot like any other (the trash with its bin small in the corner). */
+.ui-pack-slot-helmet .marked-slot.is-empty[data-mark='helmet'] {
+  border-image-source: var(--pack-slot-helmet);
+}
+
+.ui-pack-slot-helmet-hover .marked-slot.is-empty[data-mark='helmet']:hover {
+  border-image-source: var(--pack-slot-helmet-hovered);
+}
+
+.ui-pack-slot-chest .marked-slot.is-empty[data-mark='chest'] {
+  border-image-source: var(--pack-slot-chest);
+}
+
+.ui-pack-slot-chest-hover .marked-slot.is-empty[data-mark='chest']:hover {
+  border-image-source: var(--pack-slot-chest-hovered);
+}
+
+.ui-pack-slot-boots .marked-slot.is-empty[data-mark='boots'] {
+  border-image-source: var(--pack-slot-boots);
+}
+
+.ui-pack-slot-boots-hover .marked-slot.is-empty[data-mark='boots']:hover {
+  border-image-source: var(--pack-slot-boots-hovered);
+}
+
+.ui-pack-slot-ammo .marked-slot.is-empty[data-mark='ammo'] {
+  border-image-source: var(--pack-slot-ammo);
+}
+
+.ui-pack-slot-ammo-hover .marked-slot.is-empty[data-mark='ammo']:hover {
+  border-image-source: var(--pack-slot-ammo-hovered);
+}
+
+.ui-pack-slot-food .marked-slot.is-empty[data-mark='food'] {
+  border-image-source: var(--pack-slot-food);
+}
+
+.ui-pack-slot-food-hover .marked-slot.is-empty[data-mark='food']:hover {
+  border-image-source: var(--pack-slot-food-hovered);
+}
+
+.ui-pack-slot-pet .marked-slot.is-empty[data-mark='pet'] {
+  border-image-source: var(--pack-slot-pet);
+}
+
+.ui-pack-slot-pet-hover .marked-slot.is-empty[data-mark='pet']:hover {
+  border-image-source: var(--pack-slot-pet-hovered);
+}
+
+.ui-pack-slot-accessory .marked-slot.is-empty[data-mark='accessory'] {
+  border-image-source: var(--pack-slot-accessory);
+}
+
+.ui-pack-slot-accessory-hover .marked-slot.is-empty[data-mark='accessory']:hover {
+  border-image-source: var(--pack-slot-accessory-hovered);
+}
+
+.ui-pack-slot-trash .trash-slot.is-empty[data-mark='trash'] {
+  border-image-source: var(--pack-slot-trash);
+}
+
+.ui-pack-slot-trash-hover .trash-slot.is-empty[data-mark='trash']:hover {
+  border-image-source: var(--pack-slot-trash-hovered);
+}
+
+.ui-pack-slot-helmet .marked-slot[data-mark='helmet'] .slot-mark,
+.ui-pack-slot-chest .marked-slot[data-mark='chest'] .slot-mark,
+.ui-pack-slot-boots .marked-slot[data-mark='boots'] .slot-mark,
+.ui-pack-slot-ammo .marked-slot[data-mark='ammo'] .slot-mark,
+.ui-pack-slot-food .marked-slot[data-mark='food'] .slot-mark,
+.ui-pack-slot-pet .marked-slot[data-mark='pet'] .slot-mark,
+.ui-pack-slot-accessory .marked-slot[data-mark='accessory'] .slot-mark,
+.ui-pack-slot-trash .trash-slot.is-empty .trash-mark {
+  display: none;
+}
+
 /* The health bar over the hotbar, and a boss's: the bar's frame, the red (or the boss's blue, and its notches) inside
-   its rim. */
-.ui-pixel .health-bar,
-.ui-pixel .boss-track {
+   its rim, in bands and marks on the art's pixels. */
+.ui-pack-health .health-bar,
+.ui-pack-health .boss-track {
   height: var(--pack-health-height);
   border: var(--pack-health-rim) solid transparent;
   background: transparent;
@@ -2386,14 +2529,26 @@ select.field-input {
   image-rendering: pixelated;
 }
 
-.ui-pixel .health-bar {
+.ui-pack-health .health-bar {
   min-width: var(--pack-health-least-width);
 }
 
-/* A panel's close button: the X button, its X drawn on it, in place of the × and the line round it; brighter under the
+.ui-pack-health .health-fill {
+  background: linear-gradient(to bottom, #ff7b6b 0 4px, #f8473f 4px 8px, #e3343d 8px 12px, #b5203a 12px 14px, #8c1430 14px);
+}
+
+.ui-pack-health .health-over {
+  background: linear-gradient(to bottom, #ffdc4a 0 4px, #ffbe2e 4px 8px, #ff9a22 8px 12px, #ff6a1c 12px 14px, #f23c18 14px);
+}
+
+.ui-pack-health .health-ticks i {
+  height: 8px;
+}
+
+/* A panel's close button: the pack's, its X drawn on it, in place of the × and the line round it; brighter under the
    mouse. */
-.ui-pixel .panel-close,
-.ui-pixel .panel-close:hover {
+.ui-pack-close .panel-close,
+.ui-pack-close .panel-close:hover {
   width: var(--pack-close-width);
   height: var(--pack-close-height);
   border: 0;
@@ -2402,94 +2557,118 @@ select.field-input {
   image-rendering: pixelated;
 }
 
-.ui-pixel .panel-close:hover {
+.ui-pack-close .panel-close:hover {
   filter: brightness(1.25);
+}
+
+/* Switches in place of checkboxes: the pack's switch, off or on. */
+.ui-pack-switch input[type='checkbox'] {
+  appearance: none;
+  flex: none;
+  width: var(--pack-switch-width);
+  height: var(--pack-switch-height);
+  margin: 0;
+  border: 0;
+  background: var(--pack-switch-off) 0 0 / 100% 100% no-repeat;
+  image-rendering: pixelated;
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+.ui-pack-switch input[type='checkbox']:checked {
+  background-image: var(--pack-switch-on);
+}
+
+.ui-pack-switch input[type='checkbox']:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 /* Scroll bars: the track (its caps and its middle, repeated, squashed to fit a short list), drawn on the whole bar, and
    the thumb in its channel, travelling between the caps' rounded ends. Chrome draws the parts only where scrollbar-width
    and scrollbar-color are left as they are. */
-.ui-pixel .recipe-list,
-.ui-pixel .controls-scroll,
-.ui-pixel .world-list,
-.ui-pixel .waystone-list {
+.ui-pack-scroll .recipe-list,
+.ui-pack-scroll .controls-scroll,
+.ui-pack-scroll .world-list,
+.ui-pack-scroll .waystone-list {
   scrollbar-width: auto;
   scrollbar-color: auto;
 }
 
-.ui-pixel .recipe-list::-webkit-scrollbar,
-.ui-pixel .controls-scroll::-webkit-scrollbar,
-.ui-pixel .world-list::-webkit-scrollbar,
-.ui-pixel .waystone-list::-webkit-scrollbar {
+.ui-pack-scroll .recipe-list::-webkit-scrollbar,
+.ui-pack-scroll .controls-scroll::-webkit-scrollbar,
+.ui-pack-scroll .world-list::-webkit-scrollbar,
+.ui-pack-scroll .waystone-list::-webkit-scrollbar {
   width: var(--pack-scroll-width);
   border-image: var(--pack-track) var(--pack-track-cut) fill / var(--pack-track-edge) repeat;
   image-rendering: pixelated;
 }
 
-.ui-pixel .recipe-list::-webkit-scrollbar-track,
-.ui-pixel .controls-scroll::-webkit-scrollbar-track,
-.ui-pixel .world-list::-webkit-scrollbar-track,
-.ui-pixel .waystone-list::-webkit-scrollbar-track {
+.ui-pack-scroll .recipe-list::-webkit-scrollbar-track,
+.ui-pack-scroll .controls-scroll::-webkit-scrollbar-track,
+.ui-pack-scroll .world-list::-webkit-scrollbar-track,
+.ui-pack-scroll .waystone-list::-webkit-scrollbar-track {
   margin: var(--pack-track-inset) 0;
   background: transparent;
 }
 
-.ui-pixel .recipe-list::-webkit-scrollbar-thumb,
-.ui-pixel .controls-scroll::-webkit-scrollbar-thumb,
-.ui-pixel .world-list::-webkit-scrollbar-thumb,
-.ui-pixel .waystone-list::-webkit-scrollbar-thumb,
-.ui-pixel .recipe-list::-webkit-scrollbar-thumb:hover,
-.ui-pixel .controls-scroll::-webkit-scrollbar-thumb:hover,
-.ui-pixel .world-list::-webkit-scrollbar-thumb:hover,
-.ui-pixel .waystone-list::-webkit-scrollbar-thumb:hover {
+.ui-pack-scroll .recipe-list::-webkit-scrollbar-thumb,
+.ui-pack-scroll .controls-scroll::-webkit-scrollbar-thumb,
+.ui-pack-scroll .world-list::-webkit-scrollbar-thumb,
+.ui-pack-scroll .waystone-list::-webkit-scrollbar-thumb,
+.ui-pack-scroll .recipe-list::-webkit-scrollbar-thumb:hover,
+.ui-pack-scroll .controls-scroll::-webkit-scrollbar-thumb:hover,
+.ui-pack-scroll .world-list::-webkit-scrollbar-thumb:hover,
+.ui-pack-scroll .waystone-list::-webkit-scrollbar-thumb:hover {
   border: 0;
   background: transparent;
   border-image: var(--pack-thumb) var(--pack-thumb-cut) fill / var(--pack-thumb-edge) stretch;
   image-rendering: pixelated;
 }
 
-/* A browser without those parts (Firefox): its own scroll bars, in the pack's blue on plum. */
+/* A browser without those parts (Firefox): its own scroll bars, in the pack's colours. */
 @supports not selector(::-webkit-scrollbar) {
-  .ui-pixel .recipe-list,
-  .ui-pixel .controls-scroll,
-  .ui-pixel .world-list,
-  .ui-pixel .waystone-list {
+  .ui-pack-scroll .recipe-list,
+  .ui-pack-scroll .controls-scroll,
+  .ui-pack-scroll .world-list,
+  .ui-pack-scroll .waystone-list {
     scrollbar-color: var(--accent-dark) var(--slot);
   }
 }
 
-/* Boxes too small for the frame: plum, with a stone outline (the toast's and the lines' coloured left edges kept). */
-.ui-pixel .tooltip,
-.ui-pixel .topbar,
-.ui-pixel .fps-counter,
-.ui-pixel .debug-overlay,
-.ui-pixel .hotbar-caption {
+/* Boxes too small for the frame: the pack's panel colour, with a light outline (the toast's and the lines' coloured
+   left edges kept). */
+.ui-pack .tooltip,
+.ui-pack .topbar,
+.ui-pack .fps-counter,
+.ui-pack .debug-overlay,
+.ui-pack .hotbar-caption {
   border: 2px solid var(--stone);
 }
 
-/* As big as without the pack (the potion cooldown over the potion slot is centred by it). */
-.ui-pixel .buff {
+/* As big as without the pack (the food cooldown over the food slot is centred by it). */
+.ui-pack .buff {
   padding: 2px;
   border: 2px solid var(--stone);
 }
 
-/* Over the hotbar, which the pack makes taller: its frame thicker than the panel's 5px edge, its health bar taller than
+/* Over the hotbar, which a pack makes taller: its frame thicker than the panel's 5px edge, its health bar taller than
    14px, and the caption over it 4px taller with its outline. */
-.ui-pixel .toast {
-  bottom: calc(9.8rem + 2 * (var(--pack-frame) - 5px) + (var(--pack-health-height) - 14px) + 4px);
+.ui-pack .toast {
+  bottom: calc(9.8rem + 2 * (var(--pack-frame, 5px) - 5px) + (var(--pack-health-height, 14px) - 14px) + 4px);
 }
 
-.ui-pixel .toast,
-.ui-pixel .notice-line,
-.ui-pixel .pickup-line {
+.ui-pack .toast,
+.ui-pack .notice-line,
+.ui-pack .pickup-line {
   border-top: 2px solid var(--stone);
   border-right: 2px solid var(--stone);
   border-bottom: 2px solid var(--stone);
 }
 
-.ui-pixel .fps-counter,
-.ui-pixel .debug-overlay,
-.ui-pixel .hotbar-caption,
-.ui-pixel .pickup-line {
+.ui-pack .fps-counter,
+.ui-pack .debug-overlay,
+.ui-pack .hotbar-caption,
+.ui-pack .pickup-line {
   background: var(--plum-over);
 }

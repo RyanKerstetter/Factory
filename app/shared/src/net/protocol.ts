@@ -236,6 +236,12 @@ export type StateMessage = {
   // While the player is aboard a raft, where on it they are after input `lastInput` ([raft ID, x, y], units from its
   // middle along its own axes: see aboardFromState).
   standingOn?: [number, number, number]
+  // Which players sit in which seat ([player ID, the seat's entity ID]: see seats.ts); and, while the player sits, the
+  // seat they sit in after input `lastInput`, and the movement keys still held since they sat ([seat ID, keys]).
+  seats?: Array<[number, number]>
+  sittingIn?: [number, number]
+  // Just stood up from a seat, how many more ticks the player is held still after input `lastInput` (see RISE_TICKS).
+  rising?: number
   // While the player is making something by hand, what ([recipe ID, ticks spent on it so far (it only goes on while
   // their inventory is open), how many are waiting, it included]).
   crafting?: [number, number, number]

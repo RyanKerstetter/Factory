@@ -1,23 +1,27 @@
 import stationsData from '../../../../data/stations.json' with { type: 'json' }
 import { failIn, fieldsOf, onlyFields, secondsField, textField, wholeField, type Fail, type Fields } from '../core/data-check.ts'
-import { countIn, fitsIn, inventoryTotals, putIn, takeIn, type Inventory } from '../items/inventory.ts'
+import { cloneInventory, countIn, fitsIn, inventoryTotals, putIn, setSlot, takeIn, type Inventory } from '../items/inventory.ts'
 import { getItem, itemFromKey, ITEMS, matches, matchesOf, TOOL_KINDS, type Match, type ToolKind } from '../items/items.ts'
+import { ALTAR_RECIPES } from './altar.ts'
 import { LIQUID_NONE, LIQUID_STEAM, LIQUIDS } from './machines.ts'
 import { PLAYER_CRAFT_SPEED, RECIPES } from './recipes.ts'
 import { type ItemId } from '../core/item-id.ts'
 
-// Work stations, from data/stations.json: the stump and the workbench, which work the same way (and are the same kind
-// of building in the simulation: see entity.ts). Each has a slot for a tool, slots for what it works from, and one for
-// what comes out (STATION_LAYOUT). The player picks a recipe and presses Craft: enough for one more (or five, or all)
-// goes in from their inventory, and the tool the recipe needs goes into the tool slot (taking the place of any other
-// tool there, which goes back to the player); then it makes the recipe every `seconds`, again and again while what is
-// in it is enough, but only while a player stays at it (the server runs it: see the room's server-machines.ts). A tool
-// is not used up, and a full bucket (a bucket of honey) is only emptied: the empty bucket is left where it was (see
-// `stationMake`).
+// Work stations, from data/stations.json: the stump and the oak workbench, which work the same way (and are the same
+// kind of building in the simulation: see entity.ts). Each has a slot for a tool, slots for what it works from, and one
+// for what comes out (STATION_LAYOUT). The player picks a recipe and presses Craft: enough for one more (or five, or
+// all) goes in from their inventory, and the tool the recipe needs goes into the tool slot (taking the place of any
+// other tool there, which goes back to the player); then it makes the recipe every `seconds`, again and again while
+// what is in it is enough, but only while a player stays at it (the server runs it: see the room's server-machines.ts).
+// A tool is not used up, and a full bucket (a bucket of honey) is only emptied: the empty bucket is left where it was
+// (see `stationMake`).
+//
+// The disassembly table works the same way, but each of its recipes takes one thing apart into several (`products`),
+// which come out into its four output slots.
 //
 // A new station is a kind here (STATION_KINDS, STATION_LAYOUT), its recipes in stations.json, and a building that is
 // one (see BUILDINGS and entity.ts).
-export const STATION_KINDS = ['stump', 'workbench', 'carpenter', 'pottery', 'anvil', 'alchemy-table'] as const
+export const STATION_KINDS = ['stump', 'oak-workbench', 'carpenter', 'pottery', 'anvil', 'alchemy-table', 'disassembly-table'] as const
 export type StationKind = (typeof STATION_KINDS)[number]
 
 export function isStationKind(kind: string): kind is StationKind {
@@ -37,28 +41,34 @@ export type StationRecipe = {
   inputs: ReadonlyArray<readonly [Match, number]>
   // A bucket of a liquid it takes besides (its number in LIQUIDS), out of the station's own tank (see STATION_TANKS).
   liquid?: number
+  // What it makes, and how many. One that takes something apart (the disassembly table's) makes `products` instead,
+  // each of several things (into the output slots), and its `output` is what it takes apart (one: its only input),
+  // which names it and is its picture in the book.
   output: ItemId
   count: number
+  products?: ReadonlyArray<readonly [ItemId, number]>
   // How long one takes, in ticks.
   ticks: number
   // How far up the stations it first comes: 0 made by hand, then one more for each station that includes another (the
-  // stump 1, the workbench 2). A station's book shows what it has from the smaller stations first, and what is new at
-  // it last.
+  // stump 1, the oak workbench 2). A station's book shows what it has from the smaller stations first, and what is new
+  // at it last.
   level: number
 }
 
-// Which slot of each station is which: its tool slot (the alchemy table has none: none of its recipes takes a tool),
-// the slots it works from (four, shown two by two: room for a breakfast sandwich's four things), and the one what it
-// makes goes to. (The numbers are as they are so saves from when they had fewer input slots still load: the new ones
-// came at the end.)
-export type StationLayout = { tool?: number; inputs: readonly number[]; output: number; slots: number }
+// Which slot of each station is which: its tool slot (the alchemy table and the disassembly table have none: none of
+// their recipes takes a tool), the slots it works from (four, shown two by two: room for a breakfast sandwich's four
+// things; the disassembly table's one), the one what it makes goes to (`output`), and every slot what it makes goes
+// to (`outputs`: that one, or the disassembly table's four). (The numbers are as they are so saves from when they had
+// fewer input slots still load: the new ones came at the end.)
+export type StationLayout = { tool?: number; inputs: readonly number[]; output: number; outputs: readonly number[]; slots: number }
 export const STATION_LAYOUT: Readonly<Record<StationKind, StationLayout>> = {
-  stump: { tool: 0, inputs: [1, 3, 4, 5], output: 2, slots: 6 },
-  workbench: { tool: 4, inputs: [0, 1, 2, 5], output: 3, slots: 6 },
-  carpenter: { tool: 0, inputs: [1, 2, 3, 4], output: 5, slots: 6 },
-  pottery: { tool: 0, inputs: [1, 2, 3, 4], output: 5, slots: 6 },
-  anvil: { tool: 0, inputs: [1, 2, 3, 4], output: 5, slots: 6 },
-  'alchemy-table': { inputs: [0, 1, 2, 3], output: 4, slots: 5 },
+  stump: { tool: 0, inputs: [1, 3, 4, 5], output: 2, outputs: [2], slots: 6 },
+  'oak-workbench': { tool: 4, inputs: [0, 1, 2, 5], output: 3, outputs: [3], slots: 6 },
+  carpenter: { tool: 0, inputs: [1, 2, 3, 4], output: 5, outputs: [5], slots: 6 },
+  pottery: { tool: 0, inputs: [1, 2, 3, 4], output: 5, outputs: [5], slots: 6 },
+  anvil: { tool: 0, inputs: [1, 2, 3, 4], output: 5, outputs: [5], slots: 6 },
+  'alchemy-table': { inputs: [0, 1, 2, 3], output: 4, outputs: [4], slots: 5 },
+  'disassembly-table': { inputs: [0], output: 1, outputs: [1, 2, 3, 4], slots: 5 },
 }
 
 // The stations that keep a liquid (the alchemy table), and how many buckets of it each holds (a station's `tank` in
@@ -80,8 +90,8 @@ export const STATION_RECIPES: Readonly<Record<StationKind, readonly StationRecip
 // A station in data/stations.json is `{ "speed": n, "includes": [other stations], "recipes": [...] }`. It makes its own
 // recipes, and everything the stations it includes make too (each recipe it has no recipe of its own for the same
 // output of), after its own, so a bigger station can always do what a smaller one does: the stump includes "player"
-// (what is made by hand, see recipes.ts), and the workbench includes the stump (and so the player's too). Includes can
-// chain, but not go round in a circle. The carpenter's bench includes nothing: it makes what is built of planks and
+// (what is made by hand, see recipes.ts), and the oak workbench includes the stump (and so the player's too). Includes
+// can chain, but not go round in a circle. The carpenter's bench includes nothing: it makes what is built of planks and
 // stone (fences, walls, doors, floors) and furniture, and those are made nowhere else; the pottery station includes
 // nothing either: it shapes clay (unfired bricks, fire clay, unfired crucibles); nor does the anvil, which works metal.
 //
@@ -91,14 +101,14 @@ export const STATION_RECIPES: Readonly<Record<StationKind, readonly StationRecip
 //
 // `speed` is how quick a station is at what it gets from others: a recipe it declares itself takes its own `seconds`,
 // but one it includes takes `seconds` × the speed of the station that declared it ÷ its own speed. The player is 1, the
-// stump 2 and the workbench 3, so a stump recipe of 3 s takes 2 s at the workbench, and a hand recipe of 6 s takes 3 s
-// at the stump and 2 s at the workbench.
+// stump 2 and the oak workbench 3, so a stump recipe of 3 s takes 2 s at the oak workbench, and a hand recipe of 6 s
+// takes 3 s at the stump and 2 s at the oak workbench.
 type Includable = StationKind | 'player'
 function parseStations(data: unknown): Record<StationKind, StationRecipe[]> {
   if (typeof data !== 'object' || data === null) throw new Error('data/stations.json must be an object of stations.')
-  const own: Record<StationKind, StationRecipe[]> = { stump: [], workbench: [], carpenter: [], pottery: [], anvil: [], 'alchemy-table': [] }
-  const includes: Record<StationKind, Includable[]> = { stump: [], workbench: [], carpenter: [], pottery: [], anvil: [], 'alchemy-table': [] }
-  const speed: Record<Includable, number> = { player: PLAYER_CRAFT_SPEED, stump: 1, workbench: 1, carpenter: 1, pottery: 1, anvil: 1, 'alchemy-table': 1 }
+  const own = Object.fromEntries(STATION_KINDS.map((kind) => [kind, []])) as unknown as Record<StationKind, StationRecipe[]>
+  const includes = Object.fromEntries(STATION_KINDS.map((kind) => [kind, []])) as unknown as Record<StationKind, Includable[]>
+  const speed = { player: PLAYER_CRAFT_SPEED, ...Object.fromEntries(STATION_KINDS.map((kind) => [kind, 1])) } as Record<Includable, number>
   for (const [station, entry] of Object.entries(data)) {
     // The player's recipes are read in recipes.ts. (The machines' are in data/machines.json: see machine-data.ts.)
     if (station === 'player') continue
@@ -147,14 +157,51 @@ function parseStations(data: unknown): Record<StationKind, StationRecipe[]> {
     }
     return list
   }
-  return {
-    stump: resolve('stump', []),
-    workbench: resolve('workbench', []),
-    carpenter: resolve('carpenter', []),
-    pottery: resolve('pottery', []),
-    anvil: resolve('anvil', []),
-    'alchemy-table': resolve('alchemy-table', []),
+  const all = Object.fromEntries(STATION_KINDS.map((kind) => [kind, resolve(kind, [])])) as Record<StationKind, StationRecipe[]>
+  const table = all['disassembly-table']
+  for (const recipe of takenApart(all, table)) table.push({ ...recipe, number: table.length + 1 })
+  return all
+}
+
+// The disassembly table's recipes besides its own in the data: every weapon and piece of armour made one at a time
+// (not ammunition, made in batches: one taken apart would give more than it took) taken apart for half of each item
+// that made it, rounded up. What made it is what first makes it at a station (the table's `own` aside), or else at
+// the altar, with what goes on the altar itself; not a liquid it took, nor "any of a kind" ("#cooked meat").
+function takenApart(stations: Readonly<Record<StationKind, readonly StationRecipe[]>>, own: readonly StationRecipe[]): StationRecipe[] {
+  const made = new Map<ItemId, { inputs: ReadonlyArray<readonly [Match, number]>; ticks: number }>()
+  for (const kind of STATION_KINDS) {
+    if (kind === 'disassembly-table') continue
+    for (const recipe of stations[kind]) {
+      if (!made.has(recipe.output)) made.set(recipe.output, { inputs: recipe.count === 1 ? recipe.inputs : [], ticks: recipe.ticks })
+    }
   }
+  for (const ritual of ALTAR_RECIPES) {
+    if (made.has(ritual.output) || ritual.count !== 1) continue
+    made.set(ritual.output, {
+      inputs: [...ritual.inputs, ...(ritual.onAltar ? [[ritual.onAltar.item, ritual.onAltar.count] as const] : [])],
+      ticks: ritual.ticks,
+    })
+  }
+  const room = STATION_LAYOUT['disassembly-table'].outputs.length
+  const recipes: StationRecipe[] = []
+  for (const [item, { inputs, ticks }] of made) {
+    const def = getItem(item)
+    if ((def.category !== 'weapon' && def.category !== 'armor') || def.tags.includes('ammo') || own.some((recipe) => recipe.output === item)) continue
+    const products = inputs.flatMap(([match, need]) => (typeof match === 'number' ? [[match, Math.ceil(need / 2)] as const] : []))
+    if (products.length === 0) continue
+    if (products.length > room) throw new Error(`data: ${def.key} is made of more kinds of thing than the disassembly table has output slots`)
+    recipes.push({
+      number: 0,
+      category: def.category === 'armor' ? 'Armour' : 'Weapons',
+      inputs: [[item, 1]],
+      output: item,
+      count: 1,
+      products,
+      ticks,
+      level: 0,
+    })
+  }
+  return recipes
 }
 
 // A tool kind named in the data.
@@ -172,7 +219,7 @@ export function fitsTool(recipe: StationRecipe, item: ItemId): boolean {
 function parseRecipe(station: StationKind, entry: unknown, index: number, always?: ToolKind): StationRecipe {
   const fail: Fail = failIn(`data/stations.json, ${station} recipe ${index + 1}`)
   const raw: Fields = fieldsOf(entry, 'it', fail)
-  onlyFields(raw, ['category', 'tool', 'tier', 'inputs', 'liquid', 'output', 'count', 'seconds'], fail)
+  onlyFields(raw, ['category', 'tool', 'tier', 'inputs', 'liquid', 'output', 'count', 'products', 'seconds'], fail)
   const liquid = raw.liquid === undefined ? LIQUID_NONE : LIQUIDS.indexOf(String(raw.liquid))
   if (raw.liquid !== undefined && (liquid <= LIQUID_NONE || liquid === LIQUID_STEAM))
     fail(`"liquid" must be one a bucket holds (${LIQUIDS.slice(1, LIQUID_STEAM).join(', ')})`)
@@ -188,6 +235,14 @@ function parseRecipe(station: StationKind, entry: unknown, index: number, always
   if (inputs.length === 0) fail('"inputs" must name at least one thing')
   const room = STATION_LAYOUT[station].inputs.length
   if (inputs.length > room) fail(`a ${station} recipe takes at most ${room} kinds of input`)
+  // One that takes something apart: one of one thing in, and what it gives (each kind into an output slot).
+  const apart = raw.products !== undefined
+  if (apart && (raw.output !== undefined || raw.count !== undefined)) fail('a recipe makes an "output", or "products" (taking something apart), not both')
+  if (apart && (inputs.length !== 1 || typeof inputs[0][0] !== 'number' || inputs[0][1] !== 1)) fail('one that takes something apart takes one of one thing')
+  const products = apart ? (matchesOf(raw.products, (problem) => fail(`"products": ${problem}`)) as Array<readonly [ItemId, number]>) : undefined
+  if (products?.some(([match]) => typeof match !== 'number')) fail('"products" are items, not "any of a kind"')
+  const outputs = STATION_LAYOUT[station].outputs.length
+  if (products && (products.length === 0 || products.length > outputs)) fail(`"products" must be 1 to ${outputs} kinds of thing (a ${station}'s output slots)`)
   return {
     number: index + 1,
     category: textField(raw, 'category', fail, 'Recipes'),
@@ -195,8 +250,9 @@ function parseRecipe(station: StationKind, entry: unknown, index: number, always
     ...(tier !== undefined && tier > 1 ? { tier } : {}),
     inputs,
     ...(liquid !== LIQUID_NONE ? { liquid } : {}),
-    output: itemFromKey(raw.output, fail),
-    count: wholeField(raw, 'count', fail, 1, 1),
+    output: products ? (inputs[0][0] as ItemId) : itemFromKey(raw.output, fail),
+    count: products ? 1 : wholeField(raw, 'count', fail, 1, 1),
+    ...(products ? { products } : {}),
     ticks: secondsField(raw, 'seconds', fail),
     // Set once it is known what the station includes (see parseStations).
     level: 0,
@@ -258,18 +314,44 @@ export function stationHasTool(kind: StationKind, inv: Inventory, recipe: Statio
   return slot !== undefined && slot.count > 0 && fitsTool(recipe, slot.item)
 }
 
+// What a recipe makes: its `products` (one that takes something apart), or else its output.
+export function stationProducts(recipe: StationRecipe): ReadonlyArray<readonly [ItemId, number]> {
+  return recipe.products ?? [[recipe.output, recipe.count]]
+}
+
+// Puts what a recipe makes into a station's output slots, if all of it fits (else nothing): each kind whole into one
+// slot, one with that in it already if it has room, or else an empty one. (`apply` false: only whether it would fit.)
+function putProducts(kind: StationKind, inv: Inventory, recipe: StationRecipe, apply: boolean): boolean {
+  const slots = STATION_LAYOUT[kind].outputs
+  const trial = cloneInventory(inv)
+  for (const [item, count] of stationProducts(recipe)) {
+    const into =
+      slots.find((index) => trial.slots[index].count > 0 && fitsIn(trial, index, item, count)) ?? slots.find((index) => fitsIn(trial, index, item, count))
+    if (into === undefined) return false
+    putIn(trial, into, item, count)
+  }
+  if (apply) for (const index of slots) setSlot(inv.slots[index], trial.slots[index].item, trial.slots[index].count, trial.slots[index].data)
+  return true
+}
+
+// Whether all of what a recipe makes fits in a station's output slots now.
+export function stationHasRoom(kind: StationKind, inv: Inventory, recipe: StationRecipe): boolean {
+  return putProducts(kind, inv, recipe, false)
+}
+
 // Whether a station can make one of a recipe now: its tool, enough of each input, and room for what it makes.
 export function stationCan(kind: StationKind, inv: Inventory, recipe: StationRecipe, tank?: StationTank): boolean {
   return (
     stationHasTool(kind, inv, recipe) &&
     tankHolds(tank, recipe) &&
     recipe.inputs.every(([item, need]) => stationHas(kind, inv, item) >= need) &&
-    fitsIn(inv, STATION_LAYOUT[kind].output, recipe.output, recipe.count)
+    stationHasRoom(kind, inv, recipe)
   )
 }
 
 // Takes one recipe's inputs out of a station's input slots (and the bucket of liquid it takes out of its tank) and puts
-// what it makes in its output slot. A full bucket (a tool) is emptied, not used up: the empty bucket is left in its slot.
+// what it makes in its output slots (see `putProducts`). A full bucket (a tool) is emptied, not used up: the empty
+// bucket is left in its slot.
 export function stationMake(kind: StationKind, inv: Inventory, recipe: StationRecipe, tank?: StationTank): void {
   const layout = STATION_LAYOUT[kind]
   if (recipe.liquid && tank) {
@@ -290,7 +372,7 @@ export function stationMake(kind: StationKind, inv: Inventory, recipe: StationRe
     }
     if (left > 0) takeIn(inv, layout.inputs, (held) => matches(match, held), left)
   }
-  putIn(inv, layout.output, recipe.output, recipe.count)
+  putProducts(kind, inv, recipe, true)
 }
 
 // The empty bucket, and whether an item is a full bucket that a recipe empties (a tool: not a liquid that is an item

@@ -38,6 +38,8 @@ export type CommandContext = {
   onEffects?: () => void
   // The player slept in a bed: at night, the room brings the morning.
   onSlept?: (bed: { x: number; y: number }) => void
+  // Sits the player in a seat (see the room's `sit`), or says why not.
+  sit?: (seat: Entity) => Refusal | undefined
   emit: (event: WorldEvent) => void
   nextEntityId: () => number
   nextLinkId: () => number

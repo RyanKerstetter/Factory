@@ -15,8 +15,10 @@ import {
   type FactoryWorld,
   type Inventory,
   type IsSolid,
+  type Entity,
   type ItemId,
   type PlayerPosition,
+  type Refusal,
   type StreamEvent,
   type Terrain,
   type WorldEvent,
@@ -86,6 +88,7 @@ export type RoomParts = {
   releaseBug(item: ItemId, x: number, y: number, tick: number): boolean
   dummyHit(id: number, amount: number): void
   sleptIn(player: ServerPlayer, bed: { x: number; y: number }): void
+  sit(player: ServerPlayer, seat: Entity): Refusal | undefined
 }
 
 // Every part's context; and, for commands, a context for each player who runs one (made the first time, and kept while
@@ -195,7 +198,6 @@ export function makeContexts(room: RoomParts): RoomContexts {
       seed: room.seed,
       terrain: room.terrain,
       emit,
-      nextEntityId,
       drop: (middle, salt, item, count) => scatterAt(drops, placing, middle, salt, item, count),
       isGrown: (chunk) => room.growth.isGrown(chunk),
       solidForPlayers: room.solid,
@@ -311,6 +313,10 @@ function commandContext(room: RoomParts, drops: DropContext, player: CommandCont
     onSlept: (bed) => {
       const sleeper = room.player(player.id)
       if (sleeper) room.sleptIn(sleeper, bed)
+    },
+    sit: (seat) => {
+      const sitter = room.player(player.id)
+      return sitter ? room.sit(sitter, seat) : undefined
     },
     onWarp: (from, to) => {
       const traveller = room.player(player.id)

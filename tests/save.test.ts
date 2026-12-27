@@ -75,13 +75,13 @@ test('every kind of building comes back from a save as it was: its numbers, list
 
 test('a saved world names its recipes, liquids and crops by key: they load right after their lists change order, and a recipe taken out is let go of', () => {
   const room = new GameRoom('SAVEKEYS', 77, { wildAnimals: false, plants: false })
-  const recipe = STATION_RECIPES.workbench.at(-1)!
+  const recipe = STATION_RECIPES['oak-workbench'].at(-1)!
   const crop = CROPS.at(-1)!
   // A liquid a barrel holds that is not the first of the list.
   const liquid = LIQUIDS.findIndex((name, i) => i > 1 && name !== 'steam')
   assert.ok(recipe.number > 1 && crop.id > 1 && liquid > 1, 'none is the first of its list')
-  const bench = createEntity(900_020, 'workbench', 2, 2, 0)
-  const gone = createEntity(900_023, 'workbench', 8, 2, 0)
+  const bench = createEntity(900_020, 'oak-workbench', 2, 2, 0)
+  const gone = createEntity(900_023, 'oak-workbench', 8, 2, 0)
   const barrel = createEntity(900_021, 'barrel', 4, 2, 0)
   const plot = createEntity(900_022, 'plot', 6, 2, 0)
   Object.assign(bench, { recipe: recipe.number, active: 1 })
@@ -96,10 +96,10 @@ test('a saved world names its recipes, liquids and crops by key: they load right
     const keys = keysOf(save, list)
     ;[keys[a], keys[b]] = [keys[b], keys[a]]
   }
-  swap('workbench', 1, recipe.number)
+  swap('oak-workbench', 1, recipe.number)
   swap('liquids', 1, liquid)
   swap('crops', 1, crop.id)
-  keysOf(save, 'workbench')[2] = 'no-such-thing'
+  keysOf(save, 'oak-workbench')[2] = 'no-such-thing'
   const state = (id: number): Record<string, number> => save.chunks.flatMap((chunk) => chunk.entities).find((entity) => entity.id === id)!.numbers!
   state(900_020).recipe = 1
   state(900_021).liquid = 1
@@ -185,9 +185,9 @@ test('what is stuck in the ground (a spear) keeps its item through a save, even 
 
 test('a work station saved while it was working stops once the world is loaded, as nobody is at it', () => {
   const room = new GameRoom('SAVEWORK', 77, { wildAnimals: false, plants: false })
-  const recipe = STATION_RECIPES.workbench.find((one) => one.inputs.every(([match]) => typeof match === 'number'))!
-  const layout = STATION_LAYOUT.workbench
-  const bench = createEntity(900_020, 'workbench', 3, 3, 0, 0) as StationEntity
+  const recipe = STATION_RECIPES['oak-workbench'].find((one) => one.inputs.every(([match]) => typeof match === 'number'))!
+  const layout = STATION_LAYOUT['oak-workbench']
+  const bench = createEntity(900_020, 'oak-workbench', 3, 3, 0, 0) as StationEntity
   // Enough in it to go on making the recipe for a good while.
   recipe.inputs.forEach(([item, need], i) => (bench.inv.slots[layout.inputs[i]] = { item: item as number, count: need * 10 }))
   if (recipe.tool) bench.inv.slots[layout.tool!] = { item: ITEMS.find((one) => one.tool === recipe.tool)!.id, count: 1 }

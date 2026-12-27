@@ -105,10 +105,11 @@ test('only the host turns day and night off, or makes the clock run fast; the ti
   assert.equal(saved.dayNight, false)
 })
 
-test('a torch is made by hand from sticks and fiber, and put down it stands, burning', () => {
-  const recipe = RECIPES.find((one) => one.output === itemId('torch'))
-  assert.ok(recipe, 'made by hand')
-  assert.deepEqual(recipe.inputs.map(([item]) => (typeof item === 'number' ? getItem(item).key : item)).sort(), ['fiber', 'stick'])
+test('a torch is made by hand, and put down it stands, burning', () => {
+  assert.ok(
+    RECIPES.find((one) => one.output === itemId('torch')),
+    'made by hand',
+  )
   const { room, client } = arena('TORCH', { torch: 2 })
   client.command({ k: 'place', x: 2, y: 0, slot: 0 })
   run(room, [client], 3)

@@ -4,7 +4,7 @@ How things are made: by hand, at work stations, in fires and barrels, by metalwo
 
 ## Work stations
 
-Hand crafting, the **stump**, the **workbench**, the **carpenter's bench**, the **pottery station**, the **anvil** and the **alchemy table** all work the same way. You pick a recipe from the book on the right of the panel and press **Craft**:
+Hand crafting, the **stump**, the **oak workbench**, the **carpenter's bench**, the **pottery station**, the **anvil** and the **alchemy table** all work the same way. You pick a recipe from the book on the right of the panel and press **Craft**:
 
 - **Craft loads the station.** What one more takes goes into the input slots (Shift: five more; Ctrl: as many as you can). It counts what's in the station already, so half in the station and half on you is enough.
 - **The output slot counts too.** Something the station just made and still holds is moved back in first, so planks made there go straight into what's made from them next.
@@ -13,7 +13,7 @@ Hand crafting, the **stump**, the **workbench**, the **carpenter's bench**, the 
 - **You must stay.** A station only works while you have it open and stay in reach. Walk off and it stops, keeping its progress. This is why stations run on the server rather than in lockstep (see [architecture.md](architecture.md)).
 - **Progress shows in the panel.** An arrow fills as it works, and a line at the foot of the panel says what it's making.
 
-**Bigger stations include smaller ones.** Each station has a speed, and can include other stations: it makes everything they make, as well as its own recipes, so a bigger station always does what a smaller one does and nothing is declared twice. Hand crafting is the slowest "station"; the stump includes it, and the workbench includes the stump. A recipe made at a faster station than the one that declares it takes proportionally less time. Includes can chain, but never in a circle.
+**Bigger stations include smaller ones.** Each station has a speed, and can include other stations: it makes everything they make, as well as its own recipes, so a bigger station always does what a smaller one does and nothing is declared twice. Hand crafting is the slowest "station"; the stump includes it, and the oak workbench includes the stump. A recipe made at a faster station than the one that declares it takes proportionally less time. Includes can chain, but never in a circle.
 
 **Hand crafting** queues: each Craft click adds one to a queue, made one after the other only while the inventory stays open. Closing it cancels the queue. Ingredients are taken as each one finishes.
 
@@ -22,6 +22,8 @@ Hand crafting, the **stump**, the **workbench**, the **carpenter's bench**, the 
 **Recipe books** are grids of pictures in the same groups everywhere (Materials, Weapons, Armour, Ammo, Tools, Buildings, Food), followed by a machine's own groups. What you can't make yet is greyed out.
 
 The **alchemy table** makes empty potions from glass (melted from sand in the kiln), and potions in them. It has a small tank holding one bucket of any liquid, filled by the bucket or by a pipe (see Pipes and steam). Its potion recipes each take a bucket from it (honey for a health potion, frostgrass soup for a defense potion), and won't start without it.
+
+The **disassembly table** (made at the oak workbench) takes things apart rather than making them. Each of its recipes takes one thing, and is shown in its book as that thing, with what it gives listed under it; what it gives comes out into its four output slots, and it only starts with room there for all of it. It takes apart every weapon and piece of armour that is made one at a time (not ammunition) for half of each thing that made it, rounded up (what goes on the altar for it too, but not a liquid), worked out from how it is made, so a recipe changed changes what it gives back. The frost lich's weapons, which are never made, have their own recipes (bones and essence, and the permafrost an ice crystal besides), and so does every fish (raw fish and scales).
 
 Code: `app/shared/src/crafting/stations.ts` (`STATION_LAYOUT`, `fitsTool`, `oneKindEach`), `topUp` and `reuseMade` in `game/buildings/crafting.ts`, `returnLentTools` in the room's `upkeep.ts`, `handCraft` in the room's `commands.ts`, `GROUP_ORDER` in `recipe-book.ts`.
 
@@ -62,7 +64,7 @@ A barrel holds several buckets of one liquid and one slot of solids. It starts o
 
 - **compost**, from organic things, open and dry;
 - **tannin**, from water and bark, boiled;
-- **leather**, from dried hides and tannin;
+- **leather**, from dried hides and tannin: a bucket of tannin for each hide, as many hides at once as there is tannin for (any more stay in for the next lot);
 - **salt**, by boiling off salt water;
 - **dough**, from flour and water;
 - **frostgrass soup**, from water and frostgrass, boiled; a wooden bowl put in comes out as a bowl of soup;
@@ -96,7 +98,7 @@ Code: `app/shared/src/buildings/pipes.ts` (`endModesFor`, `nextEnd`), `tanks.ts`
 
 The altar performs **rituals**. It draws on the pedestals and barrels in the square round it: its panel lists the rituals, counting each ingredient on the pedestals and each liquid in the barrels. Press **Craft** with everything there and the server takes it all at once, and the altar works through the ritual on its own, with nobody needed. When it finishes, it starts the same ritual again for as long as the pedestals and barrels hold what it takes and there's room for what it makes; a ritual stopped early doesn't restart. Some rituals also take an item placed on the altar itself, such as a lich core. **Taking that back out stops the ritual** and returns everything to where it came from. Broken mid-ritual, the altar gives back the items, and the blood is spilt.
 
-Rituals make the lich core, the worker skeleton, essence, the truesight flesh, the poisonous mushroom, the skeleton camp, the wolf pet and the bone armour.
+Rituals make the lich core, the worker skeleton, essence, the truesight flesh, the poisonous mushroom, biomass (an accessory), infused bones (a bone on the altar and essence on a pedestal), the skeleton camp, the wolf pet and the bone armour (from infused bones). (Taking things apart is the disassembly table's: see Work stations.)
 
 While it works, each pedestal in turn beams its item to the altar, blood streams in from the barrels, and it ends in a flash and a pillar of light. The altar and its pedestals glow, and light the night round them.
 

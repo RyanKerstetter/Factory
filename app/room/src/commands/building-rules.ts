@@ -82,12 +82,12 @@ const fire: Rules<'campfire' | 'oven' | 'kiln' | 'heater'> = {
   },
 }
 
-// A work station (the stump, the workbench and the rest: see stations.ts): the recipe picked, with the tool it needs.
-// Making something else, that carries on, and this does not start. The tool it needs goes into the tool slot from the
-// player's things (not used up), and whatever tool was there goes back to the player (a knife there and planks picked,
-// the knife comes out and an axe goes in); it goes back to them when they leave, if it is still there and they have
-// room. The same recipe again keeps how far it had got; another starts afresh. Pressing Craft is being at it (it stops
-// when nobody is: see server-machines.ts).
+// A work station (the stump, the oak workbench and the rest: see stations.ts): the recipe picked, with the tool it
+// needs. Making something else, that carries on, and this does not start. The tool it needs goes into the tool slot
+// from the player's things (not used up), and whatever tool was there goes back to the player (a knife there and planks
+// picked, the knife comes out and an axe goes in); it goes back to them when they leave, if it is still there and they
+// have room. The same recipe again keeps how far it had got; another starts afresh. Pressing Craft is being at it (it
+// stops when nobody is: see server-machines.ts).
 function workStation(context: CommandContext, station: EntityOf<StationKind>, number: number): CommandOutcome {
   const { player } = context
   const recipe = STATION_RECIPES[station.kind][number - 1]
@@ -126,9 +126,18 @@ function putOne(context: CommandContext, building: EntityOf<'rack' | 'bricks'>, 
   return moveItems(context, building, 'put', held.item, 1, slot)
 }
 
+// A chair: sat in (see the room's `sit`), one player at a time, until a movement key stands them up.
+const chair: Rules<'chair'> = {
+  use: (context, chair) => {
+    const why = context.sit?.(chair)
+    return why ? { ok: false, why } : { ok: true }
+  },
+}
+
 const RULES: { readonly [K in BuildingKind]?: Rules<K> } = {
   gate,
   'wood-door': gate,
+  chair,
   bed,
   'straw-mat': bed,
   'wood-bed': bed,

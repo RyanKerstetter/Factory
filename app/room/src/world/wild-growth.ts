@@ -16,6 +16,7 @@ import {
   type BuildingKind,
   type Entity,
   type FactoryWorld,
+  type ItemId,
   type PlayerPosition,
   type Rng,
   type Terrain,
@@ -43,9 +44,10 @@ const BERRY_SPREAD_TICKS = 60 * TPS
 const BERRY_MAX_PER_CHUNK = 12
 const BERRY_PATCH_MAX = 5
 const WILD_KEEP_CLEAR = 4
-// Clay dug up on a river bank, and the desert's sand, comes back on the same spot, slowly: its `regrows` (in
-// buildings.ts) after it is found gone (looked for every REGROW_CHECK_TICKS, wherever the seed grew it, near anyone or not), once nothing stands
-// on the spot. (When it went is not saved: after the world is loaded, what is gone comes back that long after.)
+// Clay dug up on a river bank, the desert's sand, and the flint lying in the forest, come back on the same spot,
+// slowly: its `regrows` (in buildings.ts) after it is found gone (looked for every REGROW_CHECK_TICKS, wherever the
+// seed grew it, near anyone or not), once nothing stands on the spot. (When it went is not saved: after the world is
+// loaded, what is gone comes back that long after.)
 const REGROW_CHECK_TICKS = 5 * TPS
 const NEIGHBOURS: ReadonlyArray<readonly [number, number]> = [
   [-1, -1],
@@ -72,8 +74,9 @@ export type WildContext = {
 }
 
 export class WildGrowth {
-  // Where the seed grew clay and sand in each chunk, and since when each spot of it has been bare (by `tileKey`).
-  private readonly regrowable = new Map<number, Array<{ x: number; y: number; kind: BuildingKind }>>()
+  // Where the seed grew clay, sand and flint in each chunk (and what lies loose: flint), and since when each spot of it
+  // has been bare (by `tileKey`).
+  private readonly regrowable = new Map<number, Array<{ x: number; y: number; kind: BuildingKind; item: ItemId }>>()
   readonly gone = new Map<number, number>()
 
   // `rng`: the room's own random numbers for what it does by itself (shared with digging: see digging.ts).
@@ -91,8 +94,8 @@ export class WildGrowth {
     if (tick % REGROW_CHECK_TICKS === 0) this.regrowSpots(context)
   }
 
-  // Clay and sand come back (see their `regrows` in buildings.ts): on each spot the seed grew one on, in every chunk grown, once it has
-  // been gone that long and nothing (a building, a floor, anyone) is on the spot.
+  // Clay, sand and flint come back (see their `regrows` in buildings.ts): on each spot the seed grew one on, in every
+  // chunk grown, once it has been gone that long and nothing (a building, a floor, anyone) is on the spot.
   private regrowSpots({ tick, world, emit, nextEntityId, players }: WildContext): void {
     for (const chunk of this.growth.grownChunks()) {
       let spots = this.regrowable.get(chunk)
@@ -100,13 +103,13 @@ export class WildGrowth {
         spots = this.growth
           .generatedOf(chunk)
           .entities.filter((state) => BUILDINGS[state.kind].regrows !== undefined)
-          .map((state) => ({ x: state.x, y: state.y, kind: state.kind }))
+          .map((state) => ({ x: state.x, y: state.y, kind: state.kind, item: 'item' in state ? state.item : NO_ITEM }))
         this.regrowable.set(chunk, spots)
       }
       for (const spot of spots) {
         const key = tileKey(spot.x, spot.y)
         const there = world.entityAt(spot.x, spot.y)
-        if (there?.kind === spot.kind) {
+        if (there?.kind === spot.kind && ('item' in there ? there.item : NO_ITEM) === spot.item) {
           this.gone.delete(key)
           continue
         }
@@ -118,7 +121,7 @@ export class WildGrowth {
         if (tick - since < BUILDINGS[spot.kind].regrows! || there || world.floorAt(spot.x, spot.y)) continue
         if (players.some((player) => playerOverlapsTile(player.position, spot.x, spot.y))) continue
         this.gone.delete(key)
-        emit({ t: 'add', entity: entityToState(createEntity(nextEntityId(), spot.kind, spot.x, spot.y, 0, NO_ITEM)) })
+        emit({ t: 'add', entity: entityToState(createEntity(nextEntityId(), spot.kind, spot.x, spot.y, 0, spot.item)) })
       }
     }
   }

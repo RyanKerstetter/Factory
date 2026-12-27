@@ -119,6 +119,8 @@ test('a client building a production line sees the same factory as the server', 
   const room = new GameRoom('TEST01', 99, FACTORY)
   const client = new TestClient(room, 'Ada')
   run(room, [client], 2)
+  // (Beside the line, in reach of all of it.)
+  client.player.position = { x: 3 * SUB + SUB / 2, y: 2 * SUB + SUB / 2 }
   letBuild(client)
   stockedChest(client, 2, 0, 6)
   client.command({ k: 'build', x: 3, y: 0, kind: 'extractor', dir: EAST })
@@ -143,7 +145,7 @@ test('a client that simulates one side of a chunk edge gets the link results and
   // (tiles -64 to 95), so this edge, at x = 96, is the edge of what it simulates: it sees only half the loop.
   const edge = CHUNK_SIZE * 3
   // Walk the builder out to the edge (the server checks reach).
-  for (let i = 0; i < 1_000 && builder.player.position.x < (edge - 2) * SUB; i++) {
+  for (let i = 0; i < 1_000 && builder.player.position.x < edge * SUB; i++) {
     room.receiveInputs(builder.player, [[i + 1, KEY_RIGHT]])
     run(room, [builder], 1)
   }
@@ -185,6 +187,8 @@ test('the factory stays in step over a lossy, shuffling wire', () => {
   const room = new GameRoom('TEST03', seed, FACTORY)
   const client = new TestClient(room, 'Lossy', { loss: 0.25, shuffle: true, random })
   run(room, [client], 5)
+  // (Beside the line, in reach of all of it.)
+  client.player.position = { x: 5 * SUB + SUB / 2, y: 2 * SUB + SUB / 2 }
   letBuild(client)
   stockedChest(client, 2, 0, 20)
   client.command({ k: 'build', x: 3, y: 0, kind: 'extractor', dir: EAST })

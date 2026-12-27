@@ -15,7 +15,7 @@ import {
   NO_ITEM,
   PLAYER_MAX_HEALTH,
   PLAYER_SPAWN,
-  POTION_COOLDOWN_TICKS,
+  FOOD_COOLDOWN_TICKS,
   countOf,
   SUB,
   TPS,
@@ -83,7 +83,7 @@ test('a potion (a mushroom) gives back health at once; not when unhurt, not agai
   client.command({ k: 'eat', slot: 0 })
   run(room, [client], 3)
   assert.equal(client.results.at(-1)?.why, 'eatTooSoon')
-  run(room, [client], POTION_COOLDOWN_TICKS)
+  run(room, [client], FOOD_COOLDOWN_TICKS)
   client.command({ k: 'eat', slot: 0 })
   run(room, [client], 3)
   assert.equal(client.player.health, PLAYER_MAX_HEALTH)

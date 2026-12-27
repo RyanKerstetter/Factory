@@ -78,7 +78,7 @@ test('baking a model makes it far fewer meshes, exactly where its parts were, in
   for (const [name, model] of [
     ['tree', models.tree(3, 4)],
     ['grass', models.grass(1, 1)],
-    ['workbench', models.workbench()],
+    ['oak-workbench', models.oakWorkbench()],
     ['fence', models.fence(15, false)],
     ['cactus', models.cactus(2, 2)],
   ] as const) {
@@ -161,7 +161,7 @@ test('a creature baked is a few meshes, and every part the view moves by name st
     })
     return model
   }
-  for (const make of [() => models.deer(true), () => models.spider(true), () => models.skeleton(), () => models.mummy()]) {
+  for (const make of [() => models.deer(true), () => models.scarab(true), () => models.skeleton(), () => models.mummy()]) {
     const plain = make()
     const baked = bakeMoving(make())
     assert.ok(meshesIn(baked).length < meshesIn(plain).length / 2, 'far fewer meshes')

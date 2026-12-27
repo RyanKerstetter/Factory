@@ -9,13 +9,11 @@ export type AnimalContext = {
   terrain: Terrain
   tick: number
   emit: (event: WorldEvent) => void
-  // A new building's ID (a spider's cobweb).
-  nextEntityId: () => number
   // Drops `count` of an item on the ground round a point.
   drop: (middle: PlayerPosition, salt: number, item: ItemId, count: number) => void
   // The players, whose positions the ropes pull on.
   // `rope`: how fast a rope is pulling them along (units a tick), while one is (see AnimalRopes.pull).
-  players: ReadonlyArray<{ id: number; position: PlayerPosition; inventory: Inventory; rope?: { x: number; y: number }; aboard?: unknown }>
+  players: ReadonlyArray<{ id: number; position: PlayerPosition; inventory: Inventory; rope?: { x: number; y: number }; aboard?: unknown; seat?: unknown }>
   // Whether a chunk has been grown yet; animals keep to ground that has.
   isGrown: (chunk: number) => boolean
   // Whether the animals in a chunk are run this tick: near a player, or where a player has built something (a farm keeps

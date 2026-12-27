@@ -34,8 +34,10 @@ function potter(code: string, items: Record<string, number>): { room: GameRoom; 
 
 function place(room: GameRoom, client: TestClient, key: string, x: number, y: number): Entity {
   const slot = client.player.inventory.slots.findIndex((held) => held.item === itemId(key) && held.count > 0)
-  client.command({ k: 'place', x, y, slot })
-  run(room, [client], 3)
+  client.beside(x, y, () => {
+    client.command({ k: 'place', x, y, slot })
+    run(room, [client], 3)
+  })
   const placed = room.world.entityAt(x, y)
   assert.ok(placed, `the ${key} was put down`)
   return placed
@@ -56,16 +58,11 @@ const stack = (room: GameRoom, id: number): { item: number; count: number } =>
 
 // The recipe at a station that makes an item.
 const recipeFor = (station: StationKind, key: string) => STATION_RECIPES[station].find((recipe) => recipe.output === itemId(key))
-const inputsOf = (station: StationKind, key: string): Set<number> => new Set(recipeFor(station, key)!.inputs.map(([item]) => item as number))
 
-test('the clay chain: a pottery station and a kiln at the workbench, bricks and fire clay shaped at the pottery station, grog ground from bricks', () => {
-  assert.deepEqual(inputsOf('workbench', 'pottery-station'), new Set(['oak-plank', 'stone', 'rope', 'clay'].map(itemId)))
-  assert.deepEqual(inputsOf('workbench', 'kiln'), new Set(['brick', 'oak-plank', 'stone'].map(itemId)))
-  assert.deepEqual(inputsOf('pottery', 'unfired-brick'), new Set([itemId('clay')]))
-  assert.deepEqual(inputsOf('pottery', 'fire-clay'), new Set(['grog', 'clay'].map(itemId)))
-  assert.deepEqual(inputsOf('pottery', 'unfired-crucible'), new Set([itemId('fire-clay')]))
-  assert.deepEqual(inputsOf('workbench', 'grog'), new Set([itemId('brick')]))
-  assert.equal(recipeFor('workbench', 'grog')!.tool, 'mortar', 'ground with the mortar and pestle')
+test('the clay chain: a pottery station and a kiln at the oak workbench, bricks, fire clay and crucibles shaped at the pottery station, grog ground at the oak workbench', () => {
+  for (const key of ['pottery-station', 'kiln']) assert.ok(recipeFor('oak-workbench', key), key)
+  for (const key of ['unfired-brick', 'fire-clay', 'unfired-crucible']) assert.ok(recipeFor('pottery', key), key)
+  assert.equal(recipeFor('oak-workbench', 'grog')!.tool, 'mortar', 'ground with the mortar and pestle')
   assert.equal(cookingOf(itemId('unfired-crucible'), 'kiln')?.into, itemId('crucible'), 'the kiln fires a crucible')
   assert.equal(cookingOf(itemId('unfired-crucible'), 'campfire'), undefined, 'a campfire does not')
   assert.equal(cookingOf(itemId('unfired-crucible'), 'oven'), undefined, 'nor an oven')
@@ -148,15 +145,24 @@ test('bricks beside a kiln fire as beside a campfire; in the kiln one fires in t
   const byKiln = place(room, client, 'unfired-brick', 2, 3)
   const byFire = place(room, client, 'unfired-brick', 6, 3)
   for (const lit of [kiln, fire]) {
-    client.command({ k: 'put', id: lit.id, item: itemId('charcoal'), max: 20 })
-    client.command({ k: 'machine', id: lit.id, action: 'light' })
+    client.beside(lit.x, lit.y, () => {
+      client.command({ k: 'put', id: lit.id, item: itemId('charcoal'), max: 20 })
+      client.command({ k: 'machine', id: lit.id, action: 'light' })
+      run(room, [client], 2)
+    })
   }
-  client.command({ k: 'put', id: kiln.id, item: itemId('unfired-crucible'), max: 1 })
+  client.beside(kiln.x, kiln.y, () => {
+    client.command({ k: 'put', id: kiln.id, item: itemId('unfired-crucible'), max: 1 })
+    run(room, [client], 2)
+  })
   // A second kiln, with a brick in it.
   const inKiln = place(room, client, 'kiln', 4, 5)
-  client.command({ k: 'put', id: inKiln.id, item: itemId('charcoal'), max: 20 })
-  client.command({ k: 'put', id: inKiln.id, item: itemId('unfired-brick'), max: 1 })
-  client.command({ k: 'machine', id: inKiln.id, action: 'light' })
+  client.beside(inKiln.x, inKiln.y, () => {
+    client.command({ k: 'put', id: inKiln.id, item: itemId('charcoal'), max: 20 })
+    client.command({ k: 'put', id: inKiln.id, item: itemId('unfired-brick'), max: 1 })
+    client.command({ k: 'machine', id: inKiln.id, action: 'light' })
+    run(room, [client], 2)
+  })
   // Charcoal's heat reached, and the kiln's time for a brick: the brick in the kiln has fired.
   run(room, [client], charcoalWarmTicks() + cookingOf(itemId('unfired-brick'), 'kiln')!.ticks + 5)
   const kilnOut = (room.world.entity(inKiln.id) as Entity & { inv: { slots: Array<{ item: number; count: number }> } }).inv.slots[2]

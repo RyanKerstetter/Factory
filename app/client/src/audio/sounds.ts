@@ -69,7 +69,6 @@ export const SOUND_VOLUME: Readonly<Record<SoundId, number>> = {
   'animal/chicken': 1,
   'animal/deer': 1,
   'animal/wolf': 1,
-  'animal/spider': 1,
   'animal/scarab': 1,
   // A scarab curling up to roll, and rolling.
   'animal/curl': 0.8,
@@ -358,11 +357,6 @@ const RECIPES = {
     burst(context, out, noise, { at, length: 0.14, gain: 0.2, filter: 'lowpass', frequency: 420 })
     tone(context, out, { at, type: 'sawtooth', from: 140 * vary(0.08), to: 110, length: 0.14, gain: 0.12 })
     tone(context, out, { at: at + 0.12, type: 'triangle', from: 1100 * vary(0.1), to: 700, length: 0.12, gain: 0.16 })
-  },
-  // A hurt spider: a dry hiss. A hurt goblin: a squeal, high and nasal. A hurt bee: an angry buzz.
-  'animal/spider': (context, out, at, noise) => {
-    burst(context, out, noise, { at, length: 0.22, gain: 0.22, filter: 'highpass', frequency: 3200 * vary(0.1), attack: 0.02 })
-    burst(context, out, noise, { at: at + 0.03, length: 0.12, gain: 0.1, filter: 'bandpass', frequency: 5200, q: 2, attack: 0.01 })
   },
   // A hurt scarab: a hard, hollow knock on its shell and a dry click.
   'animal/scarab': (context, out, at, noise) => {

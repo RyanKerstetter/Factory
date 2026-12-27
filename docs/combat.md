@@ -4,7 +4,7 @@ How attacks work, the weapon families, and every monster. Each weapon's numbers 
 
 ## Attacking
 
-- **Left click attacks**, towards the mouse, with what the picked slot holds: a weapon or tool attacks with it, and anything else (logs, seeds, nothing) punches. A few held things use the click for themselves instead: food, the lunchbox, the spade, the building hammer, a bug and the fishing rod. The right click never attacks.
+- **Left click attacks**, towards the mouse, with what the picked slot holds: a weapon or tool attacks with it, and anything else (logs, stone, nothing) punches. A few held things use the click for themselves instead: anything put down (a building, an acorn, berries, a seed), which never attacks, even where it cannot go; food, the lunchbox, the spade, the building hammer, a bug and the fishing rod. The right click never attacks.
 - **One cooldown** covers every weapon, so switching doesn't get round it. An attack clicked in the second half of the wait is kept and made the moment it can be, aimed where the mouse was. A ranged attack clicked too soon is let go instead.
 - **What it covers is drawn.** A pale swish traces exactly the area the server judges hits by. No indicator is drawn on the ground.
 - **Melee hits everything in its shape**: creatures, plants, rocks and buildings alike, so lining things up clears them faster. Swings go through walls; what flies stops at anything solid.
@@ -15,7 +15,7 @@ How attacks work, the weapon families, and every monster. Each weapon's numbers 
 
 - **Fists and tools** jab, swing or strike in place.
 - **Clubs and spears** step you forward with each blow (a lunge), then slide you to a stop (end lag) with no control. The next step of a sequence can cut the slide short.
-- **The bow, sling and bronze crossbow** draw or aim, then shoot. A shot flies its range and falls, and misses lie on the ground to be picked up. Ammo comes from the ammo slot first. The crossbow takes only bolts.
+- **The bow, sling and bronze crossbow** draw or aim, then shoot. A shot flies its range and falls, and misses lie on the ground to be picked up. Ammo comes from the ammo slot first. Bows take arrows or **poison arrows**: what is in the ammo slot, else plain arrows before poison ones. A poison arrow poisons what it hits (another player too, with PvP on) for a while, through any armour. Poison arrows are made from arrows and a poisonous mushroom at the oak workbench, with the mortar and pestle. The crossbow takes only bolts.
 - **Charged attacks**: hold the button and nothing happens until you let go. Held long enough, it's the weapon's charged attack; let go sooner, it's the plain one. The only sign it's ready is a soft creak. You move slower while charging.
   - The **club** slams a long strip.
   - A **spear** is thrown and sticks in the ground (or in whoever it hits), to be knocked loose and picked up.
@@ -51,6 +51,7 @@ Monsters have no hunger or breeding: just health, armour, speed, size, how far t
 - **Goblins** are quick. They either run up and stab, with little warning, or throw their spear from range.
 - **Goblin archers** shoot like skeleton archers.
 - **Goblin shamans** lob a hex in an arc at where you stand, which bursts into poison. It always takes long enough to land that you can step away.
+- Every goblin drops **goblin meat**; archers drop arrows as well, and shamans essence.
 - **Mummies** are slow, tough and hit hard. Now and then they raise both arms and **slam** the ground in front of them.
 - **Dust elementals** loose a **twister** that blows through everything and lingers where it stops, hurting anyone it passes.
 - The **frost lich** and the **golem** are in [world.md](world.md). Bees are in [creatures.md](creatures.md).

@@ -5,7 +5,7 @@ import type { PlotSoil } from '../frame.ts'
 import { ball, blob, box, cone, cylinder, geometry, group, lump, merged, PALETTE, part, type Piece, shade, shiny, stick, vary } from './parts.ts'
 
 // What grows (trees, bushes, grass, saplings, crops and the farmland they grow in, the desert's and the meadow's
-// plants), and what lies about on the ground (rocks, clay, ore, sand, loose items, cobwebs, the wild beehive).
+// plants), and what lies about on the ground (rocks, clay, ore, sand, loose items, the wild beehive).
 
 // A tree: a trunk, a little leaning, under three blobs of leaves, dark to light, each tree a little different. Drawn
 // TREE_SIZE times as big as it was made (its canopy well over its tile's edges; only its trunk stands in the way).
@@ -303,6 +303,7 @@ export function crop(stage: number, kind = 'wheat'): THREE.Group {
   const at = Math.max(0, Math.min(CROP_GROWTH_STAGES - 1, stage))
   if (kind === 'sunflower') return sunflowerCrop(at)
   if (kind === 'frostgrass') return group(...frostgrassCrop(at))
+  if (kind === 'flax') return group(...flaxCrop(at))
   const mesh = new THREE.Mesh(cropGeometry(at), cropMaterial)
   mesh.castShadow = true
   mesh.receiveShadow = true
@@ -424,6 +425,88 @@ function frostgrassCrop(stage: number): THREE.Mesh[] {
     })
     return pieces
   })
+}
+// Flax sown in farmland, at one of the CROP_GROWTH_STAGES, after its icon (icons/food/crops/flax.png): seven slender
+// stems along each of the plot's furrows, each leaning a little its own way, with a few narrow leaves up it, taller at
+// each stage; the stage before it is grown a green bud tops each, and grown (ready to harvest) each has opened into a
+// small sky-blue flower of five petals, with a second on a branch out of its side below it.
+function flaxCrop(stage: number): THREE.Mesh[] {
+  return merged(`flax-crop${stage}`, () => {
+    const pieces: Piece[] = []
+    const up = new THREE.Vector3(0, 1, 0)
+    const turn = new THREE.Euler()
+    const spin = new THREE.Quaternion()
+    // A piece from one point to another (a thin cylinder, or a cone tapering to the second point).
+    const between = (from: THREE.Vector3, to: THREE.Vector3, thick: number, color: number, shape: THREE.BufferGeometry, flat = thick): void => {
+      const along = to.clone().sub(from)
+      spin.setFromUnitVectors(up, along.clone().normalize())
+      turn.setFromQuaternion(spin)
+      const middle = from.clone().add(to).multiplyScalar(0.5)
+      pieces.push({ shape, color, at: [middle.x, middle.y, middle.z], scale: [thick, along.length(), flat], turn: [turn.x, turn.y, turn.z] })
+    }
+    const height = [0.05, 0.1, 0.16, 0.22, 0.3, 0.37][stage]
+    const leaves = [2, 2, 3, 4, 4, 4][stage]
+    const grown = stage === CROP_GROWTH_STAGES - 1
+    const budding = stage === CROP_GROWTH_STAGES - 2
+    const foot = 0.1
+    PLOT_RIDGES.forEach((z, row) => {
+      for (let i = 0; i < 7; i++) {
+        const seed = row * 7 + i
+        const x = -0.33 + i * 0.11 + (shade(seed, 71) - 0.5) * 0.04
+        const pz = z + (shade(seed, 72) - 0.5) * 0.04
+        const size = 0.85 + 0.3 * shade(seed, 73)
+        // How far it leans, and which way.
+        const lean = (shade(seed, 74) - 0.5) * 0.3
+        const way = shade(seed, 75) * Math.PI * 2
+        const tall = height * size
+        const base = new THREE.Vector3(x, foot, pz)
+        const top = new THREE.Vector3(x + Math.sin(lean) * Math.cos(way) * tall, foot + Math.cos(lean) * tall, pz + Math.sin(lean) * Math.sin(way) * tall)
+        between(base, top, 0.012, grown ? FLAX.stemPale : FLAX.stem, cylinder(5))
+        // The leaves: narrow, up the stem, pointing up and out, each round from the last.
+        for (let l = 0; l < leaves; l++) {
+          const at = base.clone().lerp(top, (l + 1) / (leaves + 1))
+          const around = way + l * 2.4
+          const long = 0.055 * size
+          const tip = at.clone().add(new THREE.Vector3(Math.cos(around) * long * 0.6, long * 0.8, Math.sin(around) * long * 0.6))
+          between(at, tip, 0.02, l % 2 ? FLAX.leafDark : FLAX.leaf, cone(4), 0.008)
+        }
+        if (budding) pieces.push({ shape: ball(), color: FLAX.bud, at: [top.x, top.y + 0.01, top.z], scale: [0.026, 0.034, 0.026] })
+        if (!grown) continue
+        // A flower: five petals round a dark eye, facing up.
+        const flower = (at: THREE.Vector3, twist: number): void => {
+          for (let p = 0; p < 5; p++) {
+            const angle = twist + (p / 5) * Math.PI * 2
+            pieces.push({
+              shape: ball(),
+              color: p % 2 ? FLAX.petalLight : FLAX.petal,
+              at: [at.x + Math.cos(angle) * 0.03, at.y + 0.008, at.z + Math.sin(angle) * 0.03],
+              scale: [0.04, 0.01, 0.028],
+              turn: [0, -angle, 0],
+            })
+          }
+          pieces.push({ shape: ball(), color: FLAX.eye, at: [at.x, at.y + 0.012, at.z], scale: [0.018, 0.012, 0.018] })
+        }
+        flower(top, shade(seed, 76) * Math.PI)
+        // The branch, out of its side two thirds of the way up, the other way from its lean, and its flower.
+        const fork = base.clone().lerp(top, 0.65)
+        const side = way + Math.PI + (shade(seed, 77) - 0.5)
+        const end = fork.clone().add(new THREE.Vector3(Math.cos(side) * 0.06, tall * 0.2, Math.sin(side) * 0.06))
+        between(fork, end, 0.009, FLAX.stemPale, cylinder(5))
+        flower(end, shade(seed, 78) * Math.PI)
+      }
+    })
+    return pieces
+  })
+}
+const FLAX = {
+  stem: 0x5f7a3c,
+  stemPale: 0x7d9450,
+  leaf: 0x6b8a3e,
+  leafDark: 0x4f6a2e,
+  bud: 0x6f8f45,
+  petal: 0x76b7f5,
+  petalLight: 0x94c9f9,
+  eye: 0x3e6a9a,
 }
 const FROSTGRASS = {
   blades: [0xc9e4f0, 0xa9d0e4, 0xe2f2f8, 0x8fbcd4],
@@ -954,66 +1037,6 @@ export function sandPile(x: number, y: number): THREE.Group {
   made.rotation.y = turn
   return group(made)
 }
-
-// A cobweb: a web strung between two dry twigs, facing the camera, threads radiating from its middle with rings of
-// thread round them.
-export function cobweb(x: number, y: number): THREE.Group {
-  const made = group(
-    stick(PALETTE.barkDark, [-0.36, 0, 0], [-0.3, 0.62, 0], 0.025),
-    stick(PALETTE.barkDark, [0.34, 0, 0], [0.4, 0.56, 0], 0.025),
-    stick(PALETTE.barkDark, [0.4, 0.4, 0], [0.48, 0.54, 0.02], 0.015),
-  )
-  const web = new THREE.Mesh(cobwebThreads(), COBWEB_THREAD)
-  web.receiveShadow = true
-  made.add(web)
-  made.rotation.y = (vary(x, y, 82) - 0.5) * 0.5
-  return made
-}
-// The web's threads, one geometry for every cobweb: each a thin flat ribbon (lit as everything else is, so it is as dark
-// as its surroundings at night rather than glowing), spokes out from its middle and rings round them.
-function cobwebThreads(): THREE.BufferGeometry {
-  return geometry('cobweb', () => {
-    const middle = { x: 0.02, y: 0.34 }
-    const spokes = 8
-    const tip = (i: number, r: number): [number, number] => {
-      const angle = (i / spokes) * Math.PI * 2 + 0.2
-      return [middle.x + Math.cos(angle) * r * 1.15, middle.y + Math.sin(angle) * r]
-    }
-    const segments: Array<[[number, number], [number, number]]> = []
-    for (let i = 0; i < spokes; i++) segments.push([[middle.x, middle.y], tip(i, 0.3)])
-    for (const r of [0.08, 0.15, 0.22, 0.29]) for (let i = 0; i < spokes; i++) segments.push([tip(i, r), tip(i + 1, r)])
-    const width = 0.007
-    const positions: number[] = []
-    const normals: number[] = []
-    for (const [[ax, ay], [bx, by]] of segments) {
-      const length = Math.hypot(bx - ax, by - ay) || 1
-      const nx = (-(by - ay) / length) * width
-      const ny = ((bx - ax) / length) * width
-      const corners = [
-        [ax + nx, ay + ny],
-        [ax - nx, ay - ny],
-        [bx - nx, by - ny],
-        [bx + nx, by + ny],
-      ]
-      for (const index of [0, 1, 2, 0, 2, 3]) {
-        positions.push(corners[index][0], corners[index][1], 0)
-        normals.push(0, 0, 1)
-      }
-    }
-    const made = new THREE.BufferGeometry()
-    made.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-    made.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
-    return made
-  })
-}
-const COBWEB_THREAD = new THREE.MeshStandardMaterial({
-  color: 0xf4f4ee,
-  transparent: true,
-  opacity: 0.85,
-  side: THREE.DoubleSide,
-  roughness: 0.6,
-  metalness: 0,
-})
 
 // A wild beehive: a rounded heap of papery comb in tiers, banded darker between them, with a dark hole to fly in by at
 // its foot, facing the camera.

@@ -1,4 +1,6 @@
 import {
+  biomeAt,
+  withNumbers,
   CASTING,
   castingStage,
   offeringsOf,
@@ -46,7 +48,7 @@ import { giveDrops, type Dropped } from './drops.ts'
 //   chops it, and when it falls it drops its logs, acorns, leaves and a stick (`felled` in drops.json).
 // - A bush: every hit breaks it a little (an axe twice as much); when it is gone it drops its fiber and berries.
 // - A rock: only a pickaxe breaks it, a little each hit, and when it is gone it drops stone and flint.
-// - Grass: pulled up by hand, it now and then gives a seed; cut with a knife, it gives straw.
+// - Grass: pulled up by hand, it now and then gives a seed (some only in one biome); cut with a knife, it gives straw.
 // - Farmland with a grown crop gives the crop's produce and seeds (see crops.json), and stays, empty, unhurt; one
 //   with a crop still growing gives the seed back; an empty one is taken down with an axe and given back.
 // - A drying rack with a dried hide on it gives the hide, and stays, empty, unhurt (as a plot with a grown crop); one
@@ -60,7 +62,7 @@ import { giveDrops, type Dropped } from './drops.ts'
 //   coconut (a grown one gives more: see drops.json).
 // - A palm tree (by the desert's shore) only comes down to a bronze axe, a little each hit, for palm logs and coconuts.
 // - On the meadow and in the desert: clay, a copper rock, a tin rock or a pocket of sand only breaks to a pickaxe, a
-//   little each hit; a cactus to anything; a sunflower, or a spider's cobweb, at a hit. Each gives what drops.json says
+//   little each hit; a cactus to anything; a sunflower at a hit. Each gives what drops.json says
 //   when it is gone.
 // - A beehive: a punch knocks a honeycomb out of it (if it has honey) without hurting it; anything else hurts it (a
 //   bee box only an axe, as anything put down), and broken it is gone (a bee box comes back as itself).
@@ -89,9 +91,10 @@ export function hit(context: CommandContext, target: Entity, tool: ToolKind | un
   if (isInDungeons(target.x, target.y) && target.kind !== 'loose' && target.kind !== 'sandstone-wall') return { refused: 'dungeon' }
   const damage = resourceDamage(target.kind, weapon, tool)
   // What a list in drops.json comes to for this plant or rock: how many of each by a roll kept for it, any `chance`
-  // rolled afresh.
+  // rolled afresh, and what is only from one biome only if it stood there.
   const from = (list: DropList, salt: number): Dropped =>
     list.flatMap((entry, i): Dropped => {
+      if (entry.biome !== undefined && biomeAt(context.terrain, target.x, target.y)?.key !== entry.biome) return []
       if (entry.chance < 100 && rollNow(salt + i * 2 + 1, 100) >= entry.chance) return []
       const count = entry.min + roll(salt + i * 2, entry.max - entry.min + 1)
       return count > 0 ? [[getItem(entry.item).key, count]] : []
@@ -156,6 +159,16 @@ export function hit(context: CommandContext, target: Entity, tool: ToolKind | un
       }
       return breakStructure(context, target, damage)
     }
+    // A floor: the building hammer's first hit lays it as a path instead, and the next takes it up, whatever hits it
+    // has (so it never mends back into a floor).
+    case 'wood-floor':
+    case 'stone-floor':
+      if (damage === 0) return { refused: 'needsHammer' }
+      if (target.path === 0) {
+        context.emit({ t: 'set', entity: withNumbers(target, { path: 1 }) })
+        return { drops: [] }
+      }
+      return breakStructure(context, target, BUILDINGS[target.kind].maxHp)
     case 'bricks': {
       const { item, count } = target.inv.slots[BRICKS_SLOT]
       fell()

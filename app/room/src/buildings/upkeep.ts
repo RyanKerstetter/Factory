@@ -13,6 +13,7 @@ import {
   heatFrom,
   hpOf,
   isFireKind,
+  isHammered,
   isStation,
   isWithinReach,
   NO_ITEM,
@@ -32,8 +33,10 @@ import type { ServerPlayer } from '../players/server-player.ts'
 // reaches over chunk edges; and a shut gate goes back to opening by itself.
 
 // Anything that has been hit (a building, a tree, a bush, a rock) heals, once it has gone HEAL_DELAY_TICKS without being
-// hit: a point of hp every HEAL_EVERY_TICKS, back to whole (when its health bar goes away).
+// hit (what the building hammer is swung at, a structure: STRUCTURE_HEAL_DELAY_TICKS): a point of hp every
+// HEAL_EVERY_TICKS, back to whole (when its health bar goes away). So does whatever a world is loaded with not whole.
 const HEAL_DELAY_TICKS = 6 * TPS
+const STRUCTURE_HEAL_DELAY_TICKS = 5 * TPS
 const HEAL_EVERY_TICKS = 10
 
 // What the upkeep needs from the room on a tick.
@@ -61,6 +64,16 @@ export class Upkeep {
     if (entity && BUILDINGS[entity.kind].maxHp > 0 && event.hp < hpOf(entity)) this.hurt.set(event.id, tick)
   }
 
+  // A world just loaded (see GameRoom.fromSave): everything in it with less than its whole hp heals, as if it had just
+  // been hit (a save keeps its hp, not when it was hit). What has no hp of its own (something lying loose) is left be.
+  noteDamaged(world: FactoryWorld, tick: number): void {
+    for (const chunk of world.chunkIds) {
+      for (const entity of world.chunk(chunk)?.entities ?? []) {
+        if ('hp' in entity && entity.hp < BUILDINGS[entity.kind].maxHp) this.hurt.set(entity.id, tick)
+      }
+    }
+  }
+
   // Craft put a tool from a player's things into a station (lent: see `returnLentTools`); or a player put one in or
   // took one out by hand (no longer lent).
   lent(station: number, player: number, item: ItemId): void {
@@ -81,7 +94,7 @@ export class Upkeep {
         this.hurt.delete(id)
         continue
       }
-      if (tick - lastHit < HEAL_DELAY_TICKS) continue
+      if (tick - lastHit < (isHammered(entity.kind) ? STRUCTURE_HEAL_DELAY_TICKS : HEAL_DELAY_TICKS)) continue
       emit({ t: 'hp', id, hp: hpOf(entity) + 1 })
     }
     this.healing = false

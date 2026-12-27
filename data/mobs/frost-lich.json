@@ -25,5 +25,9 @@
   "drops": [
     { "item": "lich-core", "min": 1, "max": 1 }
   ],
-  "rewards": ["bone-longbow", "permafrost", "skewer"]
+  "rewards": [
+    { "item": "bone-longbow", "chance": 35 },
+    { "item": "permafrost", "chance": 30 },
+    { "item": "skewer", "chance": 35 }
+  ]
 }

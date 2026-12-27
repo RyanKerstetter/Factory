@@ -8,7 +8,6 @@ import {
   RESERVED_KEYS,
   RESOLUTIONS,
   SHADOW_QUALITIES,
-  UI_PACKS,
   VOLUME_CHANNELS,
   WEATHER_EFFECTS,
   type Action,
@@ -18,6 +17,7 @@ import {
   type VolumeChannel,
 } from '../settings.ts'
 import { DAY_TICKS, FLY_PERCENT_MAX, FLY_PERCENT_MIN, MAX_CLOCK_SPEED, TPS } from '@factory/shared'
+import { uiPackChoices, uiPackFor } from './ui-pack.ts'
 import { button, element } from './dom.ts'
 
 export type SettingsView = {
@@ -40,7 +40,7 @@ type Tab = 'controls' | 'audio' | 'graphics' | 'game'
 
 // How each graphics choice is named in its list.
 const ICON_NAMES: Record<Graphics['icons'], string> = { pixel: 'Pixel art', high: 'High resolution' }
-const UI_PACK_NAMES: Record<UiPack, string> = { default: 'Default', pixel: 'Pixel art' }
+
 const SHADOW_NAMES: Record<Graphics['shadows'], string> = { off: 'Off', low: 'Low', high: 'High' }
 const WEATHER_NAMES: Record<Graphics['weather'], string> = { full: 'Full', reduced: 'Reduced', off: 'Off' }
 const percent = (share: number): string => `${Math.round(share * 100)}%`
@@ -162,7 +162,14 @@ export function createSettingsView(settings: Settings, onBack: () => void, game?
     return { box, show: () => (box.checked = settings.graphics[key]) }
   }
   const icons = choice('icons', ICON_STYLES, (style) => ICON_NAMES[style])
-  const uiPack = choice('uiPack', UI_PACKS, (pack) => UI_PACK_NAMES[pack])
+  // Every pack under res/ui/, by its name; one kept that is no longer there shows the pack drawn instead.
+  const packs = uiPackChoices()
+  const packChoice = choice(
+    'uiPack',
+    packs.map((pack) => pack.key),
+    (key: UiPack) => packs.find((pack) => pack.key === key)?.name ?? key,
+  )
+  const uiPack = { select: packChoice.select, show: () => (packChoice.select.value = uiPackFor(settings.graphics.uiPack) ?? '') }
   const shadows = choice('shadows', SHADOW_QUALITIES, (quality) => SHADOW_NAMES[quality])
   const resolution = choice('resolution', RESOLUTIONS, percent)
   const frameLimit = choice('frameLimit', FRAME_LIMITS, (limit) => (limit === 0 ? 'Unlimited' : `${limit} FPS`))

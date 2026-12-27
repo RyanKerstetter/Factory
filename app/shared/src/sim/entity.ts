@@ -67,8 +67,8 @@ export type BeltEntity = EntityBase & { kind: 'belt' | 'extractor'; lane: LaneIt
 export type ChestEntity = EntityBase & { kind: 'chest'; hp: number; inv: Inventory; name?: string }
 // What is only the hits it has left in it: a bush, a rock, a tuft of grass, a fence, a bed (a sleeping bag, a straw mat
 // or a bed), a torch, the ice door, a well, a worker skeleton (waiting: it does nothing yet), the target dummy, the
-// meadow's and the desert's plants and rocks, a cobweb, wild frostgrass, a wall or a floor (any kind, the pyramid's
-// sandstone walls too), the furniture, and what keeps each camp. A new kind like these is only a name here (see RECORDS).
+// meadow's and the desert's plants and rocks, wild frostgrass, a wall (any kind, the pyramid's sandstone walls too),
+// the furniture, and what keeps each camp. A new kind like these is only a name here (see RECORDS).
 export const PLAIN_KINDS = [
   'bush',
   'rock',
@@ -88,12 +88,9 @@ export const PLAIN_KINDS = [
   'tin-rock',
   'cactus',
   'sand',
-  'cobweb',
   'wood-wall',
   'stone-wall',
   'brick-wall',
-  'wood-floor',
-  'stone-floor',
   'table',
   'chair',
   'low-table',
@@ -113,6 +110,10 @@ export type WaystoneEntity = EntityBase & { kind: 'waystone'; hp: number; name?:
 export type LooseEntity = EntityBase & { kind: 'loose'; item: ItemId; count: number }
 // A gate or a wooden door, and its mode (GATE_AUTO, GATE_OPEN or GATE_SHUT: see fences.ts).
 export type GateEntity = EntityBase & { kind: 'gate' | 'wood-door'; hp: number; mode: number }
+// A floor (see `isFloorKind`), and whether it is laid as a path (1: narrow, joining the floors and paths beside it) or
+// as a floor (0: the whole tile, reaching to the walls round it). The building hammer makes a floor a path, and takes a
+// path up (see `hit` in the room's hits.ts).
+export type FloorEntity = EntityBase & { kind: 'wood-floor' | 'stone-floor'; hp: number; path: number }
 // A tree: the chopping it has left in it, and the punches towards knocking the next stick (or bark) loose.
 export type TreeEntity = EntityBase & { kind: 'tree'; hp: number; punches: number }
 // A sapling, a berry sprout, a young cactus or a young palm, which grows a stage on each of its random ticks and
@@ -134,11 +135,10 @@ export type HiveEntity = EntityBase & { kind: 'hive' | 'beebox'; hp: number; hon
 // tick, faster watered or composted), and whether it is watered (`water` 100) or composted (`fertility` 100): one or the
 // other, or neither, for good.
 export type PlotEntity = EntityBase & { kind: 'plot'; hp: number; crop: number; growth: number; water: number; fertility: number }
-// A work station, the stump or the workbench (see stations.ts): its tool, input and output slots (STATION_LAYOUT), the
-// recipe picked (its index in its station's list, plus one; 0 for none), how many ticks into it it is, and whether it
-// is working (1) or waiting for Craft to be pressed (0). The server runs it (see `server` in its record).
-// One with a tank (the alchemy table: see STATION_TANKS) also has the liquid in it (its number in LIQUIDS) and how many
-// buckets.
+// A work station, the stump or the oak workbench (see stations.ts): its tool, input and output slots (STATION_LAYOUT),
+// the recipe picked (its index in its station's list, plus one; 0 for none), how many ticks into it it is, and whether
+// it is working (1) or waiting for Craft to be pressed (0). The server runs it (see `server` in its record). One with a
+// tank (the alchemy table: see STATION_TANKS) also has the liquid in it (its number in LIQUIDS) and how many buckets.
 export type StationEntity = EntityBase & {
   kind: StationKind
   hp: number
@@ -253,6 +253,7 @@ export type Entity =
   | TreeEntity
   | PlainEntity
   | GateEntity
+  | FloorEntity
   | SaplingEntity
   | MushroomEntity
   | PlotEntity
@@ -267,7 +268,7 @@ export function isBeltLike(entity: Entity): entity is BeltEntity {
   return entity.kind === 'belt' || entity.kind === 'extractor'
 }
 
-// Whether it is a work station (the stump, the workbench: see stations.ts).
+// Whether it is a work station (the stump, the oak workbench: see stations.ts).
 export function isStation(entity: Entity): entity is StationEntity {
   return isStationKind(entity.kind)
 }
@@ -372,6 +373,8 @@ const RECORDS: { readonly [K in RecordKind]: Shape<K> } = {
   waystone: { fields: ['hp'], named: true },
   gate: { fields: ['hp', 'mode'] },
   'wood-door': { fields: ['hp', 'mode'] },
+  'wood-floor': { fields: ['hp', 'path'] },
+  'stone-floor': { fields: ['hp', 'path'] },
   // What lies loose is one of the item it is made with.
   loose: { fields: ['item', 'count'], start: (item) => ({ item, count: 1 }), refs: { item: 'items' } },
   sapling: GROWING,
@@ -389,10 +392,11 @@ const RECORDS: { readonly [K in RecordKind]: Shape<K> } = {
   pipe: { fields: ['hp', 'ends'] },
   // The machines.
   stump: station('stump'),
-  workbench: station('workbench'),
+  'oak-workbench': station('oak-workbench'),
   carpenter: station('carpenter'),
   pottery: station('pottery'),
   anvil: station('anvil'),
+  'disassembly-table': station('disassembly-table'),
   // The alchemy table has a tank too (see STATION_TANKS).
   'alchemy-table': { ...station('alchemy-table'), fields: [...STATION_FIELDS, 'liquid', 'amount'], refs: { recipe: 'alchemy-table', liquid: 'liquids' } },
   campfire: FIRE,

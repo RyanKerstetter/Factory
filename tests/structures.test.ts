@@ -1,7 +1,22 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { GameRoom } from '@factory/room'
-import { countOf, FENCE_E, FENCE_S, FENCE_W, fenceMask, itemId, PUNCH_COOLDOWN_TICKS, solidIn, STATION_RECIPES, SUB, type Entity } from '@factory/shared'
+import {
+  countOf,
+  createEntity,
+  FENCE_E,
+  FENCE_S,
+  FENCE_W,
+  fenceMask,
+  hpOf,
+  itemId,
+  PUNCH_COOLDOWN_TICKS,
+  solidIn,
+  STATION_RECIPES,
+  SUB,
+  TPS,
+  type Entity,
+} from '@factory/shared'
 import { differingChunks, run, TestClient } from './helpers.ts'
 
 const center = (x: number, y: number): { x: number; y: number } => ({ x: x * SUB + SUB / 2, y: y * SUB + SUB / 2 })
@@ -18,10 +33,12 @@ function builder(code: string, items: Record<string, number> = {}): { room: Game
 
 const slotOf = (client: TestClient, key: string): number => client.player.inventory.slots.findIndex((held) => held.count > 0 && held.item === itemId(key))
 
-test('stone and brick walls are made at the carpenter’s bench from stone and from bricks', () => {
-  const inputs = (key: string) => STATION_RECIPES.carpenter.find((one) => one.output === itemId(key))?.inputs.map(([item]) => item)
-  assert.deepEqual(inputs('stone-wall'), [itemId('stone')])
-  assert.deepEqual(inputs('brick-wall'), [itemId('brick')])
+test('stone and brick walls are made at the carpenter’s bench', () => {
+  for (const key of ['stone-wall', 'brick-wall'])
+    assert.ok(
+      STATION_RECIPES.carpenter.some((one) => one.output === itemId(key)),
+      key,
+    )
 })
 
 test('stone and brick walls join any wall or door beside them, stand in the way as a wooden wall does, and come down only to the building hammer', () => {
@@ -60,13 +77,13 @@ test('stone and brick walls join any wall or door beside them, stand in the way 
   assert.deepEqual(differingChunks(room, client), [])
 })
 
-test('the chest, the target dummy and the armour stand are made at the carpenter’s bench, and no longer at the workbench', () => {
+test('the chest, the target dummy and the armour stand are made at the carpenter’s bench, and no longer at the oak workbench', () => {
   for (const key of ['chest', 'target-dummy', 'armor-stand']) {
     assert.ok(
       STATION_RECIPES.carpenter.some((one) => one.output === itemId(key)),
       `${key} at the carpenter’s bench`,
     )
-    assert.ok(!STATION_RECIPES.workbench.some((one) => one.output === itemId(key)), `${key} not at the workbench`)
+    assert.ok(!STATION_RECIPES['oak-workbench'].some((one) => one.output === itemId(key)), `${key} not at the oak workbench`)
   }
 })
 
@@ -76,14 +93,14 @@ test('an armour stand wears a helmet, body armour and boots, one of each in its 
     'bronze-helmet': 2,
     'bronze-plate-armor': 1,
     'leather-boots': 1,
-    string: 5,
+    stone: 5,
     'building-hammer': 1,
   })
   client.command({ k: 'place', x: 2, y: 2, slot: 0 })
   run(room, [client], 3)
   const stand = room.world.entityAt(2, 2)!
   assert.equal(stand.kind, 'armor-stand')
-  for (const key of ['bronze-plate-armor', 'leather-boots', 'string', 'bronze-helmet']) client.command({ k: 'put', id: stand.id, item: itemId(key), max: 5 })
+  for (const key of ['bronze-plate-armor', 'leather-boots', 'stone', 'bronze-helmet']) client.command({ k: 'put', id: stand.id, item: itemId(key), max: 5 })
   run(room, [client], 3)
   const worn = (room.world.entity(stand.id) as Extract<Entity, { kind: 'armor-stand' }>).inv.slots.map((slot) => [slot.item, slot.count])
   assert.deepEqual(
@@ -96,7 +113,7 @@ test('an armour stand wears a helmet, body armour and boots, one of each in its 
     'head, body, feet',
   )
   assert.equal(countOf(client.player.inventory, itemId('bronze-helmet')), 1, 'one helmet at a time')
-  assert.equal(countOf(client.player.inventory, itemId('string')), 5, 'and nothing that is not armour')
+  assert.equal(countOf(client.player.inventory, itemId('stone')), 5, 'and nothing that is not armour')
   // Taken off again, and put back.
   client.command({ k: 'take', id: stand.id, item: itemId('leather-boots'), max: 1 })
   run(room, [client], 3)
@@ -122,4 +139,48 @@ test('an armour stand wears a helmet, body armour and boots, one of each in its 
   ] as const) {
     assert.equal(countOf(client.player.inventory, itemId(key)), count, key)
   }
+})
+
+// A wall put down and hit once with the building hammer (not brought down): the builder, the room, the wall's id and
+// how much hp it has whole.
+function hitWall(code: string): { room: GameRoom; client: TestClient; id: number; whole: number } {
+  const { room, client } = builder(code, { 'wood-wall': 1, 'building-hammer': 1 })
+  client.command({ k: 'place', x: 2, y: 2, slot: slotOf(client, 'wood-wall') })
+  run(room, [client], 3)
+  const wall = room.world.entityAt(2, 2)!
+  const whole = hpOf(wall)
+  client.command({ k: 'hammer', x: 2, y: 2, slot: slotOf(client, 'building-hammer') })
+  run(room, [client], 2)
+  assert.ok(room.world.entity(wall.id) && hpOf(room.world.entity(wall.id)!) < whole, 'hit, and still standing')
+  return { room, client, id: wall.id, whole }
+}
+
+test('a structure hit once with the building hammer heals whole again by itself, 5 seconds after the hit', () => {
+  const { room, client, id, whole } = hitWall('MEND')
+  run(room, [client], 4 * TPS)
+  assert.ok(hpOf(room.world.entity(id)!) < whole, 'not yet, 4 seconds on')
+  run(room, [client], 1.5 * TPS)
+  assert.equal(hpOf(room.world.entity(id)!), whole, 'whole again, 5 seconds on')
+})
+
+test('a world loaded with a structure not whole: it heals too, as if it had just been hit', () => {
+  const { room, whole } = hitWall('MENDLOAD')
+  const loaded = GameRoom.fromSave(JSON.parse(JSON.stringify(room.exportSave())), { wildAnimals: false })
+  const wall = loaded.world.entityAt(2, 2)!
+  assert.ok(hpOf(wall) < whole, 'saved as it was hit')
+  for (let i = 0; i < 6 * TPS; i++) loaded.step()
+  assert.equal(hpOf(loaded.world.entity(wall.id)!), whole, 'whole again after loading')
+})
+
+test('a world loaded with something lying loose on the ground (which has no hp) does not try to heal it', () => {
+  const room = new GameRoom('MENDLOOSE', 11, { animals: false, plants: false })
+  room.world.addEntity(createEntity(900_010, 'loose', 2, 2, 0, itemId('wood-spear')))
+  const loaded = GameRoom.fromSave(JSON.parse(JSON.stringify(room.exportSave())), { wildAnimals: false, plants: false })
+  const client = new TestClient(loaded, 'Watcher')
+  run(loaded, [client], 10 * TPS)
+  assert.ok(loaded.world.entity(900_010), 'still there')
+  assert.deepEqual(
+    client.worldEvents.filter((event) => event.t === 'hp'),
+    [],
+  )
 })

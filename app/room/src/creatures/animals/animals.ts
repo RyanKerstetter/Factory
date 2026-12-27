@@ -46,7 +46,7 @@ import { followTo, stepToward } from '../steering.ts'
 import type { MobStore } from '../mob-store.ts'
 import { type AnimalContext, type Herd } from './animal-context.ts'
 
-// The animals: chickens and deer in the forest, wolves in the mountains, cows on the meadow, spiders in the desert (see
+// The animals: chickens and deer in the forest, wolves in the mountains, cows on the meadow, scarabs in the desert (see
 // data/mobs), run by the server only (the skeletons and the frost lich are monsters: see monsters.ts). They are not part of the factory's
 // simulation, so nothing here has to come out the same on every page; pages are sent where the animals are with the
 // players' positions and what each one is (AnimalInfo) on the log. Their random numbers come from the room's seed, so
@@ -68,9 +68,8 @@ import { type AnimalContext, type Herd } from './animal-context.ts'
 //   well fed for `wellFedMinutes`. Grass never makes an animal well fed: only a feed trough does;
 // - hungry (`hungryAt` or more): go to the nearest tuft of grass within `grassRadius` tiles and graze it away;
 //   a little hungry (half of that): nibble a tuft only if one is right beside it;
-// - away from the others of its kind: go back to them (not one that lives alone, a spider);
+// - away from the others of its kind: go back to them (not one that lives alone);
 // - otherwise: wander a little, or stand.
-// And, whatever it is doing, a spider spins a cobweb round itself now and then (see HerdLife.spin).
 // The numbers (how fast it gets hungry, and so on) are each kind's `life` in its file in data/mobs.
 
 // A walk that gets nowhere for this many ticks is given up.
@@ -169,8 +168,6 @@ export class Animals {
         wild: animal.life.wild,
         ...(animal.life.pack !== 0 ? { pack: animal.life.pack } : {}),
         ...(animal.life.post !== 0 ? { post: animal.life.post } : {}),
-        ...(animal.life.webs?.length ? { webs: [...animal.life.webs] } : {}),
-        ...(animal.life.home ? { home: [animal.life.home.x, animal.life.home.y] as [number, number] } : {}),
       })),
     }
   }
@@ -211,8 +208,6 @@ export class Animals {
           milk: animal.milk,
           nextMilkAt: animal.nextMilkAt,
           wild: animal.wild,
-          ...(animal.home ? { home: { x: animal.home[0], y: animal.home[1] } } : {}),
-          ...(animal.webs ? { webs: animal.webs } : {}),
           pack: animal.pack ?? 0,
           leader: 0,
           post: animal.post ?? 0,
@@ -349,7 +344,6 @@ export class Animals {
         stuck: 0,
         fleeUntil: 0,
         pack: 0,
-        ...(def.life.home ? { home: { x, y } } : {}),
       },
       hunt: {},
     }
@@ -367,8 +361,7 @@ export class Animals {
       }
     }
     let pack = 0
-    // One that lives alone turns up alone.
-    const count = def.life.solitary ? 1 : def.life.herd[0] + this.rng.nextInt(def.life.herd[1] - def.life.herd[0] + 1)
+    const count = def.life.herd[0] + this.rng.nextInt(def.life.herd[1] - def.life.herd[0] + 1)
     let made = 0
     for (let n = 0; n < count; n++) {
       for (let attempt = 0; attempt < 8; attempt++) {

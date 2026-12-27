@@ -9,7 +9,6 @@ export const CREATURE_SOUNDS: Readonly<Record<string, SoundId>> = {
   chicken: 'animal/chicken',
   deer: 'animal/deer',
   wolf: 'animal/wolf',
-  spider: 'animal/spider',
   scarab: 'animal/scarab',
   skeleton: 'animal/skeleton',
   'skeleton-archer': 'animal/skeleton',

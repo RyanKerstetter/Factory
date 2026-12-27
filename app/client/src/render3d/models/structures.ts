@@ -610,11 +610,33 @@ function masonryLook(kind: string | undefined): Masonry | undefined {
 // The floors: boards or stones lying just over the ground (so whatever stands on a floor stands on it), in rows across
 // x, laid as if over the whole world rather than tile by tile: each row's joints are at its own offset and a little
 // uneven, so no two rows line up and no grid shows, and a board or stone is the same (its colour, its height) in every
-// tile it crosses. Where a floor is beside it (`mask`, as a fence's: north 1, east 2, south 4, west 8) a floor stops at
-// its tile's edge, meeting the next one's without a seam; on its other sides it reaches FLOOR_LIP past its tile, so it
-// covers the ground a wall leaves at the edge of its tile.
+// tile it crosses. Laid as a floor, where a floor (or a path) is beside it (`mask`, as a fence's: north 1, east 2,
+// south 4, west 8) it stops at its tile's edge, meeting the next one's without a seam; on its other sides it reaches
+// FLOOR_LIP past its tile, so it covers the ground a wall leaves at the edge of its tile. Laid as a path (`path`), it
+// is only PATH_WIDTH wide down the middle of its tile, and out to the edge towards each floor or path beside it.
 export const FLOOR_TOP = 0.03
 const FLOOR_LIP = 0.125
+const PATH_WIDTH = 0.5
+// A piece of a tile a floor covers (from its middle): west to east, north to south.
+type Patch = { west: number; east: number; north: number; south: number }
+function floorPatches(mask: number, path: boolean): Patch[] {
+  if (!path)
+    return [
+      {
+        west: mask & 8 ? -0.5 : -0.5 - FLOOR_LIP,
+        east: mask & 2 ? 0.5 : 0.5 + FLOOR_LIP,
+        north: mask & 1 ? -0.5 : -0.5 - FLOOR_LIP,
+        south: mask & 4 ? 0.5 : 0.5 + FLOOR_LIP,
+      },
+    ]
+  const half = PATH_WIDTH / 2
+  const patches: Patch[] = [{ west: -half, east: half, north: -half, south: half }]
+  if (mask & 1) patches.push({ west: -half, east: half, north: -0.5, south: -half })
+  if (mask & 2) patches.push({ west: half, east: 0.5, north: -half, south: half })
+  if (mask & 4) patches.push({ west: -half, east: half, north: half, south: 0.5 })
+  if (mask & 8) patches.push({ west: -0.5, east: -half, north: -half, south: half })
+  return patches
+}
 type Deck = {
   // How wide a row is (a whole number of rows to a tile), how long a piece is on average and how much that varies
   // (a share of it), and the gap between pieces. Each row's joints are offset by `stagger` (a share of a piece, by
@@ -634,12 +656,13 @@ type Deck = {
   // Whether each piece is nailed down at its ends.
   nails: boolean
 }
-function deck(x: number, y: number, mask: number, look: Deck): THREE.Group {
+function deck(x: number, y: number, mask: number, path: boolean, look: Deck): THREE.Group {
   const made = new THREE.Group()
-  const west = mask & 8 ? -0.5 : -0.5 - FLOOR_LIP
-  const east = mask & 2 ? 0.5 : 0.5 + FLOOR_LIP
-  const north = mask & 1 ? -0.5 : -0.5 - FLOOR_LIP
-  const south = mask & 4 ? 0.5 : 0.5 + FLOOR_LIP
+  for (const patch of floorPatches(mask, path)) lay(made, x, y, patch, look)
+  return made
+}
+// The boards or stones of one piece of a floor (see `deck`).
+function lay(made: THREE.Group, x: number, y: number, { west, east, north, south }: Patch, look: Deck): void {
   made.add(part(box(), look.under, [(west + east) / 2, FLOOR_TOP / 2 - 0.004, (north + south) / 2], [east - west, FLOOR_TOP - 0.008, south - north]))
   // The tile's west and east edges, in the world.
   const left = x + 0.5 + west
@@ -683,14 +706,13 @@ function deck(x: number, y: number, mask: number, look: Deck): THREE.Group {
       k++
     }
   }
-  return made
 }
 
 // A wooden floor, after its icon (icons/buildings/building/wood-floor.png): dark planks a quarter of a tile wide and a
 // tile long, all alike, each row's joints staggered from the next's, each plank a little different in colour, nailed
-// at its ends.
-export function woodFloor(x: number, y: number, mask = 0): THREE.Group {
-  return deck(x, y, mask, {
+// at its ends. (Laid as a path: see `deck`.)
+export function woodFloor(x: number, y: number, mask = 0, path = false): THREE.Group {
+  return deck(x, y, mask, path, {
     row: 0.25,
     length: 1,
     jitter: 0,
@@ -704,9 +726,9 @@ export function woodFloor(x: number, y: number, mask = 0): THREE.Group {
 }
 
 // A stone floor, after its icon (icons/buildings/building/stone-floor.png): square stones a third of a tile across, all
-// alike, every other row set half a stone along, in dark mortar.
-export function stoneFloor(x: number, y: number, mask = 0): THREE.Group {
-  return deck(x, y, mask, {
+// alike, every other row set half a stone along, in dark mortar. (Laid as a path: see `deck`.)
+export function stoneFloor(x: number, y: number, mask = 0, path = false): THREE.Group {
+  return deck(x, y, mask, path, {
     row: 1 / 3,
     length: 1 / 3,
     jitter: 0,

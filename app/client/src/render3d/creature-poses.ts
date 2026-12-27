@@ -21,7 +21,7 @@ const STAFF_LEVELLED_LIFT = 0.15
 const STAFF_LEVEL = 1.75
 
 // How the models' natural sizes (in tiles) compare with the animals' sizes in their files in data/mobs.
-const ANIMAL_MODEL_SIZE: Readonly<Record<string, number>> = { cow: 1, chicken: 0.55, deer: 1, wolf: 0.9, spider: 0.7, scarab: 0.75 }
+const ANIMAL_MODEL_SIZE: Readonly<Record<string, number>> = { cow: 1, chicken: 0.55, deer: 1, wolf: 0.9, scarab: 0.75 }
 // The same for the monsters' models; and the most spikes of the dungeon's traps drawn at once.
 export const MONSTER_MODEL_SIZE: Readonly<Record<string, number>> = {
   skeleton: 1,
@@ -41,7 +41,7 @@ export const MONSTER_MODEL_SIZE: Readonly<Record<string, number>> = {
 export const FLOATS: ReadonlySet<string> = new Set(['frost-wisp', 'bee', 'queen-bee', 'dust-elemental'])
 
 // How much bigger a male is drawn than a female, by kind.
-const MALE_SCALE: Readonly<Record<string, number>> = { cow: 1.08, deer: 1.06, wolf: 1.14, chicken: 1.05, spider: 0.85, scarab: 1.08 }
+const MALE_SCALE: Readonly<Record<string, number>> = { cow: 1.08, deer: 1.06, wolf: 1.14, chicken: 1.05, scarab: 1.08 }
 
 // How a deer walks and runs (see gaitDeer): how far through a stride each tile (of its own size) takes it walking and
 // running; the pace (tiles a second) by which it is fully striding, and between which it goes from walking to running;
@@ -70,7 +70,7 @@ export type KeptCreature = { object: THREE.Object3D; tint: Tint; angle: number; 
 // second, smoothed), and how far through its strides it is (radians: 2π is a whole stride, a step with each foot).
 type Gait = { x: number; y: number; at: number; pace: number; phase: number }
 // What walks on many legs (see gaitCrawler), and how many it has a side.
-const CRAWLERS: Readonly<Record<string, number>> = { spider: 4, scarab: 3 }
+const CRAWLERS: Readonly<Record<string, number>> = { scarab: 3 }
 // A crawler's step: how far through its strides it gets for each tile it walks (radians, at its model's size), how far
 // each leg swings forward and back about its hip and is lifted as it swings forward (radians), and how fast (tiles a
 // second) it has to be going to step fully (slower, its steps are smaller).
@@ -504,7 +504,7 @@ function gaitDeer(kept: KeptCreature, deer: CreatureLook, scale: number, now: nu
   if (tail) tail.rotation.z = -1.5 * run * amount
 }
 
-// Walks one on many legs (a spider, a scarab: its legs pivots named `leg-<l|r>-<i>`, front first, `legs` a side) for
+// Walks one on many legs (a scarab: its legs pivots named `leg-<l|r>-<i>`, front first, `legs` a side) for
 // how fast it is going: its legs in two sets, every other one, a side's front leg with the other side's second, and so
 // on, one set stepping while the other stands, each leg swinging forward about its hip lifted, and back down on the
 // ground; standing still, its legs still. Replaces the bob placeCreature gives it.

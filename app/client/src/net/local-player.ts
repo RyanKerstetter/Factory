@@ -12,12 +12,16 @@ import {
   ropeStep,
   stepAboard,
   stepPlayer,
+  RISE_TICKS,
+  stepSeated,
   SUB,
+  tileMiddle,
   type Aboard,
   type RaftPose,
   type IsSlow,
   type IsSolid,
   type PlayerPosition,
+  type Seat,
 } from '@factory/shared'
 
 // The page's own player, predicted so it moves the moment a key is pressed. Each tick's keys are an input with a
@@ -32,7 +36,7 @@ import {
 // What is round the player, as the page knows it, is handed to it when it is made (see Surroundings).
 const MAX_UNANSWERED = 120
 // Where the player is, on which raft, and how fast a rope is pulling them along, as one input leaves them.
-type PlayState = { position: PlayerPosition; aboard: Aboard | undefined; rope: { x: number; y: number } }
+type PlayState = { position: PlayerPosition; aboard: Aboard | undefined; rope: { x: number; y: number }; seat?: Seat; rising?: number }
 // How many of the latest inputs go in each message, so a lost message does not lose its input.
 const REDUNDANT_INPUTS = 12
 // When the server puts the player right, they are not drawn jumping there: they are drawn where they were, and eased
@@ -64,8 +68,11 @@ export type Surroundings = {
   readonly crowd?: () => ReadonlyArray<{ x: number; y: number; half: number; mass: number }>
   // The rafts near the player, where the page draws them (to step aboard, and ride).
   readonly rafts?: () => ReadonlyArray<{ id: number; pose: RaftPose }>
-  // Whether the player can stand with their middle at a point (land, to step off a raft onto).
+  // Whether the player can stand with their middle at a point (land, to step off a raft onto, or get up from a seat
+  // onto).
   readonly canLand?: (point: PlayerPosition) => boolean
+  // The tile of the seat with an ID, as the page has the world, if it is there (see seats.ts).
+  readonly seatAt?: (id: number) => { x: number; y: number } | undefined
 }
 
 export class LocalPlayer {
@@ -90,6 +97,10 @@ export class LocalPlayer {
   previousAboard: Aboard | undefined
   // How fast the ropes the player holds are pulling them along (units a tick: see `ropeStep`).
   rope = { x: 0, y: 0 }
+  // The seat the player sits in, if they do (see seats.ts); just stood up from one, how many more ticks they are held
+  // still.
+  seat: Seat | undefined
+  rising: number | undefined
   private nextSeq = 1
   private unanswered: Array<[number, number]> = []
   // The raft followed last, and which way it was turned then (to turn the player with it).
@@ -110,22 +121,27 @@ export class LocalPlayer {
     if (this.unanswered.length > MAX_UNANSWERED) this.unanswered.shift()
     this.previous = this.position
     this.previousAboard = this.aboard
-    const next = this.play({ position: this.position, aboard: this.aboard, rope: this.rope }, keys)
+    const next = this.play({ position: this.position, aboard: this.aboard, rope: this.rope, seat: this.seat, rising: this.rising }, keys)
     this.position = next.position
     this.aboard = next.aboard
     this.rope = next.rope
+    this.seat = next.seat
+    this.rising = next.rising
     const { dx, dy } = keysDirection(this.around.rooted?.() ? 0 : keys)
     if (dx !== 0 || dy !== 0) this.facing = Math.atan2(dy, dx)
     return this.unanswered.slice(-REDUNDANT_INPUTS)
   }
 
   // The server's word: where the player was after it played input `played`, the raft they were aboard then, and where
-  // on it, and how fast a rope was pulling them along (`rope`).
-  reconcile(server: PlayerPosition, played: number, aboard?: Aboard, rope?: { x: number; y: number }): void {
+  // on it, how fast a rope was pulling them along (`rope`), the seat they sat in (`seat`), and how many more ticks
+  // they were held still, just up from one (`rising`).
+  reconcile(server: PlayerPosition, played: number, aboard?: Aboard, rope?: { x: number; y: number }, seat?: Seat, rising?: number): void {
     while (this.unanswered.length > 0 && this.unanswered[0][0] <= played) this.unanswered.shift()
-    let state: PlayState = { position: server, aboard, rope: rope ?? { x: 0, y: 0 } }
+    let state: PlayState = { position: server, aboard, rope: rope ?? { x: 0, y: 0 }, seat, rising }
     for (const [, keys] of this.unanswered) state = this.play(state, keys)
     this.rope = state.rope
+    this.seat = state.seat
+    this.rising = state.rising
     const position = state.position
     // Move where it was drawn from by the same amount, so a correction does not make it jump back and forth.
     const dx = position.x - this.position.x
@@ -181,25 +197,35 @@ export class LocalPlayer {
     return this.around.rafts?.().find((raft) => raft.id === id)?.pose
   }
 
-  // One tick of keys: aboard a raft, about its deck (or across onto another raft, or off it onto land); else stepping
-  // aboard a raft walked onto, or walking, and then the pull of any rope.
+  // One tick of keys: sitting, on the seat until a key stands them up; aboard a raft, about its deck (or across onto
+  // another raft, or off it onto land); else stepping aboard a raft walked onto, or walking, and then the pull of any
+  // rope.
   private play(state: PlayState, sent: number): PlayState {
     // (Rooted, the keys move nothing, as the server plays them.)
     const keys = this.around.rooted?.() ? 0 : sent
     const fly = this.around.flying?.() ?? 0
     if (fly > 0) return { position: stepPlayer(state.position, keys, undefined, undefined, fly), aboard: undefined, rope: { x: 0, y: 0 } }
+    // Just up from a seat, held still; sitting, as on the server (see PlayerMoves.move): a seat gone is standing where
+    // it was.
+    if (state.rising) return { ...state, rope: { x: 0, y: 0 }, rising: state.rising > 1 ? state.rising - 1 : undefined }
+    const seat = state.seat ? this.around.seatAt?.(state.seat.id) : undefined
+    if (state.seat && seat) {
+      const next = stepSeated(state.seat, seat, keys, this.around.canLand ?? (() => false))
+      if ('off' in next) return { position: next.off, aboard: undefined, rope: { x: 0, y: 0 }, rising: RISE_TICKS }
+      return { position: tileMiddle(seat.x, seat.y), aboard: undefined, rope: { x: 0, y: 0 }, seat: next.seat }
+    }
     const speed = this.around.speedPercent?.(state.position) ?? 100
     // Aboard a raft, no rope pulls them (they keep to its deck, as on the server).
     if (state.aboard) {
       const pose = this.raftPose(state.aboard.raft)
       // A raft the page has not been told of yet: stay put on it until it has.
-      if (!pose) return { ...state, rope: { x: 0, y: 0 } }
+      if (!pose) return { ...state, rope: { x: 0, y: 0 }, seat: undefined }
       const others = (this.around.rafts?.() ?? []).filter((other) => other.id !== state.aboard!.raft)
       const next = stepAboard(state.aboard, keys, pose, this.around.canLand ?? (() => false), speed, others)
       if ('off' in next) return { position: next.off, aboard: undefined, rope: { x: 0, y: 0 } }
       if ('board' in next) {
         const onto = this.raftPose(next.board.raft)
-        return onto ? { position: fromRaft(onto, next.board), aboard: next.board, rope: { x: 0, y: 0 } } : { ...state, rope: { x: 0, y: 0 } }
+        return onto ? { position: fromRaft(onto, next.board), aboard: next.board, rope: { x: 0, y: 0 } } : { ...state, rope: { x: 0, y: 0 }, seat: undefined }
       }
       const aboard = { raft: state.aboard.raft, x: next.x, y: next.y }
       return { position: fromRaft(pose, aboard), aboard, rope: { x: 0, y: 0 } }
@@ -253,6 +279,8 @@ export class LocalPlayer {
   place(position: PlayerPosition, aboard?: Aboard): void {
     this.offset = { x: 0, y: 0 }
     this.rope = { x: 0, y: 0 }
+    this.seat = undefined
+    this.rising = undefined
     this.position = { ...position }
     this.previous = { ...position }
     this.aboard = aboard

@@ -22,6 +22,7 @@ import {
   type PipeNetInfo,
   type PlayerPosition,
   type RequestMessage,
+  type Seat,
   type StateMessage,
   type StreamEvent,
   type Terrain,
@@ -68,10 +69,13 @@ export type PlayerState = {
   bed?: { x: number; y: number }
   // The hotbar slot they have picked (-1: bare hands).
   holding: number
-  // When they can take a potion again (see POTION_COOLDOWN_TICKS), and what they ate that is still working on them (see
+  // When they can eat again (see FOOD_COOLDOWN_TICKS), and what they ate that is still working on them (see
   // effects.ts).
-  potionReadyAt?: number
+  foodReadyAt?: number
   effects?: ActiveEffect[]
+  // The healing their accessories have built up that is not yet a whole point, in hundredths of a point a tick, as an
+  // effect's `carry` (see `stepBodies` in room-players.ts).
+  regenCarry?: number
   // Flying (a setting the host has: see the `fly` command), at this percent of walking speed: over and through
   // everything, nothing in their way and nothing pushing them about.
   fly?: number
@@ -79,6 +83,10 @@ export type PlayerState = {
   aboard?: Aboard
   // How fast the ropes they hold are pulling them along (units a tick), while they are (see the animals' `pullRopes`).
   rope?: { x: number; y: number }
+  // The seat they sit in (see seats.ts): they stay on it, not walking, until a movement key stands them up. Just stood
+  // up, how many more ticks they are held still (see RISE_TICKS).
+  seat?: Seat
+  rising?: number
   // Hand crafting (see `handCraft` in commands.ts).
   readonly crafting: HandCrafting
   // Travelling between two waystones (see warps.ts).
@@ -130,6 +138,8 @@ export type InputQueue = {
   waiting: Array<[number, number]>
   lastQueued: number
   lastPlayed: number
+  // The keys of the input played last (what is held down when they sit: see Seat).
+  lastKeys: number
   backlog: number
   pushAllowance: number
 }
@@ -176,7 +186,7 @@ export function newPlayer(id: number, name: string, transport: PlayerTransport):
       lastResync: new Map(),
       sent: { mob: new Map(), pet: new Map(), bug: new Map() },
     },
-    input: { waiting: [], lastQueued: 0, lastPlayed: 0, backlog: 0, pushAllowance: PUSH_ALLOWANCE },
+    input: { waiting: [], lastQueued: 0, lastPlayed: 0, lastKeys: 0, backlog: 0, pushAllowance: PUSH_ALLOWANCE },
   }
 }
 

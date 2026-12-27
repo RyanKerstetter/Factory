@@ -150,6 +150,7 @@ export function listenToServer(game: Game, parts: GameParts, page: NewsPage): Co
       crafting.heard(state.crafting, performance.now())
       const self = state.players.map(playerFromState).find((player) => player.id === mirror.playerId)
       const aboard = state.standingOn ? aboardFromState(state.standingOn) : undefined
+      session.seats = new Map(state.seats ?? [])
       if (self && mirror.started) {
         const at = { x: self.x, y: self.y }
         if (!session.placed) {
@@ -157,7 +158,8 @@ export function listenToServer(game: Game, parts: GameParts, page: NewsPage): Co
           session.placed = true
         } else {
           const [ropeX, ropeY] = state.rope ?? [0, 0]
-          local.reconcile(at, state.lastInput, aboard, state.rope ? { x: ropeX, y: ropeY } : undefined)
+          const seat = state.sittingIn ? { id: state.sittingIn[0], held: state.sittingIn[1] } : undefined
+          local.reconcile(at, state.lastInput, aboard, state.rope ? { x: ropeX, y: ropeY } : undefined, seat, state.rising)
         }
       }
       remotes.update(state.tick, state.players, mirror.playerId)

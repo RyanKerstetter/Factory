@@ -4,7 +4,7 @@ import { callOthers, lookRound, stepBlow, type LookRules } from '../hunting.ts'
 import { sightClear, straightClear } from '../steering.ts'
 import type { AnimalContext, Herd } from './animal-context.ts'
 
-// How the hostile animals hunt players (a wolf, a spider, a scarab: see `hunt` in its file in data/mobs), as every hunter
+// How the hostile animals hunt players (a wolf, a scarab: see `hunt` in its file in data/mobs), as every hunter
 // does (see hunting.ts), their own way: a hostile one goes for a player who comes onto its ground (one it can see,
 // within its `aggroRadius`) or hurts it, and its pack with it, and bites them until they are knocked out, have gone, or
 // it cannot get at them (see UNREACHABLE_TICKS). A pack that flanks (wolves) spreads out round its prey and darts in

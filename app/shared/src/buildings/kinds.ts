@@ -1,6 +1,6 @@
 // Everything that stands on a tile: the factory's buildings; what is found in the world (trees, bushes, rocks, grass,
 // flint, and the saplings and berry sprouts planted from acorns and berries; on the meadow sunflowers, clay, copper
-// rocks and beehives; in the desert cacti, sand and tin rocks; the cobwebs spiders spin); what players put up (fences,
+// rocks and beehives; in the desert cacti, sand and tin rocks); what players put up (fences,
 // gates, the stations and machines, farmland, feed troughs, beds (sleeping bags, straw mats, beds), bee boxes, wooden,
 // stone and brick walls, wooden doors and floors, stacks of bricks, copper pipes, armour stands); and the dungeon's ice
 // door; and what keeps each camp (the skeletons' tent, the goblins' lean-to, the mummies' tomb: see `isCampKind` in
@@ -23,7 +23,7 @@ export const BUILDING_KINDS = [
   'stump',
   'plot',
   'feeder',
-  'workbench',
+  'oak-workbench',
   'campfire',
   'oven',
   'barrel',
@@ -46,7 +46,6 @@ export const BUILDING_KINDS = [
   'palm-tree',
   'young-palm',
   'sand',
-  'cobweb',
   'frostgrass',
   'mushroom',
   'sandstone-wall',
@@ -66,6 +65,7 @@ export const BUILDING_KINDS = [
   'low-table',
   'round-table',
   'alchemy-table',
+  'disassembly-table',
   'skeleton-camp',
   'goblin-camp',
   'tomb',

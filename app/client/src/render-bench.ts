@@ -53,7 +53,7 @@ function base(x: number, y: number): BuildingView[] {
   for (let row = -10; row <= 10; row += 2) {
     for (let col = -10; col <= 10; col += 4) {
       add({ kind: 'campfire', x: x + col, y: y + row, lit: true })
-      add({ kind: 'workbench', x: x + col + 1, y: y + row })
+      add({ kind: 'oak-workbench', x: x + col + 1, y: y + row })
       add({ kind: 'barrel', x: x + col + 2, y: y + row, barrel: { sealed: false, liquid: 'water', fill: 0.6, composting: false } })
       add({ kind: 'chest', x: x + col + 3, y: y + row })
     }

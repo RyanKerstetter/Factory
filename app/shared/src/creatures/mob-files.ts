@@ -14,7 +14,6 @@ import queenBee from '../../../../data/mobs/queen-bee.json' with { type: 'json' 
 import scarab from '../../../../data/mobs/scarab.json' with { type: 'json' }
 import skeletonArcher from '../../../../data/mobs/skeleton-archer.json' with { type: 'json' }
 import skeleton from '../../../../data/mobs/skeleton.json' with { type: 'json' }
-import spider from '../../../../data/mobs/spider.json' with { type: 'json' }
 import wolf from '../../../../data/mobs/wolf.json' with { type: 'json' }
 
 // Every mob's file in data/mobs, by its kind (the file's name), in the order the game goes through them: the animals,
@@ -25,7 +24,6 @@ export const MOB_FILES: Readonly<Record<string, unknown>> = {
   chicken,
   deer,
   wolf,
-  spider,
   scarab,
   skeleton,
   'skeleton-archer': skeletonArcher,

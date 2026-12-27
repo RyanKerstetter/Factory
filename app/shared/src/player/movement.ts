@@ -116,7 +116,7 @@ export function stepPlayer(start: PlayerPosition, keys: number, solid?: IsSolid,
   if (solid && x !== position.x) x = stopAlong(position.x, x, position.y, solid, false)
   let y = clampUnits(position.y + dy * speed)
   if (solid && y !== position.y) y = stopAlong(position.y, y, x, solid, true)
-  // Walking straight into the very edge of something (the corner of a stump beside a workbench): slip round it.
+  // Walking straight into the very edge of something (the corner of a stump beside an oak workbench): slip round it.
   if (solid && dy === 0 && dx !== 0 && x === position.x) return { x, y: slipAround(position.x, position.y, dx * speed, speed, solid, false) }
   if (solid && dx === 0 && dy !== 0 && y === position.y) return { x: slipAround(position.y, position.x, dy * speed, speed, solid, true), y }
   return { x, y }

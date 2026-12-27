@@ -46,6 +46,10 @@ import {
   chunkOfTile,
   chunkDistance,
   SUBSCRIBE_RADIUS,
+  BIOMES,
+  DROP_TABLES,
+  dropListOf,
+  waterAt,
 } from '@factory/shared'
 import { differingChunks, run, TestClient } from './helpers.ts'
 
@@ -88,6 +92,85 @@ test('grass grows in clumps; pulled up by hand it sometimes gives a wheat seed, 
   run(room, [client], 5)
   assert.equal(countOf(client.player.inventory, itemId('straw')), 5)
   assert.deepEqual(differingChunks(room, client), [])
+})
+
+test('a drop list in drops.json may name a biome for a drop to come only from there (one there is); other drop lists may not', () => {
+  const fail = (message: string): never => {
+    throw new Error(message)
+  }
+  const biome = BIOMES[0].key
+  assert.equal(dropListOf([{ item: 'flint', min: 1, max: 1, biome }], 'a list', fail, true)[0].biome, biome)
+  assert.equal(dropListOf([{ item: 'flint', min: 1, max: 1 }], 'a list', fail, true)[0].biome, undefined, 'anywhere')
+  assert.throws(() => dropListOf([{ item: 'flint', min: 1, max: 1, biome }], 'a list', fail), /biome/, 'not where it is not looked at')
+  // Every biome drops.json names is one there is.
+  for (const [what, table] of Object.entries(DROP_TABLES))
+    for (const [field, list] of Object.entries(table as Record<string, unknown>)) {
+      if (!Array.isArray(list)) continue
+      for (const entry of list as typeof DROP_TABLES.grass.pulled)
+        if (entry.biome !== undefined)
+          assert.ok(
+            BIOMES.some((one) => one.key === entry.biome),
+            `${what} ${field}: no biome "${entry.biome}"`,
+          )
+    }
+})
+
+test('what pulled grass gives only in one biome (its `biome` in drops.json) comes from grass there, and never from grass anywhere else', () => {
+  const { room, client } = farm('GRASSBIOME', {}, { animals: false, plants: false })
+  client.player.truesight = true
+  // A bare tile of land in a biome (or not in it), near the middle of a site of it.
+  const tileWhere = (wanted: (key: string) => boolean): { x: number; y: number } => {
+    for (const site of room.terrain.sites.filter((one) => wanted(one.biome.key))) {
+      for (let ring = 0; ring < 20; ring++) {
+        for (let dy = -ring; dy <= ring; dy++) {
+          for (let dx = -ring; dx <= ring; dx++) {
+            const x = site.x + dx
+            const y = site.y + dy
+            const key = biomeAt(room.terrain, x, y)?.key
+            if (key !== undefined && wanted(key) && !waterAt(room.terrain, x, y) && canGrowAt(room.terrain, x, y)) return { x, y }
+          }
+        }
+      }
+    }
+    throw new Error('no such tile')
+  }
+  // Pulls a tuft of grass put down on a tile, again and again: how many of an item come of it, all told.
+  let id = 900_100
+  const pull = (tile: { x: number; y: number }, times: number, item: number): number => {
+    client.player.position = center(tile.x, tile.y - 1)
+    run(room, [client], 5)
+    const lying = (): number => room.world.allDrops().reduce((sum, drop) => sum + (drop.item === item ? drop.count : 0), 0)
+    const before = lying()
+    for (let i = 0; i < times; i++) {
+      room.world.addEntity(createEntity(++id, 'grass', tile.x, tile.y, 0, 0))
+      client.command({ k: 'punch', id, slot: 0 })
+      run(room, [client], PUNCH_COOLDOWN_TICKS + 1)
+      assert.equal(room.world.entity(id), undefined, 'pulled up')
+    }
+    return lying() - before
+  }
+  for (const entry of DROP_TABLES.grass.pulled) {
+    if (entry.biome === undefined || entry.chance <= 0) continue
+    // Enough tufts that it all but surely comes at its chance (all of them missing: one in a billion).
+    const times = entry.chance >= 100 ? 1 : Math.ceil(Math.log(1e-9) / Math.log(1 - entry.chance / 100))
+    assert.ok(
+      pull(
+        tileWhere((key) => key === entry.biome),
+        times,
+        entry.item,
+      ) > 0,
+      `from grass in the ${entry.biome}`,
+    )
+    assert.equal(
+      pull(
+        tileWhere((key) => key !== entry.biome),
+        times,
+        entry.item,
+      ),
+      0,
+      `never from grass outside the ${entry.biome}`,
+    )
+  }
 })
 
 test('a seed sown in farmland grows, and breaking it when grown gives the crop and more seeds; the plot stays', () => {
@@ -579,13 +662,14 @@ test('a station swaps in the tool its recipe needs: with a knife in the stump, p
     inv.slots[2].item === itemId('oak-plank') || (room.world.entity(stump.id) as typeof stump & { inv: typeof inv }).inv.slots[2].item === itemId('oak-plank'),
     'planks, not a spear',
   )
-  // The workbench, campfire and club come from the stump; the workbench, campfire and sleeping bag are not made by hand.
-  for (const key of ['workbench', 'campfire', 'club'])
+  // The oak workbench, campfire and club come from the stump; the oak workbench, campfire and sleeping bag are not made
+  // by hand.
+  for (const key of ['oak-workbench', 'campfire', 'club'])
     assert.ok(
       STATION_RECIPES.stump.some((recipe) => recipe.output === itemId(key)),
       `${key} at the stump`,
     )
-  for (const key of ['workbench', 'campfire', 'sleeping-bag']) assert.ok(!RECIPES.some((recipe) => recipe.output === itemId(key)), `${key} not by hand`)
+  for (const key of ['oak-workbench', 'campfire', 'sleeping-bag']) assert.ok(!RECIPES.some((recipe) => recipe.output === itemId(key)), `${key} not by hand`)
 })
 
 // Whether a chunk was grown but nothing grew in it (a strip of coast), so the world does not hold it.
@@ -701,11 +785,12 @@ test('pulled grass gives grass seed too, which plants grass; planted by a pen, i
 
 test('a hungry chicken goes to its seed box over grass nearer to it, and does not stay stuck on grass it cannot get to', () => {
   const { room, client } = farm('COOP', { 'feed-trough': 1, 'wheat-seed': 10 }, { plants: false })
-  client.command({ k: 'place', x: 6, y: 0, slot: 0 })
-  run(room, [client], 3)
-  const box = room.world.entityAt(6, 0)!
-  client.command({ k: 'put', id: box.id, item: itemId('wheat-seed'), max: 10 })
-  run(room, [client], 3)
+  client.beside(6, 0, () => {
+    client.command({ k: 'place', x: 6, y: 0, slot: 0 })
+    run(room, [client], 3)
+    client.command({ k: 'put', id: room.world.entityAt(6, 0)!.id, item: itemId('wheat-seed'), max: 10 })
+    run(room, [client], 3)
+  })
   room.world.addEntity(createEntity(77_101, 'grass', 2, 3, 0, 0))
   const chicken = room.mobs.animals.spawn(animalDef('chicken'), center(3, 3).x, center(3, 3).y)
   chicken.life.hunger = 900
@@ -748,11 +833,12 @@ test('grass seed, berries and acorns are not planted on sand or the mountains, a
 
 test('a well-fed animal does not graze, and with a feed trough of its food in reach a hungry one goes to that, not the grass planted beside it', () => {
   const { room, client } = farm('FEDCOOP', { 'feed-trough': 1, 'wheat-seed': 10 }, { plants: false })
-  client.command({ k: 'place', x: 6, y: 0, slot: 0 })
-  run(room, [client], 3)
-  const box = room.world.entityAt(6, 0)!
-  client.command({ k: 'put', id: box.id, item: itemId('wheat-seed'), max: 10 })
-  run(room, [client], 3)
+  client.beside(6, 0, () => {
+    client.command({ k: 'place', x: 6, y: 0, slot: 0 })
+    run(room, [client], 3)
+    client.command({ k: 'put', id: room.world.entityAt(6, 0)!.id, item: itemId('wheat-seed'), max: 10 })
+    run(room, [client], 3)
+  })
   room.world.addEntity(createEntity(77_201, 'grass', 2, 3, 0, 0))
   const chicken = room.mobs.animals.spawn(animalDef('chicken'), center(3, 3).x, center(3, 3).y)
   // Just eaten, well fed, and getting hungry again (as it does while well fed): it leaves the grass be.

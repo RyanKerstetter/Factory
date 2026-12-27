@@ -29,16 +29,18 @@ export type ControlParts = {
   reeling: Reeling
 }
 
-// The player's input, from when it is made until `dispose`: the mouse over the world (the left button attacks, the
-// right uses things, or, pressed over the player's pet, holds its menu open: see PetMenu; the wheel picks the hotbar
-// slot, or zooms with Alt held), and the keys (see settings.ts for which key does what). While the pause menu is open,
-// neither reaches the game.
+// The player's input, from when it is made until `dispose`: the mouse over the world (the left button attacks, or puts
+// down what is held; the right uses things, or, pressed over the player's pet, holds its menu open: see PetMenu; the
+// wheel picks the hotbar slot, or zooms with Alt held), and the keys (see settings.ts for which key does what). While
+// the pause menu is open, neither reaches the game.
 export class Controls {
-  // Whether the left button is held down (see Attacks.update); and the right, and the tile it was last over (dragged
-  // across tiles, it goes on putting down what is held: see Use.drag).
+  // Whether the left button is held down to attack (see Attacks.update), or to put down what is held (dragged across
+  // tiles, it goes on putting it down: see Use.putDown); whether the right is (dragged across drying racks or stacks of
+  // bricks, it goes on hanging or stacking what is held: see Use.drag); and the tile either was last over.
   private leftHeld = false
+  private placing = false
   private rightHeld = false
-  private lastDragTile = ''
+  private lastDragTile: { x: number; y: number } | undefined
   // A trackpad's small turns of the wheel, added up, in hotbar slots (see `onWheel`).
   private wheelSlots = 0
 
@@ -90,11 +92,19 @@ export class Controls {
       return
     }
     const tile = pointer.tile()
-    if (!tile || pause.isOpen || !this.rightHeld || !this.parts.use.holdsPlaceable()) return
-    const key = `${tile.x},${tile.y}`
-    if (key === this.lastDragTile) return
-    this.lastDragTile = key
-    this.parts.use.drag(tile)
+    if (!tile || pause.isOpen) return
+    const placing = this.placing && this.parts.use.holdsPutDown()
+    if (!placing && !(this.rightHeld && this.parts.use.holdsHung())) return
+    const last = this.lastDragTile ?? tile
+    if (last.x === tile.x && last.y === tile.y) return
+    this.lastDragTile = tile
+    // Every tile on the way from the last one, not only where the mouse was seen: a quick drag skips none.
+    const steps = Math.max(Math.abs(tile.x - last.x), Math.abs(tile.y - last.y))
+    for (let step = 1; step <= steps; step++) {
+      const on = { x: last.x + Math.round(((tile.x - last.x) * step) / steps), y: last.y + Math.round(((tile.y - last.y) * step) / steps) }
+      if (placing) this.parts.use.putDown(on, true)
+      else this.parts.use.drag(on)
+    }
   }
 
   private readonly onPointerDown = (event: PointerEvent): void => {
@@ -102,11 +112,20 @@ export class Controls {
     pointer.at = { x: event.offsetX, y: event.offsetY }
     const tile = pointer.tile()
     if (!tile || pause.isOpen) return
-    this.lastDragTile = `${tile.x},${tile.y}`
+    this.lastDragTile = tile
     if (event.button === 0) {
       // With a fish on the line, the left button held pulls it in (see reeling.ts), followed wherever the pointer goes.
       if (this.parts.reeling.press()) {
         this.game.view.canvas.setPointerCapture(event.pointerId)
+        return
+      }
+      // Holding something put down (a building, an acorn, berries, a seed, a raft), the left button only puts it down,
+      // wherever it is pressed: it never attacks (nor eats berries or mushrooms), and where the thing cannot go (over a
+      // grown crop, a tree, an animal) the press says why not. Held and dragged, it goes on putting it down along the
+      // way.
+      if (this.parts.use.holdsPutDown()) {
+        this.placing = true
+        this.parts.use.putDown(tile, false)
         return
       }
       // Holding food, the left button eats it (it does not attack).
@@ -130,6 +149,7 @@ export class Controls {
   private readonly onPointerUp = (event: PointerEvent): void => {
     if (event.button === 0) {
       this.leftHeld = false
+      this.placing = false
       this.parts.attacks.release()
       this.parts.reeling.release()
     }
@@ -254,6 +274,7 @@ export class Controls {
   private letGo(): void {
     this.parts.keys.clear()
     this.leftHeld = false
+    this.placing = false
     this.rightHeld = false
     this.parts.attacks.cancelCharge()
     this.parts.petMenu.close()

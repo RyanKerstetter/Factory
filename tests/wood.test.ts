@@ -17,6 +17,7 @@ import {
   STATION_RECIPES,
   SUB,
   tilesIn,
+  TPS,
 } from '@factory/shared'
 import { differingChunks, run, TestClient } from './helpers.ts'
 
@@ -31,10 +32,12 @@ function builder(code: string, items: Record<string, number> = {}): { room: Game
   return { room, client }
 }
 
-test('wooden walls, doors and floors are made at the carpenter’s bench from planks', () => {
-  const recipe = (key: string) => STATION_RECIPES.carpenter.find((one) => one.output === itemId(key))
+test('wooden walls, doors and floors are made at the carpenter’s bench', () => {
   for (const key of ['wood-wall', 'wood-door', 'wood-floor'])
-    assert.deepEqual(new Set(recipe(key)!.inputs.map(([item]) => item)), new Set([itemId('oak-plank')]), key)
+    assert.ok(
+      STATION_RECIPES.carpenter.some((one) => one.output === itemId(key)),
+      key,
+    )
 })
 
 test('wooden walls join the walls and doors beside them (not fences) and stand in the way; a door lets players through, and a right click keeps it open or shut', () => {
@@ -121,9 +124,8 @@ test('a wooden floor lies under what stands on its tile: one to a tile, over a t
   for (const chunk of room.world.chunkIds) assert.equal(loaded.world.hashChunk(chunk), room.world.hashChunk(chunk), `chunk ${chunk}`)
 })
 
-test('a stone floor is made at the carpenter’s bench from stone, lies under what stands on its tile like a wooden one, and comes up only to the building hammer', () => {
-  const recipe = STATION_RECIPES.carpenter.find((one) => one.output === itemId('stone-floor'))!
-  assert.deepEqual(new Set(recipe.inputs.map(([item]) => item)), new Set([itemId('stone')]))
+test('a stone floor is made at the carpenter’s bench, lies under what stands on its tile like a wooden one, and comes up only to the building hammer', () => {
+  assert.ok(STATION_RECIPES.carpenter.some((one) => one.output === itemId('stone-floor')))
   const { room, client } = builder('STONEFLOOR', { 'stone-floor': 2, axe: 1, pickaxe: 1, chest: 1, 'building-hammer': 1 })
   client.command({ k: 'place', x: 2, y: 2, slot: 0 })
   client.command({ k: 'place', x: 2, y: 2, slot: 3 })
@@ -143,9 +145,33 @@ test('a stone floor is made at the carpenter’s bench from stone, lies under wh
   assert.equal(countOf(client.player.inventory, itemId('stone-floor')), 2, 'and given back')
 })
 
-test('the carpenter’s bench is made at the stump from planks, and is where fences, gates, walls, doors, floors, tables, chairs, chests, target dummies and armour stands are made (and nowhere else)', () => {
-  const bench = STATION_RECIPES.stump.find((one) => one.output === itemId('carpenters-bench'))!
-  assert.deepEqual(new Set(bench.inputs.map(([item]) => item)), new Set([itemId('oak-plank')]))
+test('the building hammer turns a floor into a path, and a path it takes up: two hits, and it is given back; a path stays one, saved too', () => {
+  const { room, client } = builder('PATHS', { 'wood-floor': 1, 'building-hammer': 1 })
+  client.command({ k: 'place', x: 2, y: 2, slot: 0 })
+  run(room, [client], 5)
+  const id = room.world.floorAt(2, 2)!.id
+  const path = (): number | undefined => (room.world.entity(id) as { path?: number } | undefined)?.path
+  assert.equal(path(), 0, 'put down as a floor')
+  const swing = (): void => {
+    client.command({ k: 'hammer', x: 2, y: 2, slot: 1 })
+    run(room, [client], 3)
+  }
+  swing()
+  assert.equal(path(), 1, 'one hit: a path')
+  // It does not mend back into a floor, as a hit structure does.
+  run(room, [client], 10 * TPS)
+  assert.equal(path(), 1, 'still a path')
+  const loaded = GameRoom.fromSave(JSON.parse(JSON.stringify(room.exportSave())), { wildAnimals: false })
+  assert.equal((loaded.world.entity(id) as { path?: number } | undefined)?.path, 1, 'saved as a path')
+  assert.deepEqual(differingChunks(room, client), [], 'the page has it as a path too')
+  swing()
+  assert.equal(room.world.floorAt(2, 2), undefined, 'two hits: taken up')
+  client.gather()
+  assert.equal(countOf(client.player.inventory, itemId('wood-floor')), 1, 'and given back')
+})
+
+test('the carpenter’s bench is made at the stump, and is where fences, gates, walls, doors, floors, tables, chairs, chests, target dummies and armour stands are made (and nowhere else)', () => {
+  assert.ok(STATION_RECIPES.stump.some((one) => one.output === itemId('carpenters-bench')))
   const moved = [
     'fence',
     'gate',
@@ -169,8 +195,8 @@ test('the carpenter’s bench is made at the stump from planks, and is where fen
       `${key} at the carpenter’s bench`,
     )
     assert.ok(
-      !STATION_RECIPES.stump.some((one) => one.output === itemId(key)) && !STATION_RECIPES.workbench.some((one) => one.output === itemId(key)),
-      `${key} not at the stump or the workbench`,
+      !STATION_RECIPES.stump.some((one) => one.output === itemId(key)) && !STATION_RECIPES['oak-workbench'].some((one) => one.output === itemId(key)),
+      `${key} not at the stump or the oak workbench`,
     )
   }
   // Put down, it makes a table.

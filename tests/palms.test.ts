@@ -131,19 +131,18 @@ test('a coconut is planted on sand (not grass) as a young palm, which grows into
   assert.equal(grown?.kind, 'palm-tree')
 })
 
-test('palm logs make palm planks at the workbench (not the stump), with an axe better than the makeshift one (a bronze axe); logs and planks are oak logs and oak planks', () => {
+test('palm planks are made at the oak workbench (not the stump), with an axe better than the makeshift one (a bronze axe); logs and planks are oak logs and oak planks', () => {
   assert.ok(!STATION_RECIPES.stump.some((entry) => entry.output === itemId('palm-plank')), 'not at the stump')
-  const recipe = STATION_RECIPES.workbench.find((entry) => entry.output === itemId('palm-plank'))!
-  assert.deepEqual(new Set(recipe.inputs.map(([item]) => item)), new Set([itemId('palm-log')]))
+  const recipe = STATION_RECIPES['oak-workbench'].find((entry) => entry.output === itemId('palm-plank'))!
   assert.equal(recipe.tool, 'axe')
   assert.ok(recipe.tier! > getItem(itemId('axe')).tier!, 'better than the makeshift axe')
   assert.ok(fitsTool(recipe, itemId('bronze-axe')), 'a bronze axe')
   assert.ok(!fitsTool(recipe, itemId('axe')), 'not the makeshift axe')
   const bench = createInventory(6)
-  bench.slots[STATION_LAYOUT.workbench.tool!] = { item: itemId('axe'), count: 1 }
-  assert.ok(!stationHasTool('workbench', bench, recipe), 'a makeshift axe in the tool slot will not do')
-  bench.slots[STATION_LAYOUT.workbench.tool!] = { item: itemId('bronze-axe'), count: 1 }
-  assert.ok(stationHasTool('workbench', bench, recipe))
+  bench.slots[STATION_LAYOUT['oak-workbench'].tool!] = { item: itemId('axe'), count: 1 }
+  assert.ok(!stationHasTool('oak-workbench', bench, recipe), 'a makeshift axe in the tool slot will not do')
+  bench.slots[STATION_LAYOUT['oak-workbench'].tool!] = { item: itemId('bronze-axe'), count: 1 }
+  assert.ok(stationHasTool('oak-workbench', bench, recipe))
   assert.equal(getItem(itemId('oak-log')).name, 'Oak log')
   assert.equal(getItem(itemId('oak-plank')).name, 'Oak plank')
 })

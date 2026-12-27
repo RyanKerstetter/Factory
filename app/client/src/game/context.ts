@@ -132,6 +132,8 @@ export class Session {
   // pulling it to (-1 to 1: see `pullDirection`; undefined while they are not pulling), and the way the fish is running
   // (radians; undefined while it is not).
   fishing = new Map<number, { x: number; y: number; tension: number; hooked: boolean; side?: number; run?: number }>()
+  // The seat each player sitting sits in, by player (see `seats` in the state message).
+  seats = new Map<number, number>()
   // What the server last said the network of the open pipe holds (see `net` in protocol.ts), and of which pipe.
   pipeNet: { id: number; net: PipeNetInfo } | undefined
 
@@ -169,7 +171,7 @@ export class Session {
 
 // What the player has picked on the hotbar, and the way what they put down faces.
 export class Selection {
-  // The hotbar slot picked, 0 to HOTBAR_SLOTS - 1, or -1 for bare hands: what is held, and what a right click puts down.
+  // The hotbar slot picked, 0 to HOTBAR_SLOTS - 1, or -1 for bare hands: what is held, and what a left click puts down.
   slot = 0
   // The slot that was picked before bare hands (Q), to go back to.
   private beforeHand = 0

@@ -80,6 +80,8 @@ export type Creatures = {
   where(id: number): PlayerPosition | undefined
   // Hurts one by `amount` (less its armour), from a point, by a player (`by`): what it drops, if that killed it.
   damage(id: number, amount: number, from: PlayerPosition, tick: number, effects?: HitEffects, by?: number): Dropped | undefined
+  // Something working on one for a while (poison from a pet's bite or a poison arrow), from a player (`by`).
+  afflict?(id: number, kind: EffectKind, amount: number, ticks: number, tick: number, by?: number): void
   // A bug net's swing over one: if it can be caught (a bug, a bee), it is gone, and this is the item it is caught as.
   capture?(id: number): ItemId | undefined
   // Only a bug net touches these (the bugs): every other attack goes through them.

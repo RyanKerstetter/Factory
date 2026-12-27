@@ -5,7 +5,7 @@ import type { Game } from '../context.ts'
 // The ID the open crucible's panel goes by in the panels (it is no building: see `Crucible`).
 export const CRUCIBLE_PANEL = -1
 
-// The crucible the player holds, opened with a right click (see Use.place): its panel, with each one thing in it, and
+// The crucible the player holds, opened with a right click (see Use.useAt): its panel, with each one thing in it, and
 // what goes in and comes out, by the `crucible` command (for the crucible in that slot of the player's).
 export class Crucible {
   constructor(private readonly game: Game) {}

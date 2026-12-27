@@ -19,9 +19,9 @@ import {
 
 // What the tooltip over an item says: its name, and under it its numbers. A weapon (or tool) its damage; food how much
 // health it gives back (at once, a potion; or a second, for how long), the armour it gives or the poison in it (for how
-// long), or what it takes, and truesight; armour its insulation and defense, and the set it is part of: its name,
-// its pieces and what wearing them all gives. A crucible what is in it, and a lunchbox (what each carries: `data`). A
-// pet the damage it does.
+// long), or what it takes, and truesight; armour its insulation and defense, and the set it is part of: its name, its
+// pieces and what wearing them all gives; an accessory the armour it gives and the health back a second, worn. A
+// crucible what is in it, and a lunchbox (what each carries: `data`). A pet the damage it does.
 export function itemTip(item: ItemId, data?: ItemData): string {
   const def = getItem(item)
   const thing = data ? { item, data } : { item }
@@ -46,6 +46,8 @@ export function itemTip(item: ItemId, data?: ItemData): string {
     lines.push(`Insulation: ${def.armor.insulation}`)
     lines.push(`Armour: ${def.armor.defense}`)
   }
+  if (def.accessory?.armor) lines.push(`Armour: ${def.accessory.armor}`)
+  if (def.accessory?.regen) lines.push(`Heals: ${def.accessory.regen} a second`)
   const holds = crucibleHolds(thing)
   if (holds) lines.push(...crucibleLines(holds))
   if (isLunchbox(item)) lines.push(...lunchboxLines(lunchOf(thing)))

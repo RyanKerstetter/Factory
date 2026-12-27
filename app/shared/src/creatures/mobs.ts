@@ -10,7 +10,6 @@ import {
   textField,
   ticksField,
   tilesField,
-  wholeField,
   type Fail,
   type Fields,
 } from '../core/data-check.ts'
@@ -23,7 +22,7 @@ import { type ItemId } from '../core/item-id.ts'
 
 // The mobs: every creature the server runs but the pets and the bugs, each in its own file in data/mobs (its kind is the
 // file's name; see mob-files.ts). A mob either lives with a herd (an animal: chickens and deer in the forest, wolves in
-// the mountains, cows on the meadow, spiders and scarabs in the desert; its file has `life`) or fights from where it
+// the mountains, cows on the meadow, scarabs in the desert; its file has `life`) or fights from where it
 // keeps (a monster: the skeletons that keep the mountains' camps and guard the dungeon, the frost lich and what it calls
 // up, the goblins that keep the meadow's camps and the mummies the desert's tombs, the golem, and the bees; its file
 // has `attack`). Neither is part of the factory's simulation: the server runs them (app/room/src/creatures/animals/animals.ts and
@@ -68,12 +67,6 @@ import { type ItemId } from '../core/item-id.ts'
 //   `reach` tiles (after a `windup` of seconds, which a hit stops), every `cooldown` seconds. Once the player is more
 //   than `leash` tiles from a bull, it calms down and walks back to where it was when it was angered.
 // - `grazes`: whether it eats grass (true unless false).
-// - `solitary`: it lives alone (a spider): it never goes back to others of its kind, and turns up one at a time (each
-//   one's sex by chance), whatever its `herd` says.
-// - `home`: it keeps to a home (a spider): the spot it turned up on, which it goes back to whenever it is not running
-//   or eating, and wanders only a little way from; led on a rope (or tied up) once, it has none from then on.
-// - `webs`: it spins cobwebs round itself (a spider): one every `everySeconds` or so, on a free tile within `radius`
-//   tiles of it, while fewer than `most` of the cobwebs it has spun still stand (wherever it has wandered since).
 // - `milk`: the item a cow is milked for (as many as its milk stat, built up over time); `lays`: the item a chicken
 //   lays (every eggTime seconds).
 // - `life`: how fast it gets hungry (`hungerMinutes` from full to starving), how hungry it has to be to go looking for
@@ -91,7 +84,23 @@ import { type ItemId } from '../core/item-id.ts'
 // - `boss`: fought in its own hall (see dungeons.ts), its health over the top of the screen; never knocked back.
 // - `attack`: how it fights, by its `kind` (see mob-attacks.ts).
 // - `rewards` (a boss): what it leaves each player who hurt it when it is killed (even one who fell in the fight): one
-//   of these items, picked at random for each, which only that player can pick up.
+//   of these items, picked for each by its `chance` (in percent; each is picked that share of the time, against the
+//   others' chances added up: see `pickReward`), which only that player can pick up.
+
+// One of a boss's rewards: an item, and its chance (percent) of being the one a player is left.
+export type Reward = { item: ItemId; chance: number }
+
+// The reward a roll (0 to 1) picks: each takes up its chance's share of the rolls, in their order, against their
+// chances added up.
+export function pickReward(rewards: readonly Reward[], roll: number): ItemId {
+  const total = rewards.reduce((sum, reward) => sum + reward.chance, 0)
+  let at = roll * total
+  for (const reward of rewards) {
+    if (at < reward.chance) return reward.item
+    at -= reward.chance
+  }
+  return rewards[rewards.length - 1].item
+}
 
 // What a page is told of a mob near its player, on the log, whenever any of it changes (see CreatureEvent): its health
 // out of `maxHp` (a boss's more with more players fighting it); `angry`: after a player; `act`: what it is doing that
@@ -154,10 +163,6 @@ export type LifeDef = {
   fleeRadius: number
   fleePace: number
   grazes: boolean
-  solitary: boolean
-  home: boolean
-  // Ticks, tiles, and how many.
-  webs?: { every: number; radius: number; most: number }
   milk?: ItemId
   lays?: ItemId
   stats: readonly StatDef[]
@@ -176,7 +181,7 @@ export type FightDef = {
   leash: number
   boss: boolean
   attack: MonsterAttack
-  rewards: readonly ItemId[]
+  rewards: readonly Reward[]
 }
 
 export type MobDef = {
@@ -208,25 +213,7 @@ export type MonsterDef = MobDef & { fight: FightDef }
 
 // Every mob has these; an animal also those of LIFE_FIELDS, and a monster those of FIGHT_FIELDS.
 const MOB_FIELDS = ['name', 'hp', 'armor', 'speed', 'size', 'halfSize', 'unclump', 'mass', 'drops']
-const LIFE_FIELDS = [
-  'foods',
-  'herd',
-  'population',
-  'biomes',
-  'temper',
-  'fleeRadius',
-  'fleePace',
-  'hunt',
-  'guard',
-  'grazes',
-  'solitary',
-  'home',
-  'webs',
-  'milk',
-  'lays',
-  'life',
-  'stats',
-]
+const LIFE_FIELDS = ['foods', 'herd', 'population', 'biomes', 'temper', 'fleeRadius', 'fleePace', 'hunt', 'guard', 'grazes', 'milk', 'lays', 'life', 'stats']
 const FIGHT_FIELDS = ['aggroRadius', 'leash', 'boss', 'attack', 'rewards']
 const LIFE_NUMBERS = ['hungerMinutes', 'hungryAt', 'grassFills', 'grassRadius', 'wellFedMinutes', 'breedCooldownMinutes', 'milkMinutes']
 const HUNT_FIELDS = ['aggroRadius', 'packRadius', 'pace', 'windup', 'damage', 'reach', 'cooldown', 'flank', 'territory', 'recoil', 'roll']
@@ -332,8 +319,12 @@ function parseMob(kind: string, entry: unknown): MobDef {
             attack: attackOf(fieldsOf(raw.attack, '"attack"', fail), fail),
             rewards: (() => {
               if (raw.rewards === undefined) return []
-              if (raw.boss !== true || !Array.isArray(raw.rewards)) fail('"rewards" is a list of item keys, for a boss')
-              return (raw.rewards as unknown[]).map((key) => itemFromKey(key, fail))
+              if (raw.boss !== true || !Array.isArray(raw.rewards)) fail('"rewards" is a list of items and their chances, for a boss')
+              return (raw.rewards as unknown[]).map((entry) => {
+                const reward = fieldsOf(entry, 'each of "rewards"', fail)
+                onlyFields(reward, ['item', 'chance'], fail, '"rewards": ')
+                return { item: itemFromKey(reward.item, fail), chance: numberField(reward, 'chance', fail, 0, 100) }
+              })
             })(),
           },
         }
@@ -390,9 +381,6 @@ function lifeOf(raw: Fields, fail: Fail): LifeDef {
     fleeRadius: tilesField(raw, 'fleeRadius', fail, 0),
     fleePace: numberField(raw, 'fleePace', fail, 0, 1.8),
     grazes: raw.grazes !== false,
-    solitary: raw.solitary === true,
-    home: raw.home === true,
-    ...(raw.webs !== undefined ? { webs: websOf(fieldsOf(raw.webs, '"webs"', fail), fail) } : {}),
     ...(raw.milk !== undefined ? { milk: itemFromKey(raw.milk, fail) } : {}),
     ...(raw.lays !== undefined ? { lays: itemFromKey(raw.lays, fail) } : {}),
     stats,
@@ -404,11 +392,6 @@ function lifeOf(raw: Fields, fail: Fail): LifeDef {
     breedCooldown: minutes('breedCooldownMinutes', 10),
     milkEvery: minutes('milkMinutes', 3),
   }
-}
-
-function websOf(webs: Fields, fail: Fail): { every: number; radius: number; most: number } {
-  onlyFields(webs, ['everySeconds', 'radius', 'most'], fail, '"webs": ')
-  return { every: secondsField(webs, 'everySeconds', fail), radius: wholeField(webs, 'radius', fail, 1), most: wholeField(webs, 'most', fail, 1) }
 }
 
 function huntOf(hunt: Fields, fail: Fail): Hunt {

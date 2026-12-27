@@ -174,7 +174,7 @@ export class BuildingViews {
         // A station: the tool in its tool slot (some show it: see building-looks.ts), and what is in its tank, if it has
         // one (the alchemy table).
         case 'stump':
-        case 'workbench':
+        case 'oak-workbench':
         case 'anvil':
         case 'carpenter':
         case 'pottery':
@@ -189,7 +189,8 @@ export class BuildingViews {
             ...(tank ? { tank: { liquid: LIQUIDS[tankLiquid(entity, tank)] ?? '', fill: tankAmount(entity, tank) / tank.holds } } : {}),
           })
         }
-        // A floor: which sides have a floor beside them (it reaches out a little on the others: see `woodFloor`).
+        // A floor: which sides have a floor (or a path) beside them (laid as a floor it reaches out a little on the
+        // others; as a path it joins those: see `woodFloor`), and whether it is a path.
         case 'wood-floor':
         case 'stone-floor': {
           const floored = (x: number, y: number): boolean => mirror.world.floorAt(x, y) !== undefined
@@ -197,6 +198,7 @@ export class BuildingViews {
           return drawn(entity, {
             connect:
               (floored(x, y - 1) ? FENCE_N : 0) | (floored(x + 1, y) ? FENCE_E : 0) | (floored(x, y + 1) ? FENCE_S : 0) | (floored(x - 1, y) ? FENCE_W : 0),
+            path: entity.path !== 0,
           })
         }
         case 'feeder': {

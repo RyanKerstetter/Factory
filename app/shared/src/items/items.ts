@@ -1,3 +1,5 @@
+import accessoriesData from '../../../../data/accessories.json' with { type: 'json' }
+import ammoData from '../../../../data/ammo.json' with { type: 'json' }
 import armorData from '../../../../data/armor.json' with { type: 'json' }
 import foodData from '../../../../data/food.json' with { type: 'json' }
 import itemsData from '../../../../data/items.json' with { type: 'json' }
@@ -20,7 +22,7 @@ export type ItemDef = {
   // What sort of thing it is (plants' items come from punching plants; minerals from rocks and the ground; tools are
   // crafted), which the item spawner groups them by.
   category: ItemCategory
-  // What it becomes when placed on the ground with a right click, if anything: an acorn is planted as a sapling.
+  // What it becomes when placed on the ground with a left click, if anything: an acorn is planted as a sapling.
   places?: BuildingKind
   // The kind of tool it is, if it is one: what it can chop, break or cut (see `resourceDamage` in weapons.ts), and the
   // tool a station recipe can ask for (see stations.ts); and, a tool, how good a one of its kind it is (`tier`: 1, the
@@ -47,8 +49,14 @@ export type ItemDef = {
   // Armour: the slot it is worn in, its insulation (each piece worn adds its own: see INSULATION_WARMTH in cold.ts), and
   // how much less damage each hit does to them (see `damageAfterArmor`).
   armor?: { slot: ArmorSlot; insulation: number; defense: number }
-  // Food (see data/food.json): how much health eating one gives back at once (`heals`: a potion, which goes in the
-  // potion slot); or what it does for a while (`effect`: see FoodEffect); or how much it hurts (`hurts`: it is not
+  // An accessory (data/accessories.json), while it is worn in an accessory slot: how much less damage each hit does to
+  // its wearer, on top of their armour, and how much health it gives them back a second (see `wornAccessories`).
+  accessory?: { armor: number; regen: number }
+  // Ammunition (data/ammo.json): what it does to what it hits, besides hurting it: poisons it, `perSecond` health a
+  // second (through any armour) for `ticks`.
+  ammo?: { poison?: { perSecond: number; ticks: number } }
+  // Food (see data/food.json): how much health eating one gives back at once (`heals`); or what it does for a while
+  // (`effect`: see FoodEffect, as a potion, tagged "potion", does); or how much it hurts (`hurts`: it is not
   // eaten if that would kill), and whether it gives truesight (the far islands' fog lifts for whoever eats it: see
   // `isFoggedAt`), and with it how much more health its eater has at most, for good (`maxHealth`: see
   // `playerMaxHealth` in armor-sets.ts).
@@ -70,7 +78,7 @@ export const ARMOR_SLOTS = ['head', 'body', 'feet'] as const
 export type ArmorSlot = (typeof ARMOR_SLOTS)[number]
 
 // A "projectile" is only drawn flying (a staff's icicle, the frost lich's ice, a goblin shaman's hex): never had.
-const CATEGORIES = ['plant', 'mineral', 'tool', 'weapon', 'food', 'material', 'animal', 'structure', 'armor', 'projectile', 'pet'] as const
+const CATEGORIES = ['plant', 'mineral', 'tool', 'weapon', 'food', 'material', 'animal', 'structure', 'armor', 'projectile', 'pet', 'accessory'] as const
 export type ItemCategory = (typeof CATEGORIES)[number]
 // (A hammer is what an anvil works with, in its tool slot; a wrench sets a pipe's ends: see pipes.ts; a spade digs up
 // the top of the ground: see bugs.ts; the building hammer is all that takes down what was built, and the camps: see
@@ -83,13 +91,17 @@ export type ToolKind = (typeof TOOL_KINDS)[number]
 // or taken out between saving and loading. In the file a colour is written "#rrggbb".
 //
 // What each item is lives in data/items.json; the numbers to tune live beside others of their kind, by item key:
-// data/food.json (how much a food heals; what a fire cooks is in data/machines.json, "fire") and data/armor.json (its
-// slot, insulation and defense). (Weapons are data/weapons.json, read in weapons.ts.) They are put onto their items before
-// the items are read, so each is checked as part of its item.
+// data/food.json (how much a food heals; what a fire cooks is in data/machines.json, "fire"), data/armor.json (its
+// slot, insulation and defense), data/accessories.json (what an accessory does while worn) and data/ammo.json (what
+// ammunition does to what it hits). (Weapons are
+// data/weapons.json, read in weapons.ts.) They are put onto their items before the items are read, so each is checked
+// as part of its item.
 const ITEM_FIELDS = ['key', 'name', 'category', 'color', 'places', 'tool', 'tier', 'stack', 'tags', 'crop', 'icon', 'metal', 'fuel', 'bucket']
 const STAT_FILES = [
   { file: 'food.json', data: foodData as Record<string, unknown>, fields: ['heals', 'regen', 'armor', 'poison', 'seconds', 'hurts', 'truesight', 'maxHealth'] },
   { file: 'armor.json', data: armorData as Record<string, unknown>, fields: ['slot', 'insulation', 'defense'] },
+  { file: 'accessories.json', data: accessoriesData as Record<string, unknown>, fields: ['armor', 'regen'] },
+  { file: 'ammo.json', data: ammoData as Record<string, unknown>, fields: ['poison', 'seconds'] },
 ] as const
 
 // Every item, from data/items.json.
@@ -134,9 +146,11 @@ function parseItems(data: unknown): ItemDef[] {
     if (seenKeys.has(key)) fail(`"key" ${key} is used twice`)
     const id = index + 1
     seenKeys.add(key)
-    // Its food and armour, from their own files.
+    // Its food, armour and what it does as an accessory, from their own files.
     const food = foodData[key as keyof typeof foodData] as Fields | undefined
     const armor = armorData[key as keyof typeof armorData] as Fields | undefined
+    const accessory = accessoriesData[key as keyof typeof accessoriesData] as Fields | undefined
+    const ammo = ammoData[key as keyof typeof ammoData] as Fields | undefined
     const color = textField(raw, 'color', fail)
     if (!/^#[0-9a-fA-F]{6}$/.test(color)) fail('"color" must look like "#a1b2c3"')
     const category = raw.category as ItemCategory
@@ -156,6 +170,9 @@ function parseItems(data: unknown): ItemDef[] {
     const fuel = raw.fuel === undefined ? undefined : fieldsOf(raw.fuel, '"fuel"', fail)
     if (fuel) onlyFields(fuel, ['heat', 'seconds'], fail, '"fuel": ')
     if (armor && !ARMOR_SLOTS.includes(armor.slot as ArmorSlot)) fail(`"slot" (armor.json) must be one of ${ARMOR_SLOTS.join(', ')}`)
+    if (accessory && category !== 'accessory') fail('(accessories.json) is only for accessories ("category": "accessory")')
+    if (ammo && !(tags as string[]).includes('ammo')) fail('(ammo.json) is only for ammunition (tagged "ammo")')
+    if (ammo && (ammo.poison === undefined) !== (ammo.seconds === undefined)) fail('(ammo.json) "poison" goes with "seconds", how long it lasts')
     return {
       id,
       key,
@@ -179,6 +196,10 @@ function parseItems(data: unknown): ItemDef[] {
               defense: wholeField(armor, 'defense', fail, 0, 0),
             },
           }
+        : {}),
+      ...(accessory ? { accessory: { armor: wholeField(accessory, 'armor', fail, 0, 0), regen: numberField(accessory, 'regen', fail, 0, 0) } } : {}),
+      ...(ammo
+        ? { ammo: ammo.poison === undefined ? {} : { poison: { perSecond: numberField(ammo, 'poison', fail, 0), ticks: secondsField(ammo, 'seconds', fail) } } }
         : {}),
       ...(food?.heals !== undefined ? { heals: wholeField(food, 'heals', fail, 1) } : {}),
       ...(food ? effectOf(food, fail) : {}),

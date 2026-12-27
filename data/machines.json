@@ -29,6 +29,8 @@
     { "category": "Open", "sealed": false, "solids": { "honeycomb": 1 }, "heat": 150, "liquidOut": "honey", "seconds": 20 },
     { "category": "Open", "sealed": false, "liquid": "water", "perBucket": { "frostgrass": 4 }, "heat": 250, "liquidInto": "frostgrass soup", "seconds": 60 },
     { "category": "Open", "sealed": false, "liquid": "frostgrass soup", "liquidUse": 1, "solids": { "wood-bowl": 1 }, "output": "bowl-frostgrass-soup", "count": 1, "seconds": 1 },
+    { "category": "Sealed", "liquid": "water", "perBucket": { "mushroom": 8 }, "heat": 250, "liquidInto": "rejuvenation soup", "seconds": 60 },
+    { "category": "Open", "sealed": false, "liquid": "rejuvenation soup", "liquidUse": 1, "solids": { "wood-bowl": 1 }, "output": "bowl-rejuvenation-soup", "count": 1, "seconds": 1 },
     { "category": "Open", "sealed": false, "liquid": "water", "liquidUse": 8, "solids": { "hot-scarab-shell": 1 }, "output": "tempered-scarab-shell", "count": 1, "seconds": 2 }
   ],
   "crucible": {
@@ -49,16 +51,18 @@
     { "onAltar": { "bone": 8}, "inputs": { "fang": 4, "leather": 4, "essence": 8, "oak-plank": 8, "charcoal": 4, "bread": 4, "compost": 4, "feather": 8 }, "liquids": { "blood": 4 }, "output": "lich-core", "count": 1, "seconds": 15 },
     { "onAltar": { "lich-core": 1 }, "inputs": { "essence": 20, "bone": 20, "meat": 10, "raw-chicken": 10 }, "liquids": { "blood": 16 }, "output": "truesight-flesh", "count": 1, "seconds": 15 },
     { "onAltar": { "lich-core": 1 }, "inputs": { "leather": 12, "essence": 30, "bone": 20 }, "output": "skeleton-camp", "count": 1, "seconds": 15 },
-    { "onAltar": { "lich-core": 1 }, "inputs": { "bone": 8, "leather": 4 }, "liquids": { "blood": 4 }, "output": "bone-helmet", "count": 1, "seconds": 15 },
-    { "onAltar": { "lich-core": 1 }, "inputs": { "bone": 15, "leather": 8 }, "liquids": { "blood": 8 }, "output": "bone-chestplate", "count": 1, "seconds": 15 },
-    { "onAltar": { "lich-core": 1 }, "inputs": { "bone": 10, "leather": 6 }, "liquids": { "blood": 6 }, "output": "bone-greaves", "count": 1, "seconds": 15 },
+    { "onAltar": { "lich-core": 1 }, "inputs": { "infused-bone": 8, "leather": 4 }, "liquids": { "blood": 4 }, "output": "bone-helmet", "count": 1, "seconds": 15 },
+    { "onAltar": { "lich-core": 1 }, "inputs": { "infused-bone": 15, "leather": 8 }, "liquids": { "blood": 8 }, "output": "bone-chestplate", "count": 1, "seconds": 15 },
+    { "onAltar": { "lich-core": 1 }, "inputs": { "infused-bone": 10, "leather": 6 }, "liquids": { "blood": 6 }, "output": "bone-greaves", "count": 1, "seconds": 15 },
     { "onAltar": { "mushroom": 1 }, "inputs": { "essence": 2 }, "output": "poisonous-mushroom", "count": 1, "seconds": 5 },
+    { "onAltar": { "bone": 1 }, "inputs": { "essence": 1 }, "output": "infused-bone", "count": 1, "seconds": 5 },
+    { "onAltar": { "compost": 8 }, "inputs": { "leaves": 400 }, "output": "biomass", "count": 1, "seconds": 15 },
     { "onAltar": { "lich-core": 1 }, "inputs": { "fang": 10, "hide": 10 }, "output": "pet-wolf", "count": 1, "seconds": 15 }
   ],
   "heater": { "fuelLasts": 2 },
   "boiler": { "heat": 600, "seconds": 2, "water": 8, "steam": 8 },
   "loom": { "steam": 8, "steamSeconds": 5, "recipes": [
-    { "category": "Materials", "inputs": { "string": 4 }, "output": "thread", "count": 1, "seconds": 15 },
+    { "category": "Materials", "inputs": { "linen": 4, "fiber": 4 }, "output": "thread", "count": 1, "seconds": 15 },
     { "category": "Materials", "inputs": { "thread": 4 }, "output": "sheet", "count": 1, "seconds": 20 },
     { "category": "Fishing", "inputs": { "thread": 4 }, "output": "fishing-line", "count": 1, "seconds": 20 }
   ] },

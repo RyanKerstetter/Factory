@@ -65,8 +65,10 @@ const slotOf = (client: TestClient, key: string): number => client.player.invent
 function place(room: GameRoom, client: TestClient, key: string, x: number, y: number, clients: readonly TestClient[] = [client]): Entity {
   const slot = slotOf(client, key)
   assert.ok(slot >= 0, `the fitter has a ${key}`)
-  client.command({ k: 'place', x, y, slot })
-  run(room, clients, 3)
+  client.beside(x, y, () => {
+    client.command({ k: 'place', x, y, slot })
+    run(room, clients, 3)
+  })
   const placed = room.world.entityAt(x, y)
   assert.ok(placed, `the ${key} went down at ${x},${y}: ${JSON.stringify(client.results.at(-1))}`)
   return placed
@@ -93,12 +95,26 @@ function plant(room: GameRoom, client: TestClient): void {
   place(room, client, 'bronze-heater', 1, 4)
 }
 
-const PLANT = { well: 1, 'copper-pipe': 10, 'bronze-boiler': 1, 'mechanical-loom': 1, 'bronze-heater': 1, charcoal: 20, string: 40, wrench: 1 }
+// What the loom weaves thread from, by key, as the data has it (how many of each one thread takes).
+const THREAD = LOOM_RECIPES.find((recipe) => recipe.output === itemId('thread'))!
+const YARN: Array<readonly [string, number]> = THREAD.inputs.map(([match, need]) => [getItem(match as number).key, need])
+const PLANT = {
+  well: 1,
+  'copper-pipe': 10,
+  'bronze-boiler': 1,
+  'mechanical-loom': 1,
+  'bronze-heater': 1,
+  charcoal: 20,
+  ...Object.fromEntries(YARN.map(([key, need]) => [key, need * 4])),
+  wrench: 1,
+}
 
 // The wrench on a pipe's end, as the page sends it (a right click on that side of the pipe).
 function wrench(room: GameRoom, client: TestClient, x: number, y: number, dir: Direction, slot = slotOf(client, 'wrench')): void {
-  client.command({ k: 'wrench', id: pipeAt(room, x, y).id, dir, slot })
-  run(room, [client], 2)
+  client.beside(x, y, () => {
+    client.command({ k: 'wrench', id: pipeAt(room, x, y).id, dir, slot })
+    run(room, [client], 2)
+  })
 }
 
 // Pipe 0's end against the boiler turned (with the wrench) from giving into it to taking its steam out.
@@ -110,9 +126,11 @@ function pipeSteam(room: GameRoom, client: TestClient): void {
 // The heater beside the boiler fed charcoal and lit (with the fitter at it, as the page puts it in).
 function lightHeater(room: GameRoom, client: TestClient): void {
   const heater = room.world.entityAt(1, 4)!
-  client.command({ k: 'put', id: heater.id, item: itemId('charcoal'), max: 20 })
-  client.command({ k: 'machine', id: heater.id, action: 'light' })
-  run(room, [client], 3)
+  client.beside(1, 4, () => {
+    client.command({ k: 'put', id: heater.id, item: itemId('charcoal'), max: 20 })
+    client.command({ k: 'machine', id: heater.id, action: 'light' })
+    run(room, [client], 3)
+  })
 }
 
 test('a pipe put down joins the pipes beside it, end to end, and what it pipes beside it: a well as an input, a loom and a boiler as exports', () => {
@@ -128,8 +146,10 @@ test('a pipe put down joins the pipes beside it, end to end, and what it pipes b
   assert.equal(end(room, 4, 3, NORTH), END_NONE, 'nothing there: not there')
   assert.equal(end(room, 2, 3, SOUTH), END_NONE)
   // Taken away, what it joined lets go of it.
-  client.command({ k: 'remove', id: pipeAt(room, 3, 3).id })
-  run(room, [client], 3)
+  client.beside(3, 3, () => {
+    client.command({ k: 'remove', id: pipeAt(room, 3, 3).id })
+    run(room, [client], 3)
+  })
   assert.equal(room.world.entityAt(3, 3), undefined, 'the middle pipe is taken away')
   assert.equal(end(room, 4, 3, WEST), END_NONE)
   assert.equal(end(room, 2, 3, EAST), END_NONE)
@@ -160,7 +180,7 @@ test('a wrench sets the end it is used on to the next it can be, round and round
   // Nothing there to join, or no wrench in hand: refused.
   use(3, 3, NORTH)
   assert.equal(client.results.at(-1)?.why, 'nothingToJoin')
-  use(3, 3, EAST, slotOf(client, 'string'))
+  use(3, 3, EAST, slotOf(client, 'charcoal'))
   assert.equal(client.results.at(-1)?.why, 'noWrench')
   assert.deepEqual(differingChunks(room, client), [])
 })
@@ -186,9 +206,9 @@ test('water is piped from a well into a boiler a bucket a second, boiled into st
   const loom = room.world.entityAt(-2, 3) as Extract<Entity, { kind: 'loom' }>
   assert.ok(loom.steam > 0, 'steam reached the loom')
   assert.notEqual(room.pipes.info(room.world, pipeAt(room, 0, 3).id)?.fluid, LIQUID_WATER, 'the steam side carries no water')
-  // String put in and the recipe picked: it weaves thread, by itself, the fitter walking off.
-  const sheet = LOOM_RECIPES.find((recipe) => recipe.output === itemId('thread'))!
-  client.command({ k: 'put', id: loom.id, item: itemId('string'), max: 40 })
+  // What it weaves from put in and the recipe picked: it weaves thread, by itself, the fitter walking off.
+  const sheet = THREAD
+  for (const [key, need] of YARN) client.command({ k: 'put', id: loom.id, item: itemId(key), max: need * 4 })
   client.command({ k: 'work', id: loom.id, recipe: sheet.number })
   run(room, [client], 3)
   client.player.position = center(-30, 3)
@@ -272,10 +292,12 @@ test('a bronze heater burns fuel twice as long as a campfire, heats a boiler bes
   const heater = place(room, client, 'bronze-heater', 3, 0)
   const campfire = place(room, client, 'campfire', -3, 0)
   for (const fire of [heater, campfire]) {
-    client.command({ k: 'put', id: fire.id, item: itemId('oak-log'), max: 1 })
-    client.command({ k: 'machine', id: fire.id, action: 'light' })
+    client.beside(fire.x, fire.y, () => {
+      client.command({ k: 'put', id: fire.id, item: itemId('oak-log'), max: 1 })
+      client.command({ k: 'machine', id: fire.id, action: 'light' })
+      run(room, [client], 3)
+    })
   }
-  run(room, [client], 3)
   const burns = getItem(itemId('oak-log')).fuel!.ticks
   run(room, [client], burns + 10)
   const lit = (id: number): number => (room.world.entity(id) as { lit: number }).lit
@@ -288,20 +310,16 @@ test('a bronze heater burns fuel twice as long as a campfire, heats a boiler bes
   assert.deepEqual(differingChunks(room, client), [])
 })
 
-test('the mechanical loom is made at the workbench, takes only what its recipes work from, and weaves thread from string', () => {
-  assert.ok(STATION_RECIPES.workbench.some((recipe) => recipe.output === itemId('mechanical-loom')))
-  const sheet = LOOM_RECIPES.find((recipe) => recipe.output === itemId('thread'))!
-  assert.deepEqual(
-    sheet.inputs.map(([item]) => item),
-    [itemId('string')],
-  )
-  const { room, client } = workshop('LOOM', { 'mechanical-loom': 1, string: 8, 'oak-log': 5 })
+test('the mechanical loom is made at the oak workbench, takes only what its recipes work from, and weaves nothing without steam', () => {
+  assert.ok(STATION_RECIPES['oak-workbench'].some((recipe) => recipe.output === itemId('mechanical-loom')))
+  const sheet = THREAD
+  const { room, client } = workshop('LOOM', { 'mechanical-loom': 1, ...Object.fromEntries(YARN.map(([key, need]) => [key, need * 2])), 'oak-log': 5 })
   const loom = place(room, client, 'mechanical-loom', 2, 2)
   client.command({ k: 'put', id: loom.id, item: itemId('oak-log'), max: 5 })
-  client.command({ k: 'put', id: loom.id, item: itemId('string'), max: 8 })
+  for (const [key, need] of YARN) client.command({ k: 'put', id: loom.id, item: itemId(key), max: need * 2 })
   run(room, [client], 3)
   assert.equal(countOf(client.player.inventory, itemId('oak-log')), 5, 'a log does not go in')
-  assert.equal(countOf(client.player.inventory, itemId('string')), 0, 'string does')
+  for (const [key] of YARN) assert.equal(countOf(client.player.inventory, itemId(key)), 0, `${key} does`)
   client.command({ k: 'work', id: loom.id, recipe: sheet.number })
   run(room, [client], sheet.ticks * 2)
   assert.equal((room.world.entity(loom.id) as Extract<Entity, { kind: 'loom' }>).inv.slots[LOOM_OUTPUT].count, 0, 'without steam, nothing is woven')

@@ -1,11 +1,14 @@
 import {
+  ACCESSORY_SLOT,
+  ACCESSORY_SLOTS,
   AMMO_SLOT,
   ARMOR_SLOT,
   ARMOR_SLOTS,
   CHEST_NAME_LENGTH,
   dataKey,
+  fitsSlot,
   PET_SLOT,
-  POTION_SLOT,
+  FOOD_SLOT,
   getItem,
   HOTBAR_SLOTS,
   isFilled,
@@ -19,38 +22,63 @@ import {
   type Slot,
 } from '@factory/shared'
 import type { LiquidTone } from './liquids.ts'
-import { itemImage, showIcon } from './icons.ts'
+import { itemImage, pictureUrl, showIcon } from './icons.ts'
 import { itemTip } from './item-tip.ts'
 import { button, element, interfaceScale, pixelImage } from './dom.ts'
 import { createItemSpawner } from './item-spawner.ts'
 import { createRecipeBook, type BookEntry, type RecipeBook } from './recipe-book.ts'
+import type { MarkedSlot } from './ui-pack-layout.ts'
 
 // What goes in each of the inventory's special slots, drawn faintly in it while it is empty (outlines on a 24 by 24
-// grid): a helmet, a tunic, a boot, an arrow, a flask, a paw.
-type SlotMark = 'head' | 'body' | 'feet' | 'ammo' | 'potion' | 'pet'
+// grid): a helmet, a tunic, a boot, an arrow, a drumstick, a paw, a ring (the trash has its red bin). Or, in a UI pack
+// with a square of its own for one, that square: see MARKED_SLOTS in ui-pack-layout.ts, and the button's `mark`.
+type SlotMark = Exclude<MarkedSlot, 'trash'>
+// The player's special slots a click fills (see `fillSpecial`), and what each takes (see `fitsSlot`).
+const SPECIAL_SLOTS: ReadonlyArray<readonly [number, Slot['only']]> = [
+  [AMMO_SLOT, 'ammo'],
+  [FOOD_SLOT, 'food'],
+  [PET_SLOT, 'pet'],
+  ...Array.from({ length: ACCESSORY_SLOTS }, (_, i) => [ACCESSORY_SLOT + i, 'accessory'] as const),
+]
 const SLOT_MARKS: Readonly<Record<SlotMark, string>> = {
-  head: '<path d="M5 16a7 7 0 0 1 14 0z"/><path d="M3 16h18v2.5H3z"/><path d="M12 9v4"/>',
-  body: '<path d="M8.5 3.5 3 6.5l2 5 3-1.2V20.5h8V10.3l3 1.2 2-5-5.5-3c-.7 1.8-2 2.8-3.5 2.8s-2.8-1-3.5-2.8z"/>',
-  feet: '<path d="M7.5 3h6v9.5l5.5 2.6c1.2.6 2 1.6 2 2.9v2H5.5v-3.5L7.5 15z"/><path d="M5.5 17.5h15.5"/>',
+  helmet: '<path d="M5 16a7 7 0 0 1 14 0z"/><path d="M3 16h18v2.5H3z"/><path d="M12 9v4"/>',
+  chest: '<path d="M8.5 3.5 3 6.5l2 5 3-1.2V20.5h8V10.3l3 1.2 2-5-5.5-3c-.7 1.8-2 2.8-3.5 2.8s-2.8-1-3.5-2.8z"/>',
+  boots: '<path d="M7.5 3h6v9.5l5.5 2.6c1.2.6 2 1.6 2 2.9v2H5.5v-3.5L7.5 15z"/><path d="M5.5 17.5h15.5"/>',
   ammo: '<path d="M5 19 18 6"/><path d="M12.5 5H19v6.5"/><path d="M4 15.5 6 18l2.5 2"/><path d="M3 18.5 5.5 21"/>',
-  potion: '<path d="M9.5 3h5"/><path d="M10 3v5.5L5.2 16.2A3.3 3.3 0 0 0 8 21h8a3.3 3.3 0 0 0 2.8-4.8L14 8.5V3"/><path d="M7 14.5h10"/>',
+  food: '<path d="M14 3.5a5.5 5.5 0 0 1 3.9 9.4l-3 3a5.5 5.5 0 0 1-7.8-7.8l3-3A5.5 5.5 0 0 1 14 3.5z"/><path d="M8.2 15.8 4.5 19.5"/><path d="M3.5 18l2.5 2.5"/>',
   pet: '<path d="M12 13c-3 0-5.5 3.2-5.5 5.4 0 1.6 1.2 2.1 2.6 2.1 1.1 0 1.9-.6 2.9-.6s1.8.6 2.9.6c1.4 0 2.6-.5 2.6-2.1C17.5 16.2 15 13 12 13z"/><circle cx="6" cy="10" r="1.8"/><circle cx="9.5" cy="6.5" r="1.8"/><circle cx="14.5" cy="6.5" r="1.8"/><circle cx="18" cy="10" r="1.8"/>',
+  accessory: '<circle cx="12" cy="14.5" r="5.5"/><path d="M9.5 8.5 12 4.5l2.5 4"/>',
 }
 function slotMark(mark: SlotMark): HTMLElement {
   const made = element('span', 'slot-mark')
   made.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${SLOT_MARKS[mark]}</svg>`
   return made
 }
-// Special slots (the player's armour, ammunition, potion and pet; an armour stand's): each with a faint picture of what goes in
-// it while it is empty, and a tip saying so.
-function marked(grid: Grid, marks: readonly SlotMark[], tips: readonly string[]): HTMLElement {
+// What each special slot is called: its tip while it is empty (`label`, which fillGrid puts back each time it is).
+const SLOT_LABELS: Readonly<Record<MarkedSlot, string>> = {
+  helmet: 'Helmet',
+  chest: 'Chestplate',
+  boots: 'Boots',
+  ammo: 'Ammo',
+  food: 'Food',
+  pet: 'Pet',
+  accessory: 'Accessory',
+  trash: 'Trash',
+}
+function named(cell: Cell, mark: MarkedSlot): void {
+  cell.button.dataset.mark = mark
+  cell.button.dataset.label = SLOT_LABELS[mark]
+  cell.button.dataset.tip = SLOT_LABELS[mark]
+}
+// Special slots (the player's armour, ammunition, food, pet and accessories; an armour stand's): each with a faint
+// picture of what goes in it while it is empty, and its name as its tip.
+function marked(grid: Grid, marks: readonly SlotMark[]): HTMLElement {
   grid.cells.forEach((cell, i) => {
     cell.button.classList.add('marked-slot')
+    named(cell, marks[i])
     cell.button.append(slotMark(marks[i]))
   })
-  const boxed = element('div', 'gear-box', grid.root)
-  boxed.dataset.tip = tips.join(' · ')
-  return boxed
+  return element('div', 'gear-box', grid.root)
 }
 
 export type BuildingPanelView = {
@@ -59,7 +87,7 @@ export type BuildingPanelView = {
   kind: BuildingKind | 'crucible' | 'lunchbox'
   title: string
   slots: readonly Slot[]
-  // A machine (the stump, the workbench, a campfire, a barrel): see MachineView. How far through what it
+  // A machine (the stump, the oak workbench, a campfire, a barrel): see MachineView. How far through what it
   // is doing it is goes to `setProgress` too. (A pipe's panel is one with no slots, only what its network holds.)
   machine?: MachineView
   acceptsDeposits: boolean
@@ -137,9 +165,6 @@ export type InventoryPanels = {
 }
 
 const EVERYTHING = 100_000
-
-// The accessory slots in the Gear panel: not in the game yet, shown only for where they will go.
-const ACCESSORY_SLOTS = 4
 
 // How far the mouse has to move with the button down before a click becomes a drag, in pixels.
 const DRAG_THRESHOLD = 5
@@ -273,19 +298,20 @@ function fillGrid(grid: Grid, slots: readonly Slot[], movable: boolean, draggabl
     if (filled) {
       showIcon(cell.icon, slot.item)
       cell.button.dataset.tip = itemTip(slot.item, slot.data)
-    } else delete cell.button.dataset.tip
+    } else if (cell.button.dataset.label) cell.button.dataset.tip = cell.button.dataset.label
+    else delete cell.button.dataset.tip
   })
 }
 
-// The player's inventory, and with it the building that is open: a chest beside it; a work station above it,
-// with the station's recipes at the side; or, with nothing open, the crafting book beside it (each at its right). What the player wears,
-// their ammunition, potion and pet slots and the trash are in the Gear panel, at the left of them all. Clicking a slot moves its
-// stack across (into the player's inventory from the building, or into the building from the player's, if it takes
-// items); a right click moves half of it, and a middle click one (held, one after another, faster and faster); holding
-// Shift moves every one of that kind. A stack can also be dragged: to another slot of either inventory (onto a stack of
-// its kind as far as it fits, or swapping places), half of it with the right button, or off the panels to drop it on
-// the ground; dragged with the middle button, it leaves one on each slot it passes over. The trash slot holds one
-// stack, thrown away when another kind is put there.
+// The player's inventory, and with it the building that is open: a chest beside it; a work station above it, with the
+// station's recipes at the side; or, with nothing open, the crafting book beside it (each at its right). What the
+// player wears, their ammunition, food and pet slots and the trash are in the Gear panel, at the left of them all.
+// Clicking a slot moves its stack across (into the player's inventory from the building, or into the building from the
+// player's, if it takes items); a right click moves half of it, and a middle click one (held, one after another, faster
+// and faster); holding Shift moves every one of that kind. A stack can also be dragged: to another slot of either
+// inventory (onto a stack of its kind as far as it fits, or swapping places), half of it with the right button, or off
+// the panels to drop it on the ground; dragged with the middle button, it leaves one on each slot it passes over. The
+// trash slot holds one stack, thrown away when another kind is put there.
 export function createInventoryPanels(container: HTMLElement, handlers: PanelHandlers): InventoryPanels {
   const root = element('div', 'panels')
   root.hidden = true
@@ -296,10 +322,11 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
   let playerGrid: Grid | undefined
   let hotbarGrid: Grid | undefined
   let ammoGrid: Grid | undefined
-  let potionGrid: Grid | undefined
+  let foodGrid: Grid | undefined
   let petGrid: Grid | undefined
   let trashGrid: Grid | undefined
   let armourGrid: Grid | undefined
+  let accessoryGrid: Grid | undefined
   let buildingGrids: Grid[] = []
   let progressFill: HTMLElement | undefined
   let flameFill: HTMLElement | undefined
@@ -324,14 +351,33 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
     if (building && slot && !building.locked) handlers.take(building.id, slot.item, max, index)
   }
   // A click on one of the player's stacks: into the open building, if it takes items; with nothing open, a click on
-  // armour puts it on (or, worn, takes it off), and any other stack moves between the hotbar and the rest: out of the
-  // hotbar as high up the inventory as it goes, or into the hotbar if there is room.
+  // armour puts it on (or, worn, takes it off), ammunition, food, a pet or an accessory goes into its slot if that can
+  // take it (see `fillSpecial`), and any other stack moves between the hotbar and the rest: out of the hotbar as high
+  // up the inventory as it goes, or into the hotbar if there is room.
   const put = (index: number, max: number): void => {
     const building = current?.building
     const slot = current?.player[index]
     if (building?.acceptsDeposits && slot) handlers.put(building.id, slot.item, max, index)
     else if (!building && slot && wear(index, slot)) return
+    else if (!building && slot && index < AMMO_SLOT && fillSpecial(index, slot, max)) return
     else if (!building && isFilled(slot)) quickMove(index, slot, max)
+  }
+  // Moves a stack of what goes in a special slot (ammunition, food but potions, a pet, an accessory) into the first of
+  // those slots that takes it and can take it now: empty, or holding the same with room (as much as fits). Gives
+  // whether it went.
+  const fillSpecial = (index: number, slot: Slot, max: number): boolean => {
+    if (!isFilled(slot) || slot.data !== undefined) return false
+    const player = current?.player ?? []
+    const limit = stackLimit(slot.item, STACK_SIZE)
+    for (const [target, only] of SPECIAL_SLOTS) {
+      const there = player[target]
+      if (!there || !fitsSlot({ item: NO_ITEM, count: 0, only }, slot.item)) continue
+      const room = there.count === 0 ? limit : there.item === slot.item && there.data === undefined ? limit - there.count : 0
+      if (room <= 0) continue
+      handlers.slot({ id: 0, i: index }, { id: 0, i: target }, Math.min(max, slot.count, room))
+      return true
+    }
+    return false
   }
   // Moves a stack from the hotbar to the inventory, or from the inventory to the hotbar, all of it (up to `max`) that
   // there is room for: onto the stacks of its kind with room (from the top), and the rest into the first empty slot.
@@ -380,9 +426,10 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
       return grid?.cells[index - grid.offset]
     }
     if (index === AMMO_SLOT) return ammoGrid?.cells[0]
-    if (index === POTION_SLOT) return potionGrid?.cells[0]
+    if (index === FOOD_SLOT) return foodGrid?.cells[0]
     if (index === PET_SLOT) return petGrid?.cells[0]
     if (index === TRASH_SLOT) return trashGrid?.cells[0]
+    if (index >= ACCESSORY_SLOT) return accessoryGrid?.cells[index - ACCESSORY_SLOT]
     if (index >= ARMOR_SLOT) return armourGrid?.cells[index - ARMOR_SLOT]
     return index < HOTBAR_SLOTS ? hotbarGrid?.cells[index] : playerGrid?.cells[index - HOTBAR_SLOTS]
   }
@@ -556,14 +603,13 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
     )
   }
 
-  // The Gear panel, at the left of the others: what the player wears, in a row; under it the accessory slots (boxes
-  // only, for now: not slots of the inventory, so nothing goes in them or is dropped on them); and along the bottom the
-  // ammunition, potion and pet slots, and the trash.
+  // The Gear panel, at the left of the others: what the player wears, in a row; under it the accessory slots (each
+  // taking an accessory: it does nothing yet); and along the bottom the ammunition, food and pet slots, and the trash.
   const gearPanel = (view: PanelsView): HTMLElement => {
     ammoGrid = createGrid('player', AMMO_SLOT, view.player.length > AMMO_SLOT ? 1 : 0, put, press, wasDrag, middleDown)
     ammoGrid.root.classList.add('is-ammo')
-    potionGrid = createGrid('player', POTION_SLOT, view.player.length > POTION_SLOT ? 1 : 0, put, press, wasDrag, middleDown)
-    potionGrid.root.classList.add('is-ammo')
+    foodGrid = createGrid('player', FOOD_SLOT, view.player.length > FOOD_SLOT ? 1 : 0, put, press, wasDrag, middleDown)
+    foodGrid.root.classList.add('is-ammo')
     // The pet: the one in it is out, at the player's side.
     petGrid = createGrid('player', PET_SLOT, view.player.length > PET_SLOT ? 1 : 0, put, press, wasDrag, middleDown)
     petGrid.root.classList.add('is-ammo')
@@ -572,29 +618,30 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
     trashGrid.root.classList.add('is-ammo', 'is-trash')
     trashGrid.cells.forEach((cell) => {
       cell.button.classList.add('trash-slot')
+      named(cell, 'trash')
       cell.button.append(element('span', 'trash-mark'))
     })
     const trashBox = element('div', 'gear-box', trashGrid.root)
-    trashBox.dataset.tip = 'Trash: what is here is thrown away for good when something else is put here (or more of it than fits)'
     // What the player wears: head, body and feet, each keeping them warmer and taking some damage off each hit.
     armourGrid = createGrid('player', ARMOR_SLOT, view.player.length > ARMOR_SLOT ? ARMOR_SLOTS.length : 0, put, press, wasDrag, middleDown)
     armourGrid.root.classList.add('armour-row')
-    const armour = marked(armourGrid, ['head', 'body', 'feet'], ['Armour: head, body and feet'])
-    const accessories = Array.from({ length: ACCESSORY_SLOTS }, () => {
-      const box = element('div', 'accessory-slot')
-      box.dataset.tip = 'Accessory (coming later)'
-      return box
-    })
+    const armour = marked(armourGrid, ['helmet', 'chest', 'boots'])
+    accessoryGrid = createGrid('player', ACCESSORY_SLOT, view.player.length > ACCESSORY_SLOT ? ACCESSORY_SLOTS : 0, put, press, wasDrag, middleDown)
+    accessoryGrid.root.classList.add('accessory-row')
+    const accessories = marked(
+      accessoryGrid,
+      Array.from({ length: ACCESSORY_SLOTS }, () => 'accessory' as const),
+    )
     return panel(
       'Gear',
       element('div', 'gear-top', armour),
-      element('div', 'accessory-row', ...accessories),
+      element('div', 'gear-accessories', accessories),
       element(
         'div',
         'gear-bottom',
-        marked(ammoGrid, ['ammo'], ['Ammo']),
-        marked(potionGrid, ['potion'], ['Potion']),
-        marked(petGrid, ['pet'], ['Pet: the one here follows you and fights for you (hold right click on it for its menu)']),
+        marked(ammoGrid, ['ammo']),
+        marked(foodGrid, ['food']),
+        marked(petGrid, ['pet']),
         // (Kept apart from the trash, so nothing meant for them goes in it by mistake.)
         element('div', 'gear-gap'),
         trashBox,
@@ -621,7 +668,10 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
         const boxes = machine.inputs.map((slot) => slotBox(slot.index, false))
         if (machine.flame !== undefined) {
           flameFill = element('div', 'station-flame-fill')
-          boxes.splice(boxes.length > 1 ? 1 : 0, 0, element('div', 'station-flame', flameFill))
+          const flame = element('div', 'station-flame', flameFill)
+          const fire = pictureUrl('icons/general/fire.png')
+          if (fire) flame.style.setProperty('--fire', `url("${fire}")`)
+          boxes.splice(boxes.length > 1 ? 1 : 0, 0, flame)
         } else if (boxes.length === 4) return element('div', 'station-inputs', element('div', 'station-input-square', ...boxes))
         return element('div', 'station-inputs', ...boxes)
       }
@@ -643,12 +693,16 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
     }
     progressFill = element('div', 'progress-fill')
     const arrow = element('div', 'station-arrow', progressFill)
+    // What comes out: a column, or four two by two (the disassembly table's), as a station's inputs are.
+    const outputs = machine.outputs.map((slot) => slotBox(slot.index, true))
     const row = element(
       'div',
       'station-row',
       stationInputs(),
       arrow,
-      element('div', 'station-outputs', ...machine.outputs.map((slot) => slotBox(slot.index, true))),
+      outputs.length === 4
+        ? element('div', 'station-outputs', element('div', 'station-input-square', ...outputs))
+        : element('div', 'station-outputs', ...outputs),
     )
     gaugeBars = machine.gauges.map((gauge) => ({ fill: element('div', `gauge-fill is-${gauge.tone}`), text: element('span', 'gauge-text') }))
     const gauges = element(
@@ -711,7 +765,7 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
       // An armour stand's slots, as the player's own armour: head, body and feet.
       if (building.kind === 'armor-stand') {
         grid.root.classList.add('armour-row')
-        body.push(marked(grid, ['head', 'body', 'feet'], ['Armour on show: head, body and feet']))
+        body.push(marked(grid, ['helmet', 'chest', 'boots']))
       } else body.push(grid.root)
       // Sorting and topping up (a chest's) on the left, nearest the inventory; storing and taking everything on the
       // right.
@@ -805,10 +859,11 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
       const depositing = building?.acceptsDeposits === true && building.inReach && !building.locked
       fillGrid(playerGrid!, view.player, depositing, true)
       fillGrid(ammoGrid!, view.player, depositing, true)
-      fillGrid(potionGrid!, view.player, depositing, true)
+      fillGrid(foodGrid!, view.player, depositing, true)
       fillGrid(petGrid!, view.player, depositing, true)
       fillGrid(trashGrid!, view.player, depositing || !building, true)
       fillGrid(armourGrid!, view.player, true, true)
+      fillGrid(accessoryGrid!, view.player, true, true)
       fillGrid(hotbarGrid!, view.player, depositing || !building, true)
       hotbarGrid!.cells.forEach((cell, index) => cell.button.classList.toggle('is-selected', index === view.selected))
       const usable = building !== undefined && building.inReach && !building.locked
