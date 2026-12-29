@@ -10,6 +10,7 @@ import {
   DEFAULT_PLANT_GENERATION,
   dropToState,
   dungeonBlocks,
+  dungeonExit,
   entityToState,
   FactoryWorld,
   getItem,
@@ -38,8 +39,10 @@ import {
   type LinkResult,
   type PlantGeneration,
   type PlayerPosition,
+  type Refusal,
   type RequestMessage,
   type SlotsCopy,
+  type TeleportPlace,
   type Terrain,
   type TerrainSettings,
   type WorldEvent,
@@ -105,23 +108,16 @@ const BUILT_EVERY = 2 * TPS
 const BUILT_KINDS = (Object.keys(BUILDINGS) as BuildingKind[]).filter((kind) => !BUILDINGS[kind].natural)
 
 // What a tick does, in this order (each one of the room's steps: see `steps`):
-//   machines      the buildings the server alone runs (the work stations, the altars: see server-machines.ts)
-//   movement      every player's movement inputs are played
-//   rafts         the rafts drift, and are pulled on their ropes
-//   fishing       every fishing line out: a fish biting, and the fish on a line fought (see fishing.ts)
-//   handCrafting  what is being made by hand
-//   bodies        the cold, and what players ate working on them
-//   dungeons      players stepping into and out of the dungeon
-//   knockbacks    knockbacks carrying players on
-//   pickups       players picking up what they walk over; what has lain too long is gone
-//   commands      the commands due on this tick, in order of (tick, player, sequence)
-//   creatures     the animals, monsters, bees, pets and bugs
-//   combat        what is in flight, and the later hits of attacks
-//   wild          what grows back by itself
-//   buildings     heat over chunk edges, healing, lent tools coming back, gates
-//   warps         players travelling between waystones
-//   phaseA        every chunk moves the buildings that run in lockstep on (as every page does)
-//   phaseB        the links move items between buildings, then the pipes' networks move liquids
+//   machines      the buildings the server alone runs (the altars: see server-machines.ts) movement      every player's
+//   movement inputs are played rafts         the rafts drift, and are pulled on their ropes fishing       every fishing
+//   line out: a fish biting, and the fish on a line fought (see fishing.ts) handCrafting  what is being made by hand
+//   bodies        the cold, and what players ate working on them dungeons      players stepping into and out of the
+//   dungeon knockbacks    knockbacks carrying players on pickups       players picking up what they walk over; what has
+//   lain too long is gone commands      the commands due on this tick, in order of (tick, player, sequence) creatures
+//     the animals, monsters, bees, pets and bugs combat        what is in flight, and the later hits of attacks wild
+//         what grows back by itself buildings     heat over chunk edges, healing, lent tools coming back, gates warps
+//         players travelling between waystones phaseA        every chunk moves the buildings that run in lockstep on
+//   (as every page does) phaseB        the links move items between buildings, then the pipes' networks move liquids
 //   phaseC        the tick is done: hashes, which pages simulate which chunks, and each page's log and state
 export const TICK_STEPS = [
   'machines',
@@ -181,7 +177,7 @@ export class GameRoom {
   readonly terrain: Terrain
   // What the server does to the buildings by itself (healing, giving back tools lent: see upkeep.ts).
   private readonly upkeep = new Upkeep()
-  // The buildings the server alone runs: the work stations and the altars (see server-machines.ts).
+  // The buildings the server alone runs: the altars (see server-machines.ts).
   private readonly machines = new ServerMachines()
   // The waystones, and players travelling between them (see warps.ts).
   private readonly warps: Warps
@@ -216,9 +212,9 @@ export class GameRoom {
   private near: { at: number; chunks: number[] } | undefined
   // What loading a save had to say (a chunk grown differently than when it was saved), for the server's log.
   readonly loadWarnings: string[] = []
-  // What the tests (and the tools in bench/) reach into the room for, the game never: here, typed, so a change to the room
-  // that breaks one breaks it where it is compiled, not when it runs. And two things they can watch: every hit on a target
-  // dummy (as the pages are told of it), and every command just before it runs.
+  // What the tests (and the tools in bench/) reach into the room for, the game never: here, typed, so a change to the
+  // room that breaks one breaks it where it is compiled, not when it runs. And two things they can watch: every hit on
+  // a target dummy (as the pages are told of it), and every command just before it runs.
   readonly testing = {
     // The mobs' context, for putting a herd down or stocking the world by hand.
     mobContext: (): MobContext => this.contexts.mobs,
@@ -323,6 +319,7 @@ export class GameRoom {
       digging: this.digging,
       upkeep: this.upkeep,
       sync: this.sync,
+      combat: this.combat,
       fishing: this.fishing,
       pets: this.pets,
       mobs: this.mobs,
@@ -649,6 +646,9 @@ export class GameRoom {
 
   // A change a command made: applied here, and logged to every client that simulates a chunk it touches.
   private logWorldEvent(event: WorldEvent, tick: number): void {
+    // Whatever is taken away takes its links with it (see FactoryWorld.removeEntity): said of each first, for the pages
+    // that simulate only the chunk at its other end.
+    if (event.t === 'remove') for (const link of this.world.linksOf(event.id)) this.logWorldEvent({ t: 'linkRemove', id: link.id }, tick)
     this.upkeep.noteEvent(this.world, event, tick)
     const chunks = chunksOfWorldEvent(this.world, event)
     // (What a `remove` takes away, for the pipes beside it.)
@@ -716,7 +716,21 @@ export class GameRoom {
       dummyHit: (id, amount) => this.dummyHit(id, amount),
       sleptIn: (player, bed) => this.players.sleptIn(player, bed),
       sit: (player, seat) => this.players.sit(player, seat),
+      teleport: (player, to) => this.teleport(player, to),
     }
+  }
+
+  // The cheat panel's teleport (see the 'teleport' command): in front of a dungeon's way in (where its stairs out
+  // bring a player), or into a copy of it, just short of its boss's hall (see Dungeons.doorstep). Refused for a dungeon
+  // this world has not got, or with every copy of it taken.
+  private teleport(player: ServerPlayer, to: TeleportPlace): Refusal | undefined {
+    const kind = to === 'crypt' || to === 'lich' ? 'crypt' : 'pyramid'
+    const outside = dungeonExit(this.terrain, kind)
+    if (!outside) return 'noPlace'
+    const spot = to === 'crypt' || to === 'pyramid' ? outside : this.dungeons.doorstep(this.contexts.dungeons, kind)
+    if (!spot) return 'noPlace'
+    this.players.moveTo(player, spot)
+    return undefined
   }
 
   // ---- saving (see room-save.ts)
@@ -734,6 +748,7 @@ export class GameRoom {
       rafts: this.rafts,
       pipes: this.pipes,
       digging: this.digging,
+      dungeons: this.dungeons,
       players: this.players,
       loadWarnings: this.loadWarnings,
     }

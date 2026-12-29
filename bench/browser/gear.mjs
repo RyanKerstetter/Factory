@@ -2,9 +2,9 @@
 // has the Gear panel first: the armour in a row, four accessory slots (real slots) under it, and the ammunition, food,
 // pet and trash slots in a row under those; the inventory panel beside it has none of them, and there is no picture (no
 // canvas in the panels), and over an empty one of them the tooltip is only its name; a click on ammunition, food or an
-// accessory in the inventory puts it in its slot. Then a chest is right clicked
-// open: Gear, the inventory, then the chest at the right; the chest's Sort and Top up on its left (nearest the
-// inventory), Store all and Take all on its right. Screenshots are kept.
+// accessory in the inventory puts it in its slot. Then a chest is right clicked open: Gear, the inventory, then the
+// chest at the right; the chest's Sort and Top up on its left (nearest the inventory), Store all and Take all on its
+// right. Screenshots are kept.
 import { check, openChrome, servePage, wait } from './browser.mjs'
 
 await check('gear', async ({ expect, keep }) => {

@@ -19,6 +19,7 @@ Every key can be rebound in **Esc → Settings → Controls**.
 | E                  | Inventory                                                                                                                                             |
 | Tab (hold)         | Who is playing                                                                                                                                        |
 | M                  | Map of what you've explored (drag to look around, scroll to zoom)                                                                                     |
+| L                  | Quests: what to do next (drag to look around, click one for what it takes)                                                                            |
 | Alt + mouse wheel  | Zoom                                                                                                                                                  |
 | Esc                | Close panels, or open the menu (settings, respawn, invite link, leave)                                                                                |
 | F3                 | Debug view: numbers, hitboxes, and details of what's under the mouse                                                                                  |
@@ -33,7 +34,9 @@ The inventory is 27 slots, with the 9-slot hotbar under them. The **Gear** panel
 
 The trash holds one stack. Put a different item in and the old stack is gone for good; put in more of the same than fits and the oldest goes.
 
-Opening anything puts it to the right of the inventory. A machine's panel goes above the inventory instead, with its recipes on the right.
+Only one thing is open at a time: the inventory, a building (with the inventory beside it), a waystone, the map or the quests. Opening another takes its place, and the world is shaded behind it.
+
+Opening a building or a container puts it to the right of the inventory. A machine's panel goes above the inventory instead, with its recipes on the right.
 
 **Moving items:**
 
@@ -43,7 +46,36 @@ Opening anything puts it to the right of the inventory. A machine's panel goes a
 
 Items on the ground are picked up by walking within a tile of them. Left lying, they disappear after a while. Hovering over an item shows a tooltip with what it's good for: damage, healing, armour, insulation, and the set a piece belongs to.
 
-Code: `gearPanel` and `transferItems` in `ui/inventory-view.ts`, `takeFromBuilding`.
+Code: `gearPanel` in `ui/inventory-view.ts`, `transferItems` in `sim/entity.ts`, `takeFromBuilding`.
+
+## Quests
+
+The quests (L) show what to do next, on a card like the map's. They come in areas, each named after its boss and listed down the left of the card. Clicking an area shows its tree. Killing an area's boss and taking its core is its last quest, and opens the next area; until then the next one is faint and can't be picked.
+
+Each quest is a slot with an item's picture, with lines from the quests that lead to it. Clicking one opens a panel beside the tree: what it asks for, and how much of that you have. The tree opens at the quest done last, with what it leads to under it.
+
+The lich's area:
+
+- **The main line** leads from the first sticks to the frost lich: tools, a stump, a raft to the mountains, stone for the oak workbench, a spear, leather armour and a wolf helmet against the cold, and the ice crypt. Leather makes a bow too, off to the side.
+- **The barrel** branches off beside it: salt, a bowl for rejuvenation soup, and compost. Compost starts a farm, which leads by wheat and bread to a breakfast sandwich.
+- **The skeletons** start a line of their own: the frostgrass at their camps, grown on a farm in the snow, makes frostgrass soup (in a bowl, as the rejuvenation soup is).
+
+The golem's area:
+
+- **The altar** comes first: infused bones and blood for the bone armour, then the truesight flesh, which opens the meadow and the desert.
+- **Bronze** is next: clay for bricks and a kiln, a crucible to melt copper and tin in, and an anvil.
+- **The anvil** leads to everything the golem takes: a bronze weapon, a pickaxe for the pyramid's walls, and the bronze armour, which also needs sheets from the loom and tempered scarab shells.
+- **The potions** (rejuvenation and defense) are off to the side, and the golem's quest doesn't wait for them.
+
+How quests are done:
+
+- **Done:** each thing a quest asks for is ticked off once you have that many on you, and stays so after you use it or put it away (the trash doesn't count). The quest is done once all of them are, and gets a tick.
+- **Order:** the lines only show the way. A quest whose earlier ones aren't done is faint, but can still be done, and so can those of an area that isn't open yet.
+- **Kept** in this browser, for each world and player name, like the map.
+
+The areas and their trees are written in `data/quests.json` (see [adding-content.md](adding-content.md)).
+
+Code: `app/shared/src/player/quests.ts`, `game/player/quest-log.ts` (what is done), `ui/quest-view.ts`.
 
 ## Health, food and potions
 
@@ -126,4 +158,4 @@ Code: `Graphics` in `app/client/src/settings.ts`, the Graphics tab in `ui/settin
 
 ## Settings for the host
 
-The host (whoever made the world) has extra switches under **Esc → Settings → Game**: PvP (on to start with), day and night, item spawning (a panel of every item, for testing), flying (through anything, for testing), and the time of day and clock speed. With **PvP** on, every attack hurts other players, judged where the attacker saw them, and a knocked-out player wakes at their bed (or the spawn), as from any knockout.
+The host (whoever made the world) has extra switches under **Esc → Settings → Game**: PvP (on to start with), day and night, item spawning (for testing: the cheat panel beside the inventory, with every item to take, and a teleport to in front of either dungeon's way in or into it just short of its boss's hall), flying (through anything, for testing), and the time of day and clock speed. With **PvP** on, every attack hurts other players, judged where the attacker saw them, and a knocked-out player wakes at their bed (or the spawn), as from any knockout.

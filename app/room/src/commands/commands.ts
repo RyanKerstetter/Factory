@@ -1,4 +1,5 @@
 import {
+  CAMPFIRE_COOK,
   CASTING_SLOT,
   addItems,
   roomFor,
@@ -29,7 +30,6 @@ import {
   inventoryTotals,
   isBeltLike,
   isHittable,
-  isNatural,
   isRaftItem,
   isFloorKind,
   floorDiv,
@@ -42,6 +42,7 @@ import {
   NO_ITEM,
   BRICKS_SLOT,
   putIn,
+  RACK_INPUT,
   SUB,
   takeFromSlot,
   toolIn,
@@ -73,7 +74,7 @@ import {
 } from '@factory/shared'
 import type { CommandContext, CommandOutcome } from './command-context.ts'
 import { byRule, poursOn } from './building-rules.ts'
-import { dropSpot } from '../combat/drops.ts'
+import { dropSpot, scatterAt } from '../combat/drops.ts'
 import { eat, useLunchbox } from '../players/food.ts'
 import { hammerAt } from '../combat/hits.ts'
 import { useCrucible } from '../buildings/metalwork.ts'
@@ -93,6 +94,13 @@ export function isRoomCommand(command: Command): command is RoomCommand {
   return (ROOM_COMMANDS as ReadonlyArray<string>).includes(command.k)
 }
 
+// What a fire was cooking (or a rack drying) moved out by hand for something else: that is begun from nothing.
+function startOver(was: Entity, now: Entity): void {
+  const swapped = (slot: number): boolean => hasInventory(was) && hasInventory(now) && !sameKind(was.inv.slots[slot], now.inv.slots[slot])
+  if ('cook' in now && swapped(CAMPFIRE_COOK)) now.cook = 0
+  if (now.kind === 'rack' && swapped(RACK_INPUT)) now.progress = 0
+}
+
 // One side of a move between slots: the player's inventory (`id` 0), or a copy of a building's, handed back to the
 // world as a `set` when the move is done (`commit`). A building has to be in reach and open (see `closedRefusal`).
 type SlotSide = { inv: Inventory; limit: SlotLimit; commit: () => void }
@@ -109,11 +117,15 @@ function slotSide(context: CommandContext, id: number, from?: number): SlotSide 
   const closed = closedRefusal(entity)
   if (closed) return { why: closed }
   const inv = cloneInventory(entity.inv)
+  const was = entity
   const copy = { ...entity, inv } as Entity
   return {
     inv,
     limit: (index, item, data) => slotLimitIn(copy, index, item, data),
-    commit: () => context.emit({ t: 'set', entity: entityToState(copy) }),
+    commit: () => {
+      startOver(was, copy)
+      context.emit({ t: 'set', entity: entityToState(copy) })
+    },
   }
 }
 
@@ -166,19 +178,26 @@ export function runCommand(context: CommandContext, command: WorldCommand): Comm
       return { ok: true }
     }
     case 'remove': {
+      // One of the factory's buildings taken away again, as `build` puts one down (so only while the host has item
+      // spawning on). Anything else a player put down only comes down to the building hammer (see hits.ts).
       const entity = world.entity(command.id)
       if (!entity) return { ok: false, why: 'missing' }
-      if (isNatural(entity)) return { ok: false, why: 'natural' }
       if (isInDungeons(entity.x, entity.y)) return { ok: false, why: 'dungeon' }
+      if (!BUILDINGS[entity.kind].factory) return { ok: false, why: 'needsHammer' }
+      if (!context.itemSpawning) return { ok: false, why: 'noSpawning' }
       if (!isWithinReach(player.position, entity.x, entity.y)) return { ok: false, why: 'reach' }
-      // What it held goes to the player, as much as fits.
+      // What it held goes to the player, and what does not fit on the ground round it.
+      const held: ReturnType<typeof inventoryTotals> = isBeltLike(entity)
+        ? entity.lane.map(({ item }) => ({ item, count: 1 }))
+        : hasInventory(entity)
+          ? inventoryTotals(entity.inv)
+          : []
       let moved = 0
-      if (isBeltLike(entity)) {
-        for (const item of entity.lane) moved += addItems(player.inventory, item.item, 1)
-      } else if (hasInventory(entity)) {
-        for (const { item, count, data } of inventoryTotals(entity.inv)) moved += addItems(player.inventory, item, count, data)
+      for (const { item, count, data } of held) {
+        const taken = addItems(player.inventory, item, count, data)
+        moved += taken
+        if (taken < count) scatterAt(context, context.drops, tileMiddle(entity.x, entity.y), entity.id, item, count - taken, true, undefined, data)
       }
-      for (const link of world.linksOf(entity.id)) context.emit({ t: 'linkRemove', id: link.id })
       context.emit({ t: 'remove', id: entity.id })
       return { ok: true, moved }
     }
@@ -209,7 +228,7 @@ export function runCommand(context: CommandContext, command: WorldCommand): Comm
         for (const { item, count, data } of totals) addItems(inv, item, count, data)
       } else {
         // Each stack it has is topped up to a full stack from the player's things (not the hotbar, nor what they wear,
-        // their ammunition or their potion), and no more: nothing goes into an empty slot.
+        // their ammunition or their food), and no more: nothing goes into an empty slot.
         for (const slot of inv.slots) {
           if (slot.count === 0) continue
           for (let i = HOTBAR_SLOTS; i < player.inventory.slots.length; i++) {
@@ -302,6 +321,12 @@ export function runCommand(context: CommandContext, command: WorldCommand): Comm
       context.onWarp?.(from, to)
       return { ok: true }
     }
+    case 'teleport': {
+      // Somewhere else at once (from the cheat panel), while the host has item spawning on, as `give`.
+      if (!context.itemSpawning) return { ok: false, why: 'noSpawning' }
+      const why = context.teleport ? context.teleport(command.to) : 'noPlace'
+      return why ? { ok: false, why } : { ok: true }
+    }
     case 'give': {
       // Out of nothing, while the host has item spawning on: as many as fit.
       if (!context.itemSpawning) return { ok: false, why: 'noSpawning' }
@@ -355,6 +380,19 @@ export function runCommand(context: CommandContext, command: WorldCommand): Comm
       queue.push(recipe.number)
       return { ok: true }
     }
+    case 'cancelCraft': {
+      // Nothing to give back: what a recipe takes is taken once it is made. (None left to call off, all made since the
+      // player clicked, is nothing wrong.) If the one being made goes, the next is started from nothing.
+      const { crafting } = player
+      let left = command.count
+      for (let i = crafting.queue.length - 1; i >= 0 && left > 0; i--) {
+        if (crafting.queue[i] !== command.recipe) continue
+        crafting.queue.splice(i, 1)
+        left--
+        if (i === 0) crafting.ticks = 0
+      }
+      return { ok: true }
+    }
     // A recipe picked at a building, or one of its panel's buttons: its kind's rule (see building-rules.ts).
     case 'work':
       return byRule(context, 'work', command.id, command.recipe)
@@ -364,12 +402,6 @@ export function runCommand(context: CommandContext, command: WorldCommand): Comm
       return apply(context, command.x, command.y, command.slot)
     case 'open':
       player.using = command.id
-      player.crafting.open = command.hand === true
-      // Closing the inventory (or opening something else in its place) calls off everything being made by hand.
-      if (!player.crafting.open) {
-        player.crafting.queue.length = 0
-        player.crafting.ticks = 0
-      }
       return { ok: true }
     case 'use':
       return byRule(context, 'use', command.id, command.slot)
@@ -378,7 +410,7 @@ export function runCommand(context: CommandContext, command: WorldCommand): Comm
       // player's rope.
       const holding = player.inventory.slots[command.slot]
       if (holding && holding.count > 0 && isRaftItem(holding.item)) {
-        const at = command.at ?? { x: command.x * SUB + SUB / 2, y: command.y * SUB + SUB / 2 }
+        const at = command.at ?? tileMiddle(command.x, command.y)
         if (!isWithinReach(player.position, floorDiv(at.x, SUB), floorDiv(at.y, SUB))) return { ok: false, why: 'reach' }
         if (!context.rafts.place(at.x, at.y)) return { ok: false, why: 'raftWater' }
         takeFromSlot(player.inventory, command.slot, 1)
@@ -416,7 +448,7 @@ export function runCommand(context: CommandContext, command: WorldCommand): Comm
       return context.rafts.rope(command.raft, command.slot)
     case 'tie': {
       // A fence holds one animal or raft on a rope (see `fencePost`): tied from the fence (untied at it: see
-      // building-uses.ts).
+      // building-rules.ts).
       const fence = world.entity(command.fence)
       if (!fence || fence.kind !== 'fence') return { ok: false, why: 'missing' }
       if (!isWithinReach(player.position, fence.x, fence.y)) return { ok: false, why: 'reach' }
@@ -431,13 +463,13 @@ export function runCommand(context: CommandContext, command: WorldCommand): Comm
 // How many hand recipes a player can have waiting at once.
 const HAND_CRAFT_QUEUE = 100
 
-// A tick of a player's hand crafting, which only goes on while their inventory is open (`crafting.open`; closing it calls
-// the lot off: see 'use'): the first recipe waiting is made once its time (`ticks`, at PLAYER_CRAFT_SPEED) has gone into it, from
-// what they have then, and the next is started. If they no longer have what it needs, or room for it, the rest is let
-// go. Gives what went wrong, if anything did.
+// A tick of a player's hand crafting, which goes on whatever they have open, or nothing: the first recipe waiting is
+// made once its time (`ticks`, at PLAYER_CRAFT_SPEED) has gone into it, from what they have then, and the next is
+// started. If they no longer have what it needs, or room for it, the rest is let go. Gives what went wrong, if anything
+// did.
 export function handCraft(player: CommandContext['player']): 'lacking' | 'full' | undefined {
   const queue = player.crafting.queue
-  if (queue.length === 0 || !player.crafting.open) return undefined
+  if (queue.length === 0) return undefined
   const recipe = getRecipe(queue[0])
   player.crafting.ticks++
   if (recipe && player.crafting.ticks < Math.ceil(recipe.ticks / PLAYER_CRAFT_SPEED)) return undefined

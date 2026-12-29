@@ -122,7 +122,7 @@ export class AnimalRopes {
       takeFromSlot(player.inventory, slot, 1)
       animal.life.leader = player.id
       animal.life.wild = false
-      animal.life.goal = { k: 'idle' }
+      this.herd.letBe(animal)
       return { ok: true }
     }
     return undefined
@@ -143,7 +143,7 @@ export class AnimalRopes {
     animal.life.leader = 0
     animal.life.post = fence.id
     animal.life.wild = false
-    animal.life.goal = { k: 'idle' }
+    this.herd.letBe(animal)
     return { ok: true }
   }
 

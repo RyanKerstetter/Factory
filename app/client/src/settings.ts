@@ -22,32 +22,34 @@ export type Action =
   | 'rotate'
   | 'players'
   | 'map'
+  | 'quests'
   | 'debug'
 
 export type ActionInfo = { action: Action; label: string; group: string }
 
 // Every action, in the order the controls list shows them.
 export const ACTIONS: readonly ActionInfo[] = [
-  { action: 'up', label: 'Walk up', group: 'Movement' },
-  { action: 'down', label: 'Walk down', group: 'Movement' },
-  { action: 'left', label: 'Walk left', group: 'Movement' },
-  { action: 'right', label: 'Walk right', group: 'Movement' },
+  { action: 'up', label: 'Up', group: 'Movement' },
+  { action: 'down', label: 'Down', group: 'Movement' },
+  { action: 'left', label: 'Left', group: 'Movement' },
+  { action: 'right', label: 'Right', group: 'Movement' },
   { action: 'inventory', label: 'Inventory', group: 'Inventory' },
-  { action: 'hotbar1', label: 'Hotbar slot 1', group: 'Inventory' },
-  { action: 'hotbar2', label: 'Hotbar slot 2', group: 'Inventory' },
-  { action: 'hotbar3', label: 'Hotbar slot 3', group: 'Inventory' },
-  { action: 'hotbar4', label: 'Hotbar slot 4', group: 'Inventory' },
-  { action: 'hotbar5', label: 'Hotbar slot 5', group: 'Inventory' },
-  { action: 'hotbar6', label: 'Hotbar slot 6', group: 'Inventory' },
-  { action: 'hotbar7', label: 'Hotbar slot 7', group: 'Inventory' },
-  { action: 'hotbar8', label: 'Hotbar slot 8', group: 'Inventory' },
-  { action: 'hotbar9', label: 'Hotbar slot 9', group: 'Inventory' },
-  { action: 'hand', label: 'Put away (bare hands)', group: 'Inventory' },
-  { action: 'eat', label: 'Eat from the food slot', group: 'Inventory' },
-  { action: 'rotate', label: 'Turn what you put down', group: 'Inventory' },
-  { action: 'players', label: 'Who is playing (hold)', group: 'Other' },
+  { action: 'hotbar1', label: 'Slot 1', group: 'Inventory' },
+  { action: 'hotbar2', label: 'Slot 2', group: 'Inventory' },
+  { action: 'hotbar3', label: 'Slot 3', group: 'Inventory' },
+  { action: 'hotbar4', label: 'Slot 4', group: 'Inventory' },
+  { action: 'hotbar5', label: 'Slot 5', group: 'Inventory' },
+  { action: 'hotbar6', label: 'Slot 6', group: 'Inventory' },
+  { action: 'hotbar7', label: 'Slot 7', group: 'Inventory' },
+  { action: 'hotbar8', label: 'Slot 8', group: 'Inventory' },
+  { action: 'hotbar9', label: 'Slot 9', group: 'Inventory' },
+  { action: 'hand', label: 'Put away', group: 'Inventory' },
+  { action: 'eat', label: 'Eat', group: 'Inventory' },
+  { action: 'rotate', label: 'Rotate', group: 'Inventory' },
+  { action: 'players', label: 'Players', group: 'Other' },
   { action: 'map', label: 'Map', group: 'Other' },
-  { action: 'debug', label: 'Debug view', group: 'Other' },
+  { action: 'quests', label: 'Quests', group: 'Other' },
+  { action: 'debug', label: 'Debug', group: 'Other' },
 ]
 
 export const HOTBAR_ACTIONS: readonly Action[] = ['hotbar1', 'hotbar2', 'hotbar3', 'hotbar4', 'hotbar5', 'hotbar6', 'hotbar7', 'hotbar8', 'hotbar9']
@@ -77,6 +79,7 @@ export const DEFAULT_BINDINGS: Readonly<Bindings> = {
   rotate: ['KeyR', null],
   players: ['Tab', null],
   map: ['KeyM', null],
+  quests: ['KeyL', null],
   debug: ['F3', null],
 }
 

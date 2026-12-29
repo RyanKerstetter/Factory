@@ -4,7 +4,7 @@ import { upgradeSave } from './upgrades/upgrades.ts'
 
 // The save format's version: a save of another is turned away (see checkSave), unless it is an older one there is an
 // upgrade from (for now: see upgrades/upgrades.ts). Raised for any change to what a save holds.
-export const SAVE_VERSION = 10
+export const SAVE_VERSION = 12
 
 // What a saved world is, checked: every part of a save (see save.ts) as a schema, which the types of a save are worked
 // out from (WorldSave and the rest), so a save's shape is written down once, and a file is checked through and through
@@ -126,6 +126,10 @@ export const RaftSaveSchema = z.array(z.union([z.tuple([num, num, num, num]), z.
 // What the pipes hold: [pipe ID, the liquid in it by name, how many buckets] for each that holds any (see pipes.ts).
 export const PipeSaveSchema = z.array(z.tuple([int, z.string(), num]))
 
+// How a dungeon was left, its boss still standing: where in its layout [x, y] the guards of the rooms cleared stood and the walls
+// broken were (see the room's dungeons.ts).
+const dungeonLeft = z.object({ guards: z.array(z.tuple([int, int])), walls: z.array(z.tuple([int, int])) })
+
 export const WorldSaveSchema = z.object({
   version: z.literal(SAVE_VERSION, { error: 'That save is from another version of the game.' }),
   code: z.string(),
@@ -160,6 +164,8 @@ export const WorldSaveSchema = z.object({
   // The tiles dug up with a spade (see bugs.ts): [x, y].
   dug: z.optional(z.array(z.tuple([int, int]))),
   pipes: z.optional(PipeSaveSchema),
+  // How each dungeon was left (none of one nobody has fought any way through since its boss last fell).
+  dungeons: z.optional(z.object({ crypt: z.optional(dungeonLeft), pyramid: z.optional(dungeonLeft) })),
   // Everyone who has played in it, by name (lower case, which is how players are linked to their save).
   players: z.record(z.string(), PlayerSaveSchema),
   // The host (the player who made it), whether players can hurt each other, and whether item spawning is on.

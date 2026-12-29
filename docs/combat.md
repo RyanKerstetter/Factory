@@ -15,7 +15,7 @@ How attacks work, the weapon families, and every monster. Each weapon's numbers 
 
 - **Fists and tools** jab, swing or strike in place.
 - **Clubs and spears** step you forward with each blow (a lunge), then slide you to a stop (end lag) with no control. The next step of a sequence can cut the slide short.
-- **The bow, sling and bronze crossbow** draw or aim, then shoot. A shot flies its range and falls, and misses lie on the ground to be picked up. Ammo comes from the ammo slot first. Bows take arrows or **poison arrows**: what is in the ammo slot, else plain arrows before poison ones. A poison arrow poisons what it hits (another player too, with PvP on) for a while, through any armour. Poison arrows are made from arrows and a poisonous mushroom at the oak workbench, with the mortar and pestle. The crossbow takes only bolts.
+- **The bow, sling and bronze crossbow** draw or aim, then shoot. A shot flies its range and falls, and misses lie on the ground to be picked up. Ammo comes from the ammo slot first. Bows take arrows or **poison arrows**: what is in the ammo slot, else plain arrows before poison ones. A poison arrow poisons what it hits (another player too, with PvP on) for a while, through any armour. Poison arrows are made from arrows and a poisonous mushroom at the oak workbench, with the mortar and pestle. The crossbow takes bolts and **poison bolts**, which poison harder than poison arrows. A poison potion (from the alchemy table) coats a batch of bolts into poison bolts at the oak workbench.
 - **Charged attacks**: hold the button and nothing happens until you let go. Held long enough, it's the weapon's charged attack; let go sooner, it's the plain one. The only sign it's ready is a soft creak. You move slower while charging.
   - The **club** slams a long strip.
   - A **spear** is thrown and sticks in the ground (or in whoever it hits), to be knocked loose and picked up.
@@ -25,6 +25,7 @@ How attacks work, the weapon families, and every monster. Each weapon's numbers 
   - The **crossbow's** bolt pierces everyone in its line.
   - The lich's weapons: the **skewer** dashes through enemies, the **bone longbow** outshoots the bow, and **Permafrost** shoots icicles, or calls an ice spear down on a spot.
 - **Nothing hurts you mid-rush, mid-leap or mid-dash**, until you land.
+- **Being knocked out** calls off an attack still winding up; ammunition on the string comes back.
 - **Attack sequences** (a chain of steps, each quick only if made in time) are switched on and off by `comboSteps` at the top of `weapons.json` (one step means none).
 
 **A moment's grace:** after something hurts you, nothing hurts you again for a short while (you flicker). The cold still bites.
@@ -64,7 +65,7 @@ Code: `app/room/src/creatures/monsters/monsters.ts`, `hunting.ts`, `steering.ts`
 
 **Plain walk-up blows are not.** A mummy's or goblin's blow, a bee's sting, and a wolf's or scarab's bite come after a small windup that a hit interrupts (knocking the attacker back and stunning it as usual). Stepping out of reach doesn't save you: once it has begun in reach, the blow lands at the end of its windup unless you've gone far away. A new creature with a walk-up blow should use the same rule.
 
-**Red marks:** when an enemy's wound-up attack lands, what it covered flashes red for a moment (a skeleton's swing and dash, a mummy's slam, a scarab's roll). Plain walk-up blows show no mark, and the golem's attacks show only dust.
+**Red marks:** when an enemy's wound-up attack lands, what it covered flashes red for a moment (a skeleton's swing and dash, a mummy's slam, a scarab's roll). Plain walk-up blows show no mark, and the golem's attacks show only dust (its laser and the ground it splits show themselves).
 
 **Effects:** poison hurts twice a second through any armour, with green damage numbers, on players and creatures alike. A poisoned creature is drawn green and goes for whoever's pet poisoned it. Armour and healing effects also work on creatures, though nothing gives them any yet.
 

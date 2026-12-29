@@ -48,6 +48,35 @@ export function isMovementAction(action: Action | undefined): boolean {
   return action !== undefined && MOVEMENT[action] !== undefined
 }
 
+// How far a turn of the wheel is, in pixels, a notch of a mouse's being about WHEEL_NOTCH: some mice and some browsers
+// give it in lines or pages.
+const WHEEL_NOTCH = 100
+export function wheelPixels(event: WheelEvent): number {
+  return event.deltaY * (event.deltaMode === 1 ? 33 : event.deltaMode === 2 ? 800 : 1)
+}
+
+// Turns of the wheel as whole notches (more than 0: down). A trackpad's many small turns are added up, a notch for each
+// notch's worth.
+export class WheelNotches {
+  private part = 0
+
+  turn(event: WheelEvent): number {
+    const pixels = wheelPixels(event)
+    if (pixels === 0) return 0
+    // A mouse wheel's notch (however many pixels the browser calls it): one.
+    if (Math.abs(pixels) >= WHEEL_NOTCH / 2) {
+      this.part = 0
+      return Math.sign(pixels)
+    }
+    // A trackpad's small turns, added up (starting again when it turns the other way).
+    if (Math.sign(pixels) !== Math.sign(this.part)) this.part = 0
+    this.part += pixels / WHEEL_NOTCH
+    const notches = Math.trunc(this.part)
+    this.part -= notches
+    return notches
+  }
+}
+
 // Whether a key was pressed while typing in a field, where the game leaves it alone.
 export function isTypingIn(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))

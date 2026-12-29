@@ -1,5 +1,5 @@
 import { PLAYER_HALF_SIZE, SUB, TPS } from '../core/constants.ts'
-import { floorDiv, type PlayerPosition } from '../core/geometry.ts'
+import { floorDiv, tileMiddle, type PlayerPosition } from '../core/geometry.ts'
 import { getItem } from '../items/items.ts'
 import { walkDelta } from './movement.ts'
 import { NO_ITEM, type ItemId } from '../core/item-id.ts'
@@ -106,7 +106,7 @@ export function raftFits(pose: RaftPose, isWater: (x: number, y: number) => bool
 
 // Where a raft put down on a tile goes: its middle on the tile's middle, square to the world.
 export function raftOnTile(x: number, y: number): RaftPose {
-  return { x: x * SUB + SUB / 2, y: y * SUB + SUB / 2, angle: 0 }
+  return { ...tileMiddle(x, y), angle: 0 }
 }
 
 // Where a raft put down at a point (units) goes: its middle there, square to the world.

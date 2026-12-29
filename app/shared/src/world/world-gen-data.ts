@@ -5,7 +5,7 @@ import { failIn, fieldsOf, numberField, onlyFields, wholeField, type Fail, type 
 // per 1000 tiles. Changing any of it changes how untouched ground grows in old saves too (the server warns of each chunk
 // that comes out differently than when it was saved).
 //
-// - `plants`: how much grows (see PlantGeneration in world-gen.ts for each field). A save keeps the numbers it was made
+// - `plants`: how much grows (see PlantGeneration for each field). A save keeps the numbers it was made
 //   with, so these are for new worlds.
 // - `cells`: how big the squares are that the forest's thickness (`forest`), and the patches of bushes, rocks and grass,
 //   are laid out over: each patch square may hold one patch (by its chance in `plants`).
@@ -14,8 +14,8 @@ import { failIn, fieldsOf, numberField, onlyFields, wholeField, type Fail, type 
 // - `camps`: the skeletons' camps, one in each `cell` square of the mountains, `chance` percent of the time, where the
 //   air is from `warmest` down to `coldest` °C, at least `apartFromDungeon` from the way into the dungeon, with nothing
 //   growing within `clearing` of the fire; and at least `least` of them on an island the size of a small world's
-//   mountains, more on a bigger one by its area (see `spreadCamps` in terrain.ts). (What keeps each kind of camp, how fast they come back, and its rocks are
-//   in data/camps.json.)
+//   mountains, more on a bigger one by its area (see `spreadCamps` in terrain.ts). (What keeps each kind of camp, how
+//   fast they come back, and its rocks are in data/camps.json.)
 // - `dungeon`: the way into the dungeon, `share` of the way into the mountains, nothing growing within `clearing`.
 // - `pyramid`: the pyramid (the desert's dungeon), `share` of the way into the desert from where it meets the meadow,
 //   nothing growing within `clearing` of its middle (and no mummies' tomb that near it).
@@ -37,23 +37,37 @@ import { failIn, fieldsOf, numberField, onlyFields, wholeField, type Fail, type 
 //   of the time, nothing growing within `clearing` of the lean-to; at least `least` of them, as for the skeletons'.
 // - `tombs`: the mummies' tombs in the desert, found the same way.
 
+// How much grows, all in one place. A game can be given its own (GameRoomOptions.plantGeneration); every other world
+// uses these. Rates are whole numbers so the world comes out the same everywhere.
+export type PlantGeneration = {
+  // Trees in open ground, per 1000 tiles.
+  treeScatter: number
+  // Roughly how much of the world is forest, in percent.
+  forestCover: number
+  // Trees at the heart of the thickest forest, per 1000 tiles (thinning out to `treeScatter` at a forest's edge).
+  forestDensity: number
+  // The chance, in percent, that a `bushPatch` square of the world has a patch of bushes in it.
+  bushPatchChance: number
+  // How many bushes a patch has (from min to max, both included; at most 9, since a patch is a 3x3 cluster).
+  bushesPerPatchMin: number
+  bushesPerPatchMax: number
+  // The chance, in percent, that a `rockPatch` square of the mountains has a group of rocks in it, and how many rocks a
+  // group has (like bush patches).
+  rockPatchChance: number
+  rocksPerPatchMin: number
+  rocksPerPatchMax: number
+  // The same for clumps of grass, in cells of `grassPatch` tiles (smaller, so there are more of them).
+  grassPatchChance: number
+  grassPerPatchMin: number
+  grassPerPatchMax: number
+  // Pieces of flint lying on the ground, per 1000 tiles.
+  flintScatter: number
+  // Nothing grows within this many tiles of 0,0, so a new player has room to stand.
+  spawnClearing: number
+}
+
 export type WorldGenData = {
-  plants: {
-    treeScatter: number
-    forestCover: number
-    forestDensity: number
-    bushPatchChance: number
-    bushesPerPatchMin: number
-    bushesPerPatchMax: number
-    rockPatchChance: number
-    rocksPerPatchMin: number
-    rocksPerPatchMax: number
-    grassPatchChance: number
-    grassPerPatchMin: number
-    grassPerPatchMax: number
-    flintScatter: number
-    spawnClearing: number
-  }
+  plants: PlantGeneration
   cells: { forest: number; bushPatch: number; rockPatch: number; grassPatch: number }
   ponds: { cell: number; chance: number; minRadius: number; maxRadius: number; spawnClearing: number; shore: number }
   camps: {
@@ -122,7 +136,7 @@ function parseWorldGen(data: unknown): WorldGenData {
   }
   const whole = (fields: Fields, name: string, min = 0): number => wholeField(fields, name, fail, min)
   const plantsRaw = part('plants', PLANT_FIELDS)
-  const plants = Object.fromEntries(PLANT_FIELDS.map((name) => [name, whole(plantsRaw, name)])) as WorldGenData['plants']
+  const plants = Object.fromEntries(PLANT_FIELDS.map((name) => [name, whole(plantsRaw, name)])) as PlantGeneration
   const between = (min: number, max: number, what: string): void => {
     if (min > max) fail(`${what}: the least must not be more than the most`)
   }
@@ -173,8 +187,7 @@ function parseWorldGen(data: unknown): WorldGenData {
   // Every field of these is a whole number; a cell is big enough to hold a patch (3 x 3) a tile in from its edges.
   const wholes = <K extends string>(name: string, fields: readonly K[], cells: readonly K[]): Record<K, number> => {
     const raw = part(name, fields)
-    const out = Object.fromEntries(fields.map((field) => [field, whole(raw, field, cells.includes(field) ? 5 : 0)])) as Record<K, number>
-    return out
+    return Object.fromEntries(fields.map((field) => [field, whole(raw, field, cells.includes(field) ? 5 : 0)])) as Record<K, number>
   }
   const meadowFields = [
     'rivers',

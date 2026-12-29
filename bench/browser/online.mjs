@@ -1,18 +1,18 @@
 // The online check (npm run browser:online): the game server (on ports and a saves folder of its own), a new game made
-// on it, and a headless Chrome joining it over Geckos (WebRTC), as a player does: the state messages (as bytes) arrive and
-// are read (the player walks, and the creatures near are drawn), and nothing goes wrong on the page or the server.
+// on it, and a headless Chrome joining it over Geckos (WebRTC), as a player does: the state messages (as bytes) arrive
+// and are read (the player walks, and the creatures near are drawn), and nothing goes wrong on the page or the server.
 import { check, openChrome, servePage, startGameServer, wait } from './browser.mjs'
 
 await check('online', async ({ expect, keep }) => {
   const server = keep(await startGameServer())
-  const page = keep(await servePage({ port: 5233, api: server.ports }))
+  const page = keep(await servePage({ api: server.ports }))
   const game = await server.call('/api/games', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name: 'Wire check', seed: '11' }),
   })
   expect(typeof game.code === 'string', `a game was made (${game.code})`)
-  const chrome = keep(await openChrome({ port: 9343 }))
+  const chrome = keep(await openChrome())
   await chrome.goto(page.url(`/smoke.html?code=${game.code}&name=Wire`))
   expect(await chrome.until("document.getElementById('status')?.textContent === 'started'"), 'joined the game')
   await wait(4000)

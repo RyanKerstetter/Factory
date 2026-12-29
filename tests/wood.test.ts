@@ -19,7 +19,7 @@ import {
   tilesIn,
   TPS,
 } from '@factory/shared'
-import { differingChunks, run, TestClient } from './helpers.ts'
+import { differingChunks, ingredientsOf, putIn, run, TestClient } from './helpers.ts'
 
 const center = (x: number, y: number): { x: number; y: number } => ({ x: x * SUB + SUB / 2, y: y * SUB + SUB / 2 })
 
@@ -200,13 +200,13 @@ test('the carpenter’s bench is made at the stump, and is where fences, gates, 
     )
   }
   // Put down, it makes a table.
-  const { room, client } = builder('CARPENTER', { 'carpenters-bench': 1, 'oak-plank': 8 })
+  const table = STATION_RECIPES.carpenter.find((one) => one.output === itemId('table'))!
+  const { room, client } = builder('CARPENTER', { 'carpenters-bench': 1, ...ingredientsOf(table) })
   client.command({ k: 'place', x: 2, y: 2, slot: 0 })
   run(room, [client], 5)
   const placed = room.world.entityAt(2, 2)!
   assert.equal(placed.kind, 'carpenter')
-  const table = STATION_RECIPES.carpenter.find((one) => one.output === itemId('table'))!
-  client.command({ k: 'put', id: placed.id, item: itemId('oak-plank'), max: 4 })
+  putIn(client, placed.id, ingredientsOf(table))
   client.command({ k: 'work', id: placed.id, recipe: table.number })
   run(room, [client], table.ticks + 10)
   client.command({ k: 'take', id: placed.id, item: itemId('table'), max: 1 })

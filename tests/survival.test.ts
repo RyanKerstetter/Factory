@@ -1,20 +1,25 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { GameRoom, HIT_KNOCKBACK, HIT_STUN_TICKS } from '@factory/room'
+import { GameRoom, HIT_STUN_TICKS } from '@factory/room'
 import {
   animalDef,
   ARMOR_SLOT,
   ARMOR_SLOTS,
+  CAMPFIRE_COOK,
   createEntity,
   damageAfterArmor,
+  entityToState,
+  fireRecipes,
   cookingOf,
   getItem,
+  HIT_KNOCKBACK,
   isSeaAt,
   itemByKey,
   itemId,
   NO_ITEM,
   PLAYER_MAX_HEALTH,
   PLAYER_SPAWN,
+  setSlot,
   FOOD_COOLDOWN_TICKS,
   countOf,
   SUB,
@@ -23,7 +28,7 @@ import {
   type RequestMessage,
   PLAYER_HALF_SIZE,
 } from '@factory/shared'
-import { run, TestClient } from './helpers.ts'
+import { differingChunks, run, TestClient } from './helpers.ts'
 
 const center = (x: number, y: number): { x: number; y: number } => ({ x: x * SUB + SUB / 2, y: y * SUB + SUB / 2 })
 
@@ -87,6 +92,28 @@ test('a potion (a mushroom) gives back health at once; not when unhurt, not agai
   client.command({ k: 'eat', slot: 0 })
   run(room, [client], 3)
   assert.equal(client.player.health, PLAYER_MAX_HEALTH)
+})
+
+test('what a fire is cooking swapped for something else is cooked from the start', () => {
+  const room = new GameRoom('SWAPCOOK', 3, { wildAnimals: false, plants: false, animals: false })
+  const client = new TestClient(room, 'Cook')
+  run(room, [client], 2)
+  const fire = createEntity(900, 'campfire', 1, 1, 0)
+  assert.ok(fire.kind === 'campfire')
+  // Two different things a campfire cooks: one nearly done, the other in hand.
+  const [first, second] = fireRecipes('campfire').filter((recipe) => !recipe.smoke)
+  setSlot(fire.inv.slots[CAMPFIRE_COOK], first.input, 1)
+  fire.cook = first.heat * first.ticks - 1
+  room.testing.logWorldEvent({ t: 'add', entity: entityToState(fire) })
+  setSlot(client.player.inventory.slots[0], second.input, 1)
+  client.command({ k: 'slot', from: { id: 0, i: 0 }, to: { id: 900, i: CAMPFIRE_COOK }, count: 1 })
+  run(room, [client], 3)
+  const now = room.world.entity(900)
+  assert.ok(now?.kind === 'campfire')
+  assert.equal(now.inv.slots[CAMPFIRE_COOK].item, second.input, 'swapped')
+  assert.equal(client.player.inventory.slots[0].item, first.input)
+  assert.equal(now.cook, 0)
+  assert.deepEqual(differingChunks(room, client), [])
 })
 
 test('a sleeping bag is where a player sleeps and wakes up when knocked out; gone, they wake at the spawn', () => {

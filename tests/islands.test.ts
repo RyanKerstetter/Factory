@@ -54,10 +54,10 @@ import {
   type IsSolid,
   type Terrain,
 } from '@factory/shared'
-import { desertTile, differingChunks, run, TestClient } from './helpers.ts'
+import { assertDropped, desertTile, differingChunks, run, TestClient } from './helpers.ts'
 
-// The meadow and the desert: two islands more, curving round from the first two, joined to each other, under fog until a player eats a
-// truesight flesh; and what lives on them.
+// The meadow and the desert: two islands more, curving round from the first two, joined to each other, under fog until
+// a player eats a truesight flesh; and what lives on them.
 
 // A room with nothing grown (but the islands' land and water), its animals and monsters run but none turning up by
 // themselves, and what is given put down before the player joins (so their page has it from the start). The player
@@ -375,17 +375,15 @@ test('what the meadow and the desert are broken for: copper, tin, clay and sand 
   for (const id of [900_015, 900_016]) for (let i = 0; i < 12 && room.world.entity(id); i++) punch(id, 5)
   for (const thing of things) assert.equal(room.world.entity(thing.id), undefined, `${thing.kind} broken`)
   client.gather()
-  for (const [key, least, most] of [
-    ['copper-chunk', 1, 3],
-    ['tin-chunk', 1, 3],
-    ['clay', 2, 4],
-    ['sand', 1, 2],
-    ['cactus', DROP_TABLES.cactus.broken[0].min, DROP_TABLES.cactus.broken[0].max],
-    ['sunflower-seed', 1, 3],
-  ] as const) {
-    const have = countOf(client.player.inventory, itemId(key))
-    assert.ok(have >= least && have <= most, `${have} ${key}`)
-  }
+  for (const [kind, key] of [
+    ['copper-rock', 'copper-chunk'],
+    ['tin-rock', 'tin-chunk'],
+    ['clay', 'clay'],
+    ['sand', 'sand'],
+    ['cactus', 'cactus'],
+    ['sunflower', 'sunflower-seed'],
+  ] as const)
+    assertDropped(client, DROP_TABLES[kind].broken, key)
   assert.deepEqual(differingChunks(room, client), [])
 })
 
@@ -425,13 +423,15 @@ test('a sunflower seed is only sown in farmland, and grows into a sunflower ther
   run(room, [client], 3)
   const dug = room.world.entityAt(x, y)
   assert.equal(dug?.kind, 'young-cactus', 'a young cactus on the sand')
-  // Dug straight back up: a cactus back.
-  const had = countOf(client.player.inventory, itemId('cactus'))
+  // Dug straight back up: a cactus back (none in hand meanwhile, to see what it gives).
+  const held = client.player.inventory.slots[1]
+  client.player.inventory.slots[1] = { item: 0, count: 0 }
   client.command({ k: 'punch', id: dug!.id, slot: 5 })
   run(room, [client], PUNCH_COOLDOWN_TICKS + 1)
   assert.equal(room.world.entity(dug!.id), undefined, 'dug up at a punch')
   client.gather()
-  assert.equal(countOf(client.player.inventory, itemId('cactus')) - had, 1, 'as a cactus')
+  assertDropped(client, DROP_TABLES.cactus.dug, 'cactus')
+  client.player.inventory.slots[1] = held
   // Put down again, it grows.
   client.command({ k: 'place', x, y, slot: 1 })
   run(room, [client], 3)

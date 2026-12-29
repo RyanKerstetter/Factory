@@ -1,9 +1,10 @@
 import { LEAD_LENGTH, ROPE_FRICTION, ROPE_MAX_SPEED, ROPE_MIN_MASS, ROPE_PULL, SUB } from '../core/constants.ts'
+import { tileMiddle } from '../core/geometry.ts'
 
 // What the animals are (see mobs.ts for how each is read from its file in data/mobs, and what is in it): their hunting,
 // what the pages are told of each, and the ropes they are led on. Animals are not part of the factory's simulation:
-// they wander across chunk edges, so the server runs them (app/room/src/creatures/animals/animals.ts) and sends where they are with
-// the players, and what they are (kind, sex, stats, hunger) on the log whenever it changes.
+// they wander across chunk edges, so the server runs them (app/room/src/creatures/animals/animals.ts) and sends where
+// they are with the players, and what they are (kind, sex, stats, hunger) on the log whenever it changes.
 
 export type Sex = 'm' | 'f'
 export type StatDef = { key: string; label: string; base: number; spread: number; min: number; max: number }
@@ -47,7 +48,7 @@ export type Roll = { chaseMin: number; chaseMax: number; windup: number; past: n
 // pulled in to the post as if led there (see `ropeForce`), and the fence does not give.
 export const TIE_REACH = 5 * SUB
 export function fencePost(fence: { x: number; y: number }): { x: number; y: number } {
-  return { x: fence.x * SUB + SUB / 2, y: fence.y * SUB + SUB / 2 }
+  return tileMiddle(fence.x, fence.y)
 }
 
 // How hard a rope from `from` to `to` pulls `from` towards `to` (what pulls `to` back is the same the other way):

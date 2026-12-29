@@ -1,4 +1,17 @@
-import { chunkOfTile, chunksAround, floorDiv, groundBlocks, HUNGER_MAX, isInsideWorld, SUB, TPS, type Entity, type PlayerPosition } from '@factory/shared'
+import {
+  chunkOfTile,
+  chunksAround,
+  floorDiv,
+  groundBlocks,
+  HUNGER_MAX,
+  isInsideWorld,
+  SUB,
+  tileMiddle,
+  tileOfUnits,
+  TPS,
+  type Entity,
+  type PlayerPosition,
+} from '@factory/shared'
 import { boundStat, isAdult, onRope, statOf, type Animal, type Goal } from '../mob.ts'
 import { nearestPlayer } from '../creatures.ts'
 import type { AnimalContext, Herd } from './animal-context.ts'
@@ -8,7 +21,8 @@ import type { AnimalContext, Herd } from './animal-context.ts'
 // trough), breeding, keeping with its herd, wandering, and running away: a skittish one from players
 // who come near, with its herd, and any from a blow.
 
-// A tuft of grass takes GRAZE_TICKS to eat; one this close (tiles) is nibbled even when the animal is only a little hungry.
+// A tuft of grass takes GRAZE_TICKS to eat; one this close (tiles) is nibbled even when the animal is only a little
+// hungry.
 const GRAZE_TICKS = 45
 const NIBBLE_RADIUS = 3
 // An animal that has just been hit runs from whoever hit it for FLEE_TICKS, at FLEE_PACE times its speed, FLEE_DISTANCE
@@ -54,7 +68,8 @@ export class HerdLife {
     this.produce(context, animal)
   }
 
-  // An animal hurt heals a little, now and then, once it has gone a while without being hurt (see ANIMAL_HEAL_DELAY_TICKS).
+  // An animal hurt heals a little, now and then, once it has gone a while without being hurt (see
+  // ANIMAL_HEAL_DELAY_TICKS).
   private heal(animal: Animal, tick: number): void {
     if (animal.hp <= 0 || animal.hp >= animal.def.hp) return
     if (animal.life.hurtAt !== undefined && tick - animal.life.hurtAt < ANIMAL_HEAL_DELAY_TICKS) return
@@ -216,9 +231,18 @@ export class HerdLife {
     animal.life.decideAt = animal.life.fleeUntil
   }
 
+  // A skittish animal killed: the rest of its herd near it runs from where the blow came from, as from a blow.
+  herdRunsFrom(killed: Animal, from: PlayerPosition, tick: number): void {
+    if (killed.def.life.temper === 'skittish') this.spookRest(killed, from, tick)
+  }
+
   // Sets an animal running from a point (a little to one side or the other), and the rest of its herd near it.
   private spookHerd(animal: Animal, from: PlayerPosition, tick: number): void {
     this.spook(animal, from, tick)
+    this.spookRest(animal, from, tick)
+  }
+  // The rest of an animal's herd near it (not on a rope, nor running already).
+  private spookRest(animal: Animal, from: PlayerPosition, tick: number): void {
     for (const other of this.herd.list()) {
       if (other === animal || other.def !== animal.def || onRope(other) || other.life.fleeUntil > tick) continue
       if (Math.hypot(other.x - animal.x, other.y - animal.y) <= HERD_RADIUS * SUB) this.spook(other, from, tick)
@@ -250,7 +274,7 @@ export class HerdLife {
       for (let step = 1; step <= distance; step++) {
         const x = animal.x + ux * (step * SUB + half)
         const y = animal.y + uy * (step * SUB + half)
-        if (!open(Math.floor(x / SUB), Math.floor(y / SUB))) return step - 1
+        if (!open(tileOfUnits(x), tileOfUnits(y))) return step - 1
       }
       return distance
     }
@@ -273,20 +297,20 @@ export class HerdLife {
     return best
   }
 
-  // What a hungry animal goes for, if anything. Well fed (from a feed trough), nothing: it does not graze. Else a feed trough
-  // with something it eats, once it is getting hungry, wherever grass is (a chicken goes to its seed box, not the grass
-  // through the fence); and with such a box in reach, it waits for that rather than eat grass (a farm's planted grass
-  // is left to grow). With none: hungry, the nearest grass it can see, or, a little hungry, a tuft right beside it.
-  // Never what it could not get to a moment ago (`shunned`).
+  // What a hungry animal goes for, if anything. Well fed (from a feed trough), nothing: it does not graze. Else a feed
+  // trough with something it eats, once it is getting hungry, wherever grass is (a chicken goes to its seed box, not
+  // the grass through the fence); and with such a box in reach, it waits for that rather than eat grass (a farm's
+  // planted grass is left to grow). With none: hungry, the nearest grass it can see, or, a little hungry, a tuft right
+  // beside it. Never what it could not get to a moment ago (`shunned`).
   private foodGoal(context: AnimalContext, animal: Animal): Goal | undefined {
     const { life } = animal.def
     if (animal.life.fedUntil > context.tick) return undefined
     if (animal.life.hunger < life.hungryAt / 2) return undefined
     const feeder = this.nearestFeeder(context, animal)
-    if (feeder) return { k: 'feed', feeder: feeder.id, x: feeder.x * SUB + SUB / 2, y: feeder.y * SUB + SUB / 2 }
+    if (feeder) return { k: 'feed', feeder: feeder.id, ...tileMiddle(feeder.x, feeder.y) }
     const lookFor = !animal.def.life.grazes ? 0 : animal.life.hunger >= life.hungryAt ? life.grassRadius : NIBBLE_RADIUS
     const grass = lookFor > 0 ? this.nearestGrass(context, animal, lookFor) : undefined
-    if (grass) return { k: 'graze', grass: grass.id, x: grass.x * SUB + SUB / 2, y: grass.y * SUB + SUB / 2, eating: 0 }
+    if (grass) return { k: 'graze', grass: grass.id, ...tileMiddle(grass.x, grass.y), eating: 0 }
     return undefined
   }
 

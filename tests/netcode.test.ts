@@ -7,7 +7,9 @@ import {
   CHUNK_SIZE,
   chunkOfTile,
   countOf,
+  createEntity,
   EAST,
+  entityToState,
   fromRaft,
   itemId,
   KEY_RIGHT,
@@ -283,6 +285,54 @@ test('the server reads a command naming an item only if it is an item in the gam
   assert.equal(reads({ k: 'take', id: 1, item: 999, max: 1 }), false)
   assert.equal(reads({ k: 'give', item: 0, count: 1 }), false, 'nothing is no item to give')
   assert.equal(reads({ k: 'give', item: LOG, count: 1 }), true)
+})
+
+test('a building taken away takes its belts’ links with it, for the pages that only simulate the other end too', () => {
+  const room = new GameRoom('TEST07', 5, FACTORY)
+  const builder = new TestClient(room, 'Builder')
+  run(room, [builder], 2)
+  // Over the edge of what a player at the spawn simulates (see the test of a loop of belts over it).
+  const edge = CHUNK_SIZE * 3
+  builder.player.position = { x: edge * SUB, y: -2 * SUB }
+  letBuild(builder)
+  placeChest(builder, edge, 0)
+  run(room, [builder], 2)
+  builder.command({ k: 'build', x: edge - 1, y: 0, kind: 'belt', dir: EAST })
+  run(room, [builder], 5)
+  const watcher = new TestClient(room, 'Watcher')
+  run(room, [builder, watcher], 5)
+  assert.equal(watcher.mirror.world.linkIds.length, 1, 'the watcher has the link over the edge')
+  builder.player.inventory.slots[2] = { item: itemId('building-hammer'), count: 1 }
+  for (let i = 0; i < 40 && room.world.entityAt(edge, 0); i++) {
+    builder.command({ k: 'hammer', x: edge, y: 0, slot: 2 })
+    run(room, [builder, watcher], 2)
+  }
+  assert.equal(room.world.linkIds.length, 0)
+  assert.equal(watcher.mirror.world.linkIds.length, 0, 'and is told it has gone')
+  for (const client of [builder, watcher]) assert.deepEqual(differingChunks(room, client), [])
+})
+
+test('only the factory’s buildings are taken away without the building hammer, and only while item spawning is on', () => {
+  const room = new GameRoom('TEST08', 1, FACTORY)
+  const host = new TestClient(room, 'Host')
+  run(room, [host], 2)
+  letBuild(host)
+  host.command({ k: 'build', x: 2, y: 0, kind: 'belt', dir: EAST })
+  room.testing.logWorldEvent({ t: 'add', entity: entityToState(createEntity(900, 'altar', 0, 2, 0)) })
+  run(room, [host], 5)
+  host.command({ k: 'remove', id: 900 })
+  run(room, [host], 2)
+  assert.equal(host.results.at(-1)?.why, 'needsHammer')
+  assert.ok(room.world.entity(900), 'the altar stands')
+  const belt = room.world.entityAt(2, 0)!.id
+  host.command({ k: 'items', on: false })
+  host.command({ k: 'remove', id: belt })
+  run(room, [host], 2)
+  assert.equal(host.results.at(-1)?.why, 'noSpawning')
+  host.command({ k: 'items', on: true })
+  host.command({ k: 'remove', id: belt })
+  run(room, [host], 2)
+  assert.equal(room.world.entity(belt), undefined)
 })
 
 test("the factory's buildings are only built out of nothing while item spawning is on", () => {

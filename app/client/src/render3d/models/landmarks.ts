@@ -333,8 +333,8 @@ export function coffin(open: boolean): THREE.Group {
   return made
 }
 
-// Broken iron railings round the ice crypt's graveyard, along x across a tile: still standing but bent and missing
-// bars (`look` 0), a length of it fallen flat (1), or just a post, a stub of rail hanging off it (2). Not in anyone's way.
+// Broken iron railings round the ice crypt's graveyard, along x across a tile: still standing but bent and missing bars
+// (`look` 0), a length of it fallen flat (1), or just a post, a stub of rail hanging off it (2). Not in anyone's way.
 const RAILING = { iron: 0x2f3036, rust: 0x6b4a32 }
 export function brokenRailing(look: number): THREE.Group {
   const made = group()

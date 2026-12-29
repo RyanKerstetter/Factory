@@ -11,6 +11,7 @@ import {
   Rng,
   SUB,
   tileOfUnits,
+  tileMiddle,
   type Entity,
   type FactoryWorld,
   type HiveEntity,
@@ -31,9 +32,10 @@ import { stepToward } from './steering.ts'
 // hit, and stings like one), kept here with what it is doing, and goes back to being a count when it flies home.
 //
 // - Foraging: every BEES.forageEvery a worker sets out from a hive with its queen in it for a sunflower within
-//   BEES.forageRadius tiles (none there: none sets out), gathers at it for BEES.gather, and flies home: the hive's honey
-//   goes up by one (to at most BEES.honeyMost); a punch knocks one out as a honeycomb. Hives are only looked after where something is going on (as the animals are: near a player, or
-//   in a chunk a player has built in, so a bee box keeps working while its keeper is away).
+//   BEES.forageRadius tiles (none there: none sets out), gathers at it for BEES.gather, and flies home: the hive's
+//   honey goes up by one (to at most BEES.honeyMost); a punch knocks one out as a honeycomb. Hives are only looked
+//   after where something is going on (as the animals are: near a player, or in a chunk a player has built in, so a bee
+//   box keeps working while its keeper is away).
 // - Anger: a hive hit, or punched for a honeycomb (see `onHive` in commands.ts) sends its workers after whoever did
 //   it: those out come back for them, and BEES.comeOut more of those in it come out (each hit or punch, so they come out
 //   a few at a time). An angry bee flies straight at them (over anything) and stings them (its `attack` in
@@ -85,8 +87,8 @@ export function isHive(entity: Entity | undefined): entity is HiveEntity {
   return entity !== undefined && (HIVE_KINDS as readonly string[]).includes(entity.kind)
 }
 
-function middleOf(hive: { x: number; y: number }): PlayerPosition {
-  return { x: hive.x * SUB + SUB / 2, y: hive.y * SUB + SUB / 2 }
+function middleOf(building: { x: number; y: number }): PlayerPosition {
+  return tileMiddle(building.x, building.y)
 }
 
 export class Bees {
@@ -146,6 +148,8 @@ export class Bees {
   }
 
   private setOn(bee: Bee, player: number, from: PlayerPosition): void {
+    // (A sting it was drawing back for was for whoever it was after.)
+    if (bee.target !== player) bee.windup = undefined
     bee.target = player
     bee.bee.job = 'chase'
     bee.bee.fromX = from.x
@@ -257,11 +261,12 @@ export class Bees {
           state.job = 'back'
           return
         }
-        if (this.fly(bee, flower.x * SUB + SUB / 2, flower.y * SUB + SUB / 2, ARRIVE)) {
+        const over = middleOf(flower)
+        if (this.fly(bee, over.x, over.y, ARRIVE)) {
           state.job = 'gather'
           state.until = tick + BEES.gather
-          state.driftX = flower.x * SUB + SUB / 2
-          state.driftY = flower.y * SUB + SUB / 2
+          state.driftX = over.x
+          state.driftY = over.y
         }
         return
       }
@@ -279,7 +284,8 @@ export class Bees {
           this.calm(bee)
           return
         }
-        if (this.fly(bee, hive.x * SUB + SUB / 2, hive.y * SUB + SUB / 2, ARRIVE)) this.enter(context, bee, hive)
+        const home = middleOf(hive)
+        if (this.fly(bee, home.x, home.y, ARRIVE)) this.enter(context, bee, hive)
         return
       }
       case 'follow': {
@@ -308,7 +314,8 @@ export class Bees {
         state.to = 0
         return
       }
-      if (this.fly(queen, hive.x * SUB + SUB / 2, hive.y * SUB + SUB / 2, ARRIVE)) this.moveIn(context, queen, hive)
+      const home = middleOf(hive)
+      if (this.fly(queen, home.x, home.y, ARRIVE)) this.moveIn(context, queen, hive)
       return
     }
     if ((tick + queen.id) % SEEK_EVERY === 0) {

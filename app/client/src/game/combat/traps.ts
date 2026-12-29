@@ -1,11 +1,10 @@
-import { DUNGEON_TRAPS, dungeonCorner, TICK_MS } from '@factory/shared'
+import { DUNGEON_TRAPS, dungeonCorner, TICK_MS, TRAP_ACTIVE } from '@factory/shared'
 import type { Sounds } from '../../audio/sounds.ts'
 import type { TrapView } from '../../render3d/frame.ts'
 
-// A spike trap's spikes come up over TRAP_RISE_MS, stay up until TRAP_UP_MS (the server's TRAP_ACTIVE), and go back
-// down over TRAP_DOWN_MS.
+// A spike trap's spikes come up over TRAP_RISE_MS, stay up until TRAP_UP_MS, and go back down over TRAP_DOWN_MS.
 const TRAP_RISE_MS = 70
-const TRAP_UP_MS = 1_000
+const TRAP_UP_MS = TRAP_ACTIVE * TICK_MS
 const TRAP_DOWN_MS = 220
 
 // The middle of a trap's floor in a copy of the dungeon, in tiles.
@@ -31,7 +30,7 @@ export class Traps {
     this.sounds.play('trap/click', trapMiddle(slot, trap))
   }
 
-  // The spike traps going off: set off, then up for a second (the server's TRAP_ACTIVE), then back down.
+  // The spike traps going off: set off, then up (TRAP_UP_MS), then back down.
   views(now: number): TrapView[] {
     const views: TrapView[] = []
     for (const [key, fired] of this.setOff) {

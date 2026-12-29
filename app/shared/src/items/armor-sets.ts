@@ -2,7 +2,7 @@ import setsData from '../../../../data/armor-sets.json' with { type: 'json' }
 import { ARMOR_SLOT, PLAYER_MAX_HEALTH } from '../core/constants.ts'
 import { failIn, fieldsOf, onlyFields, textField, wholeField } from '../core/data-check.ts'
 import type { Inventory } from './inventory.ts'
-import { ARMOR_SLOTS, ITEMS, itemFromKey } from './items.ts'
+import { ARMOR_SLOTS, getItem, ITEMS, itemFromKey } from './items.ts'
 import { type ItemId } from '../core/item-id.ts'
 
 // Armour sets, from data/armor-sets.json (where to tweak them): wearing every one of a set's `pieces` (item keys, each
@@ -24,7 +24,7 @@ function parseSets(data: unknown): ArmorSet[] {
     onlyFields(raw, ['name', 'pieces', 'attack', 'health', 'healOnHit', 'armor'], fail)
     if (!Array.isArray(raw.pieces) || raw.pieces.length === 0) fail('"pieces" must be a list of armour item keys')
     const pieces = (raw.pieces as unknown[]).map((piece) => itemFromKey(piece, fail))
-    const slots = pieces.map((id) => ITEMS.find((item) => item.id === id)?.armor?.slot ?? fail('each of "pieces" must be armour (armor.json)'))
+    const slots = pieces.map((id) => getItem(id).armor?.slot ?? fail('each of "pieces" must be armour (armor.json)'))
     if (new Set(slots).size !== slots.length) fail('two of "pieces" are worn in the same slot')
     return {
       key,

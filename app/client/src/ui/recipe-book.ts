@@ -130,7 +130,6 @@ export function createRecipeBook(title: string, actionLabel: string, onAction: (
   const action = button('btn btn-small btn-primary recipe-action', actionLabel, (event) => {
     if (selected !== undefined) onAction(selected, timesFor(event))
   })
-  action.dataset.tip = 'Click: one more · Shift: five more · Ctrl: all you can'
   const detail = element('div', 'recipe-detail', element('div', 'recipe-detail-head', detailIcon, detailName), detailNeeds, detailNote, action)
   const root = element('section', 'panel recipe-book', element('header', 'panel-header', element('h2', 'panel-title', title)), list, detail)
 

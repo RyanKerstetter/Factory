@@ -1,4 +1,5 @@
 import {
+  degreesField,
   fieldsOf,
   numberField,
   onlyFields,
@@ -31,18 +32,17 @@ import type { GolemAttacks, LichSpells, MeleeSlam, MonsterAttack, SpearThrow } f
 //   an arrow (`item`) at `speed` tiles a second for `damage`, which flies through other monsters; then it waits
 //   `cooldown` seconds. It aims where the player was `lead` seconds before, so one who keeps moving is missed.
 // - "touch": it drifts after the nearest player and bursts against them for `damage`; it lasts `lifetime` seconds.
-// - "melee" (a mummy, a goblin): it walks up to the player and hits them for `damage` once it is within `reach` tiles of them
-//   (its size and theirs between), `windup` seconds after it starts (0: at once), every `cooldown` seconds,
-//   knocking them back `knockback` tiles. With `slam`, now and then (every `cooldown` seconds of the slam's, the
-//   first that long into a fight) it slams instead, once the player is within `ahead` and `radius` tiles of it:
-//   its arms raised for `windup` seconds, the way to them fixed as it starts (nothing stops it), then brought down on
-//   the ground `ahead` tiles in front of it, hurting everyone within `radius` tiles of there for `damage` and
-//   knocking them back `knockback` tiles. With `throw` (a goblin), it throws its spear now and then instead: each
-//   time it is ready to attack it picks which, a throw `chance` of the time (0.3: three throws in ten) and a blow the
-//   rest, and sticks to it until it has done it. A throw is from anywhere within `range` tiles where it can see the
-//   player: it draws back for `windup` seconds, aiming where the player was `lead` seconds before, and throws a spear
-//   (`item`, drawn only: it keeps its own) at `speed` tiles a second for `damage`; then `cooldown` seconds before its
-//   next attack.
+// - "melee" (a mummy, a goblin): it walks up to the player and hits them for `damage` once it is within `reach` tiles
+//   of them (its size and theirs between), `windup` seconds after it starts (0: at once), every `cooldown` seconds,
+//   knocking them back `knockback` tiles. With `slam`, now and then (every `cooldown` seconds of the slam's, the first
+//   that long into a fight) it slams instead, once the player is within `ahead` and `radius` tiles of it: its arms
+//   raised for `windup` seconds, the way to them fixed as it starts (nothing stops it), then brought down on the ground
+//   `ahead` tiles in front of it, hurting everyone within `radius` tiles of there for `damage` and knocking them back
+//   `knockback` tiles. With `throw` (a goblin), it throws its spear now and then instead: each time it is ready to
+//   attack it picks which, a throw `chance` of the time (0.3: three throws in ten) and a blow the rest, and sticks to
+//   it until it has done it. A throw is from anywhere within `range` tiles where it can see the player: it draws back
+//   for `windup` seconds, aiming where the player was `lead` seconds before, and throws a spear (`item`, drawn only: it
+//   keeps its own) at `speed` tiles a second for `damage`; then `cooldown` seconds before its next attack.
 // - "twister" (a dust elemental): it comes within `range` of the player where it can see them, gathers itself for
 //   `aim` seconds and looses a twister (`item`) at where they were `lead` seconds before, at `speed` tiles a second:
 //   `width` tiles across, it goes through everything (it is wind), on to `past` tiles beyond where it was aimed, and
@@ -73,25 +73,26 @@ import type { GolemAttacks, LichSpells, MeleeSlam, MonsterAttack, SpearThrow } f
 //     those it called last are dead and it has cast `afterCasts` times since.
 // - "golem" (the pyramid's boss: see the room's golem.ts). Once the fight is on it walks after the player it is set
 //   on, and attacks (the first `firstAttack` seconds in, then `cooldown` seconds after each attack is done): if they
-//   are within `closeRange` tiles, a stomp or a swing (at random), else a launch or a leap. Each winds up first (its
-//   own pose; a stomp's and a swing's landing shown on the ground), and nothing stops it once it has started.
-//   Distances in tiles, times in seconds:
-//   - `stomp` (close): quick, a foot raised for `windup` and brought down, hurting everyone within `radius` of it for
-//     `damage` and knocking them back `knockback`.
-//   - `swing` (close): `blows` blows (`min` to `max`, at random), each `between` after the one before, turns about:
-//     a straight one (the first, the third), its fist raised for `windup` (`between` after the first), aimed at the
-//     player, then slammed into the ground, lunging `lunge` the way it swings and sweeping a strip straight out in
-//     front of it, from its middle to `reach` past its edge and `width` across, hurting everyone in it for `damage`
-//     and knocking them back `knockback`; and a sweep (the second), its arm drawn back to its side and swept round
-//     low, hurting everyone within `sweep.radius` of it for `sweep.damage`, knocking them back `sweep.knockback`.
-//     Each after the first is aimed afresh at the player as the one before lands.
+//   are within `closeRange` tiles, gravel or a stomp (at random), else a launch or the laser. Each winds up first (its
+//   own pose), and nothing stops it once it has started. Distances in tiles, times in seconds, angles in degrees:
+//   - `gravel` (close): it scoops up gravel for `windup`, then flings `count` bits of it (`item`, `width` across) in a
+//     fan `arc` wide, at `speed` for up to `range`, for `damage` (a player is hurt once however many reach them). The
+//     fan is aimed at where the player was `behind` before it throws, so one on the move is not where it goes. Then it
+//     scoops again for each other player within `range`, `between` after the throw before, and flings it at them.
+//   - `stomp` (close): it raises a foot for `windup`, then stamps it down, hurting everyone within `radius` of it for
+//     `damage` and knocking them back `knockback`. The ground splits open from there, out to `quake.radius`, and
+//     `quake.after` later the earthquake hurts everyone still within that for `quake.damage`, knocking them back
+//     `quake.knockback`.
 //   - `launch` (far): it draws a boulder back for `windup`, then throws `count` boulders (`item`, `width` across),
 //     `between` apart, each at `speed` for up to `range`, for `damage`: each aimed straight at the player as it is
-//     thrown, then off by up to `miss` degrees either way, at random. Nothing on the ground shows where.
-//   - `leap` (far): it crouches for `windup`, aiming where the player was `lead` before (no further than `range`),
-//     then leaps there, `air` in the air, and crashes down, hurting everyone within `radius` of where it lands (nothing
-//     on the ground shows where). Its next attack can come `afterLeap` after it lands, not `cooldown`, so a leap runs
-//     on into a stomp or a swing.
+//     thrown, then off by up to `miss` degrees either way, at random. Nothing on the ground shows where. Then `others`
+//     more at each other player in the fight, `pause` after the last at the one before.
+//   - `laser` (far): its core glows for `windup`, a thin line of light showing where the beam will start, `lead`
+//     counter-clockwise of the player (as the screen shows it), following them. Then the beam fires from its core,
+//     `length` long and `width` across, and turns clockwise `turn` round, the golem standing still, hurting each
+//     player it passes over for `damage`, once a pass. It turns as fast as a player running round `outrun` from the
+//     golem goes round (see `laserSpin`): within that a player can keep ahead of it, further out not, unless they first
+//     come closer. It takes `ease` to get up to that speed as it fires, and as long to slow to a stop at the end.
 //   - `rockfall`: the first `first` into the fight, then `every` after it, and each time `faster` sooner than the last
 //     time, but never sooner than `fastest`; it raises both fists for `windup` and pounds the ground, and rocks
 //     (`item`) fall from the ceiling in `waves` waves (`min` to `max`, at random), `between` apart: in each, one where each player stands and
@@ -109,7 +110,7 @@ const ATTACK_FIELDS: Readonly<Record<MonsterAttack['kind'], readonly string[]>> 
   sting: ['windup', 'damage', 'cooldown'],
   queen: [],
   spells: ['castEvery', 'castTime', 'firstCast', 'closeRange', 'blizzard', 'wisps', 'icicles', 'shards', 'summon'],
-  golem: ['closeRange', 'firstAttack', 'cooldown', 'afterLeap', 'stomp', 'swing', 'launch', 'leap', 'rockfall'],
+  golem: ['closeRange', 'firstAttack', 'cooldown', 'gravel', 'stomp', 'launch', 'laser', 'rockfall'],
 }
 
 export function attackOf(a: Fields, fail: Fail): MonsterAttack {
@@ -131,7 +132,7 @@ export function attackOf(a: Fields, fail: Fail): MonsterAttack {
         kind,
         swing: {
           reach: tilesField(swing, 'reach', fail),
-          arc: (numberField(swing, 'arc', fail) * Math.PI) / 180,
+          arc: degreesField(swing, 'arc', fail),
           windup: ticksField(swing, 'windup', fail),
           damage: numberField(swing, 'damage', fail, 1),
           knockback: tilesField(swing, 'knockback', fail),
@@ -216,67 +217,77 @@ export function attackOf(a: Fields, fail: Fail): MonsterAttack {
   }
 }
 
-function golemOf(a: Fields, fail: Fail): GolemAttacks {
-  const part = (name: string, fields: readonly string[]): Fields => {
+// One of a boss's attacks (an object of its own in `attack`), with only these fields.
+const partOf =
+  (a: Fields, fail: Fail) =>
+  (name: string, fields: readonly string[]): Fields => {
     const raw = fieldsOf(a[name], `"attack.${name}"`, fail)
     onlyFields(raw, fields, fail, `"attack.${name}": `)
     return raw
   }
-  const stomp = part('stomp', ['windup', 'radius', 'damage', 'knockback'])
-  const swing = part('swing', ['windup', 'between', 'blows', 'lunge', 'reach', 'width', 'damage', 'knockback', 'sweep'])
-  const sweep = fieldsOf(swing.sweep, '"attack.swing.sweep"', fail)
-  onlyFields(sweep, ['radius', 'damage', 'knockback'], fail, '"attack.swing.sweep": ')
-  const launch = part('launch', ['windup', 'count', 'between', 'miss', 'speed', 'range', 'width', 'damage', 'item'])
-  const leap = part('leap', ['windup', 'air', 'lead', 'range', 'radius', 'damage', 'knockback'])
+
+function golemOf(a: Fields, fail: Fail): GolemAttacks {
+  const part = partOf(a, fail)
+  const gravel = part('gravel', ['windup', 'between', 'behind', 'count', 'arc', 'speed', 'range', 'width', 'damage', 'item'])
+  const stomp = part('stomp', ['windup', 'radius', 'damage', 'knockback', 'quake'])
+  const quake = fieldsOf(stomp.quake, '"attack.stomp.quake"', fail)
+  onlyFields(quake, ['after', 'radius', 'damage', 'knockback'], fail, '"attack.stomp.quake": ')
+  const launch = part('launch', ['windup', 'count', 'others', 'between', 'pause', 'miss', 'speed', 'range', 'width', 'damage', 'item'])
+  const laser = part('laser', ['windup', 'lead', 'outrun', 'turn', 'ease', 'length', 'width', 'damage'])
   const rockfall = part('rockfall', ['first', 'every', 'faster', 'fastest', 'windup', 'waves', 'between', 'rocks', 'warning', 'radius', 'damage', 'item'])
   return {
     closeRange: tilesField(a, 'closeRange', fail),
     firstAttack: ticksField(a, 'firstAttack', fail),
     cooldown: ticksField(a, 'cooldown', fail),
-    afterLeap: ticksField(a, 'afterLeap', fail),
+    gravel: {
+      windup: ticksField(gravel, 'windup', fail),
+      between: ticksField(gravel, 'between', fail),
+      behind: ticksField(gravel, 'behind', fail, 0),
+      count: wholeField(gravel, 'count', fail, 1),
+      arc: degreesField(gravel, 'arc', fail),
+      speed: speedField(gravel, 'speed', fail),
+      range: tilesField(gravel, 'range', fail),
+      width: tilesField(gravel, 'width', fail),
+      damage: numberField(gravel, 'damage', fail, 1),
+      item: itemFromKey(gravel.item, fail),
+    },
     stomp: {
       windup: ticksField(stomp, 'windup', fail),
       radius: tilesField(stomp, 'radius', fail),
       damage: numberField(stomp, 'damage', fail, 1),
       knockback: tilesField(stomp, 'knockback', fail, 0),
-    },
-    swing: {
-      windup: ticksField(swing, 'windup', fail),
-      between: ticksField(swing, 'between', fail),
-      blows: (() => {
-        const blows = rangeFields(fieldsOf(swing.blows, '"attack.swing.blows"', fail), fail, undefined, '"attack.swing.blows": ')
-        return blows.min >= 1 ? blows : fail('"attack.swing.blows": "min" must be 1 or more')
-      })(),
-      lunge: tilesField(swing, 'lunge', fail, 0),
-      reach: tilesField(swing, 'reach', fail),
-      width: tilesField(swing, 'width', fail),
-      damage: numberField(swing, 'damage', fail, 1),
-      knockback: tilesField(swing, 'knockback', fail, 0),
-      sweep: {
-        radius: tilesField(sweep, 'radius', fail),
-        damage: numberField(sweep, 'damage', fail, 1),
-        knockback: tilesField(sweep, 'knockback', fail, 0),
+      quake: {
+        after: ticksField(quake, 'after', fail),
+        radius: tilesField(quake, 'radius', fail),
+        damage: numberField(quake, 'damage', fail, 1),
+        knockback: tilesField(quake, 'knockback', fail, 0),
       },
     },
     launch: {
       windup: ticksField(launch, 'windup', fail),
       count: wholeField(launch, 'count', fail, 1, 1),
+      others: wholeField(launch, 'others', fail, 0),
       between: ticksField(launch, 'between', fail, 0),
-      miss: (numberField(launch, 'miss', fail, 0, 0) * Math.PI) / 180,
+      pause: ticksField(launch, 'pause', fail, 0),
+      miss: degreesField(launch, 'miss', fail, 0),
       speed: speedField(launch, 'speed', fail),
       range: tilesField(launch, 'range', fail),
       width: tilesField(launch, 'width', fail),
       damage: numberField(launch, 'damage', fail, 1),
       item: itemFromKey(launch.item, fail),
     },
-    leap: {
-      windup: ticksField(leap, 'windup', fail),
-      air: Math.max(1, ticksField(leap, 'air', fail)),
-      lead: ticksField(leap, 'lead', fail, 0),
-      range: tilesField(leap, 'range', fail),
-      radius: tilesField(leap, 'radius', fail),
-      damage: numberField(leap, 'damage', fail, 1),
-      knockback: tilesField(leap, 'knockback', fail, 0),
+    laser: {
+      windup: ticksField(laser, 'windup', fail),
+      lead: degreesField(laser, 'lead', fail),
+      outrun: (() => {
+        const outrun = tilesField(laser, 'outrun', fail)
+        return outrun > 0 ? outrun : fail('"attack.laser.outrun" must be above 0')
+      })(),
+      turn: degreesField(laser, 'turn', fail),
+      ease: ticksField(laser, 'ease', fail, 0),
+      length: tilesField(laser, 'length', fail),
+      width: tilesField(laser, 'width', fail),
+      damage: numberField(laser, 'damage', fail, 1),
     },
     rockfall: {
       first: ticksField(rockfall, 'first', fail),
@@ -299,11 +310,7 @@ function golemOf(a: Fields, fail: Fail): GolemAttacks {
 }
 
 function spellsOf(a: Fields, fail: Fail): LichSpells {
-  const part = (name: string, fields: readonly string[]): Fields => {
-    const raw = fieldsOf(a[name], `"attack.${name}"`, fail)
-    onlyFields(raw, fields, fail, `"attack.${name}": `)
-    return raw
-  }
+  const part = partOf(a, fail)
   const blizzard = part('blizzard', ['radius', 'duration', 'every', 'damage'])
   const wisps = part('wisps', ['perPlayer', 'over', 'clear', 'apart'])
   const icicles = part('icicles', ['warning', 'radius', 'damage', 'extra', 'spread'])
@@ -335,7 +342,7 @@ function spellsOf(a: Fields, fail: Fail): LichSpells {
     },
     shards: {
       count: wholeField(shards, 'count', fail, 1),
-      arc: (numberField(shards, 'arc', fail) * Math.PI) / 180,
+      arc: degreesField(shards, 'arc', fail),
       speed: speedField(shards, 'speed', fail),
       duration: secondsField(shards, 'duration', fail),
       damage: numberField(shards, 'damage', fail),

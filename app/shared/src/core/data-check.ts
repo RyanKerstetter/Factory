@@ -40,6 +40,12 @@ export function numberField(fields: Fields, name: string, fail: Fail, min = 0, f
   return typeof value === 'number' && Number.isFinite(value) && value >= min ? value : fail(`"${name}" must be a number, ${min} or more`)
 }
 
+// True or false; `fallback` when it is left out (no fallback: it must be there).
+export function flagField(fields: Fields, name: string, fail: Fail, fallback?: boolean): boolean {
+  const value = fields[name] ?? fallback
+  return typeof value === 'boolean' ? value : fail(`"${name}" must be true or false`)
+}
+
 // Some text; `fallback` when it is left out.
 export function textField(fields: Fields, name: string, fail: Fail, fallback?: string): string {
   const value = fields[name] ?? fallback
@@ -63,6 +69,11 @@ export function rangeFields(fields: Fields, fail: Fail, fallback?: number, what 
   const min = wholeField(fields, 'min', fail, 0, fallback)
   const max = wholeField(fields, 'max', fail, 0, fallback)
   return max >= min ? { min, max } : fail(`${what}"max" must not be less than "min"`)
+}
+
+// An angle in degrees, as radians.
+export function degreesField(fields: Fields, name: string, fail: Fail, fallback?: number): number {
+  return (numberField(fields, name, fail, 0, fallback) * Math.PI) / 180
 }
 
 // A distance in tiles, as units.

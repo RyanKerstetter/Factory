@@ -28,10 +28,10 @@ import {
 // changes: the side pulled to, or let go). Everyone near is sent each line (the state message's `fishing`).
 
 // A player's line out: the rod and the slot it is in, the bait it was cast with (how good, and the item: given back if
-// the line is reeled in before a fish bites), the water it landed in, where the
-// bobber is (units) and the way it was cast (radians), when a fish bites, and once one has, the fish and the fight
-// (where it is, and the line's tension); the pull, while the player is pulling (its side: see `pullDirection`); and
-// whether the bobber is being reeled back in (clicked with no fish on: see `cast`).
+// the line is reeled in before a fish bites), the water it landed in, where the bobber is (units) and the way it was
+// cast (radians), when a fish bites, and once one has, the fish and the fight (where it is, and the line's tension);
+// the pull, while the player is pulling (its side: see `pullDirection`); and whether the bobber is being reeled back in
+// (clicked with no fish on: see `cast`).
 export type FishingLine = {
   rod: RodDef
   slot: number
@@ -115,10 +115,9 @@ export class Fishing {
   }
 
   // A tick of every line out: one whose rod has left its slot is let go; a bobber being reeled in comes the rod's
-  // `reel` nearer the player, and the line is gone once it is within `landReach` of them (its bait back to them); a fish
-  // bites when it is time
-  // (not on one being reeled in); and a fish on the line is fought (see `stepFight`), landed or lost. Gives how the
-  // lines that came to an end with a fish on them did.
+  // `reel` nearer the player, and the line is gone once it is within `landReach` of them (its bait back to them); a
+  // fish bites when it is time (not on one being reeled in); and a fish on the line is fought (see `stepFight`), landed
+  // or lost. Gives how the lines that came to an end with a fish on them did.
   step<A extends Angler>(anglers: readonly A[], terrain: Terrain, tick: number): Array<FishingEnd<A>> {
     const ends: Array<FishingEnd<A>> = []
     for (const angler of anglers) {

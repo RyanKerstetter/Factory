@@ -57,7 +57,7 @@ export type Game = {
   // The mobs (the animals and the monsters) and the rafts near the player, as the server last said (see
   // creature-tracks.ts and raft-tracks.ts).
   readonly mobTracks: CreatureTracks<MobInfo>
-  // The pets near the player (see game/pets.ts).
+  // The pets near the player (see game/creatures/pets.ts).
   readonly petTracks: CreatureTracks<TrackedPet>
   readonly raftTracks: RaftTracks
   readonly session: Session
@@ -205,16 +205,33 @@ export class Selection {
 }
 
 // What the player can have open over the world, one at a time: their inventory; the panel of a building (a chest, a
-// station, a pipe); a waystone's (see waystones.ts); or a crucible's or a lunchbox's, the one in a slot of theirs (see
-// crucible.ts, lunchbox.ts).
+// station, a pipe); a waystone's (see waystones.ts); a crucible's or a lunchbox's, the one in a slot of theirs (see
+// crucible.ts, lunchbox.ts); the map; or the quests.
 export type Opened =
-  { k: 'inventory' } | { k: 'building'; id: number } | { k: 'waystone'; id: number } | { k: 'crucible'; slot: number } | { k: 'lunchbox'; slot: number }
+  | { k: 'inventory' | 'map' | 'quests' }
+  | { k: 'building'; id: number }
+  | { k: 'waystone'; id: number }
+  | { k: 'crucible'; slot: number }
+  | { k: 'lunchbox'; slot: number }
 
 export class OpenPanel {
   private opened: Opened | undefined
 
+  // What is open: another object each time something is opened.
+  get now(): Opened | undefined {
+    return this.opened
+  }
+
   get anything(): boolean {
     return this.opened !== undefined
+  }
+
+  get map(): boolean {
+    return this.opened?.k === 'map'
+  }
+
+  get quests(): boolean {
+    return this.opened?.k === 'quests'
   }
 
   get inventory(): boolean {

@@ -50,6 +50,7 @@ import {
   type WorldEvent,
 } from '@factory/shared'
 import type { Upkeep } from '../buildings/upkeep.ts'
+import type { Combat, Hurt } from '../combat/combat.ts'
 import { scatterAt } from '../combat/drops.ts'
 import { addEffect, armorFromEffects, effectsEvent, stepEffects } from '../combat/effects.ts'
 import { handCraft } from '../commands/commands.ts'
@@ -92,6 +93,7 @@ export type RoomPlayersParts = {
   digging: Digging
   upkeep: Upkeep
   sync: ChunkSync
+  combat: Combat
   fishing: Fishing
   pets: Pets
   mobs: Mobs
@@ -181,12 +183,12 @@ export class RoomPlayers {
     // The tools Craft lent from their things come back with them; a warp they were on is called off.
     parts.upkeep.returnLentTools(state.playerList, contexts.upkeep, player)
     if (player.warp) parts.warps.end(player, false, state.players.values())
+    this.callOffAttacks(player)
     // Animals and rafts they were leading are let go, the ropes back in their things (or at their feet, with no room).
     for (const { id, lead } of this.leads()) {
       if (lead.leader !== player.id) continue
       lead.leader = 0
-      if (addItems(player.inventory, itemId('rope'), 1) > 0) continue
-      scatterAt(contexts.drops, contexts.drops.drops, player.position, id, itemId('rope'), 1)
+      this.handTo(player, itemId('rope'), id)
     }
     state.savedPlayers.set(player.name.toLowerCase(), playerSave(player, parts.terrain))
     parts.sync.forget(player)
@@ -194,6 +196,20 @@ export class RoomPlayers {
     if (state.players.size === 0) state.emptySince = Date.now()
     parts.session.sendRoster()
     for (const other of state.players.values()) flush(other, state.tick)
+  }
+
+  // One of an item into a player's things (their page is told), or, with no room there, on the ground by them (`salt`:
+  // see scatterAt).
+  private handTo(player: ServerPlayer, item: ItemId, salt: number): void {
+    const { drops } = this.parts.contexts()
+    if (addItems(player.inventory, item, 1) > 0) player.page.outbox.push(inventoryEvent(player.inventory, this.state.tick + 1))
+    else scatterAt(drops, drops.drops, player.position, salt, item, 1)
+  }
+
+  // A player's attacks still to come are called off (see Combat.callOff), and what they had drawn back to shoot or throw
+  // is theirs again.
+  private callOffAttacks(player: ServerPlayer): void {
+    for (const item of this.parts.combat.callOff(player.id)) this.handTo(player, item, player.id)
   }
 
   // What can be led on a rope, the animals and then the rafts: each one's ID, and who leads it (0: nobody).
@@ -247,17 +263,13 @@ export class RoomPlayers {
     const tick = state.now
     for (const end of parts.fishing.step(state.playerList, parts.terrain, tick)) {
       const player = end.angler
-      if (end.outcome === 'caught' || end.outcome === 'reeled') {
-        const drops = parts.contexts().drops
-        if (addItems(player.inventory, end.item, 1) > 0) player.page.outbox.push(inventoryEvent(player.inventory, tick))
-        else scatterAt(drops, drops.drops, player.position, player.id, end.item, 1)
-      }
+      if (end.outcome === 'caught' || end.outcome === 'reeled') this.handTo(player, end.item, player.id)
       if (end.outcome !== 'reeled') player.page.outbox.push({ k: 'fished', outcome: end.outcome, ...(end.outcome === 'caught' ? { item: end.item } : {}) })
     }
   }
 
-  // Hand crafting goes on, for a player with their inventory open: what is being made by hand is made once its time is
-  // up (and, if what it needs is gone by then, the rest is let go).
+  // Hand crafting goes on, whatever the player has open: what is being made by hand is made once its time is up (and,
+  // if what it needs is gone by then, the rest is let go).
   stepHandCrafting(): void {
     for (const player of this.state.playerList) {
       if (player.crafting.queue.length === 0) continue
@@ -378,17 +390,17 @@ export class RoomPlayers {
 
   // A player is hurt (less what their armour stops, but always at least 1; `pierce`: all of it, armour or not, like the
   // cold): knocked back, or, with no health left, back where they last slept (or the spawn) with all of it. Everyone
-  // is told, to show it. Whether it hurt them, and they are still up.
-  hurt(id: number, damage: number, from: PlayerPosition, knockback: number, pierce = false, poison = false): boolean {
+  // is told, to show it. Gives what came of it.
+  hurt(id: number, damage: number, from: PlayerPosition, knockback: number, pierce = false, poison = false): Hurt {
     const { state } = this
     const player = state.players.get(id)
-    if (!player) return false
+    if (!player) return undefined
     // Leaping, rushing or dashing (see combat.ts): nothing hurts them.
     const tick = state.tick + 1
-    if (tick <= (player.invulnerableUntil ?? -1)) return false
+    if (tick <= (player.invulnerableUntil ?? -1)) return undefined
     // Just hurt: a moment's grace (but not from the cold).
     if (!pierce) {
-      if (tick < player.graceUntil) return false
+      if (tick < player.graceUntil) return undefined
       player.graceUntil = tick + HURT_GRACE_TICKS
     }
     // (Armour worn, with a whole set's bonus, their accessories' armour, and armour from what they ate.)
@@ -421,7 +433,7 @@ export class RoomPlayers {
       }
     }
     tellAll(state.players.values(), { k: 'hurt', id, amount, died, ...(poison ? { poison: true } : {}) })
-    return !died
+    return died ? 'knockedOut' : 'hurt'
   }
 
   // A player poisoned by what hit them (`item`: a poison arrow), `perSecond` health a second for `ticks` (see
@@ -476,11 +488,12 @@ export class RoomPlayers {
     return undefined
   }
 
-  // Puts a player somewhere else at once (respawning from the menu, waking up knocked out, going down a dungeon's stairs
-  // or up them): off any raft or seat, no longer knocked along or pulled by a rope, and the inputs they already sent
-  // dropped (they were for where they were), so their page starts again from there. A rope they held snaps once they
-  // are far enough from what is on it (LEAD_BREAK).
+  // Puts a player somewhere else at once (respawning from the menu, waking up knocked out, going down a dungeon's
+  // stairs or up them): off any raft or seat, no longer knocked along or pulled by a rope, their attacks still to come
+  // called off, and the inputs they already sent dropped (they were for where they were), so their page starts again
+  // from there. A rope they held snaps once they are far enough from what is on it (LEAD_BREAK).
   moveTo(player: ServerPlayer, position: PlayerPosition): void {
+    this.callOffAttacks(player)
     player.position = { ...position }
     player.aboard = undefined
     player.seat = undefined

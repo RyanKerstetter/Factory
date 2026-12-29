@@ -21,7 +21,8 @@ const warm = 40
 const zoom = Number(params.get('zoom') ?? DEFAULT_ZOOM)
 const terrain = terrainOf(Number(params.get('seed') ?? 11))
 
-// What the world grows over the chunks round a point (as the game shows them: see `generatedIn` in the room's chunk-growth.ts).
+// What the world grows over the chunks round a point (as the game shows them: see `generatedIn` in the room's
+// chunk-growth.ts).
 function grown(terrain: Terrain, x: number, y: number): BuildingView[] {
   const found: BuildingView[] = []
   const cx = floorDiv(x, CHUNK_SIZE)
@@ -71,8 +72,9 @@ function scenes(): Scene[] {
   }
   const home = terrain.sites[0]
   list.push({ name: 'base', x: home.x, y: home.y, buildings: base(home.x, home.y) })
-  // Off the first far island's coast (the desert's) to the south, a few tiles into its fog, and on the sea at its edge looking at it, on the edge
-  // between two chunks (where a seam would show). What is under the fog is not drawn (see game.ts).
+  // Off the first far island's coast (the desert's) to the south, a few tiles into its fog, and on the sea at its edge
+  // looking at it, on the edge between two chunks (where a seam would show). What is under the fog is not drawn (see
+  // game.ts).
   const island = terrain.sites.find((site) => site.biome.fogged)
   if (island) {
     const edge = Math.round(island.x / CHUNK_SIZE) * CHUNK_SIZE
@@ -132,7 +134,7 @@ function frameOf(scene: Scene, now: number): WorldFrame {
     dug: { version: 0, tiles: new Set() },
     traps: [],
     rafts: scene.fog ? [raft] : [],
-    attacks: { marks: [], swishes: [], shots: [], sparks: [], numbers: [], puffs: [] },
+    attacks: { marks: [], beams: [], swishes: [], shots: [], sparks: [], numbers: [], puffs: [] },
     overlay: { pending: [], removing: [], bars: [] },
     rituals: [],
     warps: [],

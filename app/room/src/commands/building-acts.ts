@@ -29,7 +29,7 @@ export function closedRefusal(entity: Entity): Refusal | undefined {
 }
 
 // Items moved between the player's inventory and a building's (in reach, open to it: see `take` and `put`, and the
-// building rules that put one thing in: building-uses.ts): up to `max` of `item` (0: every kind), from slot `slot`
+// building rules that put one thing in: building-rules.ts): up to `max` of `item` (0: every kind), from slot `slot`
 // first. Worked out on a copy of the building; the moves are sent, and change the real one the same way.
 export function moveItems(
   context: CommandContext,

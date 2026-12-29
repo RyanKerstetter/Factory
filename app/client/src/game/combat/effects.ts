@@ -16,9 +16,12 @@ const FROST_BURST_MS = 800
 const STEAM_MS = 1200
 const DUST_BURST_MS = 900
 // The screen shaking: how far the view is thrown about at most (tiles) and how long it takes to die away
-// (milliseconds), when the golem pounds the ground for a rockfall, and (less) when each wave of its rocks starts to fall.
+// (milliseconds), when the golem pounds the ground for a rockfall, (less) when each wave of its rocks starts to fall, when
+// it stomps, and when the earthquake after that comes.
 export const ROCKFALL_QUAKE = { strength: 0.3, ms: 650 }
 export const ROCK_WAVE_QUAKE = { strength: 0.12, ms: 350 }
+export const STOMP_QUAKE = { strength: 0.2, ms: 400 }
+export const EARTHQUAKE = { strength: 0.45, ms: 800 }
 
 // An enemy's attack landing, drawn in red for `ms` from `at` (page time), where it was made (tiles).
 export type EnemySwish = Omit<Swish, 'progress' | 'tint'> & { at: number; ms: number }

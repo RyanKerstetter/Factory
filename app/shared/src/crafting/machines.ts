@@ -1,9 +1,9 @@
-import { TPS } from '../core/constants.ts'
-import { fieldsOf, numberField, onlyFields, secondsField, textField, wholeField, type Fail } from '../core/data-check.ts'
+import { STACK_SIZE, TPS } from '../core/constants.ts'
+import { fieldsOf, flagField, numberField, onlyFields, secondsField, textField, wholeField, type Fail } from '../core/data-check.ts'
 import { countIn, fitsIn, putIn, takeFromSlot, takeIn, type Inventory } from '../items/inventory.ts'
 import type { FireKind } from '../buildings/buildings.ts'
 import type { ItemData } from '../items/item-data.ts'
-import { getItem, itemFromKey, itemId, ITEMS, matches, matchesOf, matchName, type Match } from '../items/items.ts'
+import { getItem, itemFromKey, itemId, ITEMS, matches, matchesOf, matchName, stackLimit, type Match } from '../items/items.ts'
 import { machineEntry, machineFail, machineList, type MachineEntry } from './machine-data.ts'
 import { hashInts } from '../core/rng.ts'
 import { meltRecipe } from './crucible.ts'
@@ -28,9 +28,11 @@ export const BORDER_HEAT_STEP = 25
 export const BORDER_HEAT_EVERY = 10
 
 // What a building beside a fire gets of its heat, by how far it is (in tiles, the larger of across and down).
+// Nothing further off than HEAT_REACH gets any.
+export const HEAT_REACH = 2
 export function heatFrom(fireHeat: number, distance: number): number {
   if (distance <= 1) return fireHeat
-  if (distance === 2) return Math.floor(fireHeat / 2)
+  if (distance <= HEAT_REACH) return Math.floor(fireHeat / 2)
   return 0
 }
 
@@ -212,7 +214,8 @@ export type BarrelRecipe = {
 export const LIQUIDS: readonly string[] = ['', ...new Set(ITEMS.flatMap((item) => (item.bucket && item.bucket !== 'empty' ? [item.bucket] : []))), 'steam']
 export const LIQUID_NONE = 0
 
-// A building's tank of liquid (a building's `tanks`: see its record in sim/entity.ts; what is done with them is tanks.ts):
+// A building's tank of liquid (a building's `tanks`: see its record in sim/entity.ts; what is done with them is
+// tanks.ts):
 // - which liquid it keeps (its number in LIQUIDS): one of its own (a boiler's water), or ANY_LIQUID, whichever one a
 //   bucket holds (not steam, which no bucket holds), kept as the building's `liquid` while there is any;
 // - the field of the building its buckets are kept in (`field`); none for a well, which never runs dry (the server gives
@@ -262,7 +265,7 @@ function fireList(list: unknown[], station: MachineEntry, first: number, oven: b
     const fail = machineFail(station, `recipe ${i + 1}`)
     const raw = fieldsOf(entry, 'it', fail)
     onlyFields(raw, ['input', 'inputCount', 'output', 'smoke', 'heat', 'seconds'], fail)
-    const smoke = raw.smoke === true
+    const smoke = flagField(raw, 'smoke', fail, false)
     if (smoke && raw.output !== undefined) fail('a "smoke" recipe makes nothing: no "output"')
     return {
       index: first + i,
@@ -277,9 +280,10 @@ function fireList(list: unknown[], station: MachineEntry, first: number, oven: b
   })
 }
 const CAMPFIRE_RECIPES: readonly FireRecipe[] = fireList(machineList('fire'), 'fire', 0, false)
-// A fire that is a station of its own (the oven, the kiln): its own recipes, numbered on from `first`, and all it cooks.
-// It can include "fire" (everything a campfire cooks) and "bricks" (the firing of bricks, as one recipe: an unfired brick
-// into a brick, at its heat; see "stacks of bricks" below), each taking its `seconds` ÷ the fire's `speed` (1 if left out).
+// A fire that is a station of its own (the oven, the kiln): its own recipes, numbered on from `first`, and all it
+// cooks. It can include "fire" (everything a campfire cooks) and "bricks" (the firing of bricks, as one recipe: an
+// unfired brick into a brick, at its heat; see "stacks of bricks" below), each taking its `seconds` ÷ the fire's
+// `speed` (1 if left out).
 function fireStation(name: 'oven' | 'kiln', first: number): { own: FireRecipe[]; all: FireRecipe[] } {
   const fail = machineFail(name)
   const raw = fieldsOf(machineEntry(name) ?? { recipes: [] }, 'it', fail)
@@ -346,8 +350,8 @@ export const BARREL_RECIPES: readonly BarrelRecipe[] = machineList('barrel').map
     liquidInto: liquidOf(raw.liquidInto, fail),
     liquidOut: liquidOf(raw.liquidOut, fail),
     liquidPerSolid: wholeField(raw, 'liquidPerSolid', fail, 0, 0),
-    sealed: raw.sealed !== false,
-    dry: raw.dry === true,
+    sealed: flagField(raw, 'sealed', fail, true),
+    dry: flagField(raw, 'dry', fail, false),
     solids: matchesOf(raw.solids, fail),
     perBucket: matchesOf(raw.perBucket, fail),
     heat: wholeField(raw, 'heat', fail, 0, 0),
@@ -361,6 +365,7 @@ export const BARREL_RECIPES: readonly BarrelRecipe[] = machineList('barrel').map
   if (recipe.dry && recipe.liquid !== 0) fail('a "dry" recipe cannot need a liquid')
   if (recipe.liquidOut && (recipe.liquid !== 0 || recipe.output || recipe.dry))
     fail('a "liquidOut" recipe makes its liquid from solids alone: no "liquid", "output" or "dry"')
+  if (recipe.output && recipe.count > stackLimit(recipe.output, STACK_SIZE)) fail('"count" is more than the output slot holds')
   return recipe
 })
 
@@ -368,9 +373,9 @@ export const BARREL_RECIPES: readonly BarrelRecipe[] = machineList('barrel').map
 
 // Unfired bricks put down stack up on their tile, in one slot, up to `most` (a right click with another adds it), and
 // fire into bricks beside a fire at least `heat` hot (more than logs give: a campfire, an oven or a kiln on charcoal,
-// on any of the eight tiles round it): in `seconds`, beside any of them alike. The whole stack fires at once, and a brick added
-// starts it over; with no such fire beside it, it waits, keeping how far it had got. From data/machines.json
-// ("bricks").
+// on any of the eight tiles round it): in `seconds`, beside any of them alike. The whole stack fires at once, and a
+// brick added starts it over; with no such fire beside it, it waits, keeping how far it had got. From
+// data/machines.json ("bricks").
 export const BRICKS_SLOT = 0
 export const BRICKS_SLOTS = 1
 export type BrickFiring = { input: ItemId; output: ItemId; ticks: number; most: number; heat: number }
@@ -554,10 +559,18 @@ function batchOf(barrel: Barrel, recipe: BarrelRecipe): number {
   return Math.min(Math.floor(solidsOf(barrel, recipe.solids[0][0]) / recipe.solids[0][1]), Math.floor(barrel.amount / recipe.liquidPerSolid))
 }
 
-// What a barrel is working on, as a number: its recipe's (plus one; 0 for none), and, for a recipe that works on all of
-// a solid at once, how many lots (so putting more in starts it again).
+// What a barrel is working on, as a number: its recipe's (0 for none), and, for a recipe that works on all of a solid at
+// once, PROCESS_LOT for each lot (so putting more in starts it again).
+const PROCESS_LOT = 1000
 function processCode(barrel: Barrel, recipe: BarrelRecipe | undefined): number {
-  return recipe ? recipe.number + 1000 * (recipe.liquidPerSolid > 0 ? batchOf(barrel, recipe) : 0) : 0
+  return recipe ? recipe.number + PROCESS_LOT * (recipe.liquidPerSolid > 0 ? batchOf(barrel, recipe) : 0) : 0
+}
+// The recipe's number in it, and the same work with another number for its recipe (a save's, put right).
+export function processRecipe(process: number): number {
+  return process % PROCESS_LOT
+}
+export function withProcessRecipe(process: number, recipe: number): number {
+  return recipe === 0 ? 0 : process - processRecipe(process) + recipe
 }
 
 export function stepBarrel(barrel: Barrel): void {
@@ -589,6 +602,6 @@ export function stepBarrel(barrel: Barrel): void {
 }
 
 export function barrelFraction(barrel: Barrel): number {
-  const recipe = BARREL_RECIPES[(barrel.process % 1000) - 1]
+  const recipe = BARREL_RECIPES[processRecipe(barrel.process) - 1]
   return recipe ? Math.min(1, barrel.progress / recipe.ticks) : 0
 }

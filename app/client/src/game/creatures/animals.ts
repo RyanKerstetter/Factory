@@ -59,6 +59,7 @@ export class Animals {
   // An animal gone from near the player. Killed: the blow's number rises off it, and it falls over (its drops show once
   // it has: see BuildingViews.drops).
   gone(id: number, died: number | undefined, poison = false): void {
+    this.bites.delete(id)
     const gone = this.game.mobTracks.gone(id, died, performance.now())
     if (gone && died !== undefined) this.effects.creatureHurt(gone.spot, died, creatureSound(gone.info.kind), poison)
   }

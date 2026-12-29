@@ -10,6 +10,7 @@ import {
   crucibleData,
   crucibleHolds,
   emptyLunchbox,
+  FACTORY_KINDS,
   getItem,
   HOTBAR_SLOTS,
   isFood,
@@ -17,14 +18,19 @@ import {
   itemId,
   LUNCHBOX_SETUP,
   lunchData,
+  MAX_CLOCK_SPEED,
   monsterDef,
   PET_MODES,
   PLAYER_SLOTS,
   Rng,
   setSlot,
   SUB,
+  TELEPORT_PLACES,
+  tileMiddle,
   tileOfUnits,
   toolIn,
+  waterAt,
+  type BuildingKind,
 } from '@factory/shared'
 import { CommandSchema } from '@factory/shared/protocol-schemas'
 import { differingChunks, run, TestClient } from '../tests/helpers.ts'
@@ -37,13 +43,14 @@ import { differingChunks, run, TestClient } from '../tests/helpers.ts'
 // player), which is the same every run with the same arguments: so a change meant to change nothing (a refactor) is
 // checked by running the same seeds before and after it, and comparing the hashes.
 //
-//   npm run fuzz -- [seed] [ticks] [loss] [--creatures] [--seed-data] [--stats] [--dump <file>] [--show-diff]
+//   npm run fuzz -- [seed] [ticks] [loss] [--creatures] [--seed-data] [--shore] [--stats] [--dump <file>] [--show-diff]
 //
 // `--creatures` puts herds of every animal and the camps' monsters round the players as it starts, so the hunting,
 // herding and fighting are all gone through; `--seed-data`, things that carry something in each player's things
-// (crucibles holding metal, a lunchbox of food); `--dump`, the end state as JSON, to compare two runs by; `--stats`,
-// what the creatures did, counted tick by tick from outside (see `watchCreatures`): a change that changes how they
-// are run (where the hash cannot stay the same) is checked by these coming out about the same over a few seeds.
+// (crucibles holding metal, a lunchbox of food); `--shore`, both players stay by the sea instead of the spawn, always
+// with a rod and bait, so they fish; `--dump`, the end state as JSON, to compare two runs by; `--stats`, what the
+// creatures did, counted tick by tick from outside (see `watchCreatures`): a change that changes how they are run
+// (where the hash cannot stay the same) is checked by these coming out about the same over a few seeds.
 
 const flags = process.argv.slice(2)
 const numbers = flags.filter((flag) => !flag.startsWith('--') && flags[flags.indexOf(flag) - 1] !== '--dump')
@@ -63,7 +70,7 @@ axe pickaxe knife hammer building-hammer bronze-spade wrench bucket water-bucket
 bronze-axe bronze-pickaxe bow arrow sling sling-stone wood-spear bronze-crossbow bolt bronze-hammer bronze-sword oar
 oak-log oak-plank stone fiber stick charcoal leaves hide copper-chunk tin-chunk copper-ingot tin-ingot bronze-ingot
 meat raw-chicken cooked-meat bread rejuvenation-potion truesight-flesh lich-core salt clay fire-clay empty-potion
-leather-armor bronze-helmet pet-wolf earthworm bee queen-bee`
+leather-armor bronze-helmet pet-wolf earthworm bee queen-bee fishing-rod`
   .split(/\s+/)
   .filter(Boolean)
 for (const key of USEFUL) itemId(key)
@@ -112,6 +119,22 @@ if (flags.includes('--creatures')) {
   })
   run(room, clients, 3)
 }
+
+// By the sea, due east of the spawn: where the players stay with `--shore`, and what they always have there.
+const shore = flags.includes('--shore') ? tileMiddle(shoreTile(), 0) : undefined
+function shoreTile(): number {
+  let x = 0
+  while (!waterAt(room.terrain, x + 1, 0)) x++
+  return x
+}
+function toTheShore(client: Client): void {
+  if (shore) client.player.position = { ...shore }
+}
+function giveTackle(client: Client): void {
+  for (const item of [itemId('fishing-rod'), itemId('earthworm')])
+    if (!client.player.inventory.slots.some((slot) => slot.count > 0 && slot.item === item)) client.command({ k: 'give', item, count: 5 })
+}
+if (shore) clients.forEach(toTheShore)
 
 type Client = (typeof clients)[number]
 const inv = (client: Client): Array<{ item: number; count: number }> => client.player.inventory.slots
@@ -212,8 +235,8 @@ function command(client: Client): unknown {
         recipe: int(1, 31),
       }),
     ],
-    [3, () => ({ k: 'open', id: nearOf(client, (entity) => 'inv' in entity || entity.kind === 'pipe'), ...(rng.nextInt(2) ? { hand: true } : {}) })],
-    [2, () => ({ k: 'open', id: 0, hand: true })],
+    [3, () => ({ k: 'open', id: nearOf(client, (entity) => 'inv' in entity || entity.kind === 'pipe') })],
+    [2, () => ({ k: 'open', id: 0 })],
     // A right click on any building that takes one, holding anything.
     [
       4,
@@ -224,6 +247,7 @@ function command(client: Client): unknown {
       }),
     ],
     [3, () => ({ k: 'craft', recipe: int(1, 60) })],
+    [1, () => ({ k: 'cancelCraft', recipe: int(1, 60), count: int(1, 5) })],
     [
       4,
       () => ({
@@ -362,6 +386,15 @@ function command(client: Client): unknown {
     [1, () => ({ k: 'respawn', at: pick(['spawn', 'bed']) })],
     [1, () => ({ k: 'fly', on: rng.nextInt(3) === 0, percent: 200 })],
     [1, () => ({ k: 'setTime', time: int(0, 1000) })],
+    [1, () => ({ k: 'dayNight', on: rng.nextInt(4) > 0 })],
+    [1, () => ({ k: 'clockSpeed', speed: int(1, MAX_CLOCK_SPEED) })],
+    [1, () => ({ k: 'pvp', on: rng.nextInt(4) > 0 })],
+    [4, () => ({ k: 'build', x: tile.x, y: tile.y, kind: pick(FACTORY_KINDS), dir: int(0, 3) })],
+    [2, () => ({ k: 'remove', id: nearOf(client, (entity) => FACTORY_KINDS.includes(entity.kind as BuildingKind)) })],
+    [4, () => ({ k: 'cast', slot: slotWhere(client, has('fishing-rod')), x: p.x + int(shore ? 0 : -SUB * 8, SUB * 8), y: p.y + int(-SUB * 8, SUB * 8) })],
+    [4, () => ({ k: 'reel', ...(rng.nextInt(4) ? { side: int(-1, 1) } : {}) })],
+    // (Now and then: whoever goes is away from everything built round the spawn until they come back.)
+    [1, () => (rng.nextInt(4) === 0 ? { k: 'teleport', to: pick(TELEPORT_PLACES) } : { k: 'hold', slot: int(-1, 8) })],
   ]
   const total = kinds.reduce((sum, [weight]) => sum + weight, 0)
   let roll = rng.nextInt(total)
@@ -435,7 +468,12 @@ for (let t = 0; t < ticks; t++) {
     // Movement: short walks, mostly staying round the spawn (where everything is built), now and then further.
     const keys = rng.nextInt(3) === 0 ? 0 : pick([1, 2, 4, 8, 5, 9, 6, 10])
     room.receiveInputs(client.player, [[client.player.input.lastQueued + 1, keys]])
-    if (Math.hypot(client.player.position.x, client.player.position.y) > 25 * SUB && rng.nextInt(200) === 0) client.command({ k: 'respawn', at: 'spawn' })
+    const away = Math.hypot(client.player.position.x - (shore?.x ?? 0), client.player.position.y - (shore?.y ?? 0)) > 25 * SUB
+    if (away && rng.nextInt(200) === 0) {
+      if (shore) toTheShore(client)
+      else client.command({ k: 'respawn', at: 'spawn' })
+    }
+    if (shore && t % 50 === 25) giveTackle(client)
     for (let n = rng.nextInt(3); n > 0; n--) {
       const made = command(client)
       const parsed = CommandSchema.safeParse(made)

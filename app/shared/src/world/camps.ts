@@ -5,7 +5,7 @@ import { failIn, fieldsOf, numberField, onlyFields, rangeFields, wholeField, typ
 import { MONSTERS } from '../creatures/mobs.ts'
 import { CAMP_ROCK_SPOTS } from './world-gen-data.ts'
 
-// What keeps each kind of camp, from data/camps.json (where to tweak it), by what keeps the camp: a skeletons' tent
+// What keeps each kind of camp, from data/camps.json (where to tweak it), by what keeps the camp: a skeletons' statue
 // ("skeleton-camp"), a goblins' lean-to ("goblin-camp"), a mummies' tomb ("tomb"). (Where camps grow is in
 // data/world-gen.json.)
 // - `monsters`: what keeps it: `min` to `max` of each `kind` of monster (see data/mobs), how many picked for
@@ -20,6 +20,8 @@ import { CAMP_ROCK_SPOTS } from './world-gen-data.ts'
 //   together at most CAMP_ROCK_SPOTS; 0 if left out), only by a camp where snow lies (half the skeletons' camps are:
 //   see `halfInSnow` in terrain.ts). Picked, they do not come back.
 export type CampRock = 'rock' | 'tin-rock' | 'copper-rock'
+// What is put back by a camp as its monsters come back.
+export type CampPlant = CampRock | 'frostgrass'
 export type CampDef = {
   monsters: ReadonlyArray<{ kind: string; min: number; max: number }>
   // Ticks.

@@ -3,8 +3,9 @@ import {
   dungeonBlocks,
   floorDiv,
   inBossHall,
-  itemByKey,
+  itemId,
   LICH_SPELLS,
+  LICH_SUMMON_RING,
   monsterDef,
   PLAYER_HALF_SIZE,
   Rng,
@@ -22,8 +23,9 @@ import type { Monsters } from './monsters.ts'
 //
 // Every `castEvery` it begins a spell, casting for `castTime` (its staff raised, glowing: the pages show which kind of
 // spell is coming), and then the spell goes off. Which one is picked as the cast begins:
-// - Now and then (`summon.chance`), once every archer it called up last time is dead and it has cast `summon.afterCasts`
-//   times since, it calls up `summon.base` skeleton archers, and `summon.perExtraPlayer` more for each player after the first, round the edge of the hall, set on them.
+// - Now and then (`summon.chance`), once every archer it called up last time is dead and it has cast
+//   `summon.afterCasts` times since, it calls up `summon.base` skeleton archers, and `summon.perExtraPlayer` more for
+//   each player after the first, round the edge of the hall, set on them.
 // - Otherwise by where the players are: if more of them are within `closeRange` of it than further off (a tie either
 //   way, at random), one of its close spells, else one of its far ones (at random each time):
 //   - close: a blizzard, a whirl of cold wind round it, hurting everyone in it every so often, armour or not; or wisps,
@@ -139,7 +141,7 @@ export class LichFight {
     const inHall = (x: number, y: number): boolean => inBossHall(slot, floorDiv(x, SUB), floorDiv(y, SUB))
     switch (spell) {
       case 'icicles': {
-        const icicle = itemByKey('icicle')?.id ?? 0
+        const icicle = itemId('icicle')
         for (const player of players) {
           context.combat.icicle(icicle, player.position.x, player.position.y, ICICLES.warning, ICICLES.radius, ICICLES.damage)
           for (let n = 0; n < ICICLES.extra; n++) {
@@ -152,7 +154,7 @@ export class LichFight {
         return
       }
       case 'shards': {
-        const shard = itemByKey('ice-shard')?.id ?? 0
+        const shard = itemId('ice-shard')
         for (const player of players) {
           const aim = Math.atan2(player.position.y - lich.y, player.position.x - lich.x)
           for (let i = 0; i < SHARDS.count; i++) {
@@ -182,7 +184,7 @@ export class LichFight {
       }
       case 'summon': {
         const archer = monsterDef('skeleton-archer')
-        const ring = (BOSS_HALL_RADIUS - 1.8) * SUB
+        const ring = LICH_SUMMON_RING * SUB
         const count = SUMMON.base + SUMMON.perExtraPlayer * Math.max(0, players.length - 1)
         const turn = this.rng.next() * Math.PI * 2
         for (let i = 0; i < count; i++) {
@@ -201,9 +203,9 @@ export class LichFight {
     }
   }
 
-  // A wisp, at a spot at least `wisps.clear` from every player and `wisps.apart` from the other wisps: on the ring halfway
-  // out to the wall if one there will do, else anywhere in the hall; failing both, wherever it found furthest from the
-  // players. Never right beside one.
+  // A wisp, at a spot at least `wisps.clear` from every player and `wisps.apart` from the other wisps: on the ring
+  // halfway out to the wall if one there will do, else anywhere in the hall; failing both, wherever it found furthest
+  // from the players. Never right beside one.
   private wisp(context: LichContext, lich: Monster, players: ReadonlyArray<{ position: PlayerPosition }>): void {
     const others = this.wisps.map((id) => context.monsters.get(id)).filter((wisp): wisp is Monster => wisp !== undefined)
     const fromPlayers = (x: number, y: number): number =>

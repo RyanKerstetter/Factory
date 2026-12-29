@@ -4,8 +4,8 @@ import { checkSave } from '@factory/room/save-schema'
 import { browserWorlds, type WorldStore } from './offline-worlds.ts'
 
 // Singleplayer: the game server, run in a Web Worker in the player's own browser. It is the very GameRoom the hosted
-// server runs (app/room/src/game-room/game-room.ts), ticking on the same timer (see startTicking), so a world plays the same
-// alone as online; only the wire is different: messages to and from the page (see connectLocal in connection.ts)
+// server runs (app/room/src/game-room/game-room.ts), ticking on the same timer (see startTicking), so a world plays the
+// same alone as online; only the wire is different: messages to and from the page (see connectLocal in connection.ts)
 // instead of a network. The worker keeps the room ticking while the page draws, so neither holds the other up.
 //
 // The world is kept in this browser (see offline-worlds.ts), as the hosted server keeps its worlds: saved as soon as it

@@ -53,6 +53,7 @@ import { createInventoryPanels, type InventoryPanels } from './ui/inventory-view
 import { createMapView } from './ui/map-view.ts'
 import { createPetMenu } from './ui/pet-menu-view.ts'
 import { createPauseMenu, type PauseMenu } from './ui/pause-menu-view.ts'
+import { createQuestView } from './ui/quest-view.ts'
 import type { GameSettings } from './ui/settings-view.ts'
 import { createSnowstorm } from './ui/snowstorm-view.ts'
 import { createTooltips } from './ui/tooltip.ts'
@@ -69,7 +70,8 @@ export type GameOptions = {
   onLeave: (message?: string, isError?: boolean) => void
 }
 
-// How long to wait for the server's welcome before giving up.
+// How long to wait for the server's welcome before giving up. (A singleplayer world is waited for however long it takes:
+// a slow computer can be a while making one, and if it cannot be started the page is told.)
 const CONNECT_TIMEOUT_MS = 12_000
 
 // Runs one game: the connection, the page's copy of the world, the player's input, and each frame. It makes the page's
@@ -113,8 +115,12 @@ export async function startGame({ container, code, name, onLeave, local: solo }:
     }
     hud.toast((await copyText(inviteLink())) ? 'Invite link copied.' : `Invite others with the code ${code}.`)
   }
+  const shade = element('div', 'screen-shade')
+  shade.hidden = true
+  hudRoot.append(shade)
   const hud = createHudView(hudRoot, () => void copyInvite())
   const map = createMapView(hudRoot)
+  const quests = createQuestView(hudRoot)
   // The snow blowing over the view in the cold, and the frost creeping over it as the player's body cools.
   const snow = createSnowstorm(stage)
   const frost = createFrostView(stage)
@@ -258,8 +264,8 @@ export async function startGame({ container, code, name, onLeave, local: solo }:
   // What each part of a frame takes, for the debug view.
   const timer = new FrameTimer()
   const debug = new DebugInfo(game, timer, () => zoom.drawn)
-  const pageUi = new PageUi(game, { map, bossBar, hotbar, panels, waystonePanel }, { crafting, crucible, lunchbox, travel, use })
-  const controls = new Controls(game, { keys, zoom, attacks, use, pageUi, map, panels, debug, pets, petMenu, reeling: parts.reeling })
+  const pageUi = new PageUi(game, { shade, map, quests, bossBar, hotbar, panels, waystonePanel }, { crafting, crucible, lunchbox, travel, use })
+  const controls = new Controls(game, { keys, zoom, attacks, use, pageUi, panels, debug, pets, petMenu, reeling: parts.reeling })
   // Closing the tab while playing (Ctrl+W, which a page cannot take for itself, or the tab's ×) or reloading asks first:
   // the browser's own "Leave site?".
   const onBeforeUnload = (event: BeforeUnloadEvent): void => {
@@ -319,9 +325,11 @@ export async function startGame({ container, code, name, onLeave, local: solo }:
   // Everything is made: only now does anything start that calls into it (what comes in over the connection, the
   // frames, and the time the server is given to answer).
   connection.start(handlers)
-  const connectTimer = setTimeout(() => {
-    if (!session.welcomed) leave(solo ? 'The world could not start in this browser.' : 'Could not reach the game server.', true)
-  }, CONNECT_TIMEOUT_MS)
+  const connectTimer = solo
+    ? undefined
+    : setTimeout(() => {
+        if (!session.welcomed) leave('Could not reach the game server.', true)
+      }, CONNECT_TIMEOUT_MS)
   view.start(frame)
 
   return dispose
@@ -358,10 +366,8 @@ function surroundingsOf(page: Pick<Game, 'mirror' | 'session' | 'mobTracks' | 'r
       const crowd: Array<{ x: number; y: number; half: number; mass: number }> = []
       for (const { info, x, y } of mobTracks.drawn()) {
         const def = mobDef(info.kind)
-        // Wisps are not bodies: they burst against whoever they touch; nor is the golem up in the air in a leap. A boss
-        // never budges.
-        if (def.fight?.attack.kind !== 'touch' && info.act?.k !== 'airborne')
-          crowd.push({ x, y, half: def.halfSize, mass: def.fight?.boss ? BOSS_MASS : def.mass })
+        // Wisps are not bodies: they burst against whoever they touch. A boss never budges.
+        if (def.fight?.attack.kind !== 'touch') crowd.push({ x, y, half: def.halfSize, mass: def.fight?.boss ? BOSS_MASS : def.mass })
       }
       for (const remote of remotes.positionsAt(drawnTick())) crowd.push({ x: remote.x, y: remote.y, half: PLAYER_HALF_SIZE, mass: PLAYER_MASS })
       return crowd

@@ -4,16 +4,24 @@ import { boulder, BOULDER_SIZE, dustMaterial } from './monsters.ts'
 
 // What flies (projectiles) and the smoke off a fire.
 
-// An arrow, a crossbow's bolt, a thrown spear, a sling stone, a shard of ice or an icicle, the golem's fist or one of
-// the rocks it brings down, pointing along +x.
+// An arrow, a crossbow's bolt, a thrown spear, a sling stone, a shard of ice or an icicle, the golem's boulder, a bit
+// of the gravel it flings, or one of the rocks it brings down, pointing along +x.
 export function projectile(
-  kind: 'arrow' | 'bolt' | 'spear' | 'stone' | 'shard' | 'icicle' | 'ice-spear' | 'hex' | 'twister' | 'boulder' | 'rock',
+  kind: 'arrow' | 'bolt' | 'spear' | 'stone' | 'shard' | 'icicle' | 'ice-spear' | 'hex' | 'twister' | 'boulder' | 'rock' | 'gravel',
 ): THREE.Group {
   // A boulder the golem throws: a great rough lump of its stone, as wide as it hits (BOULDER_SIZE across), tumbling.
   if (kind === 'boulder') {
     const made = boulder()
     made.scale.setScalar(BOULDER_SIZE)
     return made
+  }
+  // A bit of the gravel the golem flings: a few small chips of sandstone flying together.
+  if (kind === 'gravel') {
+    return group(
+      part(lump(), SANDSTONE.dark, [0, 0.25, 0], [0.16, 0.13, 0.15], [0.4, 0.7, 0.2]),
+      part(lump(), SANDSTONE.main, [-0.12, 0.3, 0.09], [0.11, 0.09, 0.1], [1.2, 0.3, 0.5]),
+      part(lump(), SANDSTONE.deep, [-0.08, 0.22, -0.1], [0.1, 0.08, 0.1], [0.2, 1.8, 0.9]),
+    )
   }
   // A rock falling from the ceiling: a rough lump of sandstone.
   if (kind === 'rock') {

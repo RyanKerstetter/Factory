@@ -31,14 +31,15 @@ import type { z } from 'zod'
 import type { PipeSaveSchema } from '../save/save-schema.ts'
 
 // The pipes' networks (see the shared pipes.ts): every pipe joined to the next, end to end, over chunk edges too, is
-// one network, holding one liquid, at most PIPE_HOLDS buckets for each of its pipes. They are virtual objects the server
-// alone keeps and runs (no page simulates them, nor could: a network can reach into chunks a page does not have). Each
-// tick, in phase B (after the links), each network takes in a bucket at each of its inputs that has one to give and
-// gives out a bucket at each of its exports that has room for what it holds, only ever out of a building's tank that
-// pipes drain and into one they fill (see the tanks in each record, `tanksOf` in sim/entity.ts: a boiler's steam out and water in, a loom's steam in); what
-// that does to a building reaches the pages that simulate it as a result in that phase (`flow`, the `pipe` event), and
-// they do the same to their copy. What a network holds is only shown (`info`, sent to whoever has one of its pipes
-// open). A well keeps no water: it gives a bucket every WELL_PIPE_TICKS to the pipes drawing on it.
+// one network, holding one liquid, at most PIPE_HOLDS buckets for each of its pipes. They are virtual objects the
+// server alone keeps and runs (no page simulates them, nor could: a network can reach into chunks a page does not
+// have). Each tick, in phase B (after the links), each network takes in a bucket at each of its inputs that has one to
+// give and gives out a bucket at each of its exports that has room for what it holds, only ever out of a building's
+// tank that pipes drain and into one they fill (see the tanks in each record, `tanksOf` in sim/entity.ts: a boiler's
+// steam out and water in, a loom's steam in); what that does to a building reaches the pages that simulate it as a
+// result in that phase (`flow`, the `pipe` event), and they do the same to their copy. What a network holds is only
+// shown (`info`, sent to whoever has one of its pipes open). A well keeps no water: it gives a bucket every
+// WELL_PIPE_TICKS to the pipes drawing on it.
 //
 // Which buckets are in which pipes is kept by pipe (`held`), so when pipes are joined or parted (put down, broken, or a
 // joint undone with a wrench), each network holds what its pipes held. Pipes holding different liquids joined together

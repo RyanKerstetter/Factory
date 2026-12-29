@@ -39,6 +39,11 @@ const LEAP_HEIGHT = 1.1
 // CHARGE_TICKS), so the server, counting in ticks, always agrees it was held long enough.
 const chargeMs = (weapon: Weapon): number => (weapon.charged?.charge ?? CHARGE_TICKS) * TICK_MS + 40
 
+// An attack being made, for its player's arms' swing and the swish behind the weapon: whose, with what, which way, and
+// since when (page time). `charged`: a charged attack, drawn from where it was made, `from` (tiles); `left`: a jab with
+// the left fist.
+type Flash = { id: number; weapon: Weapon; angle: number; at: number; charged?: boolean; from?: { x: number; y: number }; left?: boolean }
+
 // Attacking (see weapons.ts): the left button attacks with what is held, aimed at the mouse, and holding it keeps
 // attacking as the cooldown allows. A shot (bow, sling) has a short windup first (the bow drawn, the sling whirled once
 // round), which the server waits out too before it lets fly. Every attack shares one cooldown. What it hits is the
@@ -61,24 +66,15 @@ export class Attacks {
   // The attack button held down to charge the held weapon's charged attack: with what, in which slot, since when (page
   // time), and whether it is ready (its sound has played).
   private charging: { slot: number; weapon: Weapon; since: number; ready: boolean } | undefined
-  // An attack entered before the next could be made (in the second half of the wait for it; not a ranged one): with what, in which slot, whether
-  // charged, and where it was aimed (from the player, in units: see `aimOffset`), so moving the mouse after does not
-  // turn it. It is made the moment it can be (see `update`), unless another slot is picked first.
+  // An attack entered before the next could be made (in the second half of the wait for it; not a ranged one): with
+  // what, in which slot, whether charged, and where it was aimed (from the player, in units: see `aimOffset`), so
+  // moving the mouse after does not turn it. It is made the moment it can be (see `update`), unless another slot is
+  // picked first.
   private buffered: { slot: number; weapon: Weapon; charged: boolean; aim: { x: number; y: number } } | undefined
   // The steps attacks take the player (see lungeOf: a lunge, a dash), one a tick, played with the movement.
   private readonly pushes: Array<{ angle: number; speed: number }> = []
-  // The attacks being made, by this player and the others, for their arms' swing and the swish behind the weapon, each
-  // for as long as it takes (see attackDurationMs). `charged`: a charged attack, drawn from where it was made, `from`
-  // (tiles).
-  private readonly flashes: Array<{
-    id: number
-    weapon: Weapon
-    angle: number
-    at: number
-    charged?: boolean
-    from?: { x: number; y: number }
-    left?: boolean
-  }> = []
+  // The attacks being made, by this player and the others, each for as long as it takes (see attackDurationMs).
+  private readonly flashes: Flash[] = []
   // Each player's punches (jabs) so far, so they come from the right fist and the left in turn.
   private readonly punches = new Map<number, number>()
 
@@ -204,14 +200,10 @@ export class Attacks {
 
   // A player's pose while their latest attack is still being made (and this player's while they charge one).
   poseOf(id: number, now: number): PlayerPose | undefined {
-    for (let i = this.flashes.length - 1; i >= 0; i--) {
-      const flash = this.flashes[i]
-      if (flash.id !== id) continue
-      if (now - flash.at < attackDurationMs(flash.weapon, flash.charged)) {
-        const pose = attackPose(flash.weapon, now - flash.at, flash.charged)
-        return flash.left && pose.kind === 'thrust' ? { ...pose, left: true } : pose
-      }
-      break
+    const flash = this.lastFlashOf(id)
+    if (flash && now - flash.at < attackDurationMs(flash.weapon, flash.charged)) {
+      const pose = attackPose(flash.weapon, now - flash.at, flash.charged)
+      return flash.left && pose.kind === 'thrust' ? { ...pose, left: true } : pose
     }
     const charging = this.charging
     if (id === this.game.mirror.playerId && charging) return chargePose(charging.weapon, now - charging.since, chargeMs(charging.weapon))
@@ -221,15 +213,17 @@ export class Attacks {
   // How high a player is off the ground, leaping (a bronze hammer's charged attack): up and down again over its time in
   // the air, LEAP_HEIGHT tiles at the top.
   liftOf(id: number, now: number): number {
-    for (let i = this.flashes.length - 1; i >= 0; i--) {
-      const flash = this.flashes[i]
-      if (flash.id !== id) continue
-      const leap = flash.charged && flash.weapon.charged?.kind === 'leap' ? flash.weapon.charged : undefined
-      if (!leap) return 0
-      const t = (now - flash.at - windupMs(flash.weapon, true)) / (travelTicks(leap) * TICK_MS)
-      return t > 0 && t < 1 ? LEAP_HEIGHT * 4 * t * (1 - t) : 0
-    }
-    return 0
+    const flash = this.lastFlashOf(id)
+    const leap = flash?.charged && flash.weapon.charged?.kind === 'leap' ? flash.weapon.charged : undefined
+    if (!flash || !leap) return 0
+    const t = (now - flash.at - windupMs(flash.weapon, true)) / (travelTicks(leap) * TICK_MS)
+    return t > 0 && t < 1 ? LEAP_HEIGHT * 4 * t * (1 - t) : 0
+  }
+
+  // The last attack a player made, of those still kept (see `drawSwishes`).
+  private lastFlashOf(id: number): Flash | undefined {
+    for (let i = this.flashes.length - 1; i >= 0; i--) if (this.flashes[i].id === id) return this.flashes[i]
+    return undefined
   }
 
   // Into a frame's swishes: the one behind each weapon as it swings (forgetting the attacks that are over), tracing what
@@ -273,7 +267,8 @@ export class Attacks {
     return this.charging !== undefined && now - this.charging.since >= chargeMs(this.charging.weapon) && now >= this.readyAt
   }
 
-  // `aimed`: where it was aimed when it was entered (from the player: see `aimOffset`), for one kept until it could be made.
+  // `aimed`: where it was aimed when it was entered (from the player: see `aimOffset`), for one kept until it could be
+  // made.
   private attack(held: Weapon, charged = false, aimed = this.aimOffset()): void {
     const { hud, local, sounds } = this.game
     if (!this.game.session.welcomed) return
@@ -372,8 +367,8 @@ export class Attacks {
       if (distance > 0) {
         const speed = distance / lunge.ticks
         for (let i = 0; i < lunge.ticks; i++) this.pushes.push({ angle, speed })
-        // The end lag: sliding on, slower each tick, to a stop (the keys do nothing meanwhile, even once it is too slow to
-        // move them at all).
+        // The end lag: sliding on, slower each tick, to a stop (the keys do nothing meanwhile, even once it is too slow
+        // to move them at all).
         for (let i = 0; i < brake; i++) this.pushes.push({ angle, speed: speed * (1 - (i + 1) / (brake + 1)) })
       }
     }
@@ -445,11 +440,10 @@ export class Attacks {
       if (across >= r) return
       room = Math.min(room, Math.max(0, along - Math.sqrt(r * r - across * across)))
     }
-    const tick = Math.round(this.game.remoteTick)
-    for (const track of this.game.mobTracks.at(tick)) {
-      const def = mobDef(track.info.kind)
-      if (def.fight?.attack.kind === 'melee') limit(track.x, track.y, def.halfSize + PLAYER_HALF_SIZE + def.fight.attack.reach)
-      else if (def.hunt && track.info.angry) limit(track.x, track.y, def.halfSize + PLAYER_HALF_SIZE + def.hunt.reach)
+    for (const { info, x, y } of this.game.mobTracks.drawn()) {
+      const def = mobDef(info.kind)
+      if (def.fight?.attack.kind === 'melee') limit(x, y, def.halfSize + PLAYER_HALF_SIZE + def.fight.attack.reach)
+      else if (def.hunt && info.angry) limit(x, y, def.halfSize + PLAYER_HALF_SIZE + def.hunt.reach)
     }
     return room
   }

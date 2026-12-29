@@ -73,18 +73,21 @@ function info(room: GameRoom): GameInfo {
   return { code: room.code, name: room.name, seed: room.seed, players: room.playerCount, playerNames: room.playerNames }
 }
 
-// Saves a running world to its file. A failure is logged and the world carries on (it is tried again next time).
-async function saveRoom(room: GameRoom): Promise<void> {
+// Saves a running world to its file. A failure is logged and the world carries on (it is tried again next time). Gives
+// whether it was saved.
+async function saveRoom(room: GameRoom): Promise<boolean> {
   try {
     await saves.write(room.exportSave())
+    return true
   } catch (error) {
     log.error('save failed', { game: room.code, error: error instanceof Error ? error.message : String(error) })
+    return false
   }
 }
 
 // A code no running world and no saved world has.
 async function freshCode(): Promise<string> {
-  const saved = new Set((await saves.list()).map((save) => save.code))
+  const saved = new Set(await saves.codes())
   for (;;) {
     const code = newCode()
     if (!saved.has(code)) return code
@@ -393,22 +396,40 @@ server.listen(port, host, () => log.info('game server listening', { host: host ?
 
 // ---- the tick
 
-// Every game ticks together (see startTicking). A tick that fails is logged, and the game goes on.
+// Every game ticks together (see startTicking). A tick that fails is logged, and the game goes on. One that fails is
+// likely to fail again on the next, so a game's are logged once every FAILED_LOG_MS, with how many went by unlogged.
+const FAILED_LOG_MS = 60_000
+const failures = new WeakMap<GameRoom, { loggedAt: number; unlogged: number }>()
 startTicking(
   () => rooms.values(),
-  (room, error) =>
-    log.error('tick failed', { game: room.code, tick: room.tick, error: error instanceof Error ? (error.stack ?? error.message) : String(error) }),
+  (room, error) => {
+    const last = failures.get(room)
+    const now = Date.now()
+    if (last && now - last.loggedAt < FAILED_LOG_MS) {
+      last.unlogged++
+      return
+    }
+    failures.set(room, { loggedAt: now, unlogged: 0 })
+    log.error('tick failed', {
+      game: room.code,
+      tick: room.tick,
+      unlogged: last?.unlogged,
+      error: error instanceof Error ? (error.stack ?? error.message) : String(error),
+    })
+  },
 )
 
+// Closes a game nobody has been in for EMPTY_ROOM_MS, once it is saved: if it cannot be, it is kept, and tried again the
+// next time round, rather than losing what was done in it since its last good save.
+const isLeft = (room: GameRoom): boolean => room.emptySince !== undefined && Date.now() - room.emptySince > EMPTY_ROOM_MS
+async function closeIfLeft(room: GameRoom): Promise<void> {
+  // (Asked again once it is saved: someone may have come in meanwhile.)
+  if (!isLeft(room) || !(await saveRoom(room)) || !isLeft(room)) return
+  rooms.delete(room.code)
+  log.info('game closed', { game: room.code, reason: 'empty', games: rooms.size })
+}
 setInterval(() => {
-  const now = Date.now()
-  for (const room of rooms.values()) {
-    if (room.emptySince !== undefined && now - room.emptySince > EMPTY_ROOM_MS) {
-      rooms.delete(room.code)
-      void saveRoom(room)
-      log.info('game closed', { game: room.code, reason: 'empty', games: rooms.size })
-    }
-  }
+  for (const room of rooms.values()) void closeIfLeft(room)
 }, 60_000).unref()
 
 // Every running world is saved now and then, and all of them on the way down (Ctrl+C, or the host stopping it).

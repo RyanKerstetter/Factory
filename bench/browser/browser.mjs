@@ -4,6 +4,7 @@
 // added by a Vite plugin to the page as this Vite serves it, and nowhere else.
 import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer as createSocketServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -12,6 +13,16 @@ export const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 // Where the screenshots go (outside the project).
 export const shots = join(tmpdir(), 'factory-browser')
 export const wait = (ms) => new Promise((done) => setTimeout(done, ms))
+// A port nothing is using, so checks can run side by side, and one left over from before is never in the way.
+export const freePort = () =>
+  new Promise((done, fail) => {
+    const server = createSocketServer()
+    server.on('error', fail)
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address()
+      server.close(() => done(port))
+    })
+  })
 
 const CHROME =
   process.env.CHROME ??
@@ -79,25 +90,40 @@ function smoke(scenario) {
   }
 }
 
-// The page, served on `port` (with a scenario, if given: see `smoke`). Online, `api` is the game server's ports: Vite's
+// The page, served on a port of its own (with a scenario, if given: see `smoke`), its bundled libraries cached in a
+// folder of its own: servers sharing one (checks run side by side, or beside `npm run dev`) write over each other's as
+// they start, and a page left asking for the old ones never starts. Online, `api` is the game server's ports: Vite's
 // proxy (see vite.config.ts) forwards the page's /api and Geckos' signalling to its web port.
-export async function servePage({ port = 5234, scenario, api } = {}) {
+export async function servePage({ scenario, api } = {}) {
+  const port = await freePort()
   if (api) Object.assign(process.env, { PORT: String(api.port) })
   const { createServer } = await import(pathToFileURL(join(repo, 'node_modules/vite/dist/node/index.js')).href)
   const root = join(repo, 'app/client')
+  const cacheDir = mkdtempSync(join(tmpdir(), 'factory-vite-'))
   const vite = await createServer({
     root,
+    cacheDir,
+    // (All of them found as it starts, the singleplayer worker's too, which Vite does not look through by itself: one
+    // found later has the page loaded again, in the middle of a check.)
+    optimizeDeps: { entries: ['index.html', 'src/net/local-server.worker.ts'] },
     configFile: join(root, 'vite.config.ts'),
     logLevel: 'error',
     plugins: [smoke(scenario)],
     server: { port, strictPort: true },
   })
   await vite.listen()
-  return { url: (path) => `http://localhost:${port}${path}`, close: () => vite.close() }
+  return {
+    url: (path) => `http://localhost:${port}${path}`,
+    close: async () => {
+      await vite.close()
+      rmSync(cacheDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    },
+  }
 }
 
 // The game server, on ports of its own, saving to a folder of its own (never the real saves), until `close`.
-export async function startGameServer({ port = 9411, udp = 9413 } = {}) {
+export async function startGameServer() {
+  const [port, udp] = [await freePort(), await freePort()]
   const saves = mkdtempSync(join(tmpdir(), 'factory-saves-'))
   const env = {
     ...process.env,
@@ -141,7 +167,8 @@ export async function startGameServer({ port = 9411, udp = 9413 } = {}) {
 
 // A headless Chrome with an empty profile of its own (its own empty browser storage), on a tab driven over the DevTools
 // protocol: what the page and the singleplayer worker throw or log as an error is kept (`errors`).
-export async function openChrome({ port = 9344 } = {}) {
+export async function openChrome() {
+  const port = await freePort()
   const profile = mkdtempSync(join(tmpdir(), 'factory-chrome-'))
   const chrome = spawn(
     CHROME,

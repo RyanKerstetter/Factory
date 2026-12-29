@@ -150,6 +150,15 @@ test("an animal's stats are saved by name: loaded after the stats in its kind's 
   assert.deepEqual(loaded.mobs.animals.get(cow.id)!.life.stats, cow.life.stats)
 })
 
+test('an animal saved with more health than its kind has now comes back with what its kind has', () => {
+  const room = new GameRoom('SAVEHP', 77, { wildAnimals: false, plants: false, animals: true })
+  const cow = room.mobs.animals.spawn(animalDef('cow'), center(3, 3).x, center(3, 3).y, { sex: 'f' })
+  const save = room.exportSave(1)
+  save.animals!.animals.find((animal) => animal.id === cow.id)!.hp = cow.def.hp + 50
+  const loaded = GameRoom.fromSave(save, { wildAnimals: false, plants: false, animals: true })
+  assert.equal(loaded.mobs.animals.get(cow.id)!.hp, cow.def.hp)
+})
+
 test('a building of a kind no longer in the game is left out of a save when it loads, with a warning, and the rest loads', () => {
   const room = new GameRoom('SAVEGONE', 77, { wildAnimals: false })
   const client = new TestClient(room, 'Ada')
@@ -183,7 +192,7 @@ test('what is stuck in the ground (a spear) keeps its item through a save, even 
   assert.ok(loaded.loadWarnings.some((warning) => warning.includes('loose')))
 })
 
-test('a work station saved while it was working stops once the world is loaded, as nobody is at it', () => {
+test('a work station saved while it was working goes on once the world is loaded, with nobody at it', () => {
   const room = new GameRoom('SAVEWORK', 77, { wildAnimals: false, plants: false })
   const recipe = STATION_RECIPES['oak-workbench'].find((one) => one.inputs.every(([match]) => typeof match === 'number'))!
   const layout = STATION_LAYOUT['oak-workbench']
@@ -195,8 +204,10 @@ test('a work station saved while it was working stops once the world is loaded, 
   room.world.addEntity(bench)
   const loaded = GameRoom.fromSave(throughFile(room.exportSave()), { wildAnimals: false, plants: false })
   assert.equal((loaded.world.entity(bench.id) as StationEntity).active, 1, 'saved working')
-  loaded.step()
-  assert.equal((loaded.world.entity(bench.id) as StationEntity).active, 0, 'and stopped, with nobody at it')
+  for (let tick = 0; tick < recipe.ticks + 1; tick++) loaded.step()
+  const after = loaded.world.entity(bench.id) as StationEntity
+  assert.equal(after.active, 1, 'still working, with nobody at it')
+  assert.deepEqual(after.inv.slots[layout.output], { item: recipe.output, count: recipe.count }, 'and it made one')
 })
 
 test('a player is linked to what they had by their name: they come back where they were, with their things', () => {
@@ -264,6 +275,10 @@ test('a rope on an animal goes back in its leader’s things in the save', () =>
   assert.equal(cow.life.leader, client.player.id)
   const save = room.exportSave()
   assert.ok(save.players.ada.inventory.some((slot) => slot?.[0] === 'rope'))
+  // With every slot full but one stack of ropes to go back onto.
+  for (const slot of client.player.inventory.slots) if (slot.only === undefined) setSlot(slot, itemId('stone'), 1)
+  client.player.inventory.slots[3] = { item: itemId('rope'), count: 1 }
+  assert.deepEqual(room.exportSave().players.ada.inventory[3], ['rope', 2])
 })
 
 test('the saves folder keeps a file per world, lists them newest first, and turns away what is not a save', async () => {
@@ -287,6 +302,25 @@ test('the saves folder keeps a file per world, lists them newest first, and turn
     broken.chunks.push({ chunk: 0, entities: [{ id: 999_999, kind: 'chest', x: 0, y: 0, dir: 0, slots: [['oak-log', 3] as never] }], drops: [] })
     const checked = checkSave(broken)
     assert.ok(!checked.ok && checked.why.includes('slots'), checked.ok ? 'it was let through' : checked.why)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('a save read or deleted while it is being written: the read gives the one being written, and the deleted one stays deleted', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'factory-saves-'))
+  try {
+    const folder = new SaveFolder(dir)
+    const room = new GameRoom('AAAAAA', 1, { name: 'First' })
+    await folder.write(room.exportSave(1_000))
+    const again = folder.write(room.exportSave(2_000))
+    assert.equal((await folder.read('AAAAAA'))?.savedAt, 2_000)
+    await again
+    const last = folder.write(room.exportSave(3_000))
+    assert.equal(await folder.remove('AAAAAA'), true)
+    await last
+    assert.equal(await folder.read('AAAAAA'), undefined)
+    assert.deepEqual(await folder.codes(), [])
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

@@ -184,12 +184,12 @@ export class WildGrowth {
 
 // How many of `kinds` are in the patch a tile is in (touching, corners too), counting up to `limit`.
 function patchSize(world: FactoryWorld, x: number, y: number, kinds: readonly BuildingKind[], limit: number): number {
-  const seen = new Set<string>([`${x},${y}`])
+  const seen = new Set([tileKey(x, y)])
   const queue: Array<[number, number]> = [[x, y]]
   for (let i = 0; i < queue.length && seen.size < limit; i++) {
     const [px, py] = queue[i]
     for (const [dx, dy] of NEIGHBOURS) {
-      const key = `${px + dx},${py + dy}`
+      const key = tileKey(px + dx, py + dy)
       if (seen.has(key)) continue
       const entity = world.entityAt(px + dx, py + dy)
       if (!entity || !kinds.includes(entity.kind)) continue

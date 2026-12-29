@@ -3,10 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import {
   GameRoom,
-  BOSS_AIR,
-  BOSS_COLD_EVERY,
   BOSS_HP_PER_PLAYER,
-  TRAP_ACTIVE,
   TRAP_DAMAGE,
   TRAP_DELAY,
   TRAP_RECHARGE,
@@ -21,7 +18,10 @@ import {
 import {
   airTemperatureAt,
   ANIMALS,
+  BOSS_AIR,
+  BOSS_COLD_EVERY,
   BOSS_HALL_RADIUS,
+  TRAP_ACTIVE,
   biomeAt,
   CAMP_GROUNDS,
   campSites,
@@ -38,6 +38,7 @@ import {
   dungeonTile,
   FactoryWorld,
   inBossHall,
+  LICH_SPELLS,
   isInDungeons,
   itemId,
   MONSTERS,
@@ -416,7 +417,7 @@ function checkRooms(layout: (typeof DUNGEON_LAYOUTS)[keyof typeof DUNGEON_LAYOUT
   }
 }
 
-test('the dungeon: deep in the snow, a copy each, its guards in their rooms, and the stairs back out; a copy nobody is in is cleared away', () => {
+test('the dungeon: deep in the snow, a copy each, its guards in their rooms, and the stairs back out; left with the lich standing, the rooms cleared stay cleared, saved or not, and the rest have their guards back unhurt; once the lich has fallen it is cleared away', () => {
   const { room, client, slot } = inDungeon('CRYPT')
   const entrance = dungeonEntrance(room.terrain)!
   assert.ok(airTemperatureAt(room.terrain, entrance.x, entrance.y) <= SNOW_STARTS_AT - 10, 'deep in the snow')
@@ -436,15 +437,54 @@ test('the dungeon: deep in the snow, a copy each, its guards in their rooms, and
   friend.player.position = center(entrance.x, entrance.y)
   run(room, [client, friend], 2)
   assert.equal(dungeonSlotAt(tileOf(friend.player.position).x, tileOf(friend.player.position).y), slot)
-  // The stairs out, for both; the copy is cleared away once nobody is in it.
+  // The stairs out, for both, with one room cleared, one guard of another killed and one more hurt.
+  const guards = (of: GameRoom, at: number): number => of.dungeons.guardsLeft(at, of.mobs.monsters)
+  const every = guards(room, slot)
+  const standing = (of: GameRoom, at: number): Monster[] => of.mobs.monsters.list().filter((one) => one.fight.dungeon === at && !one.def.fight.boss)
+  const hit = (monster: Monster, damage: number): void => void room.mobs.monsters.damage(monster.id, damage, monster, room.tick, { knockback: 0, stun: 0 }, 0)
+  const cleared = standing(room, slot)[0].fight.room
+  const size = standing(room, slot).filter((guard) => guard.fight.room === cleared).length
+  for (const guard of standing(room, slot)) if (guard.fight.room === cleared) hit(guard, 1_000_000)
+  const [killed, hurt] = standing(room, slot)
+  hit(killed, 1_000_000)
+  hit(hurt, hurt.def.armor + 5)
+  run(room, [client, friend], 1)
+  assert.ok(hurt.hp < hurt.maxHp)
+  assert.equal(guards(room, slot), every - size - 1, 'none back while somebody is in it')
+  const early = GameRoom.fromSave(JSON.parse(JSON.stringify(room.exportSave())))
+  const asLeft = (of: GameRoom, at: number, how: string): void => {
+    assert.equal(guards(of, at), every - size, `the room cleared still is, the other whole again, ${how}`)
+    assert.ok(
+      standing(of, at).every((guard) => guard.fight.room !== cleared && guard.hp === guard.maxHp),
+      `the rest unhurt, ${how}`,
+    )
+  }
   const exit = dungeonTile(slot, DUNGEON_LAYOUT.exit)
   client.player.position = center(exit.x, exit.y)
   friend.player.position = center(exit.x, exit.y)
   run(room, [client, friend], 2)
   assert.ok(!isInDungeons(tileOf(client.player.position).x, tileOf(client.player.position).y), 'back outside')
   run(room, [client, friend], 25 * TPS)
+  assert.equal(room.dungeons.openCount, 1, 'still there')
+  const goIn = (into: GameRoom, who: TestClient): number => {
+    who.player.position = center(entrance.x, entrance.y)
+    run(into, [who], 2)
+    return dungeonSlotAt(tileOf(who.player.position).x, tileOf(who.player.position).y)!
+  }
+  // In the world saved and loaded too.
+  const loaded = GameRoom.fromSave(JSON.parse(JSON.stringify(room.exportSave())))
+  asLeft(loaded, goIn(loaded, new TestClient(loaded, 'Later')), 'once loaded')
+  asLeft(early, goIn(early, new TestClient(early, 'Later')), 'saved with somebody still in it')
+  assert.equal(goIn(room, client), slot, 'the same copy again')
+  asLeft(room, slot, 'going in again')
+  // The lich killed, and everyone out: cleared away, and whole again for the next.
+  const lich = room.mobs.monsters.list().find((monster) => monster.fight.dungeon === slot && monster.def.kind === 'frost-lich')!
+  room.mobs.monsters.damage(lich.id, 100_000_000, lich, room.tick, { knockback: 0, stun: 0 }, 0)
+  client.player.position = center(exit.x, exit.y)
+  run(room, [client, friend], 25 * TPS)
   assert.equal(room.dungeons.openCount, 0, 'cleared away')
   assert.equal(room.mobs.monsters.list().filter((monster) => monster.fight.dungeon === slot).length, 0)
+  assert.equal(guards(room, goIn(room, client)), every, 'whole again')
 })
 
 test("the way out at the back of the lich's hall is sealed with ice until the lich falls, and then takes a player back outside", () => {
@@ -722,7 +762,8 @@ test('a frozen wisp drifts after the nearest player, bursts against them, and is
   assert.equal(room.mobs.monsters.get(lonely.id), undefined, 'gone after its fifteen seconds')
 })
 
-test('now and then the lich calls up three archers for each player round the edge of its hall, and not again until they are dead and it has cast ten times since', () => {
+test("now and then the lich calls up archers for a player round the edge of its hall (its summon's base), and not again until they are dead and it has cast its afterCasts times since", () => {
+  const { base, afterCasts } = LICH_SPELLS.summon
   for (let seed = 1; seed <= 12; seed++) {
     const { monsters, lich, fight, combat } = lichFight(seed)
     const players = [{ id: 1, position: { x: lich.x + 4 * SUB, y: lich.y } }]
@@ -739,7 +780,7 @@ test('now and then the lich calls up three archers for each player round the edg
       const archers = monsters.list().filter((monster) => monster.def.kind === 'skeleton-archer')
       if (archers.length > 0 && !checked) {
         checked = true
-        assert.equal(archers.length, 3, 'three for the one player')
+        assert.equal(archers.length, base, 'its base number, for the one player')
         assert.ok(
           archers.every((archer) => archer.target === 1),
           'set on the player',
@@ -754,7 +795,7 @@ test('now and then the lich calls up three archers for each player round the edg
         for (const archer of archers) monsters.damage(archer.id, 1_000_000, archer, tick, { knockback: 0, stun: 0 }, 1)
     }
     if (summons.length < 2) continue
-    for (let i = 1; i < summons.length; i++) assert.ok(summons[i] - summons[i - 1] >= 10, `ten casts apart at least (${summons.join(', ')})`)
+    for (let i = 1; i < summons.length; i++) assert.ok(summons[i] - summons[i - 1] >= afterCasts, `its afterCasts apart at least (${summons.join(', ')})`)
     return
   }
   assert.fail('no seed saw two summonings in eighty casts')

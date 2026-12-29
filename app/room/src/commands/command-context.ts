@@ -1,4 +1,4 @@
-import type { Command, Entity, FactoryWorld, HiveEntity, ItemId, PlayerPosition, Refusal, Terrain, WorldEvent } from '@factory/shared'
+import type { Command, Entity, FactoryWorld, HiveEntity, ItemId, PlayerPosition, Refusal, TeleportPlace, Terrain, WorldEvent } from '@factory/shared'
 import type { DropPlacing } from '../combat/drops.ts'
 import type { PlayerState } from '../players/server-player.ts'
 
@@ -40,6 +40,8 @@ export type CommandContext = {
   onSlept?: (bed: { x: number; y: number }) => void
   // Sits the player in a seat (see the room's `sit`), or says why not.
   sit?: (seat: Entity) => Refusal | undefined
+  // Takes the player somewhere at once (the cheat panel's teleport: see the room's `teleport`), or says why not.
+  teleport?: (to: TeleportPlace) => Refusal | undefined
   emit: (event: WorldEvent) => void
   nextEntityId: () => number
   nextLinkId: () => number

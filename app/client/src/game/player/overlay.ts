@@ -11,7 +11,7 @@ function punchable(game: Game, x: number, y: number): Entity | undefined {
 }
 
 // What is drawn over the world (see OverlayView), round the `buildings` in view: the tile under the mouse lit up, and
-// what a punch there would hit; a ghost of what the right button would put down there (red where it cannot go); bars
+// what a punch there would hit; a ghost of what the left button would put down there (red where it cannot go); bars
 // on what is being broken a bit at a time; what is about to go; the building open; and a named chest's name.
 export function overlayView(game: Game, attacks: Attacks, use: Use, buildings: readonly BuildingView[]): OverlayView {
   const { local, mirror, open, pause, pointer, prediction, selection, view } = game

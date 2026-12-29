@@ -22,7 +22,7 @@ import { TickClock } from './tick-clock.ts'
 export type ConnectionHandlers = {
   onLog: (message: LogMessage) => void
   onState: (message: StateMessage) => void
-  // The server turned the page away, or said something went wrong.
+  // The server turned the page away, or cannot go on: there is no game (any more), and why.
   onError: (message: string) => void
   onDisconnect: () => void
 }

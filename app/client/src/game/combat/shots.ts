@@ -1,4 +1,4 @@
-import { GOLEM_ATTACKS, itemByKey, MONSTERS, SUB, TICK_MS, TPS, WEAPONS, type StateMessage } from '@factory/shared'
+import { GOLEM_ATTACKS, itemId, LICH_SPELLS, MONSTERS, SUB, TICK_MS, WEAPONS, type StateMessage } from '@factory/shared'
 import type { Sounds } from '../../audio/sounds.ts'
 import { frostGathering } from './clouds.ts'
 import { rockShadow } from './ground-marks.ts'
@@ -15,7 +15,6 @@ const HEX_REACH: ReadonlyMap<number, number> = new Map(
 // What falls from above, by item: the frost lich's icicles, a staff's ice spear (see `blast` in weapons.ts), and the
 // golem's rocks. How long one takes to fall, and how far round where it lands it hurts (tiles), shown by cold mist
 // gathering there (a rock shows only its shadow, darkening as it comes, and a small clump of dust where it lands).
-const ICICLE = itemByKey('icicle')?.id ?? -1
 const ROCK = GOLEM_ATTACKS.rockfall.item
 // A falling rock's size (tiles across): its shadow is that big, and so is the clump of dust it throws up landing.
 const ROCK_SIZE = 0.65
@@ -23,29 +22,26 @@ const ROCK_SIZE = 0.65
 const BOULDER = GOLEM_ATTACKS.launch.item
 const BOULDER_SIZE = GOLEM_ATTACKS.launch.width / SUB
 const FALLING: ReadonlyMap<number, { ms: number; ring: number }> = new Map([
-  [ICICLE, { ms: 1200, ring: 0.9 }],
+  [itemId('icicle'), { ms: LICH_SPELLS.icicles.warning * TICK_MS, ring: LICH_SPELLS.icicles.radius / SUB }],
   [ROCK, { ms: GOLEM_ATTACKS.rockfall.warning * TICK_MS, ring: GOLEM_ATTACKS.rockfall.radius / SUB }],
   ...[...WEAPONS.values()].flatMap((weapon) => {
     const charged = weapon.charged
     return charged?.kind === 'blast' && charged.projectile
-      ? [[charged.projectile, { ms: ((charged.delay ?? 0) * 1000) / TPS, ring: (charged.radius ?? 0) / SUB }] as const]
+      ? [[charged.projectile, { ms: (charged.delay ?? 0) * TICK_MS, ring: (charged.radius ?? 0) / SUB }] as const]
       : []
   }),
 ])
+
+// One thing in flight: its item; the tick it stopped on, if it has, and whether it has been seen landing; how high it
+// was, if it was lobbed up and over, on the last few ticks the server sent ([tick, units]); and when it was first seen,
+// if it falls from above (it is drawn falling from then).
+type Shot = { item: number; stopped?: number; landed?: true; lifts: Array<[number, number]>; seen?: number }
 
 // What is in flight (arrows, stones, spears, hexes, ice), as the state messages say: drawn a little in the past, like
 // the other players, until the tick each stopped on; and what lands, bursting there.
 export class Shots {
   private readonly tracks = new RemotePlayers()
-  // What each one is (its item).
-  private readonly items = new Map<number, number>()
-  // The tick each one stopped on (it is drawn flying until then, and then not at all).
-  private readonly stopped = new Map<number, number>()
-  // How high each thing lobbed up and over was on the last few ticks the server sent ([tick, units]).
-  private readonly lifts = new Map<number, Array<[number, number]>>()
-  // When each icicle was first seen (it is drawn falling from then), and those that have shattered.
-  private readonly seen = new Map<number, number>()
-  private readonly shattered = new Set<number>()
+  private readonly shots = new Map<number, Shot>()
 
   constructor(
     private readonly sounds: Sounds,
@@ -60,14 +56,12 @@ export class Shots {
       -1,
     )
     for (const [id, item, , , stopped, lift] of shots) {
-      this.items.set(id, item)
-      if (stopped && !this.stopped.has(id)) this.stopped.set(id, tick)
-      // How high something lobbed is, tick by tick (the last few), to draw it between them.
+      let shot = this.shots.get(id)
+      if (!shot) this.shots.set(id, (shot = { item, lifts: [] }))
+      if (stopped) shot.stopped ??= tick
       if (lift !== undefined) {
-        const heights = this.lifts.get(id) ?? []
-        heights.push([tick, lift])
-        if (heights.length > 4) heights.shift()
-        this.lifts.set(id, heights)
+        shot.lifts.push([tick, lift])
+        if (shot.lifts.length > 4) shot.lifts.shift()
       }
     }
   }
@@ -76,86 +70,69 @@ export class Shots {
   // what has just landed: a hex bursting, ice shattering (forgetting what is gone).
   draw(view: AttackView, now: number, tick: number): void {
     const present = new Set<number>()
-    for (const shot of this.tracks.positionsAt(tick)) {
-      present.add(shot.id)
-      const item = this.items.get(shot.id)
-      const stopped = this.stopped.get(shot.id)
+    for (const track of this.tracks.positionsAt(tick)) {
+      present.add(track.id)
+      const shot = this.shots.get(track.id)
+      if (!shot) continue
+      const at = tilesOf(track)
       // Drawn flying until the tick it stopped on (it is drawn in the past, so it reaches what it hit), then gone.
-      if (item === undefined || (stopped !== undefined && tick >= stopped)) {
-        // A hex bursts where it lands, its poison billowing out as far as it hurts.
-        if (item !== undefined && HEX_REACH.has(item) && !this.shattered.has(shot.id)) {
-          this.shattered.add(shot.id)
-          const at = tilesOf(shot)
-          this.effects.burst({ kind: 'poison', ...at, at: now, reach: HEX_REACH.get(item)!, seed: shot.id })
-          this.sounds.play('hex/burst', at)
-        }
-        // A boulder thrown throws up a clump of dust where it comes down.
-        if (item === BOULDER && !this.shattered.has(shot.id)) {
-          this.shattered.add(shot.id)
-          this.effects.burst({ kind: 'dust', ...tilesOf(shot), at: now, reach: BOULDER_SIZE, seed: shot.id })
-        }
-        // Ice shatters where it lands, its frost flowing out as far as it hurts; a rock throws up dust.
-        if (item !== undefined && FALLING.has(item) && !this.shattered.has(shot.id)) {
-          this.shattered.add(shot.id)
-          const at = tilesOf(shot)
-          this.effects.burst({
-            kind: item === ROCK ? 'dust' : 'frost',
-            ...at,
-            at: now,
-            reach: item === ROCK ? ROCK_SIZE : FALLING.get(item)!.ring,
-            seed: shot.id,
-          })
-          this.sounds.play(item === ROCK ? 'attack/slam' : 'punch/stone', at)
-        }
+      if (shot.stopped !== undefined && tick >= shot.stopped) {
+        if (!shot.landed) this.land(shot.item, at, track.id, now)
+        shot.landed = true
         continue
       }
+      const { item } = shot
       const falling = FALLING.get(item)
       if (falling) {
         // Falling from above, over where it will land: cold mist gathering on the ground there, as far as it will hurt,
         // thicker as it comes down.
-        if (!this.seen.has(shot.id)) {
-          this.seen.set(shot.id, now)
+        if (shot.seen === undefined) {
+          shot.seen = now
           // Each wave of the golem's rocks shakes the screen a little as it starts to fall (its rocks all at once: the
           // hardest shake going is what is felt).
           if (item === ROCK) this.effects.quake(ROCK_WAVE_QUAKE, now)
         }
-        const fall = Math.min(1, (now - this.seen.get(shot.id)!) / falling.ms)
-        const { x: landX, y: landY } = tilesOf(shot)
-        if (item === ROCK) view.marks.push(...rockShadow(landX, landY, ROCK_SIZE, fall))
-        else view.puffs.push(...frostGathering(landX, landY, falling.ring, fall, now, shot.id))
-        view.shots.push({ id: shot.id, item, x: landX, y: landY, angle: 0, fall })
+        const fall = Math.min(1, (now - shot.seen) / falling.ms)
+        if (item === ROCK) view.marks.push(...rockShadow(at.x, at.y, ROCK_SIZE, fall))
+        else view.puffs.push(...frostGathering(at.x, at.y, falling.ring, fall, now, track.id))
+        view.shots.push({ id: track.id, item, ...at, angle: 0, fall })
         continue
       }
-      view.shots.push({
-        id: shot.id,
-        item,
-        ...tilesOf(shot),
-        angle: Math.atan2(shot.dy, shot.dx),
-        ...(this.lifts.has(shot.id) ? { lift: this.liftAt(shot.id, tick) / SUB } : {}),
-      })
+      const lift = shot.lifts.length > 0 ? { lift: liftAt(shot.lifts, tick) / SUB } : {}
+      view.shots.push({ id: track.id, item, ...at, angle: Math.atan2(track.dy, track.dx), ...lift })
     }
-    for (const id of this.items.keys()) {
-      if (present.has(id)) continue
-      this.items.delete(id)
-      this.stopped.delete(id)
-      this.seen.delete(id)
-      this.lifts.delete(id)
-      this.shattered.delete(id)
-    }
+    for (const id of this.shots.keys()) if (!present.has(id)) this.shots.delete(id)
   }
 
-  // How high something lobbed is at a tick: between the heights the server sent (as high as the first before it, and as
-  // the last after it).
-  private liftAt(id: number, tick: number): number {
-    const heights = this.lifts.get(id)
-    if (!heights || heights.length === 0) return 0
-    if (tick <= heights[0][0]) return heights[0][1]
-    for (let i = 1; i < heights.length; i++) {
-      const [t1, h1] = heights[i]
-      if (tick > t1) continue
-      const [t0, h0] = heights[i - 1]
-      return h0 + ((h1 - h0) * (tick - t0)) / Math.max(1, t1 - t0)
+  // Something in flight has come down (tiles): a hex bursts, its poison billowing out as far as it hurts; a boulder
+  // thrown throws up a clump of dust; ice shatters, its frost flowing out as far as it hurts; a rock throws up dust.
+  private land(item: number, at: { x: number; y: number }, seed: number, now: number): void {
+    const hex = HEX_REACH.get(item)
+    const falling = FALLING.get(item)
+    if (hex !== undefined) {
+      this.effects.burst({ kind: 'poison', ...at, at: now, reach: hex, seed })
+      this.sounds.play('hex/burst', at)
+    } else if (item === BOULDER) {
+      this.effects.burst({ kind: 'dust', ...at, at: now, reach: BOULDER_SIZE, seed })
+    } else if (item === ROCK) {
+      this.effects.burst({ kind: 'dust', ...at, at: now, reach: ROCK_SIZE, seed })
+      this.sounds.play('attack/slam', at)
+    } else if (falling) {
+      this.effects.burst({ kind: 'frost', ...at, at: now, reach: falling.ring, seed })
+      this.sounds.play('punch/stone', at)
     }
-    return heights[heights.length - 1][1]
   }
+}
+
+// How high something lobbed is at a tick: between the heights the server sent (as high as the first before it, and as
+// the last after it).
+function liftAt(heights: ReadonlyArray<[number, number]>, tick: number): number {
+  if (tick <= heights[0][0]) return heights[0][1]
+  for (let i = 1; i < heights.length; i++) {
+    const [t1, h1] = heights[i]
+    if (tick > t1) continue
+    const [t0, h0] = heights[i - 1]
+    return h0 + ((h1 - h0) * (tick - t0)) / Math.max(1, t1 - t0)
+  }
+  return heights[heights.length - 1][1]
 }

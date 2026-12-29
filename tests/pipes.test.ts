@@ -146,10 +146,8 @@ test('a pipe put down joins the pipes beside it, end to end, and what it pipes b
   assert.equal(end(room, 4, 3, NORTH), END_NONE, 'nothing there: not there')
   assert.equal(end(room, 2, 3, SOUTH), END_NONE)
   // Taken away, what it joined lets go of it.
-  client.beside(3, 3, () => {
-    client.command({ k: 'remove', id: pipeAt(room, 3, 3).id })
-    run(room, [client], 3)
-  })
+  client.player.inventory.slots[5] = { item: itemId('building-hammer'), count: 1 }
+  client.beside(3, 3, () => client.hammerDown(pipeAt(room, 3, 3).id, 5))
   assert.equal(room.world.entityAt(3, 3), undefined, 'the middle pipe is taken away')
   assert.equal(end(room, 4, 3, WEST), END_NONE)
   assert.equal(end(room, 2, 3, EAST), END_NONE)

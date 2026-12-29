@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { type Combat, BOSS_HP_PER_PLAYER, GameRoom, GolemFight, type GolemContext, Mobs, type Monster } from '@factory/room'
 import {
@@ -14,6 +15,10 @@ import {
   groundBlocks,
   itemId,
   inBossHall,
+  laserAngle,
+  laserSpin,
+  laserTicks,
+  PLAYER_SPEED,
   isInDungeons,
   monsterDef,
   plantAt,
@@ -29,11 +34,12 @@ import {
   type ItemId,
   type PlayerPosition,
 } from '@factory/shared'
+import { checkSave } from '@factory/room/save-schema'
 import { run, TestClient } from './helpers.ts'
 
 const center = (x: number, y: number): { x: number; y: number } => ({ x: x * SUB + SUB / 2, y: y * SUB + SUB / 2 })
 const tileOf = (position: { x: number; y: number }): { x: number; y: number } => ({ x: Math.floor(position.x / SUB), y: Math.floor(position.y / SUB) })
-const { stomp: STOMP, swing: SWING, launch: LAUNCH, leap: LEAP, rockfall: ROCKFALL } = GOLEM_ATTACKS
+const { gravel: GRAVEL, stomp: STOMP, launch: LAUNCH, laser: LASER, rockfall: ROCKFALL } = GOLEM_ATTACKS
 
 // A small world, and a player taken into a copy of its pyramid (its slot).
 function inPyramid(code: string, name = 'Delver'): { room: GameRoom; client: TestClient; slot: number } {
@@ -123,7 +129,7 @@ test('the pyramid stands on the far side of the desert from the meadow', () => {
   }
 })
 
-test("every way between the pyramid's rooms is walled off with sandstone three thick, which only a bronze pickaxe breaks, in three hits a block; a fresh copy has them all again", () => {
+test("every way into the pyramid's rooms is walled off with sandstone three thick, which only a bronze pickaxe breaks, in three hits a block", () => {
   const { room, client, slot } = inPyramid('PYRWALLS')
   const walls = PYRAMID_LAYOUT.walls
   assert.ok(walls.length > 0)
@@ -193,16 +199,94 @@ test("every way between the pyramid's rooms is walled off with sandstone three t
     run(room, [client], PUNCH_COOLDOWN_TICKS + 1)
   }
   assert.equal(room.world.entity(target.id), undefined, 'broken in three hits')
-  // Out, and the copy cleared away once nobody is in it; going in again, the walls are back.
-  const exit = dungeonTile(slot, PYRAMID_LAYOUT.exit)
-  client.player.position = center(exit.x, exit.y)
-  run(room, [client], 25 * TPS)
-  const doorway = pyramidDoorway(room.terrain)!
-  client.player.position = center(doorway.x, doorway.y)
-  run(room, [client], 3)
-  const again = dungeonSlotAt(tileOf(client.player.position).x, tileOf(client.player.position).y)!
-  const back = dungeonTile(again, lowest)
-  assert.equal(room.world.entityAt(back.x, back.y)?.kind, 'sandstone-wall', 'whole again')
+})
+
+test('the pyramid stays as it was left until the golem falls, guards dead and walls down, the world saved and loaded or not; then, once everyone is out, it is whole again', () => {
+  const { room: first, client: delver, slot: went } = inPyramid('PYRSTAYS')
+  let [room, client, slot] = [first, delver, went]
+  const guards = (): Monster[] => room.mobs.monsters.list().filter((monster) => monster.fight.dungeon === slot && !monster.def.fight.boss)
+  const wallsUp = (): number =>
+    PYRAMID_LAYOUT.walls.filter((at) => {
+      const tile = dungeonTile(slot, at)
+      return room.world.entityAt(tile.x, tile.y)?.kind === 'sandstone-wall'
+    }).length
+  const where = (): string[] =>
+    guards()
+      .map((guard) => `${guard.def.kind} ${tileOf(guard).x - dungeonTile(slot, { x: 0, y: 0 }).x}`)
+      .sort()
+  const leave = (): void => {
+    const exit = dungeonTile(slot, PYRAMID_LAYOUT.exit)
+    client.player.position = center(exit.x, exit.y)
+    run(room, [client], 25 * TPS)
+    assert.ok(!isInDungeons(tileOf(client.player.position).x, tileOf(client.player.position).y), 'out')
+  }
+  const goIn = (): void => {
+    const doorway = pyramidDoorway(room.terrain)!
+    client.player.position = center(doorway.x, doorway.y)
+    run(room, [client], 3)
+    slot = dungeonSlotAt(tileOf(client.player.position).x, tileOf(client.player.position).y)!
+  }
+  const every = { guards: PYRAMID_LAYOUT.posts.length, walls: PYRAMID_LAYOUT.walls.length }
+  assert.deepEqual({ guards: guards().length, walls: wallsUp() }, every)
+  assert.equal(room.exportSave().dungeons, undefined, 'nothing to save of one nobody has fought through')
+
+  // The first room's guards killed, and its wall down.
+  const firstRoom = PYRAMID_LAYOUT.posts.at(-1)!.room
+  killAll(room, (monster) => monster.fight.dungeon === slot && monster.fight.room === firstRoom && !monster.def.fight.boss)
+  const lowest = Math.max(...PYRAMID_LAYOUT.walls.map((at) => at.y))
+  for (const at of PYRAMID_LAYOUT.walls.filter((one) => one.y > lowest - 3)) {
+    const tile = dungeonTile(slot, at)
+    room.world.removeEntity(room.world.entityAt(tile.x, tile.y)!.id)
+  }
+  const left = { guards: guards().length, walls: wallsUp() }
+  const standing = where()
+  assert.ok(left.guards > 0 && left.guards < every.guards && left.walls > 0 && left.walls < every.walls)
+  leave()
+  goIn()
+  assert.deepEqual({ guards: guards().length, walls: wallsUp() }, left, 'as it was left')
+
+  // Saved and loaded, before anyone goes in and after.
+  leave()
+  for (let again = 0; again < 2; again++) {
+    const checked = checkSave(JSON.parse(JSON.stringify(room.exportSave())))
+    assert.ok(checked.ok, checked.ok ? '' : checked.why)
+    room = GameRoom.fromSave(checked.save)
+    client = new TestClient(room, 'Delver')
+    run(room, [client], 2)
+  }
+  goIn()
+  assert.deepEqual({ guards: guards().length, walls: wallsUp() }, left, 'as it was left, in the loaded world')
+  assert.deepEqual(where(), standing, 'the same guards')
+
+  // The golem killed: whole again once everyone is out.
+  killAll(room, (monster) => monster.fight.dungeon === slot)
+  run(room, [client], 2)
+  assert.equal(room.exportSave().dungeons, undefined, 'nothing kept once the golem has fallen')
+  leave()
+  goIn()
+  assert.deepEqual({ guards: guards().length, walls: wallsUp() }, every, 'whole again')
+})
+
+test('each room of the pyramid is held by two dust elementals and three or four mummies, with something standing in it', () => {
+  const rooms = new Map<number, Array<(typeof PYRAMID_LAYOUT.posts)[number]>>()
+  for (const post of PYRAMID_LAYOUT.posts) rooms.set(post.room, [...(rooms.get(post.room) ?? []), post])
+  assert.equal(rooms.size, 3)
+  const slot = dungeonSlotsOf('pyramid')[0]
+  for (const [number, posts] of rooms) {
+    const mummies = posts.filter((post) => post.monster === 'mummy').length
+    assert.equal(posts.length - mummies, 2, `room ${number}'s elementals`)
+    assert.ok(mummies === 3 || mummies === 4, `room ${number}'s mummies`)
+    // Rock among its guards.
+    const [xs, ys] = [posts.map((post) => post.x), posts.map((post) => post.y)]
+    let pillars = 0
+    for (let y = Math.min(...ys); y <= Math.max(...ys); y++) {
+      for (let x = Math.min(...xs); x <= Math.max(...xs); x++) {
+        const tile = dungeonTile(slot, { x, y })
+        if (dungeonBlocks(tile.x, tile.y)) pillars++
+      }
+    }
+    assert.ok(pillars > 0, `room ${number} is not bare`)
+  }
 })
 
 test('mummies drop their bandages, dust elementals essence, and the golem its core', () => {
@@ -296,6 +380,8 @@ function golemFight(
   const fight = new GolemFight(0, new Rng(seed))
   const fired: Fired[] = []
   const hurt: Hurt[] = []
+  // Where each player was on each tick stepped.
+  const history = new Map<number, Map<number, PlayerPosition>>()
   let now = 0
   const combat = {
     hostileShot: (item: ItemId, x: number, y: number, angle: number, _speed: number, damage: number, ttl: number, width?: number) =>
@@ -305,6 +391,7 @@ function golemFight(
   } as unknown as Combat
   const step = (tick: number, players: Player[]): void => {
     now = tick
+    history.set(tick, new Map(players.map((player) => [player.id, { ...player.position }])))
     const context: GolemContext = {
       tick,
       slot,
@@ -312,7 +399,7 @@ function golemFight(
       combat,
       hurtPlayer: (id, damage, from) => hurt.push({ id, damage, from, at: tick }),
       blocked: (x, y) => dungeonBlocks(x, y),
-      playerWas: (id) => players.find((player) => player.id === id)?.position,
+      playerWas: (id, ago) => history.get(tick - ago)?.get(id) ?? players.find((player) => player.id === id)?.position,
     }
     fight.step(context, golem, players)
   }
@@ -335,7 +422,7 @@ function untilAttack(step: (tick: number, players: Player[]) => void, golem: Mon
   return -1
 }
 
-test('close in the golem stomps or swings, further off it throws boulders or leaps; it waits before its first attack, and each winds up first for its windup', () => {
+test('close in the golem throws gravel or stomps, further off it throws boulders or fires its laser; it waits before its first attack, and each winds up first for its windup', () => {
   const close = new Set<string>()
   const far = new Set<string>()
   const near = (GOLEM_ATTACKS.closeRange / SUB) * 0.5
@@ -350,12 +437,12 @@ test('close in the golem stomps or swings, further off it throws boulders or lea
       const began = untilAttack(step, golem, [eastOf(golem, tiles)], 0)
       assert.equal(began, GOLEM_ATTACKS.firstAttack, 'its first attack when it is ready')
       seen.add(golem.fight.act!.k)
-      const windup = { stomp: STOMP.windup, pound: SWING.windup, launch: LAUNCH.windup, leap: LEAP.windup }[golem.fight.act!.k as 'stomp']
+      const windup = { gravel: GRAVEL.windup, stomp: STOMP.windup, launch: LAUNCH.windup, laser: LASER.windup }[golem.fight.act!.k as 'gravel']
       assert.equal(golem.fight.act!.until - golem.fight.act!.at, windup, `${golem.fight.act!.k} winds up for its windup`)
     }
   }
-  assert.deepEqual([...close].sort(), ['pound', 'stomp'])
-  assert.deepEqual([...far].sort(), ['launch', 'leap'])
+  assert.deepEqual([...close].sort(), ['gravel', 'stomp'])
+  assert.deepEqual([...far].sort(), ['laser', 'launch'])
 })
 
 // A fight whose golem begins with an attack of a kind, a player `tiles` east of it (trying seeds until one does).
@@ -369,99 +456,77 @@ function opening(kind: string, tiles: number): ReturnType<typeof golemFight> & {
   throw new Error(`no seed opens with ${kind}`)
 }
 
-test("the golem's stomp hurts everyone round it once its foot comes down, not before, and knocks them away", () => {
-  const { golem, step, hurt, began } = opening('stomp', 1.2)
-  const reach = (STOMP.radius + PLAYER_HALF_SIZE) / SUB
-  const inside = eastOf(golem, reach - 0.2, 1)
-  const outside = eastOf(golem, reach + 0.3, 2)
-  for (let tick = began + 1; tick < began + STOMP.windup; tick++) step(tick, [inside, outside])
-  assert.equal(hurt.length, 0, 'nothing while it winds up')
-  step(began + STOMP.windup, [inside, outside])
-  assert.deepEqual(
-    hurt.map((blow) => [blow.id, blow.damage]),
-    [[1, STOMP.damage]],
-    'only the one within its reach',
-  )
-  assert.equal(golem.fight.act, undefined, 'done')
-})
-
-test("the golem's swing: a straight blow (lunging, hurting along a strip in front), a sweep (round it), then at random another straight one, each after the first aimed afresh at the player", () => {
-  const { golem, step, hurt, began, players } = opening('pound', 1.2)
-  const first = golem.fight.act!
-  const startX = golem.x
-  for (let tick = began + 1; tick < first.until; tick++) step(tick, players)
-  assert.equal(hurt.length, 0, 'nothing while it winds up')
-  step(first.until, players)
-  assert.equal(golem.x - startX, SWING.lunge, 'it lunged forward')
-  // Hurt if in the strip straight out in front of it (east, the way it swung): from its middle to its reach past its
-  // edge, its width across.
-  const along = players[0].position.x - golem.x
-  const side = Math.abs(players[0].position.y - golem.y)
-  const reached =
-    along >= -PLAYER_HALF_SIZE && along <= monsterDef('golem').halfSize + SWING.reach + PLAYER_HALF_SIZE && side <= SWING.width / 2 + PLAYER_HALF_SIZE
-  assert.equal(hurt.length, reached ? 1 : 0)
-  // The next, a sweep, aimed at the player; it does not lunge, and hurts everyone close round it.
-  const second = golem.fight.act!
-  assert.equal(second.k, 'sweep')
-  assert.equal(second.until - second.at, SWING.between)
-  assert.equal(second.to, undefined, 'nothing shown on the ground')
+test("the golem's gravel: scooped up for its windup, then flung in a fan aimed where the player was a moment before, not where they are", () => {
+  const { golem, step, fired, hurt, began, players } = opening('gravel', 1.2)
+  const act = golem.fight.act!
+  // The player walks north all the while, so where they were a moment ago is not where they are.
+  const walker = players[0]
+  const moved = (tick: number): Player => ({ id: walker.id, position: { x: walker.position.x, y: walker.position.y - (tick - began) * 20 } })
+  for (let tick = began + 1; tick < act.until; tick++) step(tick, [moved(tick)])
+  assert.equal(fired.length, 0, 'nothing while it scoops')
+  step(act.until, [moved(act.until)])
+  assert.equal(fired.length, GRAVEL.count, 'a fan of gravel, all at once')
   assert.ok(
-    Math.abs(second.angle - Math.atan2(players[0].position.y - golem.y, players[0].position.x - golem.x)) < 0.01,
-    'aimed where the player was as the first landed',
+    fired.every((shot) => shot.item === GRAVEL.item && shot.damage === GRAVEL.damage && shot.at === act.until),
+    'each a bit of gravel',
   )
-  const x = golem.x
-  const sweep = SWING.sweep
-  const reach = (sweep.radius + PLAYER_HALF_SIZE) / SUB
-  const around = [
-    { id: 1, position: { x: golem.x, y: golem.y + Math.round((reach - 0.2) * SUB) } },
-    { id: 2, position: { x: golem.x - Math.round((reach - 0.2) * SUB), y: golem.y } },
-    { id: 3, position: { x: golem.x, y: golem.y - Math.round((reach + 0.3) * SUB) } },
-  ]
-  const before = hurt.length
-  for (let tick = second.at + 1; tick < second.until; tick++) step(tick, around)
-  assert.equal(hurt.length, before, 'nothing while it winds up')
-  step(second.until, around)
-  assert.equal(golem.x, x, 'no lunge')
-  assert.deepEqual(
-    hurt.slice(before).map((blow) => [blow.id, blow.damage]),
-    [
-      [1, sweep.damage],
-      [2, sweep.damage],
-    ],
-    'everyone close round it, behind it too',
-  )
-  // Then, at random, a third (straight again), or done.
-  const kinds = ['pound', 'sweep']
-  if (golem.fight.act) {
-    kinds.push(golem.fight.act.k)
-    const third = golem.fight.act
-    for (let tick = third.at + 1; tick <= third.until; tick++) step(tick, players)
-  }
+  const angles = fired.map((shot) => shot.angle!).sort((a, b) => a - b)
+  assert.ok(Math.abs(angles.at(-1)! - angles[0] - GRAVEL.arc) < 1e-6, 'spread over its cone')
+  const was = moved(act.until - GRAVEL.behind).position
+  const now = moved(act.until).position
+  const middle = (angles[0] + angles.at(-1)!) / 2
+  const toWas = Math.atan2(was.y - golem.y, was.x - golem.x)
+  const toNow = Math.atan2(now.y - golem.y, now.x - golem.x)
+  assert.ok(Math.abs(middle - toWas) < 1e-6, 'aimed where they were, behind them')
+  assert.ok(Math.abs(toNow - toWas) > 0.01, '(which is not where they are now)')
+  assert.equal(hurt.length, 0, 'it hurts only where it lands, as the bits fly')
   assert.equal(golem.fight.act, undefined, 'done')
-  assert.ok(kinds.length >= SWING.blows.min && kinds.length <= SWING.blows.max, `${kinds.length} blows`)
-  assert.deepEqual(kinds, ['pound', 'sweep', 'pound'].slice(0, kinds.length))
 })
 
-test("the golem's swing comes with 2 blows some of the time, and 3 the rest", () => {
-  const counts = new Set<number>()
-  for (let seed = 1; seed < 100 && counts.size < 2; seed++) {
-    const made = golemFight(seed)
-    const players = [eastOf(made.golem, 1.2)]
-    if (untilAttack(made.step, made.golem, players, 0) < 0 || made.golem.fight.act?.k !== 'pound') continue
-    let blows = 1
-    for (let tick = made.golem.fight.act.at + 1; made.golem.fight.act && tick < 20 * TPS; tick++) {
-      const was: typeof made.golem.fight.act = made.golem.fight.act
-      made.step(tick, players)
-      if (made.golem.fight.act && made.golem.fight.act !== was) blows++
-    }
-    counts.add(blows)
-  }
-  assert.deepEqual([...counts].sort(), [SWING.blows.min, SWING.blows.max])
+test("the golem's stomp hurts everyone close round it, and the earthquake after it everyone further out as well, but nobody who has got clear", () => {
+  const { golem, step, hurt, began } = opening('stomp', 1.2)
+  const quake = STOMP.quake
+  assert.ok(quake.radius > STOMP.radius, 'the earthquake reaches further')
+  const at = { x: golem.x, y: golem.y }
+  const out = (radius: number, by: number): number => radius + PLAYER_HALF_SIZE + Math.round(by * SUB)
+  const near = { id: 1, position: { x: at.x, y: at.y + out(STOMP.radius, -0.2) } }
+  const behind = { id: 2, position: { x: at.x - out(STOMP.radius, -0.2), y: at.y } }
+  const further = { id: 3, position: { x: at.x, y: at.y - out(STOMP.radius, 0.2) } }
+  const edge = { id: 4, position: { x: at.x + out(quake.radius, -0.2), y: at.y } }
+  const clear = { id: 5, position: { x: at.x + out(quake.radius, 0.2), y: at.y } }
+  const all = [near, behind, further, edge, clear]
+  const blows = (from: number): number[][] => hurt.slice(from).map((blow) => [blow.id, blow.damage])
+
+  const lands = golem.fight.act!.until
+  for (let tick = began + 1; tick < lands; tick++) step(tick, all)
+  assert.equal(hurt.length, 0, 'nothing while its foot is raised')
+  step(lands, all)
+  assert.deepEqual(
+    blows(0),
+    [1, 2].map((id) => [id, STOMP.damage]),
+    'the stomp: those close, all round it',
+  )
+  const splitting = golem.fight.act!
+  assert.equal(splitting.k, 'quake')
+  assert.equal(splitting.until - splitting.at, quake.after)
+
+  // One of those it hurt runs clear while the ground splits.
+  behind.position = { x: at.x - out(quake.radius, 0.2), y: at.y }
+  const before = hurt.length
+  for (let tick = lands + 1; tick < splitting.until; tick++) step(tick, all)
+  assert.equal(hurt.length, before, 'nothing until the earthquake')
+  step(splitting.until, all)
+  assert.deepEqual(
+    blows(before),
+    [1, 3, 4].map((id) => [id, quake.damage]),
+    'the earthquake: everyone still within its reach',
+  )
+  assert.deepEqual({ x: golem.x, y: golem.y }, at, 'it stood still all the while')
+  assert.equal(golem.fight.act, undefined, 'done')
 })
 
 test('the golem throws boulders at the player after drawing one back: one after another, each aimed at them and off by up to its miss', () => {
   const { golem, step, fired, began, players } = opening('launch', FAR)
-  assert.equal(golem.fight.act!.to, undefined, 'nothing shown on the ground')
   const act = golem.fight.act!
   for (let tick = began + 1; tick < act.until; tick++) step(tick, players)
   assert.equal(fired.length, 0, 'not while it draws back')
@@ -480,6 +545,58 @@ test('the golem throws boulders at the player after drawing one back: one after 
   }
   assert.ok(new Set(fired.map((boulder) => boulder.angle)).size > 1, 'not all the same way')
   assert.equal(golem.fight.act, undefined, 'done after the last')
+})
+
+test('with more players in the fight, the golem flings gravel at each within its range in turn, and throws its boulders at the one it is after and then fewer at each other', () => {
+  // Steps the attack through, the players standing still; whom each throw was at (its angle nearest theirs), and when.
+  const throwsOf = (kind: string, tiles: number, extra: (golem: Monster) => Player[], leaves?: number): Array<{ at: number; id: number }> => {
+    const { golem, step, fired, began, players } = opening(kind, tiles)
+    // (The others there as it begins: the opening's own tick played again with them.)
+    const all = [...players, ...extra(golem)]
+    const doing = (): string | undefined => golem.fight.act?.k
+    golem.fight.act = undefined
+    let tick = began
+    while (doing() !== kind) {
+      fired.length = 0
+      step(++tick, all)
+      if (doing() !== kind) golem.fight.act = undefined
+    }
+    while (doing() && tick < began + 60 * TPS) step(++tick, leaves !== undefined && fired.length > 0 ? all.filter(({ id }) => id !== leaves) : all)
+    const seen = new Map<number, number[]>()
+    for (const { at, angle } of fired) seen.set(at, [...(seen.get(at) ?? []), angle!])
+    const off = (a: number, b: number): number => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)))
+    return [...seen].map(([at, angles]) => {
+      const middle = (Math.min(...angles) + Math.max(...angles)) / 2
+      const bearing = ({ position }: Player): number => Math.atan2(position.y - golem.y, position.x - golem.x)
+      return { at, id: all.reduce((best, one) => (off(bearing(one), middle) < off(bearing(best), middle) ? one : best)).id }
+    })
+  }
+  const north = (golem: Monster, tiles: number, id: number): Player => ({ id, position: { x: golem.x, y: golem.y - Math.round(tiles * SUB) } })
+  const south = (golem: Monster, tiles: number, id: number): Player => north(golem, -tiles, id)
+
+  const near = (GRAVEL.range / SUB) * 0.8
+  const gravel = throwsOf('gravel', 1.2, (golem) => [north(golem, near, 2), south(golem, GRAVEL.range / SUB + 4, 3)])
+  assert.deepEqual(
+    gravel.map(({ id }) => id),
+    [1, 2],
+    'not the one out of its range',
+  )
+  assert.equal(gravel[1].at - gravel[0].at, GRAVEL.between, 'a pause between')
+
+  const others = (golem: Monster): Player[] => [north(golem, 5, 2), south(golem, 5, 3)]
+  const wanted = [...Array(LAUNCH.count).fill(1), ...Array(LAUNCH.others).fill(2), ...Array(LAUNCH.others).fill(3)] as number[]
+  const boulders = throwsOf('launch', FAR, others)
+  assert.deepEqual(
+    boulders.map(({ id }) => id),
+    wanted,
+  )
+  for (let i = 1; i < boulders.length; i++)
+    assert.equal(boulders[i].at - boulders[i - 1].at, Math.max(1, boulders[i].id === boulders[i - 1].id ? LAUNCH.between : LAUNCH.pause))
+  assert.deepEqual(
+    throwsOf('launch', FAR, others, 2).map(({ id }) => id),
+    wanted.filter((id) => id !== 2),
+    'one who leaves is passed over',
+  )
 })
 
 test('the golem brings the rocks down sooner each time, down to its fastest', () => {
@@ -538,27 +655,128 @@ test('the rockfall comes in between two attacks: it never cuts one short, and th
   assert.ok(seen >= 2, `${seen} rockfalls`)
 })
 
-test('the golem leaps at the player, crashing down where it aimed and hurting everyone round there, and can attack again sooner after a leap', () => {
-  const { golem, step, hurt, began, players } = opening('leap', FAR)
+// Steps a laser that has begun through its windup: the act it fires as, and the tick it fires on.
+function fireLaser(fight: ReturnType<typeof opening>): { act: NonNullable<Monster['fight']['act']>; at: number } {
+  const { golem, step, began, players } = fight
+  const windup = golem.fight.act!
+  for (let tick = began + 1; tick <= windup.until; tick++) step(tick, players)
   const act = golem.fight.act!
-  assert.deepEqual(act.to, players[0].position, 'where the player is')
-  for (let tick = began + 1; tick <= act.until; tick++) step(tick, players)
-  const air = golem.fight.act!
-  assert.equal(air.k, 'airborne')
-  assert.equal(air.until - air.at, LEAP.air)
-  for (let tick = air.at + 1; tick < air.until; tick++) step(tick, players)
-  assert.equal(hurt.length, 0, 'nothing in the air')
-  step(air.until, players)
-  assert.ok(Math.hypot(golem.x - act.to!.x, golem.y - act.to!.y) < SUB / 4, 'landed where it aimed')
+  assert.equal(act.k, 'lasing', 'it fires once wound up')
+  return { act, at: windup.until }
+}
+
+// A player `tiles` from the golem, at an angle (clockwise from east, as the screen shows it).
+const round = (golem: Monster, tiles: number, angle: number, id = 1): Player => ({
+  id,
+  position: { x: golem.x + Math.round(Math.cos(angle) * tiles * SUB), y: golem.y + Math.round(Math.sin(angle) * tiles * SUB) },
+})
+
+test("the golem's laser: it starts a little counter-clockwise of the player and turns clockwise through its turn, speeding up and slowing to a stop; standing still, a player is hit once as it passes", () => {
+  const fight = opening('laser', FAR)
+  const { golem, step, hurt, players } = fight
+  const bearing = Math.atan2(players[0].position.y - golem.y, players[0].position.x - golem.x)
+  assert.ok(Math.abs(golem.fight.act!.angle - (bearing - LASER.lead)) < 1e-6, 'it starts counter-clockwise of the player by its lead')
+  const { act, at } = fireLaser(fight)
+  assert.ok(Math.abs(act.angle - (bearing - LASER.lead)) < 1e-6)
+  assert.equal(act.until - act.at, Math.ceil(laserTicks()), 'as long as its turn takes')
+  const steps = Array.from({ length: act.until - act.at }, (_, i) => laserAngle(act, i + 1) - laserAngle(act, i))
+  assert.ok(
+    steps.every((step) => step >= 0 && step <= laserSpin() + 1e-9),
+    'always clockwise, never faster than its spin',
+  )
+  assert.ok(
+    Math.abs(laserAngle(act, 0) - act.angle) < 1e-9 && Math.abs(laserAngle(act, act.until - act.at) - (act.angle + LASER.turn)) < 1e-9,
+    'from its start through its whole turn',
+  )
+  for (let tick = at + 1; tick <= act.until; tick++) step(tick, players)
   assert.deepEqual(
     hurt.map((blow) => [blow.id, blow.damage]),
-    [[1, LEAP.damage]],
+    [[1, LASER.damage]],
+    'hit once',
   )
-  const landed = air.until
-  const next = untilAttack(step, golem, players, landed + 1)
-  assert.equal(next, landed + Math.max(1, GOLEM_ATTACKS.afterLeap), 'sooner than after anything else')
-  assert.ok(next - landed < GOLEM_ATTACKS.cooldown || GOLEM_ATTACKS.afterLeap >= GOLEM_ATTACKS.cooldown)
-  assert.ok(golem.fight.act!.k === 'stomp' || golem.fight.act!.k === 'pound', 'a close attack, the player being right there')
+  // When the beam came round to them: its lead, at its spin once up to speed (give or take its width).
+  const reached = hurt[0].at - at
+  const due = LASER.lead / laserSpin() + LASER.ease
+  assert.ok(
+    reached <= due + 1 && reached >= due - LASER.ease - (LASER.width + 2 * PLAYER_HALF_SIZE) / laserSpin() / (FAR * SUB) - 2,
+    `as it reached them (${reached} of ${due.toFixed(1)} ticks)`,
+  )
+  assert.equal(golem.fight.act, undefined, 'done after its turn')
+})
+
+test('close enough, a player can keep ahead of the laser running round; further than its outrun, at full speed, they cannot', () => {
+  const inside = LASER.outrun / SUB - 1
+  const outside = LASER.outrun / SUB + 1.5
+  assert.ok(laserSpin() * inside * SUB <= PLAYER_SPEED, 'keeping pace inside its outrun is no faster than a player runs')
+  assert.ok(PLAYER_SPEED / (outside * SUB) < laserSpin(), 'outside it, a player at full speed goes round slower than it turns')
+  for (const [tiles, turning, hit] of [
+    [inside, (): number => laserSpin(), false],
+    [outside, (): number => PLAYER_SPEED / (outside * SUB), true],
+  ] as const) {
+    const fight = opening('laser', FAR)
+    const { golem, step, hurt } = fight
+    const { act, at } = fireLaser(fight)
+    // From where it starts, its lead clockwise of the beam, running clockwise round it.
+    let angle = act.angle + LASER.lead
+    for (let tick = at + 1; tick <= act.until; tick++) {
+      angle += turning()
+      step(tick, [round(golem, tiles, angle)])
+    }
+    assert.equal(hurt.length > 0, hit, `${tiles} tiles out: ${hit ? 'caught' : 'kept ahead of it'}`)
+  }
+})
+
+test('the laser hurts every player it passes, each once, however close to the golem they stand, and nobody beyond its turn', () => {
+  const fight = opening('laser', FAR)
+  const { golem, step, hurt } = fight
+  const { act, at } = fireLaser(fight)
+  const reach = (golem.def.halfSize + PLAYER_HALF_SIZE) / SUB
+  const players = [
+    round(golem, FAR, act.angle + LASER.turn * 0.4, 1),
+    round(golem, reach + 0.1, act.angle + LASER.turn * 0.6, 2),
+    round(golem, PYRAMID_HALL_SIDE / 2 - 2, act.angle + LASER.turn * 0.8, 3),
+    round(golem, FAR, act.angle + (LASER.turn + Math.PI * 2) / 2, 4),
+  ]
+  for (let tick = at + 1; tick <= act.until; tick++) step(tick, players)
+  assert.deepEqual(hurt.map((blow) => blow.id).sort(), [1, 2, 3], 'each once: far, right beside it, and at the edge of the hall')
+})
+
+test("the laser runs out to the hall's walls and no further: from one corner it reaches the far one, and not past the wall", () => {
+  const fight = opening('laser', FAR)
+  const { golem, step, hurt } = fight
+  const { act, at } = fireLaser(fight)
+  // The golem near the hall's north-west corner (it stands still as it fires), one player in the far corner, and one
+  // straight down the screen, beyond the hall's south wall.
+  const hall = dungeonTile(dungeonSlotsOf('pyramid')[0], PYRAMID_LAYOUT.boss)
+  const corner = PYRAMID_HALL_SIDE / 2 - 2.5
+  Object.assign(golem, center(hall.x - corner, hall.y - corner))
+  const far = { id: 1, position: center(hall.x + corner, hall.y + corner) }
+  const behind = { id: 2, position: center(hall.x - corner, hall.y + corner + 5) }
+  const tile = (at: { x: number; y: number }): { x: number; y: number } => tileOf(at)
+  assert.ok(
+    inBossHall(dungeonSlotsOf('pyramid')[0], tile(golem).x, tile(golem).y) &&
+      inBossHall(dungeonSlotsOf('pyramid')[0], tile(far.position).x, tile(far.position).y),
+    'both in the hall',
+  )
+  assert.ok(Math.hypot(far.position.x - golem.x, far.position.y - golem.y) <= LASER.length, 'the far corner within its length')
+  let walled = false
+  for (let y = tile(golem).y + 1; y < tile(behind.position).y; y++) walled ||= dungeonBlocks(tile(golem).x, y)
+  assert.ok(behind.position.y - golem.y <= LASER.length, 'within its length but for the wall')
+  assert.ok(walled, 'a wall between the golem and the one beyond it')
+  for (let tick = at + 1; tick <= act.until; tick++) step(tick, [far, behind])
+  assert.deepEqual(
+    hurt.map((blow) => blow.id),
+    [1],
+    'the far corner hit, not past the wall',
+  )
+})
+
+test('the swing and the leap are gone: the stomp and the laser are in their place', () => {
+  const data = JSON.parse(readFileSync('data/mobs/golem.json', 'utf8')) as { attack: Record<string, unknown> }
+  for (const gone of ['swing', 'leap', 'afterLeap']) {
+    assert.ok(!(gone in GOLEM_ATTACKS) && !(gone in data.attack), gone)
+  }
+  assert.ok('stomp' in data.attack && 'laser' in data.attack)
 })
 
 test('now and then the golem brings rocks down in waves: one where each player stands and more all over its hall, each shown before it lands', () => {

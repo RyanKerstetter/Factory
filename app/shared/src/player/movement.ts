@@ -1,5 +1,5 @@
 import { BUSH_SPEED_PERCENT, PLAYER_HALF_SIZE, PLAYER_SPEED, SUB, WORLD_MAX_TILE, WORLD_MIN_TILE } from '../core/constants.ts'
-import { floorDiv } from '../core/geometry.ts'
+import { floorDiv, tileMiddle } from '../core/geometry.ts'
 import type { Box, PlayerPosition } from '../core/geometry.ts'
 
 // Player movement: one input a tick, which is the movement keys held, as bits. It is whole numbers only, so the
@@ -253,7 +253,7 @@ export function pushOut(position: PlayerPosition, solid: IsSolid, half = PLAYER_
   const tileX = floorDiv(x, SUB)
   const tileY = floorDiv(y, SUB)
   for (let ty = tileY - PUSH_SEARCH; ty <= tileY + PUSH_SEARCH; ty++) {
-    for (let tx = tileX - PUSH_SEARCH; tx <= tileX + PUSH_SEARCH; tx++) candidates.push({ x: tx * SUB + SUB / 2, y: ty * SUB + SUB / 2 })
+    for (let tx = tileX - PUSH_SEARCH; tx <= tileX + PUSH_SEARCH; tx++) candidates.push(tileMiddle(tx, ty))
   }
   let best: PlayerPosition | undefined
   let bestDistance = Number.POSITIVE_INFINITY

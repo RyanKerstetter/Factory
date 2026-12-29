@@ -5,7 +5,7 @@ import { chunkOfTile, countOf, createEntity, itemId, RACK_OUTPUT, type Entity } 
 import { differingChunks, run, TestClient } from './helpers.ts'
 
 // A right click on a building is one command, `use`, and what it does is the building's own rule on the server (see
-// the room's building-uses.ts); the kinds that take one are those marked `use` in buildings.ts (the room checks the two
+// the room's building-rules.ts); the kinds that take one are those marked `use` in buildings.ts (the room checks the two
 // agree as it loads).
 
 // A room with buildings put down beside the spawn before the player comes, on ground grown first.

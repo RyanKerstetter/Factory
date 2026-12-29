@@ -3,13 +3,11 @@ import { failIn, fieldsOf, onlyFields, type Fail } from '../core/data-check.ts'
 
 // data/machines.json: what the buildings that are not work stations do (the work stations' recipes are in
 // data/stations.json, see stations.ts), each under its own name. Each is read where it is used:
-//   fire, oven, kiln, bricks, rack, barrel   machines.ts (what the fires cook, the firing of bricks, the drying rack, the barrel)
-//   crucible, casting                        crucible.ts (and crucible-setup.ts: what goes in a crucible)
-//   altar                                    altar.ts
-//   heater                                   machines.ts (how long a bronze heater's fuel lasts)
-//   boiler, loom                             steam.ts
-//   well                                     pipes.ts
-//   lunchbox                                 items.ts
+//   fire, oven, kiln, bricks, rack, barrel   machines.ts (what the fires cook, the firing of bricks, the drying rack,
+//   the barrel) crucible, casting                        crucible.ts (and crucible-setup.ts: what goes in a crucible)
+//   altar                                    altar.ts heater                                   machines.ts (how long a
+//   bronze heater's fuel lasts) boiler, loom                             steam.ts well
+//      pipes.ts lunchbox                                 items.ts
 // A new machine's settings go in the file under a name added here (a name that is not here stops the game at start-up,
 // so a misspelt one is not quietly left out).
 export const MACHINE_ENTRIES = [

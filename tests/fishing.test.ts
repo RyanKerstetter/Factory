@@ -196,7 +196,8 @@ test("pulling straight against a run pulls harder for the same strain (the rod's
 })
 
 test("a fish is blocked by land, sliding along it; at the water's edge within landReach of the player, it is landed", () => {
-  // Land from 10 tiles out (east of the player), and the fish running at it: it stops at the shore, and slides on along it.
+  // Land from 10 tiles out (east of the player), and the fish running at it: it stops at the shore, and slides on along
+  // it.
   const sea = (x: number): boolean => x < 10 * SUB
   const runner: FishDef = { ...still, strength: { min: 3, max: 3 }, burst: 1_000_000, wait: { min: 0, max: 0 } }
   const into = fightAt(9 * SUB, 0, { angle: 0.6, nextBurstAt: 0 })

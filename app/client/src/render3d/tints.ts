@@ -63,9 +63,19 @@ function tintMaterial(base: THREE.Material, how: Exclude<Tint, ''>): THREE.Mater
   return made
 }
 
+// A model of what is about to be placed, see-through (see ghostMaterial) and casting no shadow. Gives the same model.
+export function ghostOf(object: THREE.Object3D, valid: boolean, opacity: number): THREE.Object3D {
+  object.traverse((part) => {
+    if (!(part instanceof THREE.Mesh)) return
+    part.material = ghostMaterial(part.material as THREE.MeshStandardMaterial, valid, opacity)
+    part.castShadow = false
+  })
+  return object
+}
+
 const ghostMaterials = new Map<string, THREE.Material>()
 // A see-through material for what is about to be placed: in its own colours where it can go, red where it cannot.
-export function ghostMaterial(base: THREE.Material, valid: boolean, opacity: number): THREE.Material {
+function ghostMaterial(base: THREE.Material, valid: boolean, opacity: number): THREE.Material {
   const color = (base as THREE.MeshStandardMaterial).color?.getHex() ?? 0xffffff
   // Two-sided where the model is (an open barrel's walls), so none of it goes missing.
   const side = base.side

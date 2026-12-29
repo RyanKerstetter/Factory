@@ -43,14 +43,16 @@ import { moveItems, punchAt } from './building-acts.ts'
 // - `press`: one of its panel's buttons (the `machine` command): a fire lit or put out, a barrel sealed or opened;
 // - `pour`: a bucket emptied on it that is not any of its tanks' (see tanks.ts: those are poured into by the `apply`
 //   command for every kind alike), or something else used on it (the `apply` command): farmland watered, or composted.
-// The building is in reach by then (see `byRule`).
+// The building is in reach by then (see `byRule`), but for what its kind does from afar (`fromAfar`: a fence untied).
 type Action = Extract<Command, { k: 'machine' }>['action']
 type Rules<K extends BuildingKind> = {
   use?: (context: CommandContext, building: EntityOf<K>, slot: number) => CommandOutcome
   work?: (context: CommandContext, building: EntityOf<K>, recipe: number) => CommandOutcome
   press?: (context: CommandContext, building: EntityOf<K>, action: Action) => CommandOutcome
   pour?: (context: CommandContext, building: EntityOf<K>, slot: number) => CommandOutcome
+  fromAfar?: readonly RuleName[]
 }
+type RuleName = 'use' | 'work' | 'press' | 'pour'
 
 // A gate or a wooden door: shut it if it looks open now, open it if it looks shut; it stays so.
 const gate: Rules<'gate' | 'wood-door'> = {
@@ -85,9 +87,10 @@ const fire: Rules<'campfire' | 'oven' | 'kiln' | 'heater'> = {
 // A work station (the stump, the oak workbench and the rest: see stations.ts): the recipe picked, with the tool it
 // needs. Making something else, that carries on, and this does not start. The tool it needs goes into the tool slot
 // from the player's things (not used up), and whatever tool was there goes back to the player (a knife there and planks
-// picked, the knife comes out and an axe goes in); it goes back to them when they leave, if it is still there and they
-// have room. The same recipe again keeps how far it had got; another starts afresh. Pressing Craft is being at it (it
-// stops when nobody is: see server-machines.ts).
+// picked, the knife comes out and an axe goes in); it goes back to them once they have left and the station has
+// stopped, if it is still there and they have room (see the room's upkeep.ts). The same recipe again keeps how far it
+// had got; another starts afresh. Then it works on by itself, in lockstep, whoever is there (see `stepStation`);
+// pressing Craft is being at it, for the tool it was lent.
 function workStation(context: CommandContext, station: EntityOf<StationKind>, number: number): CommandOutcome {
   const { player } = context
   const recipe = STATION_RECIPES[station.kind][number - 1]
@@ -146,9 +149,11 @@ const RULES: { readonly [K in BuildingKind]?: Rules<K> } = {
   oven: fire,
   kiln: fire,
   heater: fire,
-  // A fence: what is tied to it (an animal, a raft) is untied, the rope back in the player's things.
+  // A fence: what is tied to it (an animal, a raft) is untied, the rope back in the player's things, however far off
+  // the fence is (a rope wanders off with what is on it).
   fence: {
     use: (context, fence) => (context.animals.untie(context, fence.id) || context.rafts.untie(fence.id) ? { ok: true } : { ok: false, why: 'notTied' }),
+    fromAfar: ['use'],
   },
   // A drying rack: a dried hide is taken off it (as a hit does: it pops off onto the ground); else what is held (a hide)
   // is hung on it, one, if nothing is on it yet.
@@ -167,7 +172,7 @@ const RULES: { readonly [K in BuildingKind]?: Rules<K> } = {
   },
   // An ingot mold put down: molten metal poured into it from the crucible held, or the hardened ingot taken out (see
   // metalwork.ts).
-  mold: { use: (context, mold, slot) => cast(context, mold.id, slot) },
+  mold: { use: cast },
   // An altar: a ritual started (see rituals.ts).
   altar: { work: startRitual },
   // A mechanical loom: what it weaves picked (see steam.ts): it makes it by itself from then on, while it has what it
@@ -224,9 +229,9 @@ export function poursOn(kind: BuildingKind): boolean {
   return RULES[kind]?.pour !== undefined
 }
 
-// Building `id` (in reach) done to by its kind's rule `rule`, with what the command gives it. One whose kind has no
-// such rule is turned down.
-export function byRule<R extends keyof Rules<BuildingKind>>(
+// Building `id` (in reach, but for what its kind does from afar) done to by its kind's rule `rule`, with what the
+// command gives it. One whose kind has no such rule is turned down.
+export function byRule<R extends RuleName>(
   context: CommandContext,
   rule: R,
   id: number,
@@ -234,9 +239,9 @@ export function byRule<R extends keyof Rules<BuildingKind>>(
 ): CommandOutcome {
   const building = context.world.entity(id)
   if (!building) return { ok: false, why: 'missing' }
-  const done = (RULES[building.kind] as Rules<BuildingKind> | undefined)?.[rule] as
-    ((context: CommandContext, building: unknown, given: unknown) => CommandOutcome) | undefined
+  const rules = RULES[building.kind] as Rules<BuildingKind> | undefined
+  const done = rules?.[rule] as ((context: CommandContext, building: unknown, given: unknown) => CommandOutcome) | undefined
   if (!done) return { ok: false, why: 'nothing' }
-  if (!isWithinReach(context.player.position, building.x, building.y)) return { ok: false, why: 'reach' }
+  if (!rules?.fromAfar?.includes(rule) && !isWithinReach(context.player.position, building.x, building.y)) return { ok: false, why: 'reach' }
   return done(context, building, given)
 }

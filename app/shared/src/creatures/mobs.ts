@@ -1,7 +1,9 @@
-import { TPS } from '../core/constants.ts'
+import { biomeFromKey, type BiomeKey } from '../core/biomes.ts'
+import { PLAYER_SPEED, SUB, TPS } from '../core/constants.ts'
 import {
   failIn,
   fieldsOf,
+  flagField,
   numberField,
   onlyFields,
   rangeFields,
@@ -13,6 +15,7 @@ import {
   type Fail,
   type Fields,
 } from '../core/data-check.ts'
+import { tileOfUnits } from '../core/geometry.ts'
 import { ITEMS, itemFromKey, type EffectKind } from '../items/items.ts'
 import { HUNGER_MAX, type Guard, type Hunt, type Roll, type Sex, type StatDef, type Temper } from './animals.ts'
 import { attackOf } from './mob-attacks.ts'
@@ -20,13 +23,14 @@ import { MOB_FILES } from './mob-files.ts'
 import type { GolemAttacks, LichSpells, MonsterAct, MonsterAttack } from './monsters.ts'
 import { type ItemId } from '../core/item-id.ts'
 
-// The mobs: every creature the server runs but the pets and the bugs, each in its own file in data/mobs (its kind is the
-// file's name; see mob-files.ts). A mob either lives with a herd (an animal: chickens and deer in the forest, wolves in
-// the mountains, cows on the meadow, scarabs in the desert; its file has `life`) or fights from where it
-// keeps (a monster: the skeletons that keep the mountains' camps and guard the dungeon, the frost lich and what it calls
-// up, the goblins that keep the meadow's camps and the mummies the desert's tombs, the golem, and the bees; its file
-// has `attack`). Neither is part of the factory's simulation: the server runs them (app/room/src/creatures/animals/animals.ts and
-// monsters.ts) and sends where they are with the players, and what they are whenever that changes.
+// The mobs: every creature the server runs but the pets and the bugs, each in its own file in data/mobs (its kind is
+// the file's name; see mob-files.ts). A mob either lives with a herd (an animal: chickens and deer in the forest,
+// wolves in the mountains, cows on the meadow, scarabs in the desert; its file has `life`) or fights from where it
+// keeps (a monster: the skeletons that keep the mountains' camps and guard the dungeon, the frost lich and what it
+// calls up, the goblins that keep the meadow's camps and the mummies the desert's tombs, the golem, and the bees; its
+// file has `attack`). Neither is part of the factory's simulation: the server runs them
+// (app/room/src/creatures/animals/animals.ts and monsters.ts) and sends where they are with the players, and what they
+// are whenever that changes.
 //
 // In every mob's file:
 // - `name`; `hp`, and `armor`: how much it takes off every hit on it (see damageAfterArmor; never all of it).
@@ -49,18 +53,18 @@ import { type ItemId } from '../core/item-id.ts'
 // - `hunt`, for a hostile one (a wolf): it keeps to its ground, and goes for a player who comes within `aggroRadius`
 //   tiles or hurts it, and so does every one of its pack within `packRadius` tiles of it. It chases at `pace` times its
 //   speed, bites for `damage` when within `reach` tiles, every `cooldown` seconds, and never gives a player up once it
-//   has gone for them (only if they leave the game). With `flank`, the pack spreads out round its prey and darts in from different
-//   sides, falling back between bites, rather than all running straight at it. It only notices a player it can see.
-//   Packs keep apart: a wolf wanders where it likes, but with a wolf of another pack within half of `territory` tiles,
-//   it walks off away from it; and no new pack turns up within `territory` tiles of another's wolves. Hit, a hunter does not bite again for `recoil` seconds (1 if not given), so a
-//   player who lands a blow is not bitten straight back; one with `flank` backs off meanwhile, anything else keeps
-//   coming.
-//   With `roll` (a scarab), it chases and bites like any hunter for a while, `chaseMin` to `chaseMax` seconds (picked
-//   by chance afresh at the start of a chase and after each roll, so a pack does not all roll at once); then, from
-//   wherever it is, it curls up for `windup` seconds, the way to its prey fixed as it starts, and rolls that way in a
-//   straight line at `speed` tiles a second, on to where they were and `past` tiles beyond (never more than
-//   `distance` tiles in all; sooner if something stops it), hurting everyone within `width` tiles across of its line
-//   once each, for the roll's `damage`. Then it chases and bites again.
+//   has gone for them (only if they leave the game). With `flank`, the pack spreads out round its prey and darts in
+//   from different sides, falling back between bites, rather than all running straight at it. It only notices a player
+//   it can see. Packs keep apart: a wolf wanders where it likes, but with a wolf of another pack within half of
+//   `territory` tiles, it walks off away from it; and no new pack turns up within `territory` tiles of another's
+//   wolves. Hit, a hunter does not bite again for `recoil` seconds (1 if not given), so a player who lands a blow is
+//   not bitten straight back; one with `flank` backs off meanwhile, anything else keeps coming. With `roll` (a scarab),
+//   it chases and bites like any hunter for a while, `chaseMin` to `chaseMax` seconds (picked by chance afresh at the
+//   start of a chase and after each roll, so a pack does not all roll at once); then, from wherever it is, it curls up
+//   for `windup` seconds, the way to its prey fixed as it starts, and rolls that way in a straight line at `speed`
+//   tiles a second, on to where they were and `past` tiles beyond (never more than `distance` tiles in all; sooner if
+//   something stops it), hurting everyone within `width` tiles across of its line once each, for the roll's `damage`.
+//   Then it chases and bites again.
 // - `guard` (cows): its bulls (grown males) stand up for the herd. One of its kind hurt by a player angers every bull
 //   within `radius` tiles of it (the one hurt too, if it is a bull, which then does not run), and they go for that
 //   player: at `pace` times their speed for `fastSeconds`, then at `slowPace`, butting them for `damage` when within
@@ -156,7 +160,7 @@ export type MobDrop = { item: ItemId; stat?: number; min: number; max: number }
 export type LifeDef = {
   foods: ReadonlySet<ItemId>
   herd: readonly [number, number]
-  biomes: readonly string[]
+  biomes: readonly BiomeKey[]
   population: number
   temper: Temper
   // Units; 0 for an animal that only runs from a hit.
@@ -263,6 +267,59 @@ export const GOLEM_ATTACKS: GolemAttacks = (() => {
   return attack
 })()
 
+// How fast the golem's laser turns (radians a tick): as fast as a player running round `outrun` from the golem at
+// their full speed goes round, so within that they can keep ahead of it, and further out cannot.
+export function laserSpin(): number {
+  return PLAYER_SPEED / GOLEM_ATTACKS.laser.outrun
+}
+
+// How long (ticks) the golem's laser takes over its whole turn: at its spin, but for speeding up to it over its `ease` as
+// it fires and slowing again over as long at the end.
+export function laserTicks(): number {
+  const { turn } = GOLEM_ATTACKS.laser
+  return turn / laserSpin() + laserEase()
+}
+
+// (No longer than leaves it a moment at its full spin, however short its turn.)
+function laserEase(): number {
+  return Math.min(GOLEM_ATTACKS.laser.ease, GOLEM_ATTACKS.laser.turn / laserSpin())
+}
+
+// Where the golem's laser points `elapsed` ticks after it fired (its act's `angle` is where it started): turned
+// clockwise as the screen shows it (the world's y runs down the screen, so clockwise is the angle growing).
+export function laserAngle(act: { angle: number }, elapsed: number): number {
+  const { turn } = GOLEM_ATTACKS.laser
+  const spin = laserSpin()
+  const ease = laserEase()
+  const left = laserTicks() - elapsed
+  if (left <= 0) return act.angle + turn
+  if (elapsed < ease) return act.angle + (spin * elapsed ** 2) / (2 * ease)
+  if (left < ease) return act.angle + turn - (spin * left ** 2) / (2 * ease)
+  return act.angle + spin * (elapsed - ease / 2)
+}
+
+// How far (units) the golem's laser reaches from (x, y) along `angle`: out to the first tile `blocked` says is solid (a
+// wall, a door), and never past its `length`. Worked out the same on the server, for whom it hurts, and on a page, to
+// draw it: in steps of a quarter tile, then closer in on where it meets the wall, so its end runs smoothly along it.
+export function laserReach(x: number, y: number, angle: number, blocked: (tileX: number, tileY: number) => boolean): number {
+  const step = SUB / 4
+  const dx = Math.cos(angle)
+  const dy = Math.sin(angle)
+  const length = GOLEM_ATTACKS.laser.length
+  for (let out = step; out < length; out += step) {
+    if (blocked(tileOfUnits(x + dx * out), tileOfUnits(y + dy * out))) {
+      let [open, wall] = [out - step, out]
+      while (wall - open > 2) {
+        const middle = (open + wall) / 2
+        if (blocked(tileOfUnits(x + dx * middle), tileOfUnits(y + dy * middle))) wall = middle
+        else open = middle
+      }
+      return wall
+    }
+  }
+  return length
+}
+
 // The index of a stat in an animal's stats, or -1.
 export function statIndex(def: AnimalDef, key: string): number {
   return def.life.stats.findIndex((stat) => stat.key === key)
@@ -315,7 +372,7 @@ function parseMob(kind: string, entry: unknown): MobDef {
           fight: {
             aggroRadius: tilesField(raw, 'aggroRadius', fail),
             leash: tilesField(raw, 'leash', fail),
-            boss: raw.boss === true,
+            boss: flagField(raw, 'boss', fail, false),
             attack: attackOf(fieldsOf(raw.attack, '"attack"', fail), fail),
             rewards: (() => {
               if (raw.rewards === undefined) return []
@@ -369,13 +426,13 @@ function lifeOf(raw: Fields, fail: Fail): LifeDef {
   if (raw.lays !== undefined) hasStat('eggTime')
   const temper = (raw.temper ?? 'calm') as Temper
   if (temper !== 'calm' && temper !== 'skittish' && temper !== 'hostile') fail('"temper" must be calm, skittish or hostile')
-  const biomes = (raw.biomes ?? []) as unknown[]
-  if (!Array.isArray(biomes) || !biomes.every((biome) => typeof biome === 'string')) fail('"biomes" must be a list of biome keys')
+  const biomes = raw.biomes ?? []
+  if (!Array.isArray(biomes)) fail('"biomes" must be a list of biome keys')
   if (temper === 'hostile' && raw.hunt === undefined) fail('a hostile animal needs "hunt"')
   return {
     foods,
     herd: [herd[0], herd[1]] as const,
-    biomes: biomes as string[],
+    biomes: (biomes as unknown[]).map((biome) => biomeFromKey(biome, fail)),
     population: numberField(raw, 'population', fail, 0, 0),
     temper,
     fleeRadius: tilesField(raw, 'fleeRadius', fail, 0),
@@ -406,7 +463,7 @@ function huntOf(hunt: Fields, fail: Fail): Hunt {
     reach: tilesField(hunt, 'reach', fail),
     ...(roll ? { roll } : {}),
     cooldown: secondsField(hunt, 'cooldown', fail),
-    flank: hunt.flank === true,
+    flank: flagField(hunt, 'flank', fail, false),
     territory: tilesField(hunt, 'territory', fail),
     recoil: secondsField(hunt, 'recoil', fail, 1),
   }

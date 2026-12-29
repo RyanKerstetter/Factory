@@ -5,32 +5,22 @@ import {
   cloneInventory,
   entityToState,
   finishRitual,
-  isWithinReach,
   runningOn,
   runsOnServer,
-  STATION_KINDS,
-  STATION_RECIPES,
-  stationCan,
-  stationMake,
-  stationTankOf,
-  withNumbers,
   type AltarEntity,
   type BuildingKind,
   type Entity,
   type EntityOf,
   type FactoryWorld,
-  type StationEntity,
   type WorldEvent,
 } from '@factory/shared'
 import { drawRitual } from './rituals.ts'
-import type { ServerPlayer } from '../players/server-player.ts'
 
-// The buildings the server alone runs: those whose record says `server` (see sim/entity.ts), the work stations and the
-// altar. No page simulates them: each tick the server moves their running numbers on (a station's progress), as every
-// page draws them on by itself from what it was last told (see `runningOn`), and does what each does, which can hang on
-// anything in the game (whether a player is at a station; what is round an altar). Whatever else that changes is
-// logged as a `set`, as a command's changes are, so every page has each of them as the server has it, but for those
-// numbers.
+// The buildings the server alone runs: those whose record says `server` (see sim/entity.ts), the altar. No page
+// simulates them: each tick the server moves their running numbers on (a ritual's progress), as every page draws them
+// on by itself from what it was last told (see `runningOn`), and does what each does, which can hang on anything in the
+// game (what is round an altar). Whatever else that changes is logged as a `set`, as a command's changes are, so every
+// page has each of them as the server has it, but for those numbers.
 //
 // A new kind the server runs is its record's `server` and its step here (`steps`): what it does each tick.
 
@@ -38,7 +28,6 @@ import type { ServerPlayer } from '../players/server-player.ts'
 export type MachineContext = {
   tick: number
   world: FactoryWorld
-  players: readonly ServerPlayer[]
   emit(event: WorldEvent): void
 }
 
@@ -49,7 +38,6 @@ export class ServerMachines {
   private readonly again = new Map<number, number>()
 
   private readonly steps: Steps = {
-    ...(Object.fromEntries(STATION_KINDS.map((kind) => [kind, stepStation])) as Steps),
     altar: (altar, context) => this.stepAltar(altar, context),
   }
 
@@ -101,26 +89,4 @@ export class ServerMachines {
 // A building's running numbers a tick on (see `runningOn`), on the server's copy, as every page draws them.
 function moveOn(entity: Entity): void {
   Object.assign(entity, runningOn(entity, 1))
-}
-
-// A work station makes the recipe picked again and again while what is in it is enough and a player who has it open is
-// in reach of it (pressing Craft is being at it). Nobody at it, it stops, keeping how far it had got (for the same
-// recipe picked again); out of what it takes, or of room for what it makes, or its tool taken out, it stops and starts
-// over.
-function stepStation(station: StationEntity, { players, emit }: MachineContext): void {
-  if (station.active === 0) return
-  if (!players.some((player) => player.using === station.id && isWithinReach(player.position, station.x, station.y))) {
-    emit({ t: 'set', entity: withNumbers(station, { active: 0 }) })
-    return
-  }
-  const recipe = STATION_RECIPES[station.kind][station.recipe - 1]
-  if (!recipe || !stationCan(station.kind, station.inv, recipe, stationTankOf(station))) {
-    emit({ t: 'set', entity: withNumbers(station, { active: 0, progress: 0 }) })
-    return
-  }
-  moveOn(station)
-  if (station.progress < recipe.ticks) return
-  const made = { ...station, inv: cloneInventory(station.inv), progress: 0 }
-  stationMake(made.kind, made.inv, recipe, stationTankOf(made))
-  emit({ t: 'set', entity: entityToState(made) })
 }

@@ -2,6 +2,8 @@ import {
   BUILDINGS,
   dataKeys,
   ENTRIES,
+  processRecipe,
+  withProcessRecipe,
   isBeltLike,
   KEYED_LISTS,
   numberRefs,
@@ -140,10 +142,9 @@ export function remapEntity(saved: SavedEntity, remaps: Remaps): SavedEntity | u
   const numbers = { ...saved.numbers }
   for (const [field, list] of Object.entries(numberRefs(saved.kind as BuildingKind))) numbers[field] = remaps[list](numbers[field] ?? 0)
   if (saved.kind === 'loose' && numbers.item === NO_ITEM) return undefined
-  // A barrel's process: its recipe's number, and how many lots of it (see processCode in machines.ts).
+  // A barrel's process has its recipe's number in it (see processCode in machines.ts).
   if (saved.kind === 'barrel' && numbers.process !== undefined) {
-    const recipe = remaps.barrel(numbers.process % 1000)
-    numbers.process = recipe === 0 ? 0 : recipe + numbers.process - (numbers.process % 1000)
+    numbers.process = withProcessRecipe(numbers.process, remaps.barrel(processRecipe(numbers.process)))
   }
   const copy: SavedEntity = { ...saved, ...(saved.numbers ? { numbers } : {}) }
   // An altar's offerings (see OFFERING_SIZE): an item's number, or minus a liquid's; one that is gone is dropped.

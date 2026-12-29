@@ -8,12 +8,10 @@ import {
   fenceMask,
   gateBoxes,
   gateIsOpen,
-  isInsideWorld,
-  graveyardBoxes,
-  groundBlocks,
   boundsOf,
   biomeSiteAt,
   tileOfUnits,
+  tileMiddle,
   type BiomeSite,
   getItem,
   HUNGER_MAX,
@@ -33,7 +31,7 @@ import {
 } from '@factory/shared'
 import type { z } from 'zod'
 import type { AnimalSaveSchema } from '../../save/save-schema.ts'
-import { boundStat, growTicks, isAdult, onRope, type Animal, type Goal, isAnimal } from '../mob.ts'
+import { boundStat, growTicks, isAdult, newMob, onRope, type Animal, type Goal, isAnimal } from '../mob.ts'
 import { AnimalHunting } from './animal-hunting.ts'
 import { AnimalRopes } from './animal-ropes.ts'
 import type { Body } from '../bodies.ts'
@@ -42,25 +40,25 @@ import type { Dropped } from '../../combat/drops.ts'
 import { looksNow, type HitEffects } from '../creatures.ts'
 import { HerdLife } from './herd-life.ts'
 import type { Foe } from '../pets.ts'
-import { followTo, stepToward } from '../steering.ts'
+import { followTo, groundInTheWay, stepToward } from '../steering.ts'
 import type { MobStore } from '../mob-store.ts'
 import { type AnimalContext, type Herd } from './animal-context.ts'
 
 // The animals: chickens and deer in the forest, wolves in the mountains, cows on the meadow, scarabs in the desert (see
-// data/mobs), run by the server only (the skeletons and the frost lich are monsters: see monsters.ts). They are not part of the factory's
-// simulation, so nothing here has to come out the same on every page; pages are sent where the animals are with the
-// players' positions and what each one is (AnimalInfo) on the log. Their random numbers come from the room's seed, so
-// a test sees the same animals do the same things.
+// data/mobs), run by the server only (the skeletons and the frost lich are monsters: see monsters.ts). They are not
+// part of the factory's simulation, so nothing here has to come out the same on every page; pages are sent where the
+// animals are with the players' positions and what each one is (AnimalInfo) on the log. Their random numbers come from
+// the room's seed, so a test sees the same animals do the same things.
 //
-// What one is is animal.ts's; what it does is in three parts, each with what it needs of the rest of them (a Herd):
+// What one is is mob.ts's; what it does is in three parts, each with what it needs of the rest of them (a Herd):
 // its life with its herd (herd-life.ts), hunting (animal-hunting.ts) and ropes (animal-ropes.ts). Here they are kept,
 // saved, spawned, moved, hit, and run each tick.
 //
 // What an animal does, picked again every second or so (see HerdLife.decide), most pressing first:
-// - (watching all the while, see `watch`) a skittish one (a deer) runs from any player who comes near, and its herd with
-//   it; a hostile one (a wolf) goes for a player who comes onto its ground or hurts it, and its pack with
-//   it, and bites them until they are knocked out or have got far enough away (see `hunt` in its file in data/mobs). A pack that
-//   flanks (wolves) spreads out round its prey and darts in from different sides, falling back between bites;
+// - (watching all the while, see `watch`) a skittish one (a deer) runs from any player who comes near, and its herd
+//   with it; a hostile one (a wolf) goes for a player who comes onto its ground or hurts it, and its pack with it, and
+//   bites them until they are knocked out or have got far enough away (see `hunt` in its file in data/mobs). A pack
+//   that flanks (wolves) spreads out round its prey and darts in from different sides, falling back between bites;
 // - just hit: run from whoever hit it, for FLEE_TICKS (and a stunned one stands, and a knocked one slides);
 // - led on a rope: a slow, aimless wander, and the rope does the rest (see AnimalRopes.pull);
 // - an adult that is well fed and ready: find a well-fed adult of the other sex and breed (a baby is born between them);
@@ -77,10 +75,10 @@ const STUCK_TICKS = 30
 // Food an animal could not get to is let be for this long (see `moveToward`).
 const SHUN_TICKS = 20 * TPS
 
-// Spawning. Each biome keeps a population of each kind that lives there (`population` in its file in data/mobs, for its size):
-// when the world is made, it is filled to that; then every POPULATE_EVERY ticks, each biome a player is on is counted,
-// and each kind short of it gets a herd POPULATE_CHANCE percent of the time, on its open ground at least SPAWN_AWAY
-// tiles from every player (POPULATE_TRIES tries at a spot). A fifth of a wild herd are babies.
+// Spawning. Each biome keeps a population of each kind that lives there (`population` in its file in data/mobs, for its
+// size): when the world is made, it is filled to that; then every POPULATE_EVERY ticks, each biome a player is on is
+// counted, and each kind short of it gets a herd POPULATE_CHANCE percent of the time, on its open ground at least
+// SPAWN_AWAY tiles from every player (POPULATE_TRIES tries at a spot). A fifth of a wild herd are babies.
 const POPULATE_EVERY = 30 * TPS
 const POPULATE_CHANCE = 50
 const POPULATE_TRIES = 20
@@ -91,6 +89,35 @@ const WILD_BABIES = 20
 // each is doing, sliding or running from is not kept (it starts again standing), nor ropes players hold (players come
 // back as new players, so a rope is put back in its leader's things: see GameRoom); one tied to a fence stays tied.
 export type AnimalSave = z.infer<typeof AnimalSaveSchema>
+
+// The life of one just come: standing about, not bred, milked or fed yet, on no rope and in no pack.
+function newLife(sex: Sex, stats: number[], hunger: number, wild: boolean): Animal['life'] {
+  return {
+    sex,
+    stats,
+    age: 0,
+    hunger,
+    fedUntil: 0,
+    breedReadyAt: 0,
+    nextLayAt: 0,
+    milk: 0,
+    nextMilkAt: 0,
+    leader: 0,
+    post: 0,
+    wild,
+    goal: { k: 'idle' },
+    decideAt: 0,
+    stuck: 0,
+    fleeUntil: 0,
+    pack: 0,
+  }
+}
+
+// Whether an animal is run this tick: only where something is going on (see `isActive`; elsewhere it waits as it is),
+// unless it is on a rope.
+function isRun(context: AnimalContext, animal: Animal): boolean {
+  return onRope(animal) || context.isActive(chunkOfTile(tileOfUnits(animal.x), tileOfUnits(animal.y)))
+}
 
 export class Animals {
   private readonly rng: Rng
@@ -114,12 +141,13 @@ export class Animals {
       get: (id) => this.get(id),
       list: () => this.list(),
       rng: this.rng,
-      random: () => this.random(),
+      random: () => this.rng.next(),
       tick: () => this.store.tick(),
       blockedFor: (animal, context) => this.blockedFor(animal, context),
       moveToward: (context, animal, x, y, pace, near) => this.moveToward(context, animal, x, y, pace, near),
       pursue: (context, animal, x, y, pace, near) => this.pursue(context, animal, x, y, pace, near),
       giveUp: (animal) => this.giveUp(animal),
+      letBe: (animal) => this.letBe(animal),
       spawn: (def, x, y, options) => this.spawn(def, x, y, options),
     }
     this.life = new HerdLife(herd)
@@ -186,35 +214,19 @@ export class Animals {
       const keys = saved.statKeys[animal.kind] ?? []
       const stats = def.life.stats.map((stat) => animal.stats[keys.indexOf(stat.key)] ?? stat.base)
       this.store.add({
-        id: animal.id,
-        def,
-        x: animal.x,
-        y: animal.y,
-        hp: animal.hp,
-        maxHp: def.hp,
-        vx: 0,
-        vy: 0,
-        stunnedUntil: 0,
-        target: 0,
-        readyAt: 0,
+        ...newMob(animal.id, def, animal.x, animal.y),
+        // (No more than its kind has now: data/mobs may have changed since.)
+        hp: Math.min(animal.hp, def.hp),
         life: {
-          sex: animal.sex,
-          stats,
+          ...newLife(animal.sex, stats, animal.hunger, animal.wild),
           age: animal.age,
-          hunger: animal.hunger,
           fedUntil: animal.fedUntil,
           breedReadyAt: animal.breedReadyAt,
           nextLayAt: animal.nextLayAt,
           milk: animal.milk,
           nextMilkAt: animal.nextMilkAt,
-          wild: animal.wild,
           pack: animal.pack ?? 0,
-          leader: 0,
           post: animal.post ?? 0,
-          goal: { k: 'idle' },
-          decideAt: 0,
-          stuck: 0,
-          fleeUntil: 0,
         },
         hunt: {},
       })
@@ -224,6 +236,7 @@ export class Animals {
   // ---- reading them
 
   info(animal: Animal): AnimalInfo {
+    const blow = animal.hunt.roll ?? (animal.windup && { ...animal.windup, k: 'windup' as const })
     return {
       id: animal.id,
       kind: animal.def.kind,
@@ -239,26 +252,7 @@ export class Animals {
       milk: animal.life.milk,
       doing: this.doing(animal),
       ...(animal.target !== 0 ? { angry: true } : {}),
-      ...(animal.hunt.roll
-        ? {
-            act: {
-              k: animal.hunt.roll.k,
-              angle: Math.round(animal.hunt.roll.angle * 100) / 100,
-              ticks: animal.hunt.roll.until - animal.hunt.roll.at,
-              at: animal.hunt.roll.at,
-            },
-          }
-        : {}),
-      ...(!animal.hunt.roll && animal.windup
-        ? {
-            act: {
-              k: 'windup' as const,
-              angle: Math.round(animal.windup.angle * 100) / 100,
-              ticks: animal.windup.until - animal.windup.at,
-              at: animal.windup.at,
-            },
-          }
-        : {}),
+      ...(blow ? { act: { k: blow.k, angle: Math.round(blow.angle * 100) / 100, ticks: blow.until - blow.at, at: blow.at } } : {}),
       ...(animal.struckAt !== undefined ? { struck: animal.struckAt } : {}),
       ...(this.store.effectKinds(animal) ? { effects: this.store.effectKinds(animal) } : {}),
       ...(animal.poisoned ? { poisoned: true } : {}),
@@ -312,39 +306,11 @@ export class Animals {
 
   // A new animal. Without `stats`, it is a wild one: each stat its base, give or take its spread.
   spawn(def: AnimalDef, x: number, y: number, options: { sex?: Sex; stats?: number[]; baby?: boolean } = {}): Animal {
-    const stats = options.stats ?? def.life.stats.map((stat) => boundStat(stat.base + (this.random() * 2 - 1) * stat.spread, stat))
+    const stats = options.stats ?? def.life.stats.map((stat) => boundStat(stat.base + (this.rng.next() * 2 - 1) * stat.spread, stat))
     // (Its sex is drawn before its hunger.)
     const animal: Animal = {
-      id: this.store.newId(),
-      def,
-      x,
-      y,
-      hp: def.hp,
-      maxHp: def.hp,
-      vx: 0,
-      vy: 0,
-      stunnedUntil: 0,
-      target: 0,
-      readyAt: 0,
-      life: {
-        sex: options.sex ?? (this.rng.nextInt(2) === 0 ? 'f' : 'm'),
-        stats,
-        age: 0,
-        hunger: this.rng.nextInt(400),
-        fedUntil: 0,
-        breedReadyAt: 0,
-        nextLayAt: 0,
-        milk: 0,
-        nextMilkAt: 0,
-        leader: 0,
-        post: 0,
-        wild: options.stats === undefined,
-        goal: { k: 'idle' },
-        decideAt: 0,
-        stuck: 0,
-        fleeUntil: 0,
-        pack: 0,
-      },
+      ...newMob(this.store.newId(), def, x, y),
+      life: newLife(options.sex ?? (this.rng.nextInt(2) === 0 ? 'f' : 'm'), stats, this.rng.nextInt(400), options.stats === undefined),
       hunt: {},
     }
     if (!options.baby) animal.life.age = growTicks(animal)
@@ -365,8 +331,8 @@ export class Animals {
     let made = 0
     for (let n = 0; n < count; n++) {
       for (let attempt = 0; attempt < 8; attempt++) {
-        const px = x + Math.round((this.random() * 2 - 1) * 2 * SUB)
-        const py = y + Math.round((this.random() * 2 - 1) * 2 * SUB)
+        const px = x + Math.round((this.rng.next() * 2 - 1) * 2 * SUB)
+        const py = y + Math.round((this.rng.next() * 2 - 1) * 2 * SUB)
         if (overlapsSolid({ x: px, y: py }, this.blockedFor({ life: { leader: 0 } }, context), def.halfSize)) continue
         // The first two are one of each, so a herd can breed (one alone is either).
         const sex: Sex | undefined = count < 2 ? undefined : n === 0 ? 'f' : n === 1 ? 'm' : undefined
@@ -391,8 +357,7 @@ export class Animals {
     this.life.onTick(context)
     const stepped: Animal[] = []
     for (const animal of this.list()) {
-      // Only where something is going on (see `isActive`): elsewhere it waits as it is, unless it is on a rope.
-      if (!onRope(animal) && !context.isActive(chunkOfTile(tileOfUnits(animal.x), tileOfUnits(animal.y)))) continue
+      if (!isRun(context, animal)) continue
       stepped.push(animal)
       this.life.live(context, animal)
       this.store.slide(animal, this.blockedFor(animal, context))
@@ -459,6 +424,18 @@ export class Animals {
     animal.life.decideAt = Math.min(animal.life.decideAt, this.store.tick() + 10)
   }
 
+  // An animal leaves off whoever it was after (they are knocked out, or gone, or it cannot get at them; or it is put on a
+  // rope): the blow it was winding up for them and the roll it was in are off, and it goes back to what animals do.
+  private letBe(animal: Animal): void {
+    animal.target = 0
+    animal.windup = undefined
+    animal.hunt.guarding = undefined
+    animal.hunt.chase = undefined
+    animal.hunt.roll = undefined
+    animal.hunt.rollReadyAt = undefined
+    this.giveUp(animal)
+  }
+
   // Walks towards a point at `pace` times the animal's speed. Gives whether it is within `near` of it. A walk that
   // gets nowhere for STUCK_TICKS is given up (and food it could not get to, grass through a fence, is let be for
   // SHUN_TICKS, so it does not walk into the fence after it again and again).
@@ -491,9 +468,8 @@ export class Animals {
       const blocks =
         (through: boolean): IsSolid =>
         (x, y) => {
-          if (!isInsideWorld(x, y) || !context.isGrown(chunkOfTile(x, y)) || groundBlocks(context.terrain, x, y)) return true
-          const grave = graveyardBoxes(context.terrain, x, y)
-          if (grave) return grave
+          const inTheWay = groundInTheWay(context, x, y)
+          if (inTheWay !== false) return inTheWay
           const entity = context.world.entityAt(x, y)
           if (!entity || !BUILDINGS[entity.kind].blocksAnimals) return false
           if (entity.kind === 'fence') return fenceBoxes(fenceMask(kindAt, x, y))
@@ -510,12 +486,10 @@ export class Animals {
 
   // Each animal as a body, to be kept from standing on any other body (see bodies.ts): pushed, it is kept out of what
   // it cannot walk into.
-  // Only those that are run (see `isActive`): the rest stand still, and so cannot be on top of each other.
+  // Only those that are run (see `isRun`): the rest stand still, and so cannot be on top of each other.
   bodies(context: AnimalContext): Body[] {
     // (One rolling goes through whoever is in its way.)
-    const run = this.list().filter(
-      (animal) => animal.hunt.roll?.k !== 'roll' && (onRope(animal) || context.isActive(chunkOfTile(tileOfUnits(animal.x), tileOfUnits(animal.y)))),
-    )
+    const run = this.list().filter((animal) => animal.hunt.roll?.k !== 'roll' && isRun(context, animal))
     return run.map((animal) => ({
       x: animal.x,
       y: animal.y,
@@ -533,7 +507,8 @@ export class Animals {
   // An animal is hurt: it loses `amount` hp, is knocked back (`knockback` units, away from `from`) and stunned (`stun`
   // ticks), and runs from `from` (a skittish one's herd with it); a hostile one goes for the player who hurt it (`by`),
   // with its pack, instead. Gives what it drops if that killed it (a grown one: its meat, about as much as its meat
-  // stat, and the rest, as in its file in data/mobs; a baby nothing; and the rope, if it was on one), or undefined if it lives.
+  // stat, and the rest, as in its file in data/mobs; a baby nothing; and the rope, if it was on one), or undefined if
+  // it lives. Killed, a skittish one's herd runs from `from` all the same.
   damage(id: number, amount: number, from: PlayerPosition, tick: number, effects: HitEffects = {}, by = 0): Dropped | undefined {
     const animal = this.get(id)
     if (!animal) return undefined
@@ -548,12 +523,13 @@ export class Animals {
       if (!this.hunting.hurt(animal, tick, by)) this.life.runFrom(animal, from, tick, effects.stun ?? 0)
       return undefined
     }
+    this.life.herdRunsFrom(animal, from, tick)
     const drops: Array<[string, number]> = []
     if (onRope(animal)) drops.push(['rope', 1])
     if (isAdult(animal)) {
       for (const drop of animal.def.drops) {
         const key = getItem(drop.item).key
-        if (drop.stat !== undefined) drops.push([key, Math.max(1, Math.round(animal.life.stats[drop.stat] + this.random() - 0.5))])
+        if (drop.stat !== undefined) drops.push([key, Math.max(1, Math.round(animal.life.stats[drop.stat] + this.rng.next() - 0.5))])
         else drops.push([key, drop.min + this.rng.nextInt(drop.max - drop.min + 1)])
       }
     }
@@ -617,7 +593,7 @@ export class Animals {
         .sort((a, b) => a.have / a.wanted - b.have / b.wanted)
       for (const kind of short) {
         if (!everywhere) {
-          if (this.random() * 100 >= POPULATE_CHANCE) continue
+          if (this.rng.next() * 100 >= POPULATE_CHANCE) continue
           this.herdIn(context, kind.def, site)
           continue
         }
@@ -644,22 +620,17 @@ export class Animals {
   // tries). Gives how many there are (0 if no place would do).
   private herdIn(context: AnimalContext, def: AnimalDef, site: BiomeSite): number {
     for (let attempt = 0; attempt < POPULATE_TRIES; attempt++) {
-      const angle = this.random() * Math.PI * 2
-      const reach = Math.sqrt(this.random()) * site.radius
+      const angle = this.rng.next() * Math.PI * 2
+      const reach = Math.sqrt(this.rng.next()) * site.radius
       const tileX = Math.floor(site.x + Math.cos(angle) * reach)
       const tileY = Math.floor(site.y + Math.sin(angle) * reach)
       if (biomeSiteAt(context.terrain, tileX, tileY) !== site || !context.isGrown(chunkOfTile(tileX, tileY))) continue
-      const x = tileX * SUB + SUB / 2
-      const y = tileY * SUB + SUB / 2
+      const { x, y } = tileMiddle(tileX, tileY)
       if (context.players.some((player) => Math.hypot(player.position.x - x, player.position.y - y) < SPAWN_AWAY * SUB)) continue
       if (overlapsSolid({ x, y }, this.blockedFor({ life: { leader: 0 } }, context), def.halfSize)) continue
       const made = this.spawnHerd(context, def, x, y)
       if (made > 0) return made
     }
     return 0
-  }
-
-  private random(): number {
-    return this.rng.nextU32() / 0x1_0000_0000
   }
 }

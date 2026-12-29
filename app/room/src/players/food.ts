@@ -18,6 +18,7 @@ import {
   type ItemDef,
   type Slot,
   stackLimit,
+  whyNotEat,
   HOTBAR_SLOTS,
 } from '@factory/shared'
 import type { CommandContext, CommandOutcome } from '../commands/command-context.ts'
@@ -35,7 +36,7 @@ export function eat(context: CommandContext, slot: number): CommandOutcome {
   const held = player.inventory.slots[slot]
   if (held && held.count > 0 && slot !== FOOD_SLOT && isLunchbox(held.item)) return eatLunchbox(context, held)
   const food = held && held.count > 0 ? getItem(held.item) : undefined
-  if (!food || !isFood(food.id) || player.health === undefined) return { ok: false, why: 'notFood' }
+  if (!food || !isFood(food.id)) return { ok: false, why: 'notFood' }
   // A potion is drunk from the hand, never from the food slot (one left there from before stays, to be taken out).
   if (slot === FOOD_SLOT && isPotion(food.id)) return { ok: false, why: 'potionInFoodSlot' }
   const why = eatOne(context, food)
@@ -51,15 +52,13 @@ export function eat(context: CommandContext, slot: number): CommandOutcome {
 // (see addEffect). What it does is done here; taking it from where it was is for the caller.
 function eatOne(context: CommandContext, food: ItemDef): Refusal | undefined {
   const { player } = context
-  if (player.health === undefined || !isFood(food.id)) return 'notFood'
-  if (food.hurts && player.health - food.hurts <= 0) return 'wouldKill'
-  if (foodCoolsDown(food.id)) {
-    if (food.heals && !food.effect && !food.hurts && player.health >= playerMaxHealth(player.inventory, player.truesight)) return 'fullHealth'
-    // A couple of ticks' grace, as for attacks: the page times the cooldown by its own clock.
-    if (context.tick + 2 < (player.foodReadyAt ?? 0)) return 'eatTooSoon'
-    player.foodReadyAt = context.tick + FOOD_COOLDOWN_TICKS
-  }
-  if (food.heals) player.health = Math.min(playerMaxHealth(player.inventory, player.truesight), player.health + food.heals)
+  if (!isFood(food.id)) return 'notFood'
+  const most = playerMaxHealth(player.inventory, player.truesight)
+  // A couple of ticks' grace, as for attacks: the page times the cooldown by its own clock.
+  const why = whyNotEat(food, player.health, most, context.tick + 2 >= (player.foodReadyAt ?? 0))
+  if (why) return why
+  if (foodCoolsDown(food.id)) player.foodReadyAt = context.tick + FOOD_COOLDOWN_TICKS
+  if (food.heals) player.health = Math.min(most, player.health + food.heals)
   if (food.effect) {
     addEffect(player, food.id, food.effect, context.tick)
     context.onEffects?.()

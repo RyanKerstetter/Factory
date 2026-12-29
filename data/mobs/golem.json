@@ -1,8 +1,8 @@
 {
   "name": "Golem",
-  "hp": 2000,
-  "armor": 38,
-  "speed": 4,
+  "hp": 1500,
+  "armor": 28,
+  "speed": 2.5,
   "size": 2.2,
   "halfSize": 1.2,
   "unclump": 0,
@@ -12,15 +12,14 @@
   "boss": true,
   "attack": {
     "kind": "golem",
-    "closeRange": 2.5,
+    "closeRange": 3,
     "firstAttack": 1.5,
     "cooldown": 1.5,
-    "afterLeap": 0.4,
-    "stomp": { "windup": 0.4, "radius": 2.2, "damage": 50, "knockback": 1.6 },
-    "swing": { "windup": 0.5, "between": 0.6, "blows": { "min": 2, "max": 3 }, "lunge": 1, "reach": 1.5, "width": 2, "damage": 60, "knockback": 1.2, "sweep": { "radius": 2.5, "damage": 60, "knockback": 1.4 } },
-    "launch": { "windup": 0.8, "count": 3, "between": 0.6, "miss": 8, "speed": 18, "range": 14, "width": 0.9, "damage": 55, "item": "boulder" },
-    "leap": { "windup": 0.5, "air": 0.5, "lead": 0, "range": 12, "radius": 2.0, "damage": 60, "knockback": 1.8 },
-    "rockfall": { "first": 12, "every": 18, "faster": 2, "fastest": 10, "windup": 0.5, "waves": { "min": 3, "max": 5 }, "between": 1.4, "rocks": 55, "warning": 0.8, "radius": 1.1, "damage": 55, "item": "falling-rock" }
+    "gravel": { "windup": 0.6, "between": 0.7, "behind": 0.2, "count": 7, "arc": 30, "speed": 16, "range": 7, "width": 0.4, "damage": 50, "item": "gravel" },
+    "stomp": { "windup": 0.7, "radius": 2.5, "damage": 60, "knockback": 1.4, "quake": { "after": 0.9, "radius": 5, "damage": 55, "knockback": 0.8 } },
+    "launch": { "windup": 0.8, "count": 3, "others": 2, "between": 0.6, "pause": 0.9, "miss": 8, "speed": 18, "range": 14, "width": 0.9, "damage": 50, "item": "boulder" },
+    "laser": { "windup": 1, "lead": 25, "outrun": 4.5, "turn": 180, "ease": 0.3, "length": 30, "width": 0.5, "damage": 100 },
+    "rockfall": { "first": 12, "every": 18, "faster": 2, "fastest": 10, "windup": 0.5, "waves": { "min": 3, "max": 5 }, "between": 1.4, "rocks": 45, "warning": 1.2, "radius": 1.1, "damage": 52, "item": "falling-rock" }
   },
   "drops": [{ "item": "golem-core", "min": 1, "max": 1 }]
 }

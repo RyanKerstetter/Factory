@@ -1,4 +1,4 @@
-import { isFireKind, isFloorKind } from '../buildings/buildings.ts'
+import { isFireKind, isFloorKind, type FireKind } from '../buildings/buildings.ts'
 import { CHUNK_SIZE, RANDOM_TICKS_PER_CHUNK } from '../core/constants.ts'
 import { localTileIndex } from '../core/geometry.ts'
 import { hashInts } from '../core/rng.ts'
@@ -16,6 +16,11 @@ function insertById(list: Entity[], entity: Entity): void {
     else high = middle
   }
   list.splice(low, 0, entity)
+}
+
+type FireEntity = Extract<Entity, { kind: FireKind }>
+function isHotFire(entity: Entity): entity is FireEntity {
+  return isFireKind(entity.kind) && (entity as FireEntity).heat > 0
 }
 
 // One chunk's buildings. They are walked in order of their IDs, always, and a chunk only ever touches its own
@@ -118,11 +123,12 @@ export class Chunk {
   // at the end of the last tick (see `heatFrom`), or from one over the chunk's edge (`border`, which the server sends).
   // A stack of bricks fires as fast as the fastest fire burning charcoal beside it lets it (see `firingSpeed`).
   private spreadHeat(): void {
+    let fires: FireEntity[] | undefined
     for (const entity of this.stepped) {
       if (!isHeated(entity)) continue
+      fires ??= this.stepped.filter(isHotFire)
       let heat = entity.border
-      for (const fire of this.stepped) {
-        if (!isFireKind(fire.kind) || !('heat' in fire) || fire.heat === 0) continue
+      for (const fire of fires) {
         const distance = Math.max(Math.abs(fire.x - entity.x), Math.abs(fire.y - entity.y))
         heat = Math.max(heat, entity.kind === 'bricks' ? firingSpeed(fire, distance) : heatFrom(fire.heat, distance))
       }

@@ -31,6 +31,9 @@ export function panelActions(game: Game, parts: Pick<GameParts, 'crafting' | 'cr
       sounds.play('pickup')
     },
     rename: (id, chestName) => send({ k: 'rename', id, name: chestName }),
+    teleport: (to) => {
+      send({ k: 'teleport', to })
+    },
     give: (item, count) => {
       send({ k: 'give', item, count })
       sounds.play('pickup')
@@ -56,6 +59,7 @@ export function panelActions(game: Game, parts: Pick<GameParts, 'crafting' | 'cr
       send({ k: 'drop', from, count, x: Math.round(at.x * SUB), y: Math.round(at.y * SUB) })
     },
     craft: (recipe, times) => crafting.byHand(recipe, times),
+    cancelCraft: (recipe, times) => crafting.cancelByHand(recipe, times),
     press: (id, buttonId) => crafting.pressMachine(id, buttonId),
     recipe: (id, number, times) => crafting.machineRecipe(id, number, times),
     select: (slot) => {

@@ -26,7 +26,7 @@ import {
   isBurning,
   isSmoking,
   isWallKind,
-  itemByKey,
+  itemId,
   LIQUIDS,
   tankAmount,
   tankLiquid,
@@ -71,10 +71,10 @@ function drawn<K extends BuildingKind>(entity: { id: number; kind: K; x: number;
 // what each shows of what it is doing: a gate or door open, a barrel's fill, a mold's metal, a crop's growth, an altar's
 // ritual.
 export class BuildingViews {
-  // Whether each wooden door in view was open when last drawn, by ID, to sound it swinging open or shut.
-  private readonly doorsOpen = new Map<number, boolean>()
-  // How far each mold in view was when it was last drawn, by ID, to see the moment its ingot has hardened.
-  private readonly moldStages = new Map<number, string>()
+  // Whether each wooden door in view was open on the last frame, by ID, to sound it swinging open or shut.
+  private doorsOpen = new Map<number, boolean>()
+  // How far each mold in view was on the last frame, by ID, to see the moment its ingot has hardened.
+  private moldStages = new Map<number, string>()
   // The drops still new enough to be held back while a creature falls (see `drops`) that have been shown already: by
   // ID, when each was made (sim tick). Once shown, one is not hidden again by another creature falling near it.
   private readonly freshShown = new Map<number, number>()
@@ -105,6 +105,10 @@ export class BuildingViews {
     // Where the players are, in units, for opening gates.
     const walkers = [local.position, ...remotes.positionsAt(remoteTick)]
     const tied = tiedFences(this.game)
+    // The doors and the molds on this frame, in place of the last one's (so one out of view is forgotten: what it did
+    // meanwhile is neither heard nor seen as it comes back).
+    const doorsOpen = new Map<number, boolean>()
+    const moldStages = new Map<number, string>()
     const viewOf = (entity: Entity): BuildingView => {
       switch (entity.kind) {
         case 'fence':
@@ -122,7 +126,7 @@ export class BuildingViews {
           // A door that has just swung open or shut is heard (not one first seen, open or shut as it already was).
           const was = this.doorsOpen.get(entity.id)
           if (was !== undefined && was !== open) sounds.play(open ? 'door/open' : 'door/close', { x: entity.x + 0.5, y: entity.y + 0.5 })
-          this.doorsOpen.set(entity.id, open)
+          doorsOpen.set(entity.id, open)
           // Its frame: of the wall on each side of it along its run (stone, brick or wood).
           const { x, y } = entity
           const sides = gateRunsAcross(connect) ? [kindAt(x - 1, y), kindAt(x + 1, y)] : [kindAt(x, y - 1), kindAt(x, y + 1)]
@@ -139,7 +143,7 @@ export class BuildingViews {
           return drawn(entity, { lit: true })
         case 'barrel': {
           const plan = barrelPlan(entity)
-          const composting = plan.ready && plan.recipe?.output === itemByKey('compost')?.id
+          const composting = plan.ready && plan.recipe?.output === itemId('compost')
           const drawing = undrawn.get(`${entity.x},${entity.y}`)
           const liquid = entity.amount > 0 ? entity.liquid : (drawing?.liquid ?? 0)
           const amount = Math.min(BARREL_CAPACITY, entity.amount + (drawing?.buckets ?? 0))
@@ -167,8 +171,7 @@ export class BuildingViews {
             this.effects.burst({ kind: 'steam', x: entity.x + 0.5, y: entity.y + 0.5, at: now, reach: 0, seed: entity.id })
             this.effects.spark(entity.x + 0.5, entity.y + 0.5, getItem(cast.ingot).color, now)
           }
-          if (cast.stage === 'empty') this.moldStages.delete(entity.id)
-          else this.moldStages.set(entity.id, cast.stage)
+          moldStages.set(entity.id, cast.stage)
           return drawn(entity, { casting: { ingot: cast.ingot, fill: cast.fill, harden: cast.harden } })
         }
         // A station: the tool in its tool slot (some show it: see building-looks.ts), and what is in its tank, if it has
@@ -249,6 +252,8 @@ export class BuildingViews {
         found.push(viewOf(entity))
       }
     }
+    this.doorsOpen = doorsOpen
+    this.moldStages = moldStages
     return found
   }
 

@@ -56,7 +56,8 @@ export class ChunkGrowth {
     readonly grows: boolean,
   ) {}
 
-  // Whether a chunk has had its first growth (nothing stands on ground that has not: see the pets' and animals' `isGrown`).
+  // Whether a chunk has had its first growth (nothing stands on ground that has not: see the pets' and animals'
+  // `isGrown`).
   isGrown(chunk: number): boolean {
     return this.grown.has(chunk)
   }

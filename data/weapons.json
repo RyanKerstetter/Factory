@@ -37,27 +37,27 @@
     { "basic": "thrust", "damage": 26, "range": 2, "width": 0.4, "windup": 0, "lunge": 0.3, "lungeHit": 1, "endLag": 0.2, "chain": 0.5, "cooldown": 0.55, "knockback": 0.6, "swing": 0.28 }
   ], "charged": { "kind": "throw", "damage": 36, "range": 9, "speed": 18, "windup": 0, "cooldown": 0.6, "knockback": 0.3, "swing": 0.28 } },
   "bow": { "harvest": 4, "ammo": ["arrow", "poison-arrow"], "attacks": [
-    { "basic": "shot", "damage": 17, "range": 16, "speed": 24, "windup": 0.15, "cooldown": 0.45, "knockback": 0.3, "swing": 0.28 }
+    { "basic": "shot", "damage": 17, "range": 16, "speed": 24, "windup": 0.30, "cooldown": 0.45, "knockback": 0.3, "swing": 0.28 }
   ], "charged": { "kind": "shot", "damage": 36, "range": 22, "speed": 38, "charge": 1.2, "windup": 0, "cooldown": 0.45, "knockback": 0.3, "swing": 0.28 } },
   "sling": { "harvest": 2, "ammo": "sling-stone", "attacks": [
     { "basic": "shot", "damage": 14, "range": 11, "speed": 18, "windup": 0.1, "cooldown": 0.35, "knockback": 0.3, "swing": 0.28 }
   ], "charged": { "kind": "shot", "damage": 24, "range": 15, "speed": 30, "windup": 0, "cooldown": 0.35, "knockback": 0.3, "swing": 0.28 } },
   "bone-longbow": { "harvest": 4, "ammo": ["arrow", "poison-arrow"], "attacks": [
-    { "basic": "shot", "damage": 30, "range": 18, "speed": 28, "windup": 0.15, "cooldown": 0.45, "knockback": 0.3, "swing": 0.28 }
+    { "basic": "shot", "damage": 27, "range": 18, "speed": 28, "windup": 0.30, "cooldown": 0.45, "knockback": 0.3, "swing": 0.28 }
   ], "charged": { "kind": "shot", "damage": 58, "range": 26, "speed": 42, "charge": 1.4, "windup": 0, "cooldown": 0.45, "knockback": 0.3, "swing": 0.28 } },
   "skewer": { "harvest": 5, "comboWindow": 0.4, "attacks": [
-    { "basic": "thrust", "damage": 44, "range": 2.2, "width": 0.4, "windup": 0, "lunge": 0.3, "lungeHit": 1, "endLag": 0.15, "chain": 0.5, "cooldown": 0.55, "knockback": 0.7, "swing": 0.28 }
-  ], "charged": { "kind": "dash", "damage": 58, "range": 3, "width": 1, "windup": 0, "cooldown": 0.8, "knockback": 0.45, "swing": 0.14 } },
+    { "basic": "thrust", "damage": 38, "range": 2.2, "width": 0.4, "windup": 0, "lunge": 0.3, "lungeHit": 1, "endLag": 0.15, "chain": 0.5, "cooldown": 0.55, "knockback": 0.7, "swing": 0.28 }
+  ], "charged": { "kind": "dash", "damage": 44, "range": 3, "width": 1, "windup": 0, "cooldown": 0.8, "knockback": 0.45, "swing": 0.14 } },
   "permafrost": { "harvest": 2, "attacks": [
-    { "basic": "cast", "damage": 36, "range": 12, "speed": 20, "projectile": "icicle-shot", "windup": 0.4, "cooldown": 0.6, "knockback": 0.3, "swing": 0.28 }
-  ], "charged": { "kind": "blast", "projectile": "ice-spear", "damage": 55, "range": 10, "radius": 1.2, "delay": 0.3, "charge": 0.8, "windup": 0, "cooldown": 1, "knockback": 0.3, "swing": 0.28 } },
+    { "basic": "cast", "damage": 32, "range": 12, "speed": 20, "projectile": "icicle-shot", "windup": 0.4, "cooldown": 0.6, "knockback": 0.3, "swing": 0.28 }
+  ], "charged": { "kind": "blast", "projectile": "ice-spear", "damage": 48, "range": 10, "radius": 1.2, "delay": 0.3, "charge": 0.8, "windup": 0, "cooldown": 1, "knockback": 0.3, "swing": 0.28 } },
   "bronze-sword": { "harvest": 4, "comboWindow": 0.4, "attacks": [
-    { "basic": "swing", "damage": 55, "range": 1.1, "arc": 120, "windup": 0, "lunge": 0.3, "lungeHit": 1, "endLag": 0.2, "chain": 0.4, "cooldown": 0.8, "knockback": 0.6, "swing": 0.28 }
-  ], "charged": { "kind": "rush", "damage": 88, "range": 4, "radius": 1.6, "charge": 0.8, "windup": 0, "cooldown": 1, "knockback": 0.45, "swing": 0.28 } },
-  "bronze-crossbow": { "harvest": 4, "ammo": "bolt", "attacks": [
-    { "basic": "shot", "damage": 47, "range": 20, "speed": 30, "windup": 0.3, "cooldown": 0.7, "knockback": 0.3, "swing": 0.28 }
+    { "basic": "swing", "damage": 48, "range": 1.1, "arc": 120, "windup": 0, "lunge": 0.3, "lungeHit": 1, "endLag": 0.2, "chain": 0.4, "cooldown": 0.8, "knockback": 0.6, "swing": 0.28 }
+  ], "charged": { "kind": "rush", "damage": 60, "range": 4, "radius": 1.6, "charge": 0.8, "windup": 0, "cooldown": 1, "knockback": 0.45, "swing": 0.28 } },
+  "bronze-crossbow": { "harvest": 4, "ammo": ["bolt", "poison-bolt"], "attacks": [
+    { "basic": "shot", "damage": 40, "range": 20, "speed": 30, "windup": 0.3, "cooldown": 0.7, "knockback": 0.3, "swing": 0.28 }
   ], "charged": { "kind": "shot", "damage": 65, "range": 24, "speed": 40, "pierce": true, "charge": 1, "windup": 0, "cooldown": 0.7, "knockback": 0.3, "swing": 0.28 } },
   "bronze-hammer": { "harvest": 5, "attacks": [
-    { "basic": "strike", "damage": 58, "range": 1.2, "radius": 1.1, "windup": 0, "lunge": 0.4, "lungeHit": 1, "endLag": 0.15, "cooldown": 0.7, "knockback": 2.1, "swing": 0.28 }
-  ], "charged": { "kind": "leap", "damage": 96, "range": 4, "radius": 1.8, "air": 0.5, "charge": 1, "windup": 0, "cooldown": 1.2, "knockback": 1.6, "swing": 0.42 } }
+    { "basic": "strike", "damage": 54, "range": 1.2, "radius": 1.1, "windup": 0, "lunge": 0.4, "lungeHit": 1, "endLag": 0.15, "cooldown": 0.9, "knockback": 0.7, "swing": 0.28 }
+  ], "charged": { "kind": "leap", "damage": 68, "range": 4, "radius": 1.8, "air": 0.5, "charge": 1.1, "windup": 0, "cooldown": 1.2, "knockback": 1.6, "swing": 0.42 } }
 }

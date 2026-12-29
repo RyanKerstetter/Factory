@@ -1,14 +1,8 @@
 import {
   addItems,
-  BUILDINGS,
-  chunkOfTile,
   createEntity,
-  dungeonBlocks,
   dungeonSlotAt,
   entityToState,
-  graveyardBoxes,
-  groundBlocks,
-  isInsideWorld,
   itemId,
   NO_ITEM,
   tileOfUnits,
@@ -19,6 +13,7 @@ import {
   type ItemId,
   type PlayerPosition,
   type Refusal,
+  type TeleportPlace,
   type StreamEvent,
   type Terrain,
   type WorldEvent,
@@ -34,6 +29,7 @@ import type { DungeonContext } from '../world/dungeons.ts'
 import { effectsEvent } from '../combat/effects.ts'
 import type { MobContext, Mobs } from '../creatures/mobs.ts'
 import { foeSet, type PetContext } from '../creatures/pets.ts'
+import { blocksWalkers } from '../creatures/steering.ts'
 import type { PlayerMoves } from '../players/player-moves.ts'
 import type { Rafts } from '../players/rafts.ts'
 import type { MachineContext } from '../buildings/server-machines.ts'
@@ -89,6 +85,7 @@ export type RoomParts = {
   dummyHit(id: number, amount: number): void
   sleptIn(player: ServerPlayer, bed: { x: number; y: number }): void
   sit(player: ServerPlayer, seat: Entity): Refusal | undefined
+  teleport(player: ServerPlayer, to: TeleportPlace): Refusal | undefined
 }
 
 // Every part's context; and, for commands, a context for each player who runs one (made the first time, and kept while
@@ -126,14 +123,7 @@ export function makeContexts(room: RoomParts): RoomContexts {
   }
   const dropRound: DungeonContext['dropRound'] = (middle, salt, dropped) => giveDrops(drops, middle, salt, dropped)
   // As for a monster: water, the dungeons' walls, ground not grown yet, and anything solid or that fences animals in.
-  const petBlocked: IsSolid = (x, y) => {
-    if (!isInsideWorld(x, y) || !room.growth.isGrown(chunkOfTile(x, y)) || groundBlocks(room.terrain, x, y) || dungeonBlocks(x, y)) return true
-    const grave = graveyardBoxes(room.terrain, x, y)
-    if (grave) return grave
-    const entity = room.world.entityAt(x, y)
-    if (!entity) return false
-    return BUILDINGS[entity.kind].solid || BUILDINGS[entity.kind].blocksAnimals
-  }
+  const petBlocked = blocksWalkers({ terrain: room.terrain, world: room.world, isGrown: (chunk) => room.growth.isGrown(chunk) })
   const commands = new WeakMap<CommandContext['player'], CommandContext>()
   return {
     drops,
@@ -142,9 +132,6 @@ export function makeContexts(room: RoomParts): RoomContexts {
     machines: {
       get tick() {
         return now()
-      },
-      get players() {
-        return players()
       },
       world: room.world,
       emit,
@@ -317,6 +304,10 @@ function commandContext(room: RoomParts, drops: DropContext, player: CommandCont
     sit: (seat) => {
       const sitter = room.player(player.id)
       return sitter ? room.sit(sitter, seat) : undefined
+    },
+    teleport: (to) => {
+      const traveller = room.player(player.id)
+      return traveller ? room.teleport(traveller, to) : 'noPlace'
     },
     onWarp: (from, to) => {
       const traveller = room.player(player.id)

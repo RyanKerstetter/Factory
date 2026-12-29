@@ -5,16 +5,17 @@ import { itemFromKey } from '../items/items.ts'
 import type { ItemData } from '../items/item-data.ts'
 import { type ItemId } from '../core/item-id.ts'
 
-// What a player can make by hand from their inventory: the "player" station in data/stations.json. Made by hand it is
-// made at once; `seconds` is how long it takes at the player's own `speed` (1), which the stations that include it
-// make quicker (see `includes` and `speed` in stations.ts). A recipe's number (`id`) is its place in the list plus one,
+// What a player can make by hand from their inventory: the "player" station in data/stations.json. `seconds` is how
+// long one takes to make by hand, at the player's own `speed` (1), which the stations that include it make quicker (see
+// `includes` and `speed` in stations.ts). A recipe's `number` is its place in the list plus one,
 // and is part of the protocol (a `craft` command names it), so a new one goes at the end. In the file, items are named
 // by their keys, and `count` (how many it makes) can be left out (1).
 export type Recipe = { number: number; category: string; output: ItemId; count: number; inputs: ReadonlyArray<readonly [ItemId, number]>; ticks: number }
 
 // The player's speed at making things (see `speed` in stations.ts).
-export const PLAYER_CRAFT_SPEED: number = parsePlayer(stationsData).speed
-export const RECIPES: readonly Recipe[] = parsePlayer(stationsData).recipes
+const PLAYER_CRAFTING = parsePlayer(stationsData)
+export const PLAYER_CRAFT_SPEED = PLAYER_CRAFTING.speed
+export const RECIPES: readonly Recipe[] = PLAYER_CRAFTING.recipes
 
 function parsePlayer(data: unknown): { speed: number; recipes: Recipe[] } {
   const fail = failIn('data/stations.json, player')
@@ -65,15 +66,16 @@ export function craftIn(inventory: Inventory, recipe: Recipe): 'lacking' | 'full
 }
 
 // What a fire cooks, from data/machines.json: the campfire's list is "fire"; the oven is a station of its own, "oven",
-// `{ "speed": 2, "includes": ["fire"], "recipes": [...] }`: its own recipes and everything a campfire cooks besides. The
-// kiln is one too, "kiln", which includes "bricks" (the firing of bricks). As with the work stations (see stations.ts),
-// a fire's own recipes take their own `seconds`, and those it includes take theirs ÷ its `speed` (the campfire and a
-// stack of bricks are speed 1). One `input` at a time in its cook slot becomes `into`, once the fire is at least
-// `heat`, taking `ticks` at that heat (quicker the hotter it is); `inputCount` (`need`) of the input at a time, if more
-// than one (two logs for a charcoal), waiting until that many are in. `oven`: an oven's own (only an oven cooks it). `smoke`: it makes nothing, but
-// burns away into smoke (leaves), and the fire smokes while it cooks (see `isSmoking`: it calms angry bees). What
-// needs more heat than logs give (the kiln's firing) needs charcoal. `intoData`: what what it makes carries (the molten
-// metal in a crucible the kiln melts: see `meltRecipe` in crucible.ts).
+// `{ "speed": 2, "includes": ["fire"], "recipes": [...] }`: its own recipes and everything a campfire cooks besides.
+// The kiln is one too, "kiln", which includes "bricks" (the firing of bricks). As with the work stations (see
+// stations.ts), a fire's own recipes take their own `seconds`, and those it includes take theirs ÷ its `speed` (the
+// campfire and a stack of bricks are speed 1). One `input` at a time in its cook slot becomes `into`, once the fire is
+// at least `heat`, taking `ticks` at that heat (quicker the hotter it is); `inputCount` (`need`) of the input at a
+// time, if more than one (two logs for a charcoal), waiting until that many are in. `oven`: an oven's own (only an oven
+// cooks it). `smoke`: it makes nothing, but burns away into smoke (leaves), and the fire smokes while it cooks (see
+// `isSmoking`: it calms angry bees). What needs more heat than logs give (the kiln's firing) needs charcoal.
+// `intoData`: what what it makes carries (the molten metal in a crucible the kiln melts: see `meltRecipe` in
+// crucible.ts).
 export type FireRecipe = {
   index: number
   input: ItemId

@@ -90,3 +90,46 @@ test('a pet chasing something on the move hits it as soon as it gets to it', () 
   }
   assert.ok(hits >= 2, `it kept hitting it (${hits} hits)`)
 })
+
+test('a wolf drawing back to bite someone who is knocked out lets the bite go: it does not land on whoever comes by next', () => {
+  const { room, client } = arena('WOLFLEFT')
+  const wolf = room.mobs.animals.spawn(animalDef('wolf'), client.player.position.x + SUB / 2, client.player.position.y)
+  room.mobs.animals.damage(wolf.id, 0, client.player.position, room.tick, {}, client.player.id)
+  wolf.readyAt = 0
+  wolf.hunt.recoilUntil = 0
+  for (let i = 0; i < 90 && !wolf.windup; i++) run(room, [client], 1)
+  assert.ok(wolf.windup, 'drawing back to bite')
+  room.mobs.animals.forgetPlayer(client.player.id)
+  assert.equal(wolf.target, 0, 'it leaves off the chase')
+  assert.equal(wolf.windup, undefined, 'and the bite')
+  assert.equal(room.mobs.animals.info(wolf).act, undefined, 'and the pages are told')
+})
+
+test('a wolf whose prey gets well away as it draws back to bite has done with that bite by the time it is over', () => {
+  const { room, client } = arena('WOLFAWAY')
+  const wolf = room.mobs.animals.spawn(animalDef('wolf'), client.player.position.x + SUB / 2, client.player.position.y)
+  room.mobs.animals.damage(wolf.id, 0, client.player.position, room.tick, {}, client.player.id)
+  wolf.readyAt = 0
+  wolf.hunt.recoilUntil = 0
+  for (let i = 0; i < 90 && !wolf.windup; i++) run(room, [client], 1)
+  const windup = wolf.windup
+  assert.ok(windup, 'drawing back to bite')
+  // Off to the far side of its flanking ring at once (a leap, a dash).
+  client.player.position = { x: client.player.position.x - 7 * SUB, y: client.player.position.y }
+  run(room, [client], windup.until - room.tick + 1)
+  assert.equal(wolf.windup, undefined, 'it bit at nothing')
+  assert.equal(client.player.health, 100_000)
+})
+
+test('a wolf put on a rope while it hunts leaves off the hunt, so it gets on with its life once it is let go', () => {
+  const { room, client } = arena('WOLFROPE')
+  const wolf = room.mobs.animals.spawn(animalDef('wolf'), client.player.position.x + SUB / 2, client.player.position.y)
+  room.mobs.animals.damage(wolf.id, 0, client.player.position, room.tick, {}, client.player.id)
+  assert.equal(wolf.target, client.player.id, 'it is after them')
+  client.player.inventory.slots[0] = { item: itemId('rope'), count: 1 }
+  client.command({ k: 'interact', animal: wolf.id, slot: 0 })
+  run(room, [client], 2)
+  assert.equal(wolf.life.leader, client.player.id, 'on their rope')
+  assert.equal(wolf.target, 0)
+  assert.equal(room.mobs.animals.info(wolf).angry, undefined, 'and angry no more')
+})

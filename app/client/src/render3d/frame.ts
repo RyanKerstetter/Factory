@@ -38,7 +38,7 @@ export type BuildingDetails<K extends BuildingKind> = K extends YoungKind
                 : K extends 'plot'
                   ? // Farmland: how it was fertilised, and what grows in it (its crop's key: wheat, flax,
                     // frostgrass, sunflower) and how far it has got, as one of the 3D models' stages (see cropStage in
-                    // game/building-views.ts), if anything does.
+                    // game/buildings/building-views.ts), if anything does.
                     { soil: PlotSoil; cropStage?: number; cropKind?: string }
                   : K extends 'campfire' | 'oven' | 'kiln' | 'heater'
                     ? // A fire: whether it is burning, and whether it smokes (cooking leaves).
@@ -85,13 +85,17 @@ export type BuildingDetails<K extends BuildingKind> = K extends YoungKind
                                               // enough), which it is seen doing (see `weave` in models/machines.ts).
                                               { weaving: boolean }
                                             : unknown
-// A shape painted on the ground: polygons (tiles), in a colour, filled and outlined this strongly (0 to 1).
-export type GroundMark = { polygons: Array<Array<{ x: number; y: number }>>; color: number; fill: number; stroke: number }
+// A shape painted on the ground: polygons (tiles), in a colour, filled and outlined this strongly (0 to 1). Drawn over
+// everything, so a warning is never hidden, unless it lies `under` whatever stands on it (the ground split open).
+export type GroundMark = { polygons: Array<Array<{ x: number; y: number }>>; color: number; fill: number; stroke: number; under?: boolean }
 // The fighting, in tiles: shapes on the ground (what is about to be hit, a spell coming, the debug view's hitboxes);
 // what is in flight; sparks where things were hit; and damage numbers rising off what was hurt (`age` 0 to 1 as each
 // fades).
 export type AttackView = {
   marks: GroundMark[]
+  // The golem's laser: from the core of the golem `from` (its ID) down to the floor at x, y. Aiming (`aim` 0 to 1, how near
+  // it is to firing), `power` is 0; firing, 0 to 1 as it comes up to its full `width` and dies away.
+  beams: Array<{ from: number; x: number; y: number; width: number; aim: number; power: number }>
   // The air swishing behind a weapon as it swings, tracing exactly what the attack covers (`progress` 0 to 1 through
   // the swing): a sweep round the player `arc` wide from `inner` to `outer` tiles out (a swing), a straight streak
   // `outer` long and `width` wide (a jab or thrust), or a ring `outer` across, `distance` ahead (a strike or slam).
@@ -107,12 +111,12 @@ export type AttackView = {
 // A soft puff of a cloud, round and fading out to its edge, facing the screen: where it is (tiles; `height` over the
 // ground), how big across (tiles), its colour, and how strong (0 to 1).
 export type PuffView = { x: number; y: number; height: number; size: number; color: number; alpha: number }
-// An animal, in tiles. `size` is how big a grown one of its kind is drawn; `leader` is where the player leading it on a
-// rope is; `hurt` while it has just been hit.
-// How far through a strike's swing (0 to 1) the weapon has come down from overhead to the ground in front: the rest of the
-// swing it is held there, following through. (A leap's slam, once the player lands, is the same from here on.)
+// How far through a strike's swing (0 to 1) the weapon has come down from overhead to the ground in front: the rest of
+// the swing it is held there, following through. (A leap's slam, once the player lands, is the same from here on.)
 export const STRIKE_DOWN = 0.35
 
+// An animal, in tiles. `size` is how big a grown one of its kind is drawn; `leader` is where the player leading it on a
+// rope is; `hurt` while it has just been hit.
 export type AnimalView = {
   // How much health it has left, 0 to 1, once it has been hurt (none at full health: no bar).
   health?: number
@@ -181,26 +185,9 @@ export type MonsterView = {
   dying?: number
   // (`thrust` and `hurl`: a goblin's jab and throw going, just after its windup; `smash`: a mummy's arms coming down
   // in its slam, or the golem's both fists pounding the ground for a rockfall; `swipe`: a mummy's plain blow. The
-  // golem's own (see GolemActKind), and just after them `stamp` (its foot coming down in a stomp), `pounded` (its fist
-  // slammed into the ground in a swing) and `landed` (crashing down from a leap).)
+  // golem's own (see GolemActKind), and just after it scoops gravel `flung` (its arm throwing it).)
   act?: {
-    k:
-      | 'swing'
-      | 'charge'
-      | 'dash'
-      | 'aim'
-      | 'cast'
-      | 'jab'
-      | 'throw'
-      | 'slam'
-      | 'hurl'
-      | 'smash'
-      | 'swipe'
-      | GolemActKind
-      | 'stamp'
-      | 'pounded'
-      | 'swept'
-      | 'landed'
+    k: 'swing' | 'charge' | 'dash' | 'aim' | 'cast' | 'jab' | 'throw' | 'slam' | 'hurl' | 'smash' | 'swipe' | GolemActKind | 'flung'
     progress: number
     spell?: LichSpell
   }
@@ -234,7 +221,7 @@ export type PlayerView = {
   held?: number
   armor?: readonly number[]
   pose?: PlayerPose
-  // How high off the ground they are (tiles): leaping (see `liftOf` in game/attacks.ts).
+  // How high off the ground they are (tiles): leaping (see `liftOf` in game/combat/attacks.ts).
   lift?: number
   // Lying in a bed (see PlayerViews' `sleep`): its head the way `head` points (radians, as `facing`), how far down they
   // are (`lie`, 0 standing to 1 flat on their back), and how high its top is (tiles).
@@ -282,9 +269,8 @@ export type PlayerPose =
   // casting it, 0 to 1, while it is being cast.)
   | { kind: 'fish'; progress: number; side?: number; cast?: number }
 
-// A raft (see rafts.ts): its middle, in tiles, and which way it is turned (radians, as a player's facing).
-// A raft, in tiles; `rope`: where the rope on its post runs to (the hand of the player leading it, or the fence it is
-// tied to), if it is on one.
+// A raft (see rafts.ts): its middle, in tiles; which way it is turned (radians, as a player's facing); and where the
+// `rope` on its post runs to (the hand of the player leading it, or the fence it is tied to), if it is on one.
 export type RaftView = { id: number; x: number; y: number; angle: number; rope?: { x: number; y: number } }
 
 export type Swish = {
@@ -323,8 +309,8 @@ export type OverlayView = {
   // A name shown over the building under the mouse (a chest's), at its tile.
   label?: { x: number; y: number; text: string }
 }
-// An altar's ritual under way, or just over (see altar.ts and ritual-timeline.ts): the altar's tile, how far through it is
-// (0 to 1), what it took from where, and how much of its glow afterwards is left (1 down to 0; 0 while it goes on).
+// An altar's ritual under way, or just over (see altar.ts and ritual-timeline.ts): the altar's tile, how far through it
+// is (0 to 1), what it took from where, and how much of its glow afterwards is left (1 down to 0; 0 while it goes on).
 export type RitualView = { id: number; x: number; y: number; t: number; offerings: readonly Offering[]; glow: number }
 // A player travelling by waystone (see waystones.ts and waystone-effects.ts): the stone they go from (its tile), how far
 // through the charge it is (0 to 1), and where they are (tiles), if they are in view.
@@ -358,7 +344,7 @@ export type WorldFrame = {
   animals: readonly AnimalView[]
   monsters: readonly MonsterView[]
   pets: readonly PetView[]
-  // The bugs (see game/bugs.ts), and the tiles dug up with a spade.
+  // The bugs (see game/creatures/bugs.ts), and the tiles dug up with a spade.
   bugs: readonly BugView[]
   dug: DugTiles
   traps: readonly TrapView[]

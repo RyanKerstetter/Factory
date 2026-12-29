@@ -5,6 +5,7 @@ import {
   PET_SLOT,
   petOf,
   SUB,
+  tileOfUnits,
   TPS,
   type Inventory,
   type IsSolid,
@@ -28,8 +29,9 @@ import { pursue, type Path } from './steering.ts'
 // A pet keeps near its owner: within its `wander` of them it is left be; once it is further off (its owner having
 // walked on), it comes back towards them, walking round what is in its way (or flying straight over it), until it is
 // within its `settle` of them, and stops there, left be again: slower than they walk just past its `settle`, faster
-// further off (see `followSpeed`), so it keeps pace behind them while they walk on. Fallen more than its `teleport` behind, or stuck (no nearer for its `stuck`), it jumps to them; and
-// when its owner is knocked out, or goes back to the spawn or their bed, it jumps to them where they wake.
+// further off (see `followSpeed`), so it keeps pace behind them while they walk on. Fallen more than its `teleport`
+// behind, or stuck (no nearer for its `stuck`), it jumps to them; and when its owner is knocked out, or goes back to
+// the spawn or their bed, it jumps to them where they wake.
 //
 // It fights for its owner as its mode has it (set from the menu over it, see PET_MODES): aggressive, it goes for any
 // monster (a bee only once the bees are angry) or hunting animal within its `range` of its owner; defensive, for anything
@@ -64,9 +66,9 @@ const RAFT_SEAT = Math.round(SUB * 0.45)
 // Coming back to its owner, never slower than this much of a player's speed (so it gets there).
 const SLOWEST = 0.25
 
-// Something a pet can fight, as the room has it: a mob (an animal or a monster), where it is (units), how far its body reaches,
-// the player it is after (0 for none), the last attack it made on a player (on whom, when), and whether it is hostile
-// (a monster, but for bees not yet angry; a hunting animal).
+// Something a pet can fight, as the room has it: a mob (an animal or a monster), where it is (units), how far its body
+// reaches, the player it is after (0 for none), the last attack it made on a player (on whom, when), and whether it is
+// hostile (a monster, but for bees not yet angry; a hunting animal).
 export type Foe = { id: number; x: number; y: number; halfSize: number; after: number; attacked?: { player: number; at: number }; hostile: boolean }
 export type FoeSet = { all: () => Iterable<Foe>; get: (id: number) => Foe | undefined }
 
@@ -440,7 +442,7 @@ export class Pets extends CreatureSet<Pet> {
       const angle = Math.PI / 2 + turn * (Math.PI / 4) + pet.id
       const x = Math.round(to.x + Math.cos(angle) * out)
       const y = Math.round(to.y + Math.sin(angle) * out)
-      if (pet.def.flies || blocked(Math.floor(x / SUB), Math.floor(y / SUB)) === false) {
+      if (pet.def.flies || blocked(tileOfUnits(x), tileOfUnits(y)) === false) {
         spot = { x, y }
         break
       }

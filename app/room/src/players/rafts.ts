@@ -18,6 +18,7 @@ import {
   RAFT_DEEP_TOP_SPEED,
   SUB,
   RAFT_DRAG,
+  tileKey,
   RAFT_HALF,
   RAFT_SIZE,
   RAFT_SPIN_DRAG,
@@ -42,8 +43,8 @@ import type { CommandOutcome } from '../commands/command-context.ts'
 // The rafts (see the shared rafts.ts): where each is, and how it is moving, which only the server works out; pages are
 // told where each is with the players' positions, and draw them between. A raft drifts on as it was rowed, slowing in
 // the water, and turns as it was turned, slowing faster; it stops against the shore and against other rafts. Out in the
-// deep sea, off the shelf, it is much slower (see DEEP_ROW_SHARE). A rope on the post in its middle pulls it along after a player, or
-// holds it to a fence (see `tow`).
+// deep sea, off the shelf, it is much slower (see DEEP_ROW_SHARE). A rope on the post in its middle pulls it along
+// after a player, or holds it to a fence (see `tow`).
 
 export type Raft = RaftPose & {
   id: number
@@ -73,7 +74,7 @@ export class Rafts {
   private readonly rafts = new Map<number, Raft>()
   private nextId = 1
   // Whether each tile is deep sea, worked out a chunk at a time as rafts come to it.
-  private readonly deep = new Map<string, boolean>()
+  private readonly deep = new Map<number, boolean>()
 
   // The land, to tell the deep sea from the shallows; without it, there is no deep sea.
   constructor(private readonly terrain?: Terrain) {}
@@ -85,7 +86,7 @@ export class Rafts {
     if (!terrain) return false
     const x = floorDiv(Math.round(raft.x), SUB)
     const y = floorDiv(Math.round(raft.y), SUB)
-    const key = `${x},${y}`
+    const key = tileKey(x, y)
     let deep = this.deep.get(key)
     if (deep === undefined) {
       const left = floorDiv(x, CHUNK_SIZE) * CHUNK_SIZE
@@ -94,7 +95,7 @@ export class Rafts {
       if (this.deep.size > 50_000) this.deep.clear()
       for (let ty = top; ty < top + CHUNK_SIZE; ty++) {
         for (let tx = left; tx < left + CHUNK_SIZE; tx++) {
-          this.deep.set(`${tx},${ty}`, isSeaAt(terrain, tx, ty) && !isShelf(terrain, coast, tx, ty))
+          this.deep.set(tileKey(tx, ty), isSeaAt(terrain, tx, ty) && !isShelf(terrain, coast, tx, ty))
         }
       }
       deep = this.deep.get(key)!

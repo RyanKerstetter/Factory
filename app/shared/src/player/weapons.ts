@@ -1,7 +1,20 @@
 import weaponsData from '../../../../data/weapons.json' with { type: 'json' }
 import { BUILDINGS } from '../buildings/buildings.ts'
 import { AMMO_SLOT, SUB, TPS } from '../core/constants.ts'
-import { failIn, fieldsOf, numberField, onlyFields, secondsField, speedField, ticksField, tilesField, type Fail, type Fields } from '../core/data-check.ts'
+import {
+  degreesField,
+  failIn,
+  fieldsOf,
+  flagField,
+  numberField,
+  onlyFields,
+  secondsField,
+  speedField,
+  ticksField,
+  tilesField,
+  type Fail,
+  type Fields,
+} from '../core/data-check.ts'
 import { floorDiv, tileMiddle, type PlayerPosition } from '../core/geometry.ts'
 import { dungeonBlocks } from '../world/dungeon.ts'
 import { isHittable, type Entity } from '../sim/entity.ts'
@@ -92,13 +105,13 @@ import { NO_ITEM, type ItemId } from '../core/item-id.ts'
 //   - "leap" (the bronze hammer): the player launches up into the air and comes down on the spot aimed at (at most
 //     `range` tiles away) `air` seconds later, hitting everything within `radius` of where they land, and knocking each
 //     `knockback` tiles away (much further than a hit does).
-//   `damage` is what it does, `cooldown` how long after it before the next attack, `windup` how long after the
-//   button is let go it lands (or flies), `knockback` how far its hits knock what they hurt back (as a basic attack's),
+//   `damage` is what it does, `cooldown` how long after it before the next attack, `windup` how long after the button
+//   is let go it lands (or flies), `knockback` how far its hits knock what they hurt back (as a basic attack's),
 //   `swing` how long its swing takes to finish once it has come out (a slam's, a strike's or a leap's coming down
 //   SLAM_SECONDS, a dash's follow-through half SWING_SECONDS, anything else's SWING_SECONDS, if not given; a spin's
 //   turns take what they take), and (a spin, a strike, a slam) `lunge`, `lungeHit` and `endLag` its step forward (as a
-//   plain attack's). A dash runs
-//   the player its `range` instead; a rush, a dash and a leap leave the player unhurt by anything on the way.
+//   plain attack's). A dash runs the player its `range` instead; a rush, a dash and a leap leave the player unhurt by
+//   anything on the way.
 export type BasicStyle = 'jab' | 'swing' | 'thrust' | 'strike' | 'shot' | 'row' | 'cast'
 
 // What an attack covers, in units, from where the attacker stands, aimed along `facing`: everything within `range` and
@@ -235,9 +248,9 @@ export type Combo = { window: number; steps: readonly Weapon[] }
 export type ComboState = { key: string; step: number; at: number; until: number }
 
 const BASICS: readonly BasicStyle[] = ['jab', 'swing', 'thrust', 'strike', 'shot', 'row', 'cast']
-// What a weapon has of its own, and what each of its plain attacks has.
 // What data/weapons.json has at its top beside the weapons.
 const WEAPON_SETTINGS = ['comboSteps']
+// What a weapon has of its own, and what each of its plain attacks has.
 const WEAPON_FIELDS = ['name', 'harvest', 'ammo', 'catches', 'comboWindow', 'attacks', 'charged']
 const ATTACK_FIELDS = [
   'basic',
@@ -275,10 +288,10 @@ const CHARGED_FIELDS: Readonly<Record<ChargedKind, readonly string[]>> = {
 
 export const WEAPONS: ReadonlyMap<string, Weapon> = parseWeapons(weaponsData)
 
-// The fastest attacking again and again can step a player forward (units a second): the next step of an attack
-// sequence can follow once a lunge is over, so lunge after lunge pushes them on every tick, the longest lunge's tick of it (rounded up to
-// a whole PUSH_STEP, as a push is). The server lets a player push themselves at least this fast (see PUSH_REFILL in
-// game-room.ts), so it never holds back a lunge the page has made.
+// The fastest attacking again and again can step a player forward (units a second): the next step of an attack sequence
+// can follow once a lunge is over, so lunge after lunge pushes them on every tick, the longest lunge's tick of it
+// (rounded up to a whole PUSH_STEP, as a push is). The server lets a player push themselves at least this fast (see
+// PUSH_REFILL in game-room.ts), so it never holds back a lunge the page has made.
 export const FASTEST_LUNGING = Math.max(
   0,
   ...[...WEAPONS.values()]
@@ -320,7 +333,7 @@ function parseWeapons(data: unknown): Map<string, Weapon> {
       harvest: numberField(raw, 'harvest', fail),
       ...(ammo !== undefined ? { ammo } : {}),
       ...(charged ? { charged } : {}),
-      ...(raw.catches === true ? { catches: true } : raw.catches !== undefined && raw.catches !== false ? fail('"catches" must be true or false') : {}),
+      ...(flagField(raw, 'catches', fail, false) ? { catches: true } : {}),
     }
     const weapon: Weapon = { ...own, ...first }
     // Its attack sequence: its one attack, `comboSteps` times over.
@@ -335,8 +348,6 @@ function parseWeapons(data: unknown): Map<string, Weapon> {
 // The fields of a weapon that are its attack's (everything but what the weapon itself has).
 type Attack = Omit<Weapon, 'key' | 'name' | 'harvest' | 'ammo' | 'charged' | 'catches' | 'combo'>
 
-// A weapon's plain attack, from its entry in "attacks" (`ammo` is the weapon's; `inSequence`: it chains, having a
-// "comboWindow").
 // A weapon's `ammo`: one item's key, or a list of them.
 function ammoOf(value: unknown, fail: Fail): readonly ItemId[] {
   const keys = Array.isArray(value) ? value : [value]
@@ -353,6 +364,8 @@ export function ammoFor(weapon: Weapon, inventory: Inventory): ItemId | undefine
   return kinds.find((kind) => countTakeable(inventory, kind) > 0)
 }
 
+// A weapon's plain attack, from its entry in "attacks" (`ammo` is the weapon's; `inSequence`: it chains, having a
+// "comboWindow").
 function attackOf(raw: Fields, ammo: readonly ItemId[] | undefined, inSequence: boolean, fail: Fail): Attack {
   onlyFields(raw, ATTACK_FIELDS, fail)
   const basic = raw.basic as BasicStyle
@@ -370,7 +383,7 @@ function attackOf(raw: Fields, ammo: readonly ItemId[] | undefined, inSequence: 
     basic,
     damage: numberField(raw, 'damage', fail),
     range: tilesField(raw, 'range', fail, 0),
-    arc: (numberField(raw, 'arc', fail, 0, 90) * Math.PI) / 180,
+    arc: degreesField(raw, 'arc', fail, 90),
     width: tilesField(raw, 'width', fail, 0),
     radius: tilesField(raw, 'radius', fail, 0),
     cooldown,
@@ -450,8 +463,12 @@ function chargedOf(raw: Fields, range: number, basic: BasicStyle, fail: Fail): C
     case 'throw':
       return { ...base, speed: speed(), range: tiles('range') }
     case 'shot':
-      if (raw.pierce !== undefined && typeof raw.pierce !== 'boolean') fail('"pierce" must be true or false')
-      return { ...base, speed: speed(), range: raw.range === undefined ? range : tiles('range'), ...(raw.pierce === true ? { pierce: true } : {}) }
+      return {
+        ...base,
+        speed: speed(),
+        range: raw.range === undefined ? range : tiles('range'),
+        ...(flagField(raw, 'pierce', fail, false) ? { pierce: true } : {}),
+      }
     case 'rush':
       // All round where the player stops (a circle about them: `distance` 0).
       return { ...base, range: tiles('range'), area: { kind: 'circle', distance: 0, radius: tiles('radius') } }
@@ -532,8 +549,9 @@ export function travelTicks(attack: ChargedAttack): number {
 }
 
 // How many ticks an attack keeps its player from the next (basic, or charged): its windup, the time a rush or a leap
-// takes to get there (travelTicks), and its cooldown (the next step of an attack sequence can come sooner: see `chainTicks`). The server
-// holds the player to it, and the page waits as long, so it never shows an attack the server would refuse as too soon.
+// takes to get there (travelTicks), and its cooldown (the next step of an attack sequence can come sooner: see
+// `chainTicks`). The server holds the player to it, and the page waits as long, so it never shows an attack the server
+// would refuse as too soon.
 export function attackTicks(weapon: Weapon, charged: boolean): number {
   const attack = charged ? weapon.charged : undefined
   return attack ? attack.windup + travelTicks(attack) + attack.cooldown : weapon.windup + weapon.cooldown

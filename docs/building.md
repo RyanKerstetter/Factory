@@ -24,7 +24,7 @@ Code: `isWallKind` and `wallBoxes` in `fences.ts`, `masonryWall` in `models/stru
 
 Fences join the fences and gates beside them, and block only where the post and rails are drawn, so you can walk close round them. A **gate** opens by itself while a player is near; a right click holds it open or shut, and one shut by hand opens again once a player walks through. **Animals only pass an open gate, and only when led on a rope or going for food**, so a gate left open doesn't let a herd wander off.
 
-**Tying up:** right-click a fence, then an animal or a raft nearby, and it is tied to the fence on a rope (the one you were leading it on, or one from your things). A fence holds one. Tied things stay tied in saves. Right-click the fence again to untie; if the fence is taken down, the rope falls off. Ropes themselves are in [creatures.md](creatures.md).
+**Tying up:** right-click a fence, then an animal or a raft nearby, and it is tied to the fence on a rope (the one you were leading it on, or one from your things). A fence holds one. Tied things stay tied in saves. Right-click the fence again to untie, from however far off; if the fence is taken down, the rope falls off. Ropes themselves are in [creatures.md](creatures.md).
 
 ## Chests and furniture
 

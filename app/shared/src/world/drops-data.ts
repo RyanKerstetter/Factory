@@ -1,16 +1,16 @@
 import dropsData from '../../../../data/drops.json' with { type: 'json' }
-import { failIn, fieldsOf, numberField, onlyFields, rangeFields, textField, wholeField, type Fail } from '../core/data-check.ts'
+import { biomeFromKey, type BiomeKey } from '../core/biomes.ts'
+import { failIn, fieldsOf, numberField, onlyFields, rangeFields, wholeField, type Fail } from '../core/data-check.ts'
 import { itemFromKey } from '../items/items.ts'
 import { type ItemId } from '../core/item-id.ts'
 
 // What plants and rocks drop, from data/drops.json (where to tweak it; the animals' and monsters' drops are in their
 // own files). Each list is of items, each `min` to `max` of it (both included), `chance` percent of the time (always,
-// left out), and, with a `biome` (its key, as terrain.ts has it), only from one that stood in that biome. How many is a
+// left out), and, with a `biome` (its key: see core/biomes.ts), only from one that stood in that biome. How many is a
 // hash of the seed and the plant, so the same one always drops the same; a `chance` is rolled on every hit.
 //
-// - `tree`: `felled` when an axe brings it down; every
-//   `punchesPerBranch` punches (or knife hits) knock a `branch` loose (`branchWithKnife` with a knife), as long as it
-//   is punched.
+// - `tree`: `felled` when an axe brings it down; every `punchesPerBranch` punches (or knife hits) knock a `branch`
+//   loose (`branchWithKnife` with a knife), as long as it is punched.
 // - `bush`, `rock`: `broken` when it is gone; and so on the meadow and in the desert `clay`, `copper-rock`, `tin-rock`,
 //   `sand`, `cactus` (a young cactus `dug` back up gives its `dug`), a `palm-tree` (a young palm `dug` back up gives its
 //   `dug`), a `sunflower`, and the `frostgrass` growing wild at the skeletons' camps.
@@ -18,7 +18,7 @@ import { type ItemId } from '../core/item-id.ts'
 // - `sapling`, `sprout`: `dug` back up.
 // - `skeleton-camp`, `goblin-camp`, `tomb`: `broken`, what keeps a camp (and the camp with it).
 
-export type DropEntry = { item: ItemId; min: number; max: number; chance: number; biome?: string }
+export type DropEntry = { item: ItemId; min: number; max: number; chance: number; biome?: BiomeKey }
 export type DropList = readonly DropEntry[]
 
 export type DropTables = {
@@ -88,7 +88,7 @@ export function dropListOf(value: unknown, what: string, fail: Fail, biomes = fa
   return (value as unknown[]).map((entry) => {
     const drop = fieldsOf(entry, `each of ${what}`, fail)
     onlyFields(drop, biomes ? ['item', 'min', 'max', 'chance', 'biome'] : ['item', 'min', 'max', 'chance'], fail, `${what}: `)
-    const biome = drop.biome === undefined ? undefined : textField(drop, 'biome', fail)
+    const biome = drop.biome === undefined ? undefined : biomeFromKey(drop.biome, fail)
     return {
       item: itemFromKey(drop.item, fail),
       ...rangeFields(drop, fail, undefined, `${what}: `),

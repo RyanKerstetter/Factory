@@ -10,7 +10,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path'
 import ts from 'typescript'
 
 const ROOT = resolve(import.meta.dirname, '..')
-const PACKAGES = ['shared', 'room', 'client', 'server']
+const PACKAGES = ['shared', 'room', 'client', 'server', 'balance']
 
 // Bottom to top. A module may import from its own layer or any layer below it.
 const SHARED_LAYERS = ['core', 'items', 'content', 'sim', 'rules', 'net', 'index'] as const

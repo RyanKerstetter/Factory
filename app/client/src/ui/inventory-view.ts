@@ -19,13 +19,15 @@ import {
   TRASH_SLOT,
   type BuildingKind,
   type ItemId,
+  type TeleportPlace,
   type Slot,
 } from '@factory/shared'
 import type { LiquidTone } from './liquids.ts'
 import { itemImage, pictureUrl, showIcon } from './icons.ts'
 import { itemTip } from './item-tip.ts'
 import { button, element, interfaceScale, pixelImage } from './dom.ts'
-import { createItemSpawner } from './item-spawner.ts'
+import { createCheatPanel } from './cheat-panel.ts'
+import { createHandCraftView, type HandCraft, type HandCraftView } from './hand-craft-view.ts'
 import { createRecipeBook, type BookEntry, type RecipeBook } from './recipe-book.ts'
 import type { MarkedSlot } from './ui-pack-layout.ts'
 
@@ -116,14 +118,15 @@ export type MachineView = {
 
 // The player's whole inventory (its first HOTBAR_SLOTS slots are the hotbar, shown as a row of their own), which
 // hotbar slot is picked, and the building that is open, if any; with no building open, the recipes to craft.
-// `crafting`: what is being made by hand (with no building open), how far along (0 to 1), and how many are waiting.
-// `spawning`: the host has item spawning on, so every item can be taken out of nothing (a panel at the left).
+// `crafting`: what waits to be made by hand (with no building open), the one being made first.
+// `spawning`: the host has item spawning on: the cheat panel at the left, with every item to take out of nothing and a
+// teleport.
 export type PanelsView = {
   player: readonly Slot[]
   selected: number
   building?: BuildingPanelView
   recipes?: readonly BookEntry[]
-  crafting?: { name: string; fraction: number; queued: number }
+  crafting?: readonly HandCraft[]
   spawning?: boolean
 }
 
@@ -141,6 +144,8 @@ export type PanelHandlers = {
   select: (slot: number) => void
   // Make a recipe from the player's inventory, `times` times (Infinity: as many as can be made).
   craft: (recipe: number, times: number) => void
+  // Call off a recipe that waits to be made by hand, `times` times (Infinity: all of it).
+  cancelCraft: (recipe: number, times: number) => void
   // A machine's button (by its id), and the button under one of its recipes (`times` as for `craft`).
   press: (id: number, button: string) => void
   recipe: (id: number, recipe: number, times: number) => void
@@ -149,6 +154,8 @@ export type PanelHandlers = {
   rename: (id: number, name: string) => void
   // Take `count` of an item out of nothing (item spawning on).
   give: (item: ItemId, count: number) => void
+  // Go somewhere at once, from the cheat panel (item spawning on).
+  teleport: (to: TeleportPlace) => void
   close: () => void
 }
 
@@ -180,9 +187,9 @@ type Cell = { button: HTMLButtonElement; icon: HTMLImageElement; count: HTMLSpan
 // A grid shows `cells.length` slots of an inventory from slot `offset` on; `slots` is the whole inventory.
 type Grid = { side: Side; offset: number; root: HTMLElement; cells: Cell[]; slots: readonly Slot[] }
 
-// Dragging a stack: the slot it came from and where the mouse went down, whether it carries half the stack (dragged with
-// the right button), and,
-// once it has moved far enough to be a drag, the picture of the stack that follows the mouse and the slot it is over.
+// Dragging a stack: the slot it came from and where the mouse went down, whether it carries half the stack (dragged
+// with the right button), and, once it has moved far enough to be a drag, the picture of the stack that follows the
+// mouse and the slot it is over.
 type Drag = { side: Side; index: number; startX: number; startY: number; half: boolean; ghost?: HTMLElement; over?: HTMLElement }
 
 // The middle button down on a stack: where it went down, and how to move one of it across (as a middle click does) and
@@ -289,7 +296,7 @@ function fillGrid(grid: Grid, slots: readonly Slot[], movable: boolean, draggabl
     if (key === cell.shown) return
     cell.shown = key
     cell.icon.hidden = !filled
-    cell.count.textContent = filled ? String(slot.count) : ''
+    cell.count.textContent = filled && slot.count > 1 ? String(slot.count) : ''
     cell.button.classList.toggle('is-movable', filled && movable)
     cell.button.classList.toggle('is-draggable', filled && draggable)
     // Not `disabled`: an empty slot still has to be found under the mouse, as somewhere to drop a stack.
@@ -330,10 +337,8 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
   let buildingGrids: Grid[] = []
   let progressFill: HTMLElement | undefined
   let flameFill: HTMLElement | undefined
-  // The bar under the crafting book for what is being made by hand.
-  let handGauge: HTMLElement | undefined
-  let handFill: HTMLElement | undefined
-  let handText: HTMLElement | undefined
+  // What is being made by hand, at the foot of the inventory.
+  let handCraft: HandCraftView | undefined
   // The line at the foot of a machine's panel saying what it is doing.
   let statusLine: HTMLElement | undefined
   let machineButtons = new Map<string, HTMLButtonElement>()
@@ -604,7 +609,7 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
   }
 
   // The Gear panel, at the left of the others: what the player wears, in a row; under it the accessory slots (each
-  // taking an accessory: it does nothing yet); and along the bottom the ammunition, food and pet slots, and the trash.
+  // taking an accessory); and along the bottom the ammunition, food and pet slots, and the trash.
   const gearPanel = (view: PanelsView): HTMLElement => {
     ammoGrid = createGrid('player', AMMO_SLOT, view.player.length > AMMO_SLOT ? 1 : 0, put, press, wasDrag, middleDown)
     ammoGrid.root.classList.add('is-ammo')
@@ -740,10 +745,17 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
     gaugeBars = []
     buildingGrids = []
     book = undefined
-    handGauge = undefined
-    // Item spawning on: every item, at the left.
-    const spawner = view.spawning ? [createItemSpawner((item, count) => handlers.give(item, count)).root] : []
-    // The Gear panel first (after the item spawner), whatever else is open.
+    handCraft = undefined
+    // Item spawning on: the cheat panel, at the left.
+    const cheats = view.spawning
+      ? [
+          createCheatPanel(
+            (item, count) => handlers.give(item, count),
+            (to) => handlers.teleport(to),
+          ).root,
+        ]
+      : []
+    // The Gear panel first (after the cheat panel), whatever else is open.
     const gear = gearPanel(view)
     if (building?.machine) {
       const machine = building.machine
@@ -752,12 +764,13 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
         book = createRecipeBook(machine.recipes.title, machine.recipes.action, (recipe, times) => {
           if (current?.building) handlers.recipe(current.building.id, recipe, times)
         })
-        root.replaceChildren(...spawner, gear, column, book.root)
-      } else root.replaceChildren(...spawner, gear, column)
+        root.replaceChildren(...cheats, gear, column, book.root)
+      } else root.replaceChildren(...cheats, gear, column)
       return
     }
     // What is open goes at the right of the inventory.
-    const panels: HTMLElement[] = [...spawner, gear, inventoryPanel(view)]
+    const inventory = inventoryPanel(view)
+    const panels: HTMLElement[] = [...cheats, gear, inventory]
     if (building) {
       const body: Node[] = []
       const grid = createGrid('building', 0, building.slots.length, take, press, wasDrag, middleDown)
@@ -814,12 +827,10 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
     }
     if (!building && view.recipes && view.recipes.length > 0) {
       book = createRecipeBook('Crafting', 'Craft', (recipe, times) => handlers.craft(recipe, times))
-      // What is being made by hand: a bar filling as it is made, and what it is.
-      handFill = element('div', 'gauge-fill is-plain')
-      handText = element('span', 'gauge-text')
-      handGauge = element('div', 'gauge hand-craft', element('span', 'gauge-label', 'Making'), element('div', 'gauge-bar', handFill), handText)
-      handGauge.hidden = true
-      book.root.append(handGauge)
+      // (In the inventory's panel, much the shorter of the two: the book's Craft button stays where it is as it comes
+      // and goes.)
+      handCraft = createHandCraftView((recipe, times) => handlers.cancelCraft(recipe, times))
+      inventory.append(handCraft.root)
       panels.push(book.root)
     }
     root.replaceChildren(...panels)
@@ -869,14 +880,7 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
       const usable = building !== undefined && building.inReach && !building.locked
       if (building) for (const grid of buildingGrids) fillGrid(grid, building.slots, usable, usable)
       book?.update(machine?.recipes?.entries ?? view.recipes ?? [])
-      if (handGauge && handFill && handText) {
-        const crafting = building ? undefined : view.crafting
-        handGauge.hidden = !crafting
-        if (crafting) {
-          const text = crafting.queued > 1 ? `${crafting.name} (${crafting.queued - 1} more)` : crafting.name
-          if (handText.textContent !== text) handText.textContent = text
-        }
-      }
+      handCraft?.show(view.crafting ?? [])
       if (machine) {
         for (const spec of machine.buttons) {
           const made = machineButtons.get(spec.id)
@@ -902,7 +906,7 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
       }
     },
     setHandProgress(fraction) {
-      if (handFill) handFill.style.transform = `scaleX(${Math.min(1, Math.max(0, fraction))})`
+      handCraft?.setProgress(fraction)
     },
     setProgress(fraction) {
       if (progressFill) progressFill.style.transform = `scaleX(${Math.min(1, Math.max(0, fraction))})`

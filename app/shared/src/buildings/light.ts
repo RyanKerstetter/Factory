@@ -1,16 +1,16 @@
 import { BUILDINGS } from './buildings.ts'
-import { gateIsOpen, isWallKind } from './fences.ts'
+import { gateIsOpen } from './fences.ts'
 import type { Entity } from '../sim/entity.ts'
 import type { FactoryWorld } from '../sim/factory-world.ts'
 import type { Rgb } from './buildings.ts'
 import { type BuildingKind } from './kinds.ts'
 
 // The light of fires and torches, tile by tile. Each light spreads from its tile out to its reach, the way round
-// whatever stops light (walls, the dungeon's ice door, a wooden door while it is shut), falling off with the distance it
-// has come (a diagonal step counting as about 1.4, so it spreads round, not in a diamond, and never slipping between two
-// blockers that meet at a corner); where lights overlap they add up, to full. Light does not pass through a wall's tile,
-// but falls on it: it has the light of its brightest side, which lights its top
-// (see LightMap.at, for how the light between tiles is smoothed without leaking through one).
+// whatever stops light (walls, the dungeon's ice door, a wooden door while it is shut), falling off with the distance
+// it has come (a diagonal step counting as about 1.4, so it spreads round, not in a diamond, and never slipping between
+// two blockers that meet at a corner); where lights overlap they add up, to full. Light does not pass through a wall's
+// tile, but falls on it: it has the light of its brightest side, which lights its top (see LightMap.at, for how the
+// light between tiles is smoothed without leaking through one).
 //
 // It is worked out again only when something changes: a light put down or taken away, a fire lit or gone out, a wall
 // or a door put up or taken down, a door opening or shutting. The page draws the night by it (see the client's
@@ -52,9 +52,8 @@ export function lightSourceOf(entity: Entity): LightSource | undefined {
 // Whether what stands on a tile stops light: a wall, the ice door, or a wooden door while it is shut (as it is with
 // the players where they are: see gateIsOpen).
 export function stopsLight(entity: Entity | undefined, players: ReadonlyArray<{ x: number; y: number }>): boolean {
-  if (!entity) return false
-  if (isWallKind(entity.kind) || entity.kind === 'door') return true
-  return entity.kind === 'wood-door' && !gateIsOpen(entity, players)
+  if (!entity || !BUILDINGS[entity.kind].stopsLight) return false
+  return entity.kind !== 'wood-door' || !gateIsOpen(entity, players)
 }
 
 // How strong a light is (0 to 1 of its colour) at a distance (tiles, the way round) from it.

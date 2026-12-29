@@ -18,7 +18,7 @@ import type { Pipes } from '../buildings/pipes.ts'
 import type { Combat } from '../combat/combat.ts'
 import type { Fishing } from '../players/fishing.ts'
 import type { PlayerMoves } from '../players/player-moves.ts'
-import { flush, gearOf, tellAll, type ServerPlayer } from '../players/server-player.ts'
+import { craftingState, flush, gearOf, tellAll, type ServerPlayer } from '../players/server-player.ts'
 import type { ChunkGrowth } from '../world/chunk-growth.ts'
 import type { Dungeons } from '../world/dungeons.ts'
 import { tellCreatures, type ChunkSync, type CreatureFeed } from './chunk-sync.ts'
@@ -143,9 +143,7 @@ export class Session {
         ...(player.seat ? { sittingIn: [player.seat.id, player.seat.held] as [number, number] } : {}),
         ...(player.rising ? { rising: player.rising } : {}),
         ...(player.rope ? { rope: [Math.round(player.rope.x * 1000) / 1000, Math.round(player.rope.y * 1000) / 1000] as [number, number] } : {}),
-        ...(player.crafting.queue.length > 0
-          ? { crafting: [player.crafting.queue[0], player.crafting.ticks, player.crafting.queue.length] as [number, number, number] }
-          : {}),
+        crafting: craftingState(player.crafting),
       })
     }
   }

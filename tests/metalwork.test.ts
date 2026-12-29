@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { GameRoom, HIT_KNOCKBACK } from '@factory/room'
+import { GameRoom } from '@factory/room'
 import {
   animalDef,
   attackTicks,
@@ -8,6 +8,7 @@ import {
   fireRecipes,
   countOf,
   getItem,
+  HIT_KNOCKBACK,
   itemId,
   ITEMS,
   lungeOf,
@@ -22,7 +23,7 @@ import {
   type Entity,
   type StationKind,
 } from '@factory/shared'
-import { differingChunks, run, TestClient } from './helpers.ts'
+import { differingChunks, ingredientsOf, needOf, putIn, run, TestClient } from './helpers.ts'
 
 const center = (x: number, y: number): { x: number; y: number } => ({ x: x * SUB + SUB / 2, y: y * SUB + SUB / 2 })
 const recipeFor = (station: StationKind, key: string) => STATION_RECIPES[station].find((recipe) => recipe.output === itemId(key))
@@ -73,14 +74,14 @@ test('the anvil is made at the oak workbench; the hammer (needing none itself), 
 })
 
 test('an anvil only works with a hammer in its tool slot: Craft puts one in from the inventory, and gives it back when the smith walks off', () => {
-  const { room, client } = smithy('ANVIL', { anvil: 1, 'bronze-ingot': 4 })
+  const plate = recipeFor('anvil', 'bronze-plate')!
+  const { room, client } = smithy('ANVIL', { anvil: 1, ...ingredientsOf(plate) })
   client.command({ k: 'place', x: 2, y: 0, slot: slotOf(client, 'anvil') })
   run(room, [client], 3)
   const anvil = room.world.entityAt(2, 0)!
   assert.equal(anvil.kind, 'anvil')
-  const plate = recipeFor('anvil', 'bronze-plate')!
   // No hammer anywhere: it will not start.
-  client.command({ k: 'put', id: anvil.id, item: itemId('bronze-ingot'), max: 2 })
+  putIn(client, anvil.id, ingredientsOf(plate))
   client.command({ k: 'work', id: anvil.id, recipe: plate.number })
   run(room, [client], 3)
   assert.equal(client.results.at(-1)?.why, 'needsTool')
@@ -238,9 +239,9 @@ test('the bronze crossbow shoots like a bow; drawn and let go, its bolt goes thr
   )
 })
 
-test('bolts are made at the anvil, several at a time; the crossbow shoots them, and nothing else', () => {
+test('bolts are made at the anvil, several at a time; the crossbow shoots them (and poison bolts), and nothing else', () => {
   assert.ok(recipeFor('anvil', 'bolt')!.count > 1, 'several at a time')
-  assert.deepEqual(WEAPONS.get('bronze-crossbow')!.ammo, [itemId('bolt')])
+  assert.deepEqual(WEAPONS.get('bronze-crossbow')!.ammo, [itemId('bolt'), itemId('poison-bolt')])
   // With only arrows, it has nothing to shoot.
   const { room, client } = smithy('BOLTS', { 'bronze-crossbow': 1, arrow: 10 })
   const start = client.player.position
@@ -280,17 +281,17 @@ test('glass: an alchemy table at the oak workbench, and sand melted into glass i
 })
 
 test('the alchemy table is a station: four slots and no tool slot; glass makes empty potions, with no tool', () => {
-  const { room, client } = smithy('ALCHEMY', { 'alchemy-table': 1, glass: 2 })
+  const potions = recipeFor('alchemy-table', 'empty-potion')!
+  const { room, client } = smithy('ALCHEMY', { 'alchemy-table': 1, glass: needOf(potions, 'glass') })
   assert.deepEqual(STATION_LAYOUT['alchemy-table'].inputs.length, 4)
   assert.equal(STATION_LAYOUT['alchemy-table'].tool, undefined)
   client.command({ k: 'place', x: 2, y: 0, slot: slotOf(client, 'alchemy-table') })
   run(room, [client], 3)
   const table = room.world.entityAt(2, 0)!
   assert.equal(table.kind, 'alchemy-table')
-  const potions = recipeFor('alchemy-table', 'empty-potion')!
   assert.equal(potions.tool, undefined, 'it takes no tool')
   client.command({ k: 'open', id: table.id })
-  client.command({ k: 'put', id: table.id, item: itemId('glass'), max: 1 })
+  client.command({ k: 'put', id: table.id, item: itemId('glass'), max: needOf(potions, 'glass') })
   client.command({ k: 'work', id: table.id, recipe: potions.number })
   run(room, [client], potions.ticks + 5)
   const slots = (room.world.entity(table.id) as Entity & { inv: { slots: Array<{ item: number; count: number }> } }).inv.slots

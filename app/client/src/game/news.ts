@@ -184,10 +184,8 @@ export function listenToServer(game: Game, parts: GameParts, page: NewsPage): Co
       reeling.heard()
       fishingSounds.heard(performance.now())
     },
-    onError: (message) => {
-      if (!session.welcomed) leave(message, true)
-      else hud.toast(message, 'error')
-    },
+    // (Turned away, or the world a singleplayer game runs in this browser has stopped: either way, there is no game.)
+    onError: (message) => leave(message, true),
     onDisconnect: () => leave('The connection to the game was lost.', true),
   }
 }

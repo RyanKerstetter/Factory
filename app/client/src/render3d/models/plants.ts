@@ -292,8 +292,7 @@ export function sprout(look: number): THREE.Group {
   return foliageClump('unripe', 0.72, 0.52, 4)
 }
 
-// A crop in farmland, by how far it has grown: green shoots, taller, and golden ears once it is ready.
-// Wheat, at one of its CROP_GROWTH_STAGES (see cropStage in art-catalog.ts): a few thin green shoots; then more and
+// Wheat, at one of its CROP_GROWTH_STAGES (see cropStage in game/buildings/building-views.ts): a few thin green shoots; then more and
 // taller, with leaves; then a thick green stand; then heads forming; and last, ripe, a dense golden stand of heavy heads
 // that fills the whole plot like a patch of a wheat field. Each stage is one mesh (its stalks, leaves and heads joined),
 // made once and shared, turned a different way on each plot so a field does not repeat.

@@ -50,14 +50,14 @@ import { giveDrops, type Dropped } from './drops.ts'
 // - A rock: only a pickaxe breaks it, a little each hit, and when it is gone it drops stone and flint.
 // - Grass: pulled up by hand, it now and then gives a seed (some only in one biome); cut with a knife, it gives straw.
 // - Farmland with a grown crop gives the crop's produce and seeds (see crops.json), and stays, empty, unhurt; one
-//   with a crop still growing gives the seed back; an empty one is taken down with an axe and given back.
+//   with a crop still growing gives the seed back; an empty one is taken down with the building hammer and given back.
 // - A drying rack with a dried hide on it gives the hide, and stays, empty, unhurt (as a plot with a grown crop); one
 //   with nothing dried on it is like anything else put down.
 // - A stack of bricks comes down at a hit, even a punch, and gives back every brick in it, fired or not.
 // - An ingot mold put down comes up at a hit, even a punch: empty, as the mold; with a hardened ingot in it, as the ingot
 //   (the mold is gone, as when it is taken out with a right click); not while the metal in it is still hardening.
-// - Anything else a player put down (fences, gates, the stump, feed troughs) only comes down to an axe, and is given
-//   back, with whatever was in it.
+// - Anything else a player put down (fences, gates, the stump, feed troughs) only comes down to the building hammer, and
+//   is given back, with whatever was in it.
 // - A sapling or berry sprout is dug back up as its acorn or berries, a young cactus as a cactus, a young palm as its
 //   coconut (a grown one gives more: see drops.json).
 // - A palm tree (by the desert's shore) only comes down to a bronze axe, a little each hit, for palm logs and coconuts.
@@ -65,7 +65,7 @@ import { giveDrops, type Dropped } from './drops.ts'
 //   little each hit; a cactus to anything; a sunflower at a hit. Each gives what drops.json says
 //   when it is gone.
 // - A beehive: a punch knocks a honeycomb out of it (if it has honey) without hurting it; anything else hurts it (a
-//   bee box only an axe, as anything put down), and broken it is gone (a bee box comes back as itself).
+//   bee box only the building hammer, as anything put down), and broken it is gone (a bee box comes back as itself).
 //   Either way its bees are angered (see `onHive`), and broken, its queen leaves.
 // - What keeps a camp (a skeletons' statue to a pickaxe, as rock; a goblins' lean-to or a mummies' tomb to the building
 //   hammer), a little each hit: broken, it gives what drops.json says, and the camp is gone with it (see the server's
@@ -102,11 +102,7 @@ export function hit(context: CommandContext, target: Entity, tool: ToolKind | un
   // The hit wears it down by its damage: it stands with what hits it has left, or, with none, is gone, dropping what
   // `broken` gives.
   const wearDown = (broken: () => Dropped): Hit => {
-    const hp = ('hp' in target ? target.hp : 1) - damage
-    if (hp > 0) {
-      context.emit({ t: 'hp', id: target.id, hp })
-      return { drops: [] }
-    }
+    if (!wearsOut(context, target, damage)) return { drops: [] }
     fell()
     return { drops: broken() }
   }
@@ -221,27 +217,26 @@ function hitHive(context: CommandContext, target: HiveEntity, damage: number, we
     if ('drops' in result) context.onHive?.(target, context.world.entity(target.id) ? 'hit' : 'destroyed', by)
     return result
   }
-  const hp = target.hp - damage
-  if (hp > 0) {
-    context.emit({ t: 'hp', id: target.id, hp })
-    context.onHive?.(target, 'hit', by)
-    return { drops: [] }
-  }
-  context.emit({ t: 'remove', id: target.id })
-  context.onHive?.(target, 'destroyed', by)
+  const broken = wearsOut(context, target, damage)
+  if (broken) context.emit({ t: 'remove', id: target.id })
+  context.onHive?.(target, broken ? 'destroyed' : 'hit', by)
   return { drops: [] }
 }
 
+// Takes a hit's `damage` off the hits a thing has left. Gives whether that was the last of them (it is still for the
+// caller to take away). (Never more hits left than its kind has now: one from before its hits in data/buildings.json
+// were lowered.)
+function wearsOut(context: CommandContext, target: Entity, damage: number): boolean {
+  const hp = Math.min('hp' in target ? target.hp : 1, BUILDINGS[target.kind].maxHp) - damage
+  if (hp > 0) context.emit({ t: 'hp', id: target.id, hp })
+  return hp <= 0
+}
+
 // A hit on something a player put down: without the building hammer it does nothing; with it it loses `damage`, and
-// when it has none left it comes down and gives back the item that put it there and whatever was in it. (Never more hits
-// left than its kind has now: one put down before its hits in data/buildings.json were lowered.)
+// when it has none left it comes down and gives back the item that put it there and whatever was in it.
 function breakStructure(context: CommandContext, target: Entity, damage: number): Hit {
   if (damage === 0) return { refused: 'needsHammer' }
-  const hp = Math.min('hp' in target ? target.hp : 1, BUILDINGS[target.kind].maxHp) - damage
-  if (hp > 0) {
-    context.emit({ t: 'hp', id: target.id, hp })
-    return { drops: [] }
-  }
+  if (!wearsOut(context, target, damage)) return { drops: [] }
   const drops: Dropped = []
   // The item that put it down, back (not a straw mat's: it comes apart).
   const item = BUILDINGS[target.kind].givesBack ? itemPlacing(target.kind) : undefined
@@ -258,6 +253,10 @@ function breakStructure(context: CommandContext, target: Entity, damage: number)
   return { drops }
 }
 
+// The building hammer as a weapon: a fist's, with a key of its own, so a bee box is not punched for honeycomb (see
+// hitHive).
+const HAMMER: Weapon = { ...WEAPONS.get('hand')!, key: 'building-hammer' }
+
 // A swing of the building hammer at a tile in reach: at what stands there, if it was built (or is a camp), else at the
 // floor under it once nothing stands on it. A hit a swing (see `resourceDamage`): what is broken comes down as a hit
 // with anything else that breaks it would (see `breakStructure`), what it gives back round the tile.
@@ -269,9 +268,7 @@ export function hammerAt(context: CommandContext, x: number, y: number, slot: nu
   const on = world.entityAt(x, y)
   const target = on ?? world.floorAt(x, y)
   if (!target || !isHammered(target.kind)) return { ok: false, why: 'nothingBuilt' }
-  // (Its own key, so a bee box is not punched for honeycomb: see hitHive.)
-  const hammer = { ...WEAPONS.get('hand')!, key: 'building-hammer' }
-  const result = hit(context, target, 'building-hammer', hammer)
+  const result = hit(context, target, 'building-hammer', HAMMER)
   if ('refused' in result) return { ok: false, why: result.refused }
   const moved = giveDrops(context, tileMiddle(x, y), target.id, result.drops)
   return { ok: true, moved }

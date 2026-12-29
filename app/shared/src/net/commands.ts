@@ -44,23 +44,30 @@ export function checkTile(
     if (on && BUILDINGS[on.kind].natural && on.kind !== 'grass') return 'occupied'
   } else if (world.entityAt(x, y)) return 'occupied'
   if (isInDungeons(x, y)) return 'dungeon'
-  if (terrain !== undefined && waterAt(terrain, x, y)) return 'water'
-  if (terrain !== undefined && (onPyramid(terrain, x, y) || onGraveyard(terrain, x, y))) return 'occupied'
-  // A plant only on ground it grows in: not sand, not the mountains' rock and snow (a mushroom needs no garden plot,
-  // only soil); a cactus or a palm (planted young) only on the desert's sand (not a beach's); farmland not on a beach.
-  if (terrain !== undefined && (kind === 'grass' || kind === 'sprout' || kind === 'sapling' || kind === 'mushroom') && !canGrowAt(terrain, x, y))
-    return 'barren'
-  if (terrain !== undefined && (kind === 'cactus' || kind === 'young-cactus') && !isDesertSandAt(terrain, x, y)) return 'onlySand'
-  if (terrain !== undefined && (kind === 'palm-tree' || kind === 'young-palm') && !isDesertSandAt(terrain, x, y)) return 'palmOnlySand'
-  if (terrain !== undefined && kind === 'plot' && isBeachAt(terrain, x, y)) return 'barren'
-  // A camp only in its own biome: a skeleton camp in the mountains, a goblin camp on the meadow, a mummy camp in the desert.
-  if (terrain !== undefined && isCampKind(kind) && biomeAt(terrain, x, y)?.key !== CAMP_BIOME[kind]) return 'campBiome'
+  const ground = terrain && groundRefuses(terrain, x, y, kind)
+  if (ground) return ground
   if (BUILDINGS[kind].solid && playerOverlapsTile(player, x, y)) return 'standing'
   return undefined
 }
 
-// The boxes a solid building stands in the way with in its tile (see its `bounds` in buildings.ts), in units, turned the way it
-// faces (`dir`, if it turns: see `rotatable`); undefined: all of it.
+// Why the ground of a tile is no place for a building of a kind, if it is not.
+function groundRefuses(terrain: Terrain, x: number, y: number, kind: BuildingKind): Refusal | undefined {
+  if (waterAt(terrain, x, y)) return 'water'
+  if (onPyramid(terrain, x, y) || onGraveyard(terrain, x, y)) return 'occupied'
+  // A plant only on ground it grows in: not sand, not the mountains' rock and snow (a mushroom needs no garden plot,
+  // only soil); a cactus or a palm (planted young) only on the desert's sand (not a beach's); farmland not on a beach.
+  if ((kind === 'grass' || kind === 'sprout' || kind === 'sapling' || kind === 'mushroom') && !canGrowAt(terrain, x, y)) return 'barren'
+  if ((kind === 'cactus' || kind === 'young-cactus') && !isDesertSandAt(terrain, x, y)) return 'onlySand'
+  if ((kind === 'palm-tree' || kind === 'young-palm') && !isDesertSandAt(terrain, x, y)) return 'palmOnlySand'
+  if (kind === 'plot' && isBeachAt(terrain, x, y)) return 'barren'
+  // A camp only in its own biome: a skeleton camp in the mountains, a goblin camp on the meadow, a mummy camp in the
+  // desert.
+  if (isCampKind(kind) && biomeAt(terrain, x, y)?.key !== CAMP_BIOME[kind]) return 'campBiome'
+  return undefined
+}
+
+// The boxes a solid building stands in the way with in its tile (see its `bounds` in buildings.ts), in units, turned
+// the way it faces (`dir`, if it turns: see `rotatable`); undefined: all of it.
 const boundsInUnits = new Map<string, readonly Box[]>()
 export function boundsOf(kind: BuildingKind, dir: Direction = 0): readonly Box[] | undefined {
   const fractions = BUILDINGS[kind].bounds

@@ -1,3 +1,4 @@
 {
-  "poison-arrow": { "poison": 1, "seconds": 5 }
+  "poison-arrow": { "poison": 1, "seconds": 5 },
+  "poison-bolt": { "poison": 2, "seconds": 5 }
 }

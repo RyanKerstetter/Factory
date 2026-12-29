@@ -52,7 +52,7 @@ export type PlayerState = {
   health: number
   // The last tick this player punched on.
   lastPunchTick: number
-  // The work station this player has open (0 for none): a station only works while someone is at it.
+  // The building this player has open (0 for none): see the `open` command.
   using: number
   // The tick the player can attack again (every weapon shares it), and when they started charging an attack.
   attackReadyAt: number
@@ -81,7 +81,7 @@ export type PlayerState = {
   fly?: number
   // The raft they are aboard, and where on it they stand (see rafts.ts): their position goes where the raft takes it.
   aboard?: Aboard
-  // How fast the ropes they hold are pulling them along (units a tick), while they are (see the animals' `pullRopes`).
+  // How fast the ropes they hold are pulling them along (units a tick), while they are (see `pull` in animal-ropes.ts).
   rope?: { x: number; y: number }
   // The seat they sit in (see seats.ts): they stay on it, not walking, until a movement key stands them up. Just stood
   // up, how many more ticks they are held still (see RISE_TICKS).
@@ -104,9 +104,16 @@ export type PlayerState = {
   mostHealth?: number
 }
 
-// What is being made by hand: the recipes waiting to be made, how many ticks have gone into the first, and whether the
-// player's inventory is open (with nothing else), which it only goes on while.
-export type HandCrafting = { readonly queue: number[]; ticks: number; open: boolean }
+// What is being made by hand: the recipes waiting to be made, and how many ticks have gone into the first.
+export type HandCrafting = { readonly queue: number[]; ticks: number }
+
+// That, as the player's page is told it (see StateMessage's `crafting`), if there is any.
+export function craftingState({ queue, ticks }: HandCrafting): StateMessage['crafting'] {
+  if (queue.length === 0) return undefined
+  const waiting = new Map<number, number>()
+  for (const recipe of queue) waiting.set(recipe, (waiting.get(recipe) ?? 0) + 1)
+  return [ticks, [...waiting]]
+}
 
 // A trip between two waystones: from and to which, the tick it started, and where the player was then (to call it off
 // if they are knocked away).
@@ -132,8 +139,8 @@ export type PageLink = {
 
 // A player's movement inputs: those waiting to be played, [sequence, keys], oldest first; the last one queued and the
 // last played; how many ticks running two or more have been waiting (see the room's stepMovement); and how far they may
-// still be pushed (a lunge, a dash: see `withPush` in movement.ts), in units: it fills up again PUSH_REFILL a second, to
-// at most PUSH_ALLOWANCE.
+// still be pushed (a lunge, a dash: see `withPush` in movement.ts), in units: it fills up again by PUSH_REFILL a
+// second, to at most PUSH_ALLOWANCE.
 export type InputQueue = {
   waiting: Array<[number, number]>
   lastQueued: number
@@ -175,7 +182,7 @@ export function newPlayer(id: number, name: string, transport: PlayerTransport):
     graceUntil: 0,
     body: BODY_NORMAL,
     holding: 0,
-    crafting: { queue: [], ticks: 0, open: false },
+    crafting: { queue: [], ticks: 0 },
     page: {
       transport,
       log: new ReliableSender((message) => transport.sendLog(message)),

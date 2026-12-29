@@ -29,10 +29,10 @@ export type SettingsView = {
 
 // The mouse buttons, Escape and the wheel cannot be rebound; they are listed so every control is in one place.
 const FIXED: ReadonlyArray<[string, string]> = [
-  ['Attack / break', 'Left mouse'],
-  ['Place / plant / open', 'Right mouse'],
-  ['Hotbar slot', 'Mouse wheel'],
-  ['Zoom', 'Alt + mouse wheel'],
+  ['Attack / place', 'Left mouse'],
+  ['Use', 'Right mouse'],
+  ['Change slot', 'Wheel'],
+  ['Zoom', 'Alt + wheel'],
   ['Menu', 'Esc'],
 ]
 
@@ -110,7 +110,7 @@ export function createSettingsView(settings: Settings, onBack: () => void, game?
     })
     controlsBody.append(element('div', 'controls-row', element('span', 'controls-label', info.label), ...keys))
   }
-  controlsBody.append(element('h3', 'controls-group', 'Mouse and fixed keys'))
+  controlsBody.append(element('h3', 'controls-group', 'Fixed'))
   for (const [label, key] of FIXED) {
     controlsBody.append(element('div', 'controls-row is-fixed', element('span', 'controls-label', label), element('span', 'key-fixed', key)))
   }

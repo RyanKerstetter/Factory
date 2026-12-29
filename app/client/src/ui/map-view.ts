@@ -11,6 +11,7 @@ import {
   isCampKind,
   chunkOfTile,
   isFoggedAt,
+  isSandAt,
   isSeaAt,
   coastAround,
   isShelf,
@@ -22,7 +23,10 @@ import {
 } from '@factory/shared'
 import { groundSpan, ZOOM_MIN as ZOOM_OUT_MOST } from '../camera.ts'
 import { mapGlyph } from '../render3d/building-looks.ts'
-import { element } from './dom.ts'
+import { WheelNotches } from '../input.ts'
+import { element, interfaceScale } from './dom.ts'
+import { dragToPan } from './drag-pan.ts'
+import { CELL, changedCells, CHUNK_CELLS } from './map-cells.ts'
 
 // The map (M): the world as far as this player has explored it, PX pixels to a tile, with everyone playing on it. The
 // world goes on every way, so the map does too: what is explored is kept a REGION-tile square at a time, made as the
@@ -34,18 +38,23 @@ import { element } from './dom.ts'
 // found. What stands on ground the page has loaded is drawn as it is now (`things`); elsewhere, as the seed grew it.
 // The far islands (the meadow, the desert) show only as fog, with nothing on them, until the player has truesight.
 // It shows round the player, and dragging it with the left button looks around, as far as you like (a double click, or
-// opening it again, brings it back to the player). The mouse wheel (or its + and - buttons) zooms it in and out, from
-// ZOOM_MIN to ZOOM_MAX times its own size, about the mouse; the zoom is kept while the page is open.
+// opening it again, brings it back to the player). The mouse wheel zooms it in and out, a step a notch (see ZOOMS), about
+// the mouse; the zoom is kept while the page is open.
 
-const CELL = 4
 // Pixels a side per tile in the map's picture.
 const PX = 4
-// How far the map zooms out and in (times PX pixels a tile), and how much each notch of the wheel or press of a button.
+// The zooms: how many of the screen's pixels each pixel of that picture is across. Only a whole number of them (or, zoomed
+// out, a whole number of the picture's to each of the screen's), so every one is as wide as the next and no edge is
+// blended with what is beside it. The map starts at the zoom nearest the interface's own size, and goes from ZOOM_MIN to
+// ZOOM_MAX times that size.
+const ZOOMS = [1 / 4, 1 / 2, 1, 2, 3, 4, 6, 8, 12, 16]
 const ZOOM_MIN = 0.25
 const ZOOM_MAX = 4
-const ZOOM_STEP = 1.25
-// How often the explored ground the page has loaded is drawn again, so a felled tree or a new fence shows.
+// How often what stands on the ground the page has loaded is looked at again, so a felled tree or a new fence shows.
 const REFRESH_MS = 2_000
+// The longest painting ground explored on an earlier visit holds up a drawing of the map (ms): what is left is painted at
+// the next one.
+const PAINT_MS = 12
 const REVEAL = groundSpan(16 / 9, ZOOM_OUT_MOST)
 // How big a square of the explored ground is kept as one (tiles; a whole number of cells), and the bytes of its
 // explored cells, a bit each.
@@ -54,6 +63,8 @@ const REGION_CELLS = REGION / CELL
 const REGION_BYTES = (REGION_CELLS * REGION_CELLS) / 8
 const SAVE_EVERY_MS = 4_000
 const STORAGE_PREFIX = 'factory-game.map:'
+
+const MARK_COLORS = { camp: '#d9483b', goblins: '#7fae3a', tomb: '#d9b56a', pyramid: '#e8c050', dungeon: '#9fd6ff' } as const
 
 type Rgb = readonly [number, number, number]
 const SEA_DEEP: Rgb = [0x17, 0x3d, 0x6e]
@@ -67,16 +78,13 @@ const MEADOW: Rgb = [0x7f, 0xa8, 0x48]
 // The fog over the far islands, for a player without truesight.
 const FOG: Rgb = [0xc4, 0xc8, 0xcc]
 
-// A square of explored ground: which of its cells are explored, and its picture (painted into `image`, then put on
-// `picture` when `changed`).
+// A square of explored ground: which of its cells are explored, and its picture, once it has been painted (one explored
+// on an earlier visit is only painted when it is first wanted: when the map is drawn there, or the player is near it).
 type Region = {
   rx: number
   ry: number
   explored: Uint8Array
-  picture: HTMLCanvasElement
-  paint: CanvasRenderingContext2D
-  image: ImageData
-  changed: boolean
+  picture?: { canvas: HTMLCanvasElement; paint: CanvasRenderingContext2D }
 }
 
 // Everyone on the map: where they are (tiles) and which way they face (radians), and who they are.
@@ -96,23 +104,16 @@ export type MapFrame = {
 }
 
 export type MapView = {
-  readonly isOpen: boolean
-  toggle(): void
-  close(): void
+  // Shows it or puts it away (nothing, if it already is).
+  show(shown: boolean): void
   update(frame: MapFrame): void
   dispose(): void
 }
 
 export function createMapView(container: HTMLElement): MapView {
   const canvas = element('canvas', 'map-canvas')
-  const zoomOut = element('button', 'map-zoom-button', '−')
-  const zoomIn = element('button', 'map-zoom-button', '+')
-  const zoomText = element('span', 'map-zoom-text')
-  zoomOut.type = zoomIn.type = 'button'
-  zoomOut.title = 'Zoom out'
-  zoomIn.title = 'Zoom in'
-  const zoomBar = element('div', 'map-zoom', zoomOut, zoomText, zoomIn)
-  const root = element('div', 'map-overlay', element('div', 'map-card', element('h2', 'map-title', 'Map'), canvas, element('div', 'map-foot', zoomBar)))
+  const card = element('div', 'map-card', canvas)
+  const root = element('div', 'map-overlay', card)
   root.hidden = true
   container.append(root)
   const context = canvas.getContext('2d')!
@@ -150,21 +151,17 @@ export function createMapView(container: HTMLElement): MapView {
   let landmarks: Array<{ x: number; y: number; kind: 'camp' | 'goblins' | 'tomb' | 'dungeon' | 'pyramid' }> = []
   let seedCamps: ReadonlyArray<{ x: number; y: number; kind: BuildingKind }> = []
   let fogLifted = false
-  // How far the view has been dragged from round the player (tiles), the drag going on, and how far it is zoomed
-  // (times PX pixels a tile).
+  // How far the view has been dragged from round the player (tiles), its zoom (one of ZOOMS), and how many of the screen's
+  // pixels one of the interface's was when that was chosen.
   let pan = { x: 0, y: 0 }
   let zoom = 1
-  let dragging: { id: number; x: number; y: number } | undefined
+  let density = 0
 
   const regionAt = (rx: number, ry: number, make: boolean): Region | undefined => {
     const name = `${rx},${ry}`
     let region = regions.get(name)
     if (!region && make) {
-      const picture = document.createElement('canvas')
-      picture.width = REGION * PX
-      picture.height = REGION * PX
-      const paint = picture.getContext('2d')!
-      region = { rx, ry, explored: new Uint8Array(REGION_BYTES), picture, paint, image: paint.createImageData(REGION * PX, REGION * PX), changed: false }
+      region = { rx, ry, explored: new Uint8Array(REGION_BYTES) }
       regions.set(name, region)
     }
     return region
@@ -209,10 +206,10 @@ export function createMapView(container: HTMLElement): MapView {
   }
 
   // Paints a cell's tiles onto its region's picture: the ground, and what stands on it.
-  const paintCell = (region: Region, cx: number, cy: number): void => {
+  const cellImage = new ImageData(CELL * PX, CELL * PX)
+  const paintCellOn = (paint: CanvasRenderingContext2D, region: Region, cx: number, cy: number): void => {
     if (!terrain) return
-    const data = region.image.data
-    const stride = region.image.width
+    const { data, width: stride } = cellImage
     for (let ty = 0; ty < CELL; ty++) {
       for (let tx = 0; tx < CELL; tx++) {
         const lx = cx * CELL + tx
@@ -227,7 +224,7 @@ export function createMapView(container: HTMLElement): MapView {
           for (let px = 0; px < PX; px++) {
             const letter = glyph?.rows[py][px]
             const color = glyph && letter && letter !== '.' ? glyph.colors[letter] : ground
-            const at = ((ly * PX + py) * stride + lx * PX + px) * 4
+            const at = ((ty * PX + py) * stride + tx * PX + px) * 4
             data[at] = color[0]
             data[at + 1] = color[1]
             data[at + 2] = color[2]
@@ -236,20 +233,28 @@ export function createMapView(container: HTMLElement): MapView {
         }
       }
     }
-    region.changed = true
+    paint.putImageData(cellImage, cx * CELL * PX, cy * CELL * PX)
+  }
+  // A region's picture, all of its explored cells painted if it has none yet.
+  const pictureOf = (region: Region): NonNullable<Region['picture']> => {
+    if (region.picture) return region.picture
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = REGION * PX
+    // (Painted a little at a time by hand, so kept where the page can write to it quickly.)
+    const paint = canvas.getContext('2d', { willReadFrequently: true })!
+    for (let cy = 0; cy < REGION_CELLS; cy++) for (let cx = 0; cx < REGION_CELLS; cx++) if (isCellExplored(region, cx, cy)) paintCellOn(paint, region, cx, cy)
+    return (region.picture = { canvas, paint })
+  }
+  // Paints an explored cell again (with the rest of its region, if that has not been painted yet).
+  const paintCell = (region: Region, cx: number, cy: number): void => {
+    if (region.picture) paintCellOn(region.picture.paint, region, cx, cy)
+    else pictureOf(region)
   }
 
-  // Puts what has been painted onto the regions' pictures.
-  const flush = (): void => {
-    for (const region of regions.values()) {
-      if (!region.changed) continue
-      region.paint.putImageData(region.image, 0, 0)
-      region.changed = false
-    }
-  }
-
-  // What stands in the loaded chunks now, and their explored cells painted again with it.
+  // What stands in the loaded chunks now, and the explored cells of theirs where that has changed painted again: all of a
+  // chunk's, when it has just been loaded.
   const refresh = (frame: MapFrame): void => {
+    const before = new Map(live)
     live.clear()
     for (const id of frame.loadedChunks) {
       const tiles = new Map<number, BuildingKind>()
@@ -262,19 +267,20 @@ export function createMapView(container: HTMLElement): MapView {
       }
       live.set(id, tiles)
     }
-    for (const id of frame.loadedChunks) {
+    for (const [id, tiles] of live) {
       const { cx, cy } = chunkCoords(id)
-      for (let y = cy * CHUNK_SIZE; y < (cy + 1) * CHUNK_SIZE; y += CELL) {
-        for (let x = cx * CHUNK_SIZE; x < (cx + 1) * CHUNK_SIZE; x += CELL) {
-          const region = regionAt(floorDiv(x, REGION), floorDiv(y, REGION), false)
-          if (!region) continue
-          const lx = (x - region.rx * REGION) / CELL
-          const ly = (y - region.ry * REGION) / CELL
-          if (isCellExplored(region, lx, ly)) paintCell(region, lx, ly)
-        }
+      const changed = changedCells(before.get(id), tiles)
+      for (let cell = 0; cell < CHUNK_CELLS * CHUNK_CELLS; cell++) {
+        if (changed !== 'all' && !changed.has(cell)) continue
+        const x = cx * CHUNK_SIZE + (cell % CHUNK_CELLS) * CELL
+        const y = cy * CHUNK_SIZE + Math.floor(cell / CHUNK_CELLS) * CELL
+        const region = regionAt(floorDiv(x, REGION), floorDiv(y, REGION), false)
+        if (!region) continue
+        const lx = (x - region.rx * REGION) / CELL
+        const ly = (y - region.ry * REGION) / CELL
+        if (isCellExplored(region, lx, ly)) paintCell(region, lx, ly)
       }
     }
-    flush()
   }
 
   const start = (next: Terrain, nextKey: string, lifted: boolean): void => {
@@ -295,19 +301,17 @@ export function createMapView(container: HTMLElement): MapView {
         if (!Number.isInteger(rx) || !Number.isInteger(ry) || bytes.length !== REGION_BYTES) continue
         const region = regionAt(rx, ry, true)!
         for (let i = 0; i < bytes.length; i++) region.explored[i] = bytes.charCodeAt(i)
-        for (let cy = 0; cy < REGION_CELLS; cy++) for (let cx = 0; cx < REGION_CELLS; cx++) if (isCellExplored(region, cx, cy)) paintCell(region, cx, cy)
       }
     } catch {
       // Nothing kept: it starts unexplored.
     }
-    flush()
     const entrance = dungeonEntrance(next)
     const pyramid = pyramidSite(next)
     landmarks = [...(entrance ? [{ ...entrance, kind: 'dungeon' as const }] : []), ...(pyramid ? [{ ...pyramid, kind: 'pyramid' as const }] : [])]
     seedCamps = grownCamps(next)
   }
 
-  // Every mark on the map: the way into the dungeon, the pyramid, and each camp (its tent, lean-to or tomb) as the seed
+  // Every mark on the map: the way into the dungeon, the pyramid, and each camp (its statue, lean-to or tomb) as the seed
   // grew it, or, on ground the page has loaded, as it stands now (one broken is gone; one put down is there). The
   // goblins' camps, the mummies' tombs and the pyramid are under the fog until the player has truesight.
   const CAMP_MARK = { 'skeleton-camp': 'camp', 'goblin-camp': 'goblins', tomb: 'tomb' } as const
@@ -347,152 +351,121 @@ export function createMapView(container: HTMLElement): MapView {
   }
 
   const draw = (frame: MapFrame): void => {
-    canvas.width = Math.max(200, Math.round(container.clientWidth * 0.8))
-    canvas.height = Math.max(200, Math.round(container.clientHeight * 0.75))
-    // PX pixels a tile, so what stands on the ground can be made out; round the player, or wherever it is dragged to
-    // (the world goes on every way, so there are no edges to stop at).
+    const nowDensity = interfaceScale() * window.devicePixelRatio
+    if (nowDensity !== density) {
+      density = nowDensity
+      zoom = Math.max(1, Math.round(density))
+    }
+    // Drawn in the screen's own pixels, and as big as the card (a pixel over, which the card cuts off, as its size may not
+    // be whole). (This empties it too: what is unexplored is left so, and the card shows.)
+    canvas.width = Math.ceil((card.clientWidth + 1) * density)
+    canvas.height = Math.ceil((card.clientHeight + 1) * density)
+    canvas.style.width = `${canvas.width / density}px`
+    canvas.style.height = `${canvas.height / density}px`
+    // Round the player, or wherever it is dragged to (the world goes on every way, so there are no edges to stop at), from
+    // a whole pixel.
     const scale = PX * zoom
-    const ox = (frame.me.x + pan.x) * scale - canvas.width / 2
-    const oy = (frame.me.y + pan.y) * scale - canvas.height / 2
-    // Zoomed out, the pictures are smoothed rather than losing whole rows of pixels.
+    const ox = Math.round((frame.me.x + pan.x) * scale - canvas.width / 2)
+    const oy = Math.round((frame.me.y + pan.y) * scale - canvas.height / 2)
+    // Zoomed out, each pixel is all of the picture's that go into it, evened out, rather than one of them.
     context.imageSmoothingEnabled = zoom < 1
-    zoomText.textContent = `${Math.round(zoom * 100)}%`
-    zoomOut.disabled = zoom <= ZOOM_MIN
-    zoomIn.disabled = zoom >= ZOOM_MAX
-    // Unexplored: dark fog; explored: the ground.
-    context.fillStyle = '#0d1218'
-    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.imageSmoothingQuality = 'medium'
     const span = REGION * scale
+    const paintUntil = performance.now() + PAINT_MS
     for (let ry = Math.floor(oy / span); ry <= Math.floor((oy + canvas.height) / span); ry++) {
       for (let rx = Math.floor(ox / span); rx <= Math.floor((ox + canvas.width) / span); rx++) {
         const region = regionAt(rx, ry, false)
-        if (region) context.drawImage(region.picture, Math.floor(rx * span - ox), Math.floor(ry * span - oy), Math.ceil(span) + 1, Math.ceil(span) + 1)
+        if (!region || (!region.picture && performance.now() > paintUntil)) continue
+        context.drawImage(pictureOf(region).canvas, rx * span - ox, ry * span - oy, span, span)
       }
     }
-    const at = (x: number, y: number): [number, number] => [x * scale - ox, y * scale - oy]
+    // What is marked on it is drawn about its place, at the interface's size.
+    const at = (x: number, y: number, mark: () => void): void => {
+      context.save()
+      context.translate(x * scale - ox, y * scale - oy)
+      context.scale(density, density)
+      mark()
+      context.restore()
+    }
     for (const mark of marks()) {
       if (!isExplored(mark.x, mark.y)) continue
-      const [px, py] = at(mark.x + 0.5, mark.y + 0.5)
-      context.fillStyle =
-        mark.kind === 'camp'
-          ? '#d9483b'
-          : mark.kind === 'goblins'
-            ? '#7fae3a'
-            : mark.kind === 'tomb'
-              ? '#d9b56a'
-              : mark.kind === 'pyramid'
-                ? '#e8c050'
-                : '#9fd6ff'
-      context.strokeStyle = '#0d1218'
-      context.lineWidth = 2
-      context.beginPath()
-      // The way into the dungeon a square, the pyramid a triangle, the camps round.
-      if (mark.kind === 'dungeon') context.rect(px - 5, py - 5, 10, 10)
-      else if (mark.kind === 'pyramid') {
-        context.moveTo(px, py - 7)
-        context.lineTo(px + 7, py + 5)
-        context.lineTo(px - 7, py + 5)
-        context.closePath()
-      } else context.arc(px, py, 5, 0, Math.PI * 2)
-      context.fill()
-      context.stroke()
+      at(mark.x + 0.5, mark.y + 0.5, () => {
+        context.fillStyle = MARK_COLORS[mark.kind]
+        context.strokeStyle = '#0d1218'
+        context.lineWidth = 2
+        context.beginPath()
+        // The way into the dungeon a square, the pyramid a triangle, the camps round.
+        if (mark.kind === 'dungeon') context.rect(-5, -5, 10, 10)
+        else if (mark.kind === 'pyramid') {
+          context.moveTo(0, -7)
+          context.lineTo(7, 5)
+          context.lineTo(-7, 5)
+          context.closePath()
+        } else context.arc(0, 0, 5, 0, Math.PI * 2)
+        context.fill()
+        context.stroke()
+      })
     }
     context.font = '12px sans-serif'
     context.textAlign = 'center'
     for (const other of frame.others) {
-      const [px, py] = at(other.x, other.y)
-      context.fillStyle = '#ffd25a'
-      context.beginPath()
-      context.arc(px, py, 5, 0, Math.PI * 2)
-      context.fill()
-      context.strokeStyle = '#0d1218'
-      context.stroke()
-      context.fillStyle = '#ffffff'
-      context.fillText(other.name, px, py - 9)
+      at(other.x, other.y, () => {
+        context.fillStyle = '#ffd25a'
+        context.strokeStyle = '#0d1218'
+        context.lineWidth = 2
+        context.beginPath()
+        context.arc(0, 0, 5, 0, Math.PI * 2)
+        context.fill()
+        context.stroke()
+        context.fillStyle = '#ffffff'
+        context.fillText(other.name, 0, -9)
+      })
     }
     if (!frame.away) {
       // You: an arrow the way you face.
-      const [px, py] = at(frame.me.x, frame.me.y)
-      context.save()
-      context.translate(px, py)
-      context.rotate(frame.me.facing)
-      context.fillStyle = '#ffffff'
-      context.strokeStyle = '#0d1218'
-      context.lineWidth = 2
-      context.beginPath()
-      context.moveTo(9, 0)
-      context.lineTo(-6, 6)
-      context.lineTo(-3, 0)
-      context.lineTo(-6, -6)
-      context.closePath()
-      context.fill()
-      context.stroke()
-      context.restore()
+      at(frame.me.x, frame.me.y, () => {
+        context.rotate(frame.me.facing)
+        context.fillStyle = '#ffffff'
+        context.strokeStyle = '#0d1218'
+        context.lineWidth = 2
+        context.beginPath()
+        context.moveTo(9, 0)
+        context.lineTo(-6, 6)
+        context.lineTo(-3, 0)
+        context.lineTo(-6, -6)
+        context.closePath()
+        context.fill()
+        context.stroke()
+      })
     }
   }
 
   // Dragging the map with the left button looks around it.
-  canvas.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0) return
-    event.preventDefault()
-    event.stopPropagation()
-    dragging = { id: event.pointerId, x: event.clientX, y: event.clientY }
-    canvas.setPointerCapture(event.pointerId)
-    canvas.classList.add('is-panning')
-  })
-  canvas.addEventListener('pointermove', (event) => {
-    if (!dragging || event.pointerId !== dragging.id) return
-    // The canvas may be drawn bigger or smaller than its pixels.
-    const ratio = canvas.width / Math.max(1, canvas.clientWidth)
-    const scale = PX * zoom
-    pan = { x: pan.x - ((event.clientX - dragging.x) * ratio) / scale, y: pan.y - ((event.clientY - dragging.y) * ratio) / scale }
-    dragging = { ...dragging, x: event.clientX, y: event.clientY }
+  dragToPan(canvas, (dx, dy) => {
+    const scale = (PX * zoom) / density
+    pan = { x: pan.x - dx / scale, y: pan.y - dy / scale }
     if (last) draw(last)
   })
-  const endDrag = (event: PointerEvent): void => {
-    if (!dragging || event.pointerId !== dragging.id) return
-    dragging = undefined
-    canvas.classList.remove('is-panning')
-  }
-  canvas.addEventListener('pointerup', endDrag)
-  canvas.addEventListener('pointercancel', endDrag)
-  // Zooms by `factor`, keeping the spot under `at` (canvas pixels; the middle if not given) where it is.
-  const zoomBy = (factor: number, at?: { x: number; y: number }): void => {
-    const next = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom * factor))
-    if (next === zoom) return
-    const px = (at?.x ?? canvas.width / 2) - canvas.width / 2
-    const py = (at?.y ?? canvas.height / 2) - canvas.height / 2
-    // The tile under the point stays under it: pan + p / (PX * zoom) is the same before and after.
-    pan = { x: pan.x + px / (PX * zoom) - px / (PX * next), y: pan.y + py / (PX * zoom) - py / (PX * next) }
-    zoom = next
-    if (last) draw(last)
-  }
+  // The wheel zooms, a step of ZOOMS a notch, keeping the spot under the mouse where it is.
+  const wheel = new WheelNotches()
   canvas.addEventListener(
     'wheel',
     (event) => {
       event.preventDefault()
       event.stopPropagation()
-      if (event.deltaY === 0) return
+      const steps = ZOOMS.filter((step) => step === zoom || (step >= ZOOM_MIN * density && step <= ZOOM_MAX * density))
+      const next = steps[Math.max(0, Math.min(steps.length - 1, steps.indexOf(zoom) - wheel.turn(event)))]
+      if (next === zoom) return
       const rect = canvas.getBoundingClientRect()
-      const ratio = canvas.width / Math.max(1, rect.width)
-      // A notch (about 100 pixels) a step; a trackpad's small scrolls a little at a time.
-      // (Some browsers count in lines, about 33 pixels each, or pages.)
-      const pixels = event.deltaY * (event.deltaMode === 1 ? 33 : event.deltaMode === 2 ? 400 : 1)
-      const notches = Math.max(-3, Math.min(3, -pixels / 100))
-      zoomBy(ZOOM_STEP ** notches, { x: (event.clientX - rect.left) * ratio, y: (event.clientY - rect.top) * ratio })
+      const px = (event.clientX - rect.left) * (canvas.width / rect.width) - canvas.width / 2
+      const py = (event.clientY - rect.top) * (canvas.height / rect.height) - canvas.height / 2
+      // The tile under the mouse stays under it: pan + p / (PX * zoom) is the same before and after.
+      pan = { x: pan.x + px / (PX * zoom) - px / (PX * next), y: pan.y + py / (PX * zoom) - py / (PX * next) }
+      zoom = next
+      if (last) draw(last)
     },
     { passive: false },
   )
-  for (const [button, factor] of [
-    [zoomIn, ZOOM_STEP],
-    [zoomOut, 1 / ZOOM_STEP],
-  ] as const) {
-    button.addEventListener('pointerdown', (event) => event.stopPropagation())
-    button.addEventListener('click', (event) => {
-      event.stopPropagation()
-      zoomBy(factor)
-    })
-  }
   canvas.addEventListener('dblclick', () => {
     pan = { x: 0, y: 0 }
     if (last) draw(last)
@@ -501,21 +474,15 @@ export function createMapView(container: HTMLElement): MapView {
   let open = false
   let last: MapFrame | undefined
   return {
-    get isOpen() {
-      return open
-    },
-    toggle() {
-      open = !open
+    show(shown) {
+      if (shown === open) return
+      open = shown
       root.hidden = !open
       pan = { x: 0, y: 0 }
       if (open && last) {
         refresh(last)
         draw(last)
       }
-    },
-    close() {
-      open = false
-      root.hidden = true
     },
     update(frame) {
       last = frame
@@ -529,7 +496,6 @@ export function createMapView(container: HTMLElement): MapView {
         refresh(frame)
       }
       if (!frame.away) reveal(frame.me.x, frame.me.y)
-      flush()
       if (dirty && now - savedAt > SAVE_EVERY_MS) {
         savedAt = now
         save()
@@ -550,13 +516,6 @@ function tileColor(terrain: Terrain, x: number, y: number, shelfAt: (x: number, 
   const biome = biomeAt(terrain, x, y)
   // Snow where the ground's picture has it (see ground-colors.ts), its line as bumpy.
   if (biome?.key === 'mountain') return snowOnTile(terrain, x, y) ? SNOW : ROCK
-  if (biome?.ground === 'sand') return SAND
-  for (const [dx, dy] of [
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-  ])
-    if (isSeaAt(terrain, x + dx, y + dy)) return SAND
+  if (isSandAt(terrain, x, y)) return SAND
   return biome?.key === 'meadow' ? MEADOW : GRASS
 }

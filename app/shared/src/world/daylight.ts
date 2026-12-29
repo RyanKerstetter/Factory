@@ -1,12 +1,12 @@
 import { TPS } from '../core/constants.ts'
 
-// Day and night. A full day is DAY_SECONDS (24 minutes), the last NIGHT_SECONDS of it (8 minutes) night. The day
-// starts at sunrise (a time of 0, the morning) with the light at SUNRISE_LIGHT, which rises slowly to its fullest at
-// noon (halfway through the day) and falls again as slowly to sunset; the light then fades on into the night over the
-// first DUSK_SECONDS of it, and comes back over its last, to the sunrise. The server keeps the clock and tells every
-// page (see the `room` message); a page works out the time from the server's tick. The host can turn day and night
-// off (all day, then), and, for testing, set the time of day and make the clock run up to MAX_CLOCK_SPEED times as fast. Sleeping in a bed at night (any
-// player, any bed) brings the morning.
+// Day and night. A full day is DAY_SECONDS (24 minutes), the last NIGHT_SECONDS of it (8 minutes) night. The day starts
+// at sunrise (a time of 0, the morning) with the light at SUNRISE_LIGHT, which rises slowly to its fullest at noon
+// (halfway through the day) and falls again as slowly to sunset; the light then fades on into the night over the first
+// DUSK_SECONDS of it, and comes back over its last, to the sunrise. The server keeps the clock and tells every page
+// (see the `room` message); a page works out the time from the server's tick. The host can turn day and night off (all
+// day, then), and, for testing, set the time of day and make the clock run up to MAX_CLOCK_SPEED times as fast.
+// Sleeping in a bed at night (any player, any bed) brings the morning.
 export const DAY_SECONDS = 24 * 60
 export const NIGHT_SECONDS = 8 * 60
 export const DUSK_SECONDS = 60

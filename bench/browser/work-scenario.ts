@@ -19,8 +19,8 @@ import {
 // The work check's world (see work.mjs and the smoke plugin in browser.mjs, which runs these in the singleplayer
 // worker): an oak workbench at (2, 0), a gate at (2, 2) and an altar at (-3, -3) beside the spawn, the altar with a
 // ritual's worth twice over on pedestals round it (of the rituals, the one with no liquid that takes the fewest
-// things), at noon; and the player given enough for three of an oak
-// workbench recipe (one with no tool, no liquid, and a time to watch).
+// things), at noon; and the player given enough for three of an oak workbench recipe (one with no tool, no liquid, and
+// a time to watch).
 
 export const OAK_WORKBENCH = 60_000
 export const ALTAR = 60_001

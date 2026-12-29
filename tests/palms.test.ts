@@ -7,6 +7,7 @@ import {
   countOf,
   createEntity,
   createInventory,
+  DROP_TABLES,
   fitsTool,
   STATION_LAYOUT,
   stationHasTool,
@@ -27,7 +28,7 @@ import {
   WORLD_GEN,
   type Terrain,
 } from '@factory/shared'
-import { desertTile, run, TestClient } from './helpers.ts'
+import { assertDropped, desertTile, run, TestClient } from './helpers.ts'
 
 const SEED = 7
 
@@ -86,8 +87,7 @@ test('a palm tree only comes down to a bronze axe, for palm logs and coconuts (n
   }
   assert.equal(room.world.entity(tree.id), undefined, 'felled')
   client.gather()
-  assert.ok(countOf(client.player.inventory, itemId('palm-log')) >= 2, 'palm logs')
-  assert.ok(countOf(client.player.inventory, itemId('coconut')) >= 1, 'coconuts')
+  for (const key of ['palm-log', 'coconut']) assertDropped(client, DROP_TABLES['palm-tree'].broken, key)
   for (const key of ['leaves', 'stick', 'oak-log']) assert.equal(countOf(client.player.inventory, itemId(key)), 0, `no ${key}`)
 })
 
@@ -118,11 +118,13 @@ test('a coconut is planted on sand (not grass) as a young palm, which grows into
   run(room, [client], 3)
   const young = room.world.entityAt(sand.x, sand.y)!
   assert.equal(young?.kind, 'young-palm', 'planted on the sand')
+  // (None in hand, to see what digging it up gives.)
+  client.player.inventory.slots[0] = { item: 0, count: 0 }
   client.command({ k: 'punch', id: young.id, slot: -1 })
   run(room, [client], PUNCH_COOLDOWN_TICKS + 1)
   assert.equal(room.world.entityAt(sand.x, sand.y), undefined)
   client.gather()
-  assert.equal(countOf(client.player.inventory, itemId('coconut')), 3, 'dug back up')
+  assertDropped(client, DROP_TABLES['palm-tree'].dug, 'coconut')
   // It grows as long as plants.json says.
   assert.equal(GROWS_INTO['young-palm'].stages, PLANT_GROWTH.palm.growTicks)
   const sapling = createEntity(1, 'young-palm', 0, 0, 0, 0)

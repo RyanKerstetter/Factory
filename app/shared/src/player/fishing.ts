@@ -2,20 +2,20 @@ import fishingData from '../../../../data/fishing.json' with { type: 'json' }
 import { bugOfItem } from '../creatures/bugs.ts'
 import { coastAround, isShelf } from '../world/coast.ts'
 import { SUB, TPS } from '../core/constants.ts'
-import { failIn, fieldsOf, numberField, onlyFields, secondsField, tilesField, type Fail, type Fields } from '../core/data-check.ts'
+import { degreesField, failIn, fieldsOf, flagField, numberField, onlyFields, secondsField, tilesField, type Fail, type Fields } from '../core/data-check.ts'
 import { itemFromKey } from '../items/items.ts'
 import { biomeSiteAt, type Terrain } from '../world/terrain.ts'
 import { waterAt } from '../world/world-gen.ts'
-import type { PlayerPosition } from '../core/geometry.ts'
+import { tileOfUnits, type PlayerPosition } from '../core/geometry.ts'
 import { type ItemId } from '../core/item-id.ts'
 
 // Fishing, from data/fishing.json (the room runs it: see its fishing.ts). Holding a rod, a click casts the line toward
 // the mouse, the rod's `castDistance` tiles, into the water there, from no further than `shoreReach` tiles from the
 // water along the way: a bug for bait is needed, and the best one carried is used up (its `bait` in data/bugs.json).
 // Clicked again before a fish bites, the bobber is reeled all the way back in, at the rod's `reelSpeed` (tiles a
-// second), and nothing bites it on the way. After a while (`biteSeconds`, sooner with better bait: `bait.faster` for each
-// level over 1) a fish bites: one of the fish of that water (the shallow sea on the shelf, the deep sea off it, or a
-// river), each by its `chance`, a `better` one's chance more with better bait (`bait.better` for each level over 1).
+// second), and nothing bites it on the way. After a while (`biteSeconds`, sooner with better bait: `bait.faster` for
+// each level over 1) a fish bites: one of the fish of that water (the shallow sea on the shelf, the deep sea off it, or
+// a river), each by its `chance`, a `better` one's chance more with better bait (`bait.better` for each level over 1).
 // The fish then swims in bursts: every so often (`waitSeconds` after the last), it swims off for `burstSeconds` with a
 // strength picked at random (`strength`, tiles a second each second), within `cone` degrees of the way the line was
 // cast, away from the player; the water slows it (`friction`, the share of its speed lost a second). The player cannot
@@ -23,13 +23,13 @@ import { type ItemId } from '../core/item-id.ts'
 // mouse that way (the pull's `side`, -1 to 1: fully to their left or right as they face the fish), always with the
 // rod's `pull` (tiles a second each second, less on a heavier fish: its `mass`); pulled against a run, the more
 // straight against it the more, it pulls up to the rod's `counter` more again (0.4: 40% more) for no more strain, so
-// mirroring the fish's moves pays. Pulling strains the line (the rod's `tensionPerSecond`), and it eases off when not (`easePerSecond`);
-// both the pull and the strain are more, the faster the fish swims against the pull (once more for every `against`
-// tiles a second). At the rod's `snapTension` the line snaps, and so it does once the fish is further than its
-// `lineLength` tiles; brought within `landReach` tiles of the player, the fish is landed. A fish never goes onto land: it
-// is stopped at the water's edge, and slides along it (so `landReach` wants to be more than `shoreReach`, for a fish
-// pulled to the edge to be landed from wherever a player can cast). A better rod is another entry in `rods` (by its
-// item's key) with better numbers.
+// mirroring the fish's moves pays. Pulling strains the line (the rod's `tensionPerSecond`), and it eases off when not
+// (`easePerSecond`); both the pull and the strain are more, the faster the fish swims against the pull (once more for
+// every `against` tiles a second). At the rod's `snapTension` the line snaps, and so it does once the fish is further
+// than its `lineLength` tiles; brought within `landReach` tiles of the player, the fish is landed. A fish never goes
+// onto land: it is stopped at the water's edge, and slides along it (so `landReach` has to be more than `shoreReach`,
+// for a fish pulled to the edge to be landed from wherever a player can cast). A better rod is another entry in `rods`
+// (by its item's key) with better numbers.
 
 export type FishingWater = 'shallow' | 'deep' | 'river'
 const WATERS: readonly FishingWater[] = ['shallow', 'deep', 'river']
@@ -88,6 +88,9 @@ function parseFishing(data: unknown): FishingData {
   onlyFields(raw, ['friction', 'cone', 'landReach', 'shoreReach', 'against', 'biteSeconds', 'bait', 'rods', 'fish'], fail)
   const friction = numberField(raw, 'friction', fail)
   if (friction >= 1) fail('"friction" must be less than 1')
+  const landReach = tilesField(raw, 'landReach', fail)
+  const shoreReach = tilesField(raw, 'shoreReach', fail)
+  if (landReach <= shoreReach) fail('"landReach" must be more than "shoreReach": a fish pulled to the shore could never be landed')
   const bait = fieldsOf(raw.bait, '"bait"', fail)
   onlyFields(bait, ['faster', 'better'], fail, '"bait": ')
   const rods = new Map<ItemId, RodDef>()
@@ -121,7 +124,7 @@ function parseFishing(data: unknown): FishingData {
       item: itemFromKey(key, fishFail),
       water,
       chance: numberField(fields, 'chance', fishFail),
-      better: fields.better === true,
+      better: flagField(fields, 'better', fishFail, false),
       strength,
       burst: Math.max(1, secondsField(fields, 'burstSeconds', fishFail)),
       wait: rangeOf(fields, 'waitSeconds', fishFail, (range, name) => secondsField(range, name, fishFail)),
@@ -132,9 +135,9 @@ function parseFishing(data: unknown): FishingData {
   const bite = rangeOf(raw, 'biteSeconds', fail, (range, name) => secondsField(range, name, fail))
   return {
     keep: (1 - friction) ** (1 / TPS),
-    cone: (numberField(raw, 'cone', fail) * Math.PI) / 180,
-    landReach: tilesField(raw, 'landReach', fail),
-    shoreReach: tilesField(raw, 'shoreReach', fail),
+    cone: degreesField(raw, 'cone', fail),
+    landReach,
+    shoreReach,
     against: Math.max(1e-6, (numberField(raw, 'against', fail) * SUB) / TPS),
     bite: { min: Math.max(1, bite.min), max: Math.max(1, bite.max) },
     bait: { faster: numberField(bait, 'faster', fail), better: numberField(bait, 'better', fail) },
@@ -179,7 +182,7 @@ export function waterAhead(terrain: Terrain, from: PlayerPosition, angle: number
   const steps = Math.max(1, Math.ceil(reach / (SUB / 4)))
   for (let i = 0; i <= steps; i++) {
     const along = (reach * i) / steps
-    if (waterAt(terrain, Math.floor((from.x + Math.cos(angle) * along) / SUB), Math.floor((from.y + Math.sin(angle) * along) / SUB))) return true
+    if (waterAt(terrain, tileOfUnits(from.x + Math.cos(angle) * along), tileOfUnits(from.y + Math.sin(angle) * along))) return true
   }
   return false
 }

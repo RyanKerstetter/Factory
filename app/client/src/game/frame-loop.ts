@@ -56,6 +56,7 @@ export function frameLoop(game: Game, parts: GameParts, page: FramePage): () => 
   let lastFrameAt = performance.now()
   let localClock = 0
   let lastUiAt = 0
+  let openShown = open.now
   let lastDebugAt = 0
   // When the player was last told the game is not answering.
   let stallWarnedAt = Number.NEGATIVE_INFINITY
@@ -74,7 +75,7 @@ export function frameLoop(game: Game, parts: GameParts, page: FramePage): () => 
   // The attacks being made and what they leave (see AttackView), each part in the order it is drawn: this player's
   // swishes at x, y (tiles), the others' as drawn at `tick`.
   const attackView = (now: number, x: number, y: number, tick: number): AttackView => {
-    const drawn: AttackView = { marks: [], swishes: [], shots: [], sparks: [], numbers: [], puffs: [] }
+    const drawn: AttackView = { marks: [], beams: [], swishes: [], shots: [], sparks: [], numbers: [], puffs: [] }
     attacks.drawSwishes(drawn.swishes, now, x, y, tick)
     effects.drawHits(drawn, now)
     if (debug.on) drawn.marks.push(...debug.hitboxes(x, y, tick))
@@ -215,8 +216,10 @@ export function frameLoop(game: Game, parts: GameParts, page: FramePage): () => 
     if (open.building !== undefined) panels.setProgress(buildingViews.workProgress(alpha))
     else if (open.inventory && crafting.isMaking) panels.setHandProgress(crafting.handFraction())
 
-    if (now - lastUiAt >= UI_MS) {
+    // (What has just been opened or closed is shown at once.)
+    if (now - lastUiAt >= UI_MS || open.now !== openShown) {
       lastUiAt = now
+      openShown = open.now
       prediction.expire(now)
       // Commands waiting a long time for their answer: the server is not hearing them (or not answering), so say so
       // rather than leaving the player wondering why nothing they do takes effect.

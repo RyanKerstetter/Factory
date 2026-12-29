@@ -38,8 +38,8 @@ export type BuildingDef = {
   slowsPlayers: boolean
   // A plant or a rock: it is found in the world rather than being built, and is punched to break it.
   natural: boolean
-  // Something a player put down from an item (see `places` in items.json): hitting it with an axe takes it down, and
-  // gives the item back, with whatever was in it. A fist does nothing to it.
+  // Something a player put down from an item (see `places` in items.json): only the building hammer takes it down, which
+  // gives the item back, with whatever was in it.
   breakable: boolean
   // How much hitting it takes to break (see `resourceDamage` in weapons.ts for how much each hit does; 0 for the
   // factory's buildings, which are not hit). From data/buildings.json (see HP_FROM_DATA).
@@ -59,7 +59,7 @@ export type BuildingDef = {
   // Whether it is one of the factory's buildings, which the `build` command makes (see FACTORY_KINDS).
   factory?: true
   // Whether a right click on it is the `use` command: what that does is its kind's own rule, on the server (see the
-  // room's building-uses.ts). Without it, a right click opens its panel if it has one (or does nothing).
+  // room's building-rules.ts). Without it, a right click opens its panel if it has one (or does nothing).
   use?: true
   // How long after it is found gone from where the world grew it it grows back on the same spot (ticks: clay dug up on
   // a river bank, the desert's sand, the forest's flint; see the room's wild-growth.ts).
@@ -94,7 +94,8 @@ const MACHINE: Flags = { ...PLACED, hasInventory: true, acceptsDeposits: true, s
 // lip between them to catch on (a stump a hair wider than the oak workbench beside it). Pick the nearest one to the
 // model and fit the model to it. (Players also slip round a corner they only just catch: CORNER_SLIP in movement.ts.)
 export const FOOTPRINT = {
-  // Most things put down: the stations, fires, chests, feed troughs, the well, the altar; and rocks (copper and tin too) and clay.
+  // Most things put down: the stations, fires, chests, feed troughs, the well, the altar; and rocks (copper and tin
+  // too) and clay.
   block: [0.1, 0.1, 0.9, 0.9],
   // Small round things: a barrel, a pedestal, a beehive, an armour stand.
   small: [0.17, 0.17, 0.83, 0.83],
@@ -110,11 +111,11 @@ export const FOOTPRINT = {
 } as const satisfies Record<string, readonly [number, number, number, number]>
 
 // How a plant, a rock or a camp comes apart (see `breaks` and breaking.ts): what wears it down (any weapon, a kind of
-// tool, one weapon, or the building hammer), why a hit with anything else is turned down (`refuse`), whether it goes at
-// once (`pops`: a young plant, as what it was planted from), and what it drops when it is gone (`drops`: its list in
-// data/drops.json, by the tables of drops-data.ts).
+// tool, one weapon, or the building hammer; a kind of tool or one weapon a hit a swing, with `perHit`), why a hit with
+// anything else is turned down (`refuse`), whether it goes at once (`pops`: a young plant, as what it was planted
+// from), and what it drops when it is gone (`drops`: its list in data/drops.json, by the tables of drops-data.ts).
 export type BreakRule = {
-  by: 'any' | 'hammer' | { tool: ToolKind } | { weapon: string; perHit?: true }
+  by: 'any' | 'hammer' | { tool: ToolKind; perHit?: true } | { weapon: string; perHit?: true }
   refuse?: Refusal
   pops?: true
   drops?: (tables: DropTables) => DropList
@@ -405,7 +406,7 @@ const DEFS: Record<BuildingKind, Omit<BuildingDef, 'kind' | 'code'>> = {
   stump: {
     ...MACHINE,
     name: 'Stump',
-    description: 'Pick a recipe at the side and press Craft: its tool goes in, and it works while you stay at it.',
+    description: 'Pick a recipe at the side and press Craft: its tool goes in, and it works by itself until what is in it runs out.',
     bounds: [FOOTPRINT.block],
   },
   plot: {
@@ -416,7 +417,7 @@ const DEFS: Record<BuildingKind, Omit<BuildingDef, 'kind' | 'code'>> = {
   'oak-workbench': {
     ...MACHINE,
     name: 'Oak workbench',
-    description: 'Pick a recipe at the side, put what it takes in, and press Craft. It works while you stay at it.',
+    description: 'Pick a recipe at the side and press Craft: what it takes goes in, and it works by itself until that runs out.',
     bounds: [FOOTPRINT.block],
   },
   campfire: {
@@ -473,12 +474,12 @@ const DEFS: Record<BuildingKind, Omit<BuildingDef, 'kind' | 'code'>> = {
   'wood-floor': {
     ...JOINED,
     name: 'Wooden floor',
-    description: 'Covers the ground. Anything can be put down on it; take it up with an axe once its tile is clear.',
+    description: 'Covers the ground. Anything can be put down on it; take it up with a building hammer once its tile is clear.',
   },
   carpenter: {
     ...MACHINE,
     name: "Carpenter's bench",
-    description: 'Makes fences, walls, doors, floors, chests, beds and furniture. Pick a recipe at the side and press Craft; it works while you stay at it.',
+    description: 'Makes fences, walls, doors, floors, chests, beds and furniture: pick a recipe at the side and press Craft.',
     bounds: [FOOTPRINT.block],
   },
   pottery: {
@@ -552,13 +553,13 @@ const DEFS: Record<BuildingKind, Omit<BuildingDef, 'kind' | 'code'>> = {
   'alchemy-table': {
     ...MACHINE,
     name: 'Alchemy table',
-    description: 'Makes empty potions from glass, and potions: pick a recipe at the side and press Craft. It works while you stay at it.',
+    description: 'Makes empty potions from glass, and potions: pick a recipe at the side and press Craft.',
     bounds: [FOOTPRINT.furniture],
   },
   'disassembly-table': {
     ...MACHINE,
     name: 'Disassembly table',
-    description: 'Takes things apart: pick what at the side and press Craft. It works while you stay at it.',
+    description: 'Takes things apart: pick what at the side and press Craft.',
     bounds: [FOOTPRINT.furniture],
   },
   'skeleton-camp': {
@@ -569,13 +570,13 @@ const DEFS: Record<BuildingKind, Omit<BuildingDef, 'kind' | 'code'>> = {
     solid: true,
     blocksAnimals: true,
     bounds: [FOOTPRINT.plinth],
-    breaks: rock((t) => t['skeleton-camp'].broken),
+    // (A hit a swing, whatever the pickaxe, so it takes as many swings as it has hits.)
+    breaks: { by: { tool: 'pickaxe', perHit: true }, refuse: 'needsPickaxe', drops: (t) => t['skeleton-camp'].broken },
   },
   'goblin-camp': {
     ...NATURAL,
     name: 'Goblin camp',
-    description:
-      'The lean-to the goblins keep: they come back to it while it stands. Bring it down with a bronze axe (or better) to end the camp, for leather.',
+    description: 'The lean-to the goblins keep: they come back to it while it stands. Bring it down with a building hammer to end the camp.',
     solid: true,
     blocksAnimals: true,
     bounds: [FOOTPRINT.block],
@@ -584,7 +585,7 @@ const DEFS: Record<BuildingKind, Omit<BuildingDef, 'kind' | 'code'>> = {
   tomb: {
     ...NATURAL,
     name: 'Tomb',
-    description: 'The tomb the mummies keep: they come back to it while it stands. Break it with a bronze pickaxe (or better) to end it, for leather.',
+    description: 'The tomb the mummies keep: they come back to it while it stands. Break it with a building hammer to end the camp.',
     solid: true,
     blocksAnimals: true,
     bounds: [FOOTPRINT.block],
@@ -593,13 +594,12 @@ const DEFS: Record<BuildingKind, Omit<BuildingDef, 'kind' | 'code'>> = {
   'stone-floor': {
     ...JOINED,
     name: 'Stone floor',
-    description: 'Covers the ground with flagstones. Anything can be put down on it; take it up with a pickaxe once its tile is clear.',
+    description: 'Covers the ground with flagstones. Anything can be put down on it; take it up with a building hammer once its tile is clear.',
   },
-  // (Code 57 was the casting table, taken out of the game.)
   anvil: {
     ...MACHINE,
     name: 'Anvil',
-    description: 'Works metal, with a hammer in its tool slot: pick a recipe at the side and press Craft. It works while you stay at it.',
+    description: 'Works metal, with a hammer in its tool slot: pick a recipe at the side and press Craft.',
     bounds: [FOOTPRINT.block],
   },
   pipe: {
@@ -624,7 +624,7 @@ const DEFS: Record<BuildingKind, Omit<BuildingDef, 'kind' | 'code'>> = {
   'stone-wall': {
     ...JOINED,
     name: 'Stone wall',
-    description: 'Keeps everything out. Joins up with the walls and doors beside it. Take it down with a pickaxe.',
+    description: 'Keeps everything out. Joins up with the walls and doors beside it.',
     solid: true,
     blocksAnimals: true,
     stopsLight: true,
@@ -632,7 +632,7 @@ const DEFS: Record<BuildingKind, Omit<BuildingDef, 'kind' | 'code'>> = {
   'brick-wall': {
     ...JOINED,
     name: 'Brick wall',
-    description: 'Keeps everything out. Joins up with the walls and doors beside it. Take it down with a pickaxe.',
+    description: 'Keeps everything out. Joins up with the walls and doors beside it.',
     solid: true,
     blocksAnimals: true,
     stopsLight: true,
@@ -677,7 +677,7 @@ export function isBedKind(kind: string | undefined): kind is BedKind {
   return kind === 'bed' || kind === 'straw-mat' || kind === 'wood-bed'
 }
 
-// What keeps a camp of monsters (see the room's camps.ts): the skeletons' tent (grown in the mountains, or put down
+// What keeps a camp of monsters (see the room's camps.ts): the skeletons' statue (grown in the mountains, or put down
 // from a skeleton camp made at an altar), the goblins' lean-to, the mummies' tomb. While it stands its monsters come
 // back after they are killed, and its rocks with them; broken, the camp is gone.
 export type CampKind = 'skeleton-camp' | 'goblin-camp' | 'tomb'

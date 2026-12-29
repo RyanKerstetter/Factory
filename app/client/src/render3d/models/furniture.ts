@@ -247,10 +247,11 @@ export function targetDummy(): THREE.Group {
   )
 }
 
-// An armour stand, after its icon (icons/buildings/furniture/armor-stand.png): a wooden post on three splayed feet, a crossbar at
-// the shoulders with its ends turned up, and a round knob for a head; dressed in what is on it (`worn`: head, body and
-// feet, each an item's key and colour, or nothing) as a player is (see `wear`): a helmet on the knob, body armour on the
-// post and crossbar, boots standing at its foot. Made facing +x, as a player is, and turned to face the camera.
+// An armour stand, after its icon (icons/buildings/furniture/armor-stand.png): a wooden post on three splayed feet, a
+// crossbar at the shoulders with its ends turned up, and a round knob for a head; dressed in what is on it (`worn`:
+// head, body and feet, each an item's key and colour, or nothing) as a player is (see `wear`): a helmet on the knob,
+// body armour on the post and crossbar, boots standing at its foot. Made facing +x, as a player is, and turned to face
+// the camera.
 export function armorStand(worn: ReadonlyArray<{ key: string; color: number } | undefined> = []): THREE.Group {
   const stand = group(
     // The post, from its feet up to the knob, with a collar where the feet meet it.

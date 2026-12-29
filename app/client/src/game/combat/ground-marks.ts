@@ -1,11 +1,11 @@
-import { BOSS_HALL_RADIUS, SUB, type IsSolid, type LichSpell } from '@factory/shared'
+import { hashInts, LICH_SUMMON_RING, SUB, type IsSolid, type LichSpell } from '@factory/shared'
 import type { GroundMark } from '../../render3d/frame.ts'
 
-// The shapes the game paints on the ground (see GroundMark), worked out from what they show: the frost lich calling
-// up its archers, the shadows of the rocks falling in the golem's rockfall, and the debug view's hitboxes. All
-// in tiles. (Frost, poison and blizzards are soft clouds instead: see
-// clouds.ts. A skeleton's attacks and the player's own charging show nothing on the ground: they are read from poses,
-// sounds and timing, and so are the golem's.)
+// The shapes the game paints on the ground (see GroundMark), worked out from what they show: the frost lich calling up
+// its archers, the ground the golem splits, the shadows of the rocks falling in its rockfall, and the debug
+// view's hitboxes. All in tiles.
+// (Frost, poison and blizzards are soft clouds instead: see clouds.ts. A skeleton's attacks and the player's own
+// charging show nothing on the ground: they are read from poses, sounds and timing, and so are the golem's others.)
 
 type Point = { x: number; y: number }
 
@@ -22,7 +22,68 @@ export function circle(x: number, y: number, radius: number, points = 40): Point
 // is plain enough.)
 export function castMarks(x: number, y: number, spell: LichSpell, progress: number): GroundMark[] {
   if (spell !== 'summon') return []
-  return [{ polygons: [circle(x, y, BOSS_HALL_RADIUS - 1.8)], color: 0x9a7ad8, fill: 0, stroke: 0.4 + 0.5 * progress }]
+  return [{ polygons: [circle(x, y, LICH_SUMMON_RING)], color: 0x9a7ad8, fill: 0, stroke: 0.4 + 0.5 * progress }]
+}
+
+// The cracks of the ground split round a point: how many run out from it, how many pieces each is in, how far each
+// piece bends off its crack's way (radians, either way) and how wide the widest is where it starts (tiles).
+const CRACKS = 5
+const CRACK_PIECES = 7
+// After which of its pieces each forks.
+const CRACK_FORKS = [1, 2, 4]
+const CRACK_BEND = 0.55
+const CRACK_WIDTH = 0.17
+
+// The ground split open by the golem's stomp at x, y (tiles): a few thin jagged cracks running out from it, each forking
+// again and again, to `reach` (all the way when `spread`, 0 to 1, is 1), fading away after (`fade` 1 to 0). `seed` says how
+// they run.
+export function crackMarks(x: number, y: number, reach: number, spread: number, fade: number, seed: number): GroundMark[] {
+  const rand = (...key: number[]): number => (hashInts(seed, ...key) >>> 0) / 2 ** 32
+  const polygons: Point[][] = []
+  // A crack from `from` tiles out along `angle` to `to` out, in pieces sharing their ends, narrowing to a point.
+  const crack = (key: number, start: Point, angle: number, from: number, to: number, wide: number): Point[] => {
+    const spine: Point[] = [start]
+    for (let i = 1; i <= CRACK_PIECES; i++) {
+      const out = ((to - from) * i) / CRACK_PIECES
+      const turn = angle + (rand(key, i) - 0.5) * CRACK_BEND * (1 - (0.6 * i) / CRACK_PIECES)
+      spine.push({ x: start.x + Math.cos(turn) * out, y: start.y + Math.sin(turn) * out })
+    }
+    // (Drawn as far as it has spread, its tip narrowing to nothing there.)
+    const drawn = Math.min(1, Math.max(0, (spread * reach - from) / (to - from))) * CRACK_PIECES
+    const sides = (i: number): [Point, Point] => {
+      const whole = Math.min(CRACK_PIECES - 1, Math.floor(i))
+      const [a, b] = [spine[whole], spine[whole + 1]]
+      const at = { x: a.x + (b.x - a.x) * (i - whole), y: a.y + (b.y - a.y) * (i - whole) }
+      // Across the way it runs there (at a bend, between the ways either side of it).
+      const before = i === whole && whole > 0 ? spine[whole - 1] : a
+      const way = Math.atan2(b.y - before.y, b.x - before.x)
+      const taper = i >= drawn ? 0 : i === 0 ? 0.35 : 1 - (0.7 * i) / drawn
+      const half = (wide * taper * (0.75 + 0.5 * rand(key, 50 + i))) / 2
+      const [sx, sy] = [-Math.sin(way) * half, Math.cos(way) * half]
+      return [
+        { x: at.x + sx, y: at.y + sy },
+        { x: at.x - sx, y: at.y - sy },
+      ]
+    }
+    for (let i = 0; i < drawn; i++) {
+      const [a, b] = sides(i)
+      const [c, d] = sides(Math.min(i + 1, drawn))
+      polygons.push(i + 1 >= drawn ? [a, c, b] : [a, c, d, b])
+    }
+    return spine
+  }
+  for (let i = 0; i < CRACKS; i++) {
+    const angle = ((i + 0.6 * rand(i, 90)) / CRACKS) * Math.PI * 2
+    const to = reach * (0.9 + 0.1 * rand(i, 91))
+    const spine = crack(i, { x, y }, angle, 0, to, CRACK_WIDTH)
+    // Its forks, one to each side in turn, the first soon after it starts.
+    const side = rand(i, 92) < 0.5 ? -1 : 1
+    for (const [n, piece] of CRACK_FORKS.entries()) {
+      const turn = angle + side * (n % 2 === 0 ? 1 : -1) * (0.45 + 0.25 * rand(i, 93 + n))
+      crack(100 + i * 10 + n, spine[piece], turn, (to * piece) / CRACK_PIECES, to * (0.85 + 0.1 * rand(i, 96 + n)), CRACK_WIDTH * (0.8 - 0.15 * n))
+    }
+  }
+  return [{ polygons, color: 0x1a110a, fill: 0.85 * fade, stroke: 0, under: true }]
 }
 
 // A rock falling in the golem's rockfall, over where it will land (tiles): only its shadow on the ground, the rock's

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { smooth } from '@factory/shared'
 import type { AnimalView, MonsterView, PetView } from './frame.ts'
 import { bakeMoving } from './bake.ts'
 import * as models from './models.ts'
@@ -7,7 +8,7 @@ import { rememberMaterials, tint, type Tint } from './tints.ts'
 
 // The animals', monsters' and pets' models as they are drawn: each kind's model made and baked once and copied for
 // each one (see bakeMoving), set where it is and turned the way it goes, sized, and posed for what it is doing (its
-// gait, a bite, a roll, a skeleton's swing, the golem's leap...), from the CreatureView each frame hands it.
+// gait, a bite, a roll, a skeleton's swing, the golem's stomp...), from the CreatureView each frame hands it.
 
 // A baby is drawn this much the size of a grown one; a player turns this much of the way to its new facing each frame.
 export const BABY_SCALE = 0.6
@@ -22,7 +23,7 @@ const STAFF_LEVEL = 1.75
 
 // How the models' natural sizes (in tiles) compare with the animals' sizes in their files in data/mobs.
 const ANIMAL_MODEL_SIZE: Readonly<Record<string, number>> = { cow: 1, chicken: 0.55, deer: 1, wolf: 0.9, scarab: 0.75 }
-// The same for the monsters' models; and the most spikes of the dungeon's traps drawn at once.
+// The same for the monsters' models.
 export const MONSTER_MODEL_SIZE: Readonly<Record<string, number>> = {
   skeleton: 1,
   'skeleton-archer': 1,
@@ -45,7 +46,7 @@ const MALE_SCALE: Readonly<Record<string, number>> = { cow: 1.08, deer: 1.06, wo
 
 // How a deer walks and runs (see gaitDeer): how far through a stride each tile (of its own size) takes it walking and
 // running; the pace (tiles a second) by which it is fully striding, and between which it goes from walking to running;
-// how far its legs swing either way walking and running (radians); and how quickly its pace eases to how fast it is going (per second).
+// and how far its legs swing either way walking and running (radians).
 const DEER_WALK_STRIDE = 4.5
 const DEER_RUN_STRIDE = 1.4
 const DEER_MOVING_PACE = 0.5
@@ -53,7 +54,6 @@ const DEER_RUN_FROM = 3
 const DEER_RUN_TO = 5.5
 const DEER_WALK_SWING = 0.35
 const DEER_RUN_SWING = 0.8
-const DEER_PACE_EASE = 6
 // Each leg's place in a stride (a fraction of one): walking, one foot at a time (hind left, fore left, hind right,
 // fore right); running, bounding, the forelegs together and the hind legs together, half a stride apart.
 const DEER_LEGS: ReadonlyArray<{ name: string; walk: number; run: number }> = [
@@ -66,9 +66,11 @@ const DEER_LEGS: ReadonlyArray<{ name: string; walk: number; run: number }> = [
 // An animal or a monster's model as kept from frame to frame: whether it is lit up as hurt, which way it is turned
 // (radians, turning smoothly towards where it faces), and where it was on the last frame (to bob as it walks).
 export type KeptCreature = { object: THREE.Object3D; tint: Tint; angle: number; last: { x: number; y: number }; gait?: Gait }
-// A deer's gait as kept from frame to frame (see gaitDeer): where it was and when, how fast it has been going (tiles a
+// A creature's gait as kept from frame to frame (see paceOf): where it was and when, how fast it has been going (tiles a
 // second, smoothed), and how far through its strides it is (radians: 2π is a whole stride, a step with each foot).
 type Gait = { x: number; y: number; at: number; pace: number; phase: number }
+// How quickly an animal's pace eases to how fast it is going (per second).
+const PACE_EASE = 6
 // What walks on many legs (see gaitCrawler), and how many it has a side.
 const CRAWLERS: Readonly<Record<string, number>> = { scarab: 3 }
 // A crawler's step: how far through its strides it gets for each tile it walks (radians, at its model's size), how far
@@ -80,22 +82,20 @@ const CRAWLER_LIFT = 0.4
 const CRAWLER_MOVING_PACE = 0.6
 // How far a rolling scarab's body is raised (model units), so its shell tumbling over clears the ground.
 const ROLL_LIFT = 0.12
-// The golem (see poseGolem): how far its arms hang forward from straight down standing (radians), and how high it
-// leaps (tiles, at the top of its arc).
+// The golem (see poseGolem): how far its arms hang forward from straight down standing (radians).
 const GOLEM_ARM_REST = 0.2
-// How high it lifts its leg to stomp (radians, forward from hanging straight down).
-const GOLEM_STOMP_LIFT = 1.6
-// How far it puts its arm out to its side to sweep (radians, up from hanging), and turns its body back with it.
-const GOLEM_SWEEP_OUT = 1.25
-const GOLEM_SWEEP_TURN = 0.8
-const GOLEM_LEAP_HEIGHT = 1.8
+// How high it raises its leg to stomp (radians, forward from straight down).
+const GOLEM_LEG_UP = 1.15
+// How far its arms spread out to its sides as its laser fires (radians), and how much bigger its core glows then.
+const GOLEM_LASER_SPREAD = 0.9
+const GOLEM_CORE_BLAZE = 0.9
 // How far a mummy's arms turn up from straight out (radians): raised for a slam, and brought down past level.
 const MUMMY_ARMS_UP = 2.2
 const MUMMY_ARMS_DOWN = -0.6
-// A mummy's plain blow: how far its arms flick up before they chop down (radians), and how far it lurches into it
-// (model units).
+// A mummy's plain blow: how far its arms flick up before they chop down (radians). And how far it, or a goblin, lurches
+// into its blow (model units).
 const MUMMY_SWIPE_UP = 0.6
-const MUMMY_LURCH = 0.16
+const BLOW_LURCH = 0.16
 // A hunter's bite (a wolf, a scarab): how far it lunges forward (model units) and dips its head into it (radians).
 const BITE_LUNGE = 0.22
 const BITE_DIP = 0.22
@@ -125,11 +125,10 @@ export function animalModel(kind: string, male: boolean): THREE.Group {
 
 // ---- animals and monsters
 
-// A skeleton's pose for what it is doing (see `skeleton` in models/monsters.ts): raising its sword up and back over its shoulder
-// to swing, shaking just before it comes round; crouched low and leaning in, the sword drawn back at its side, eyes
-// ablaze and trembling, to charge; leaning hard into the dash with the sword thrust out; else standing.
+// A skeleton's pose for what it is doing (see `skeleton` in models/monsters.ts): raising its sword up and back over its
+// shoulder to swing, shaking just before it comes round; crouched low and leaning in, the sword drawn back at its side,
+// eyes ablaze and trembling, to charge; leaning hard into the dash with the sword thrust out; else standing.
 function poseSkeleton(body: THREE.Object3D, arm: THREE.Object3D, fury: THREE.Object3D | undefined, act: MonsterView['act'], now: number): void {
-  const ease = (t: number): number => t * t * (3 - 2 * t)
   body.rotation.set(0, 0, 0)
   body.position.set(0, 0, 0)
   arm.rotation.set(0, 0, 0)
@@ -137,7 +136,7 @@ function poseSkeleton(body: THREE.Object3D, arm: THREE.Object3D, fury: THREE.Obj
   if (fury) fury.visible = false
   if (!act) return
   if (act.k === 'swing') {
-    const t = ease(Math.min(1, act.progress / 0.7))
+    const t = smooth(Math.min(1, act.progress / 0.7))
     const shake = act.progress > 0.8 ? 0.06 * Math.sin(now * 0.08) : 0
     arm.rotation.set(0, -1.7 * t, 0.9 * t + shake)
     body.rotation.y = -0.35 * t
@@ -145,7 +144,7 @@ function poseSkeleton(body: THREE.Object3D, arm: THREE.Object3D, fury: THREE.Obj
   }
   if (act.k === 'charge' || act.k === 'dash') {
     const dashing = act.k === 'dash'
-    const t = dashing ? 1 : ease(Math.min(1, act.progress / 0.5))
+    const t = dashing ? 1 : smooth(Math.min(1, act.progress / 0.5))
     body.rotation.z = (dashing ? -0.6 : -0.32) * t
     body.position.y = -0.07 * t
     body.position.z = dashing ? 0 : 0.02 * Math.sin(now * 0.07) * t
@@ -158,8 +157,6 @@ function poseSkeleton(body: THREE.Object3D, arm: THREE.Object3D, fury: THREE.Obj
   }
 }
 
-// A goblin's spear arm (see `goblin` in models/monsters.ts), from where it rests (the spear levelled low, forward): drawn back a
-// little to jab, then thrust out; or raised up and back to throw, then flung forward.
 // A mummy's arms: raised up over its head as it winds up a slam (`slam`), then brought down hard in front of it, a
 // little past level, and back (`smash`); for a plain blow, flicked up a little and chopped down, and back (`swipe`);
 // else held straight out in front.
@@ -183,17 +180,16 @@ function poseMummyArms(object: THREE.Object3D, act: MonsterView['act']): void {
   }
 }
 
-// The golem's pose (see `golem` in models/monsters.ts) for what it is doing, `progress` 0 to 1 through it; gives how high it is
-// off the ground (tiles):
-// - stomp: its right foot raised, quickly, leaning back; stamp: brought down hard, the body jolting;
-// - pound: its right fist raised up and back over its shoulder, shaking at the top; pounded: slammed down in front,
-//   leaning into it;
-// - sweep: its right arm drawn out to its side and back, the body turned away with it, shaking; swept: swung round low
-//   across its front and out the other side, the body turning with it;
+// The golem's pose (see `golem` in models/monsters.ts) for what it is doing, `progress` 0 to 1 through it; gives how
+// high it is off the ground (tiles):
+// - gravel: crouched and leaning in, its right arm drawn back low and then dragged forward through the ground,
+//   scooping; flung: thrown forward and up, then back to standing;
+// - stomp: its right leg raised high in front, leaning back from it, its arms out for balance, shaking at the top;
+//   quake: the leg stamped down, slumped into it, then trembling as the ground splits, and up again;
 // - launch: a boulder in its right fist, drawn back, the body turned with it, trembling; launched: the arm thrust
 //   straight out as it throws, then drawn back again with another boulder for the next;
-// - leap: crouched low, both arms swung back; airborne: up in the air (GOLEM_LEAP_HEIGHT at the top), arms raised;
-//   landed: crashing down, squashed, arms forward;
+// - laser: leaning back, its arms spreading out to its sides, its core glowing bigger and bigger (GOLEM_CORE_BLAZE);
+//   lasing: leaning into it, arms out, its core blazing and flickering as the beam fires (it faces the beam: see monsters.ts);
 // - rockfall: both fists raised overhead, shaking; smash: both brought down in front, leaning into it.
 // Otherwise standing, its arms hanging a little forward (GOLEM_ARM_REST).
 function poseGolem(object: THREE.Object3D, act: MonsterView['act'], now: number): number {
@@ -203,7 +199,9 @@ function poseGolem(object: THREE.Object3D, act: MonsterView['act'], now: number)
   const fist = object.getObjectByName('fist')
   const leg = object.getObjectByName('leg-r')
   const held = object.getObjectByName('held-boulder')
+  const core = object.getObjectByName('core')
   if (!body || !left || !right || !fist || !leg) return 0
+  core?.scale.setScalar(1)
   if (held) held.visible = act?.k === 'launch' || (act?.k === 'launched' && act.progress > 0.45)
   body.rotation.set(0, 0, 0)
   body.position.set(0, 0, 0)
@@ -212,56 +210,54 @@ function poseGolem(object: THREE.Object3D, act: MonsterView['act'], now: number)
   leg.rotation.set(0, 0, 0)
   fist.visible = true
   if (!act) return 0
-  const ease = (t: number): number => t * t * (3 - 2 * t)
   const p = Math.min(1, Math.max(0, act.progress))
   const shake = (from: number): number => (p > from ? 0.05 * Math.sin(now * 0.08) : 0)
   // From `up` down to `down` over the first quarter, then back to standing.
   const slam = (up: number, down: number): number => (p < 0.25 ? up + (down - up) * (p / 0.25) : down + (GOLEM_ARM_REST - down) * ((p - 0.25) / 0.75))
   const lean = (amount: number): number => amount * Math.sin(Math.PI * Math.min(1, p * 1.3))
   switch (act.k) {
+    case 'gravel': {
+      // Drawn back low over the first half, then dragged forward through the ground, scooping, leaning in all the
+      // while.
+      const down = smooth(Math.min(1, p / 0.5))
+      const drag = smooth(Math.max(0, (p - 0.5) / 0.5))
+      body.position.y = -0.07 * down
+      body.rotation.z = -0.35 * down
+      right.rotation.z = GOLEM_ARM_REST + (-0.7 - GOLEM_ARM_REST) * down + 1.1 * drag
+      left.rotation.z = GOLEM_ARM_REST + 0.25 * down
+      return 0
+    }
+    case 'flung': {
+      // Thrown forward and up at once, then back to standing over the rest.
+      const back = smooth(Math.max(0, (p - 0.25) / 0.75))
+      const up = smooth(Math.min(1, p / 0.25))
+      right.rotation.z = 0.4 + (2.2 - 0.4) * up * (1 - back) + (GOLEM_ARM_REST - 0.4) * back
+      body.rotation.z = -0.35 * (1 - up) + 0.1 * up * (1 - back)
+      body.position.y = -0.07 * (1 - up)
+      return 0
+    }
     case 'stomp': {
-      // The foot raised high in front, leaning back to do it, so it is plain a stomp is coming.
-      const t = ease(Math.min(1, p / 0.8))
-      leg.rotation.z = GOLEM_STOMP_LIFT * t
-      body.rotation.z = 0.22 * t
+      const t = smooth(Math.min(1, p / 0.7))
+      leg.rotation.z = GOLEM_LEG_UP * t + shake(0.7)
+      body.rotation.z = 0.16 * t
+      left.rotation.x = 0.5 * t
+      right.rotation.x = -0.5 * t
       return 0
     }
-    case 'stamp':
-      leg.rotation.z = GOLEM_STOMP_LIFT * Math.max(0, 1 - p * 4)
-      body.position.y = -0.04 * Math.sin(Math.PI * Math.min(1, p * 2))
-      return 0
-    case 'pound': {
-      const t = ease(Math.min(1, p / 0.75))
-      right.rotation.z = GOLEM_ARM_REST + (2.9 - GOLEM_ARM_REST) * t + shake(0.75)
-      body.rotation.z = 0.1 * t
-      body.rotation.y = -0.2 * t
-      return 0
-    }
-    case 'pounded':
-      right.rotation.z = slam(2.9, 0.9)
-      body.rotation.z = lean(-0.5)
-      return 0
-    case 'sweep': {
-      // The arm out to the side (about x: its fist away from the body) and the body turned so it goes back.
-      const t = ease(Math.min(1, p / 0.75))
-      right.rotation.x = -GOLEM_SWEEP_OUT * t
-      right.rotation.z = GOLEM_ARM_REST + 0.3 * t
-      body.rotation.y = -GOLEM_SWEEP_TURN * t + shake(0.75) * 0.6
-      body.position.y = -0.03 * t
-      return 0
-    }
-    case 'swept': {
-      // Round from behind across the front (over the first half), then back to standing.
-      const across = ease(Math.min(1, p / 0.5))
-      const back = ease(Math.max(0, (p - 0.5) / 0.5))
-      right.rotation.x = -GOLEM_SWEEP_OUT * (1 - back)
-      right.rotation.z = GOLEM_ARM_REST + 0.3 + (1.1 - 0.3) * across * (1 - back)
-      body.rotation.y = (-GOLEM_SWEEP_TURN + (GOLEM_SWEEP_TURN + 0.9) * across) * (1 - back)
-      body.position.y = -0.03 * (1 - back)
+    case 'quake': {
+      // Down within the first tenth; slumped and trembling; then up again over the last quarter.
+      const down = Math.min(1, p / 0.1)
+      const back = smooth(Math.max(0, (p - 0.75) / 0.25))
+      leg.rotation.z = GOLEM_LEG_UP * (1 - down)
+      body.rotation.z = 0.16 * (1 - down) - 0.22 * down * (1 - back)
+      body.position.y = -0.06 * down * (1 - back)
+      body.position.x = 0.012 * Math.sin(now * 0.09) * down * (1 - back)
+      left.rotation.x = 0.5 * (1 - back)
+      right.rotation.x = -0.5 * (1 - back)
       return 0
     }
     case 'launch': {
-      const t = ease(p)
+      const t = smooth(p)
       right.rotation.z = GOLEM_ARM_REST + (-0.9 - GOLEM_ARM_REST) * t
       body.rotation.y = 0.35 * t
       body.position.x = 0.012 * Math.sin(now * 0.09) * t
@@ -269,28 +265,31 @@ function poseGolem(object: THREE.Object3D, act: MonsterView['act'], now: number)
     }
     case 'launched': {
       // Thrust out at once, then drawn back again over the rest.
-      const back = ease(Math.max(0, (p - 0.2) / 0.8))
+      const back = smooth(Math.max(0, (p - 0.2) / 0.8))
       right.rotation.z = Math.PI / 2 + (-0.9 - Math.PI / 2) * back
       body.rotation.y = -0.15 + 0.5 * back
       return 0
     }
-    case 'leap': {
-      const t = ease(p)
-      body.position.y = -0.1 * t
-      body.rotation.z = -0.25 * t
-      left.rotation.z = right.rotation.z = GOLEM_ARM_REST + (-0.7 - GOLEM_ARM_REST) * t
+    case 'laser': {
+      const t = smooth(p)
+      body.rotation.z = 0.15 * t
+      left.rotation.x = GOLEM_LASER_SPREAD * t
+      right.rotation.x = -GOLEM_LASER_SPREAD * t
+      core?.scale.setScalar(1 + GOLEM_CORE_BLAZE * t + shake(0.6))
       return 0
     }
-    case 'airborne':
-      left.rotation.z = right.rotation.z = 2.6
-      body.rotation.z = 0.1
-      return GOLEM_LEAP_HEIGHT * Math.sin(Math.PI * p)
-    case 'landed':
-      body.position.y = -0.1 * (1 - p)
-      left.rotation.z = right.rotation.z = 1.1 + (GOLEM_ARM_REST - 1.1) * p
+    case 'lasing': {
+      // Thrown forward into the beam as it fires, and held there, trembling.
+      const into = smooth(Math.min(1, p / 0.08))
+      body.rotation.z = 0.15 - 0.27 * into + 0.01 * Math.sin(now * 0.06)
+      body.position.y = -0.03 * into
+      left.rotation.x = GOLEM_LASER_SPREAD
+      right.rotation.x = -GOLEM_LASER_SPREAD
+      core?.scale.setScalar(1 + GOLEM_CORE_BLAZE + 0.12 * Math.sin(now * 0.05))
       return 0
+    }
     case 'rockfall': {
-      const t = ease(Math.min(1, p / 0.7))
+      const t = smooth(Math.min(1, p / 0.7))
       left.rotation.z = right.rotation.z = GOLEM_ARM_REST + (2.9 - GOLEM_ARM_REST) * t + shake(0.7)
       body.rotation.z = 0.12 * t
       return 0
@@ -304,30 +303,31 @@ function poseGolem(object: THREE.Object3D, act: MonsterView['act'], now: number)
   }
 }
 
+// A goblin's spear arm (see `goblin` in models/monsters.ts), from where it rests (the spear levelled low, forward):
+// drawn back a little to jab, then thrust out; or raised up and back to throw, then flung forward.
 function poseSpearArm(arm: THREE.Object3D, act: MonsterView['act']): void {
   const rest = (arm.userData.rest ??= { x: arm.position.x, y: arm.position.y }) as { x: number; y: number }
   arm.position.set(rest.x, rest.y, arm.position.z)
   arm.rotation.set(0, 0, 0)
   if (!act) return
-  const ease = (t: number): number => t * t * (3 - 2 * t)
   const p = Math.min(1, Math.max(0, act.progress))
   switch (act.k) {
     case 'jab':
-      arm.position.x = rest.x - 0.08 * ease(p)
+      arm.position.x = rest.x - 0.08 * smooth(p)
       break
     case 'throw': {
-      const t = ease(p)
+      const t = smooth(p)
       arm.position.set(rest.x - 0.12 * t, rest.y + 0.16 * t, arm.position.z)
       arm.rotation.z = 0.55 * t
       break
     }
     case 'hurl':
-      arm.position.set(rest.x - 0.12 + 0.32 * ease(p), rest.y + 0.16 * (1 - p), arm.position.z)
+      arm.position.set(rest.x - 0.12 + 0.32 * smooth(p), rest.y + 0.16 * (1 - p), arm.position.z)
       arm.rotation.z = 0.55 * (1 - p) - 0.2 * Math.sin(Math.PI * p)
       break
     // A goblin's blow landing: the spear swung across in front of it, from one side to the other.
     case 'swipe': {
-      const t = ease(Math.min(1, p * 1.6))
+      const t = smooth(Math.min(1, p * 1.6))
       arm.position.x = rest.x + 0.12 * Math.sin(Math.PI * Math.min(1, p * 1.6))
       arm.rotation.y = 0.9 - 1.8 * t
       arm.rotation.z = 0.25 * Math.sin(Math.PI * Math.min(1, p * 1.6))
@@ -341,6 +341,8 @@ function poseSpearArm(arm: THREE.Object3D, act: MonsterView['act']): void {
 const PET_STRIDE = 8
 const PET_MOVING_PACE = 1.5
 const PET_HOVER = 0.45
+// How quickly a pet's pace eases to how fast it is going (per second).
+const PET_PACE_EASE = 10
 
 // A pet, posed for what it is doing (see the pets' models in models/animals.ts): walking, each its own way (a straw golem
 // waddles on its stubby legs, swinging its arms; a wolf pup trots, its tail wagging); hitting what it is after (a lunge,
@@ -349,19 +351,11 @@ const PET_HOVER = 0.45
 // growing as it comes.
 export function posePet(kept: KeptCreature, pet: PetView, scale: number, now: number): void {
   const object = kept.object
-  const gait = (kept.gait ??= { x: pet.x, y: pet.y, at: now, pace: 0, phase: 0 })
-  const seconds = Math.min(0.25, Math.max(0, (now - gait.at) / 1000))
-  const moved = Math.min(1, Math.hypot(pet.x - gait.x, pet.y - gait.y))
-  gait.x = pet.x
-  gait.y = pet.y
-  gait.at = now
-  const speed = seconds > 0 ? moved / seconds : 0
-  gait.pace += (speed - gait.pace) * (1 - Math.exp(-seconds * 10))
+  const { gait, moved } = paceOf(kept, pet, now, PET_PACE_EASE)
   const walk = Math.min(1, gait.pace / PET_MOVING_PACE)
   gait.phase = (gait.phase + (moved / scale) * PET_STRIDE) % (Math.PI * 2)
   const phase = gait.phase
   const act = pet.act
-  const ease = (t: number): number => t * t * (3 - 2 * t)
   const body = object.getObjectByName('body')
   if (!body) return
   // (Its own step instead of placeCreature's bob; one that flies hovers higher.)
@@ -373,11 +367,10 @@ export function posePet(kept: KeptCreature, pet: PetView, scale: number, now: nu
   const hit = act?.k === 'attack' ? Math.sin(Math.PI * act.progress) : undefined
   if (act?.k === 'jump') {
     object.position.y += 0.7 * scale * Math.sin(Math.PI * act.progress)
-    object.scale.setScalar(scale * (0.35 + 0.65 * ease(Math.min(1, act.progress * 1.5))))
+    object.scale.setScalar(scale * (0.35 + 0.65 * smooth(Math.min(1, act.progress * 1.5))))
   }
   if (hit !== undefined) {
-    object.position.x += Math.cos(kept.angle) * 0.18 * scale * hit
-    object.position.z += Math.sin(kept.angle) * 0.18 * scale * hit
+    moveForward(kept, 0.18 * scale * hit)
   }
   if (petted !== undefined) {
     const squash = 0.06 * Math.sin(now * 0.02)
@@ -429,6 +422,12 @@ export function posePet(kept: KeptCreature, pet: PetView, scale: number, now: nu
   }
 }
 
+// Moves a creature, as drawn, `by` tiles the way it is turned (a lunge into a blow; back, below 0).
+function moveForward(kept: KeptCreature, by: number): void {
+  kept.object.position.x += Math.cos(kept.angle) * by
+  kept.object.position.z += Math.sin(kept.angle) * by
+}
+
 // What placeCreature needs of an animal or a monster (or a pet).
 type CreatureLook = Pick<AnimalView & MonsterView, 'id' | 'x' | 'y' | 'facing' | 'hurt' | 'dying' | 'poisoned'>
 
@@ -463,26 +462,33 @@ export function placeCreature(kept: KeptCreature, creature: CreatureLook, scale:
   }
 }
 
-// Poses a deer (see `deer` in models/animals.ts) for how fast it is going, its legs straight, swinging from hip and shoulder:
-// standing still; walking, a foot at a time, its head
-// nodding with each step; or, going fast, running in bounds, forelegs and hind legs together, stretched out and
-// sprung up off the ground, then gathered under it, its body rocking, head reaching forward and white tail raised.
-// Walking blends into running as it speeds up. Replaces the bob placeCreature gives it.
+// Notes how far a creature has moved since the last frame (tiles), its pace easing to how fast that is (by `easing` a
+// second; to a stop as it dies). Its strides go on from there (`phase`): each kind's own.
+function paceOf(kept: KeptCreature, creature: { x: number; y: number; dying?: number }, now: number, easing: number): { gait: Gait; moved: number } {
+  const gait = (kept.gait ??= { x: creature.x, y: creature.y, at: now, pace: 0, phase: 0 })
+  const seconds = Math.min(0.25, Math.max(0, (now - gait.at) / 1000))
+  const moved = Math.min(1, Math.hypot(creature.x - gait.x, creature.y - gait.y))
+  gait.x = creature.x
+  gait.y = creature.y
+  gait.at = now
+  const speed = creature.dying === undefined && seconds > 0 ? moved / seconds : 0
+  gait.pace += (speed - gait.pace) * (1 - Math.exp(-seconds * easing))
+  return { gait, moved }
+}
+
+// Poses a deer (see `deer` in models/animals.ts) for how fast it is going, its legs straight, swinging from hip and
+// shoulder: standing still; walking, a foot at a time, its head nodding with each step; or, going fast, running in
+// bounds, forelegs and hind legs together, stretched out and sprung up off the ground, then gathered under it, its body
+// rocking, head reaching forward and white tail raised. Walking blends into running as it speeds up. Replaces the bob
+// placeCreature gives it.
 function gaitDeer(kept: KeptCreature, deer: CreatureLook, scale: number, now: number): void {
   const object = kept.object
   const body = object.getObjectByName('body')
   if (!body) return
-  const gait = (kept.gait ??= { x: deer.x, y: deer.y, at: now, pace: 0, phase: 0 })
-  const seconds = Math.min(0.25, Math.max(0, (now - gait.at) / 1000))
-  const moved = Math.min(1, Math.hypot(deer.x - gait.x, deer.y - gait.y))
-  gait.x = deer.x
-  gait.y = deer.y
-  gait.at = now
-  const speed = deer.dying === undefined && seconds > 0 ? moved / seconds : 0
-  gait.pace += (speed - gait.pace) * (1 - Math.exp(-seconds * DEER_PACE_EASE))
+  const { gait, moved } = paceOf(kept, deer, now, PACE_EASE)
   const amount = Math.min(1, gait.pace / DEER_MOVING_PACE)
   const t = Math.min(1, Math.max(0, (gait.pace - DEER_RUN_FROM) / (DEER_RUN_TO - DEER_RUN_FROM)))
-  const run = t * t * (3 - 2 * t)
+  const run = smooth(t)
   const walk = 1 - run
   gait.phase = (gait.phase + (moved / scale) * (DEER_WALK_STRIDE * walk + DEER_RUN_STRIDE * run)) % (Math.PI * 2)
   const phase = gait.phase
@@ -509,14 +515,7 @@ function gaitDeer(kept: KeptCreature, deer: CreatureLook, scale: number, now: nu
 // on, one set stepping while the other stands, each leg swinging forward about its hip lifted, and back down on the
 // ground; standing still, its legs still. Replaces the bob placeCreature gives it.
 function gaitCrawler(kept: KeptCreature, crawler: CreatureLook, scale: number, now: number, legs: number): void {
-  const gait = (kept.gait ??= { x: crawler.x, y: crawler.y, at: now, pace: 0, phase: 0 })
-  const seconds = Math.min(0.25, Math.max(0, (now - gait.at) / 1000))
-  const moved = Math.min(1, Math.hypot(crawler.x - gait.x, crawler.y - gait.y))
-  gait.x = crawler.x
-  gait.y = crawler.y
-  gait.at = now
-  const speed = crawler.dying === undefined && seconds > 0 ? moved / seconds : 0
-  gait.pace += (speed - gait.pace) * (1 - Math.exp(-seconds * DEER_PACE_EASE))
+  const { gait, moved } = paceOf(kept, crawler, now, PACE_EASE)
   const amount = Math.min(1, gait.pace / CRAWLER_MOVING_PACE)
   gait.phase = (gait.phase + (moved / scale) * CRAWLER_STRIDE) % (Math.PI * 2)
   kept.object.position.y = 0
@@ -541,8 +540,7 @@ function poseBite(kept: KeptCreature, animal: AnimalView, scale: number): void {
   const object = kept.object
   if (animal.act?.k === 'windup' && animal.dying === undefined) {
     const back = Math.min(1, animal.act.progress * 1.5)
-    object.position.x -= Math.cos(kept.angle) * BITE_LUNGE * 0.5 * scale * back
-    object.position.z -= Math.sin(kept.angle) * BITE_LUNGE * 0.5 * scale * back
+    moveForward(kept, -BITE_LUNGE * 0.5 * scale * back)
     object.rotation.z = BITE_DIP * 0.6 * back
     return
   }
@@ -551,8 +549,7 @@ function poseBite(kept: KeptCreature, animal: AnimalView, scale: number): void {
     return
   }
   const lunge = Math.sin(Math.PI * Math.min(1, animal.bite))
-  object.position.x += Math.cos(kept.angle) * BITE_LUNGE * scale * lunge
-  object.position.z += Math.sin(kept.angle) * BITE_LUNGE * scale * lunge
+  moveForward(kept, BITE_LUNGE * scale * lunge)
   object.rotation.z = -BITE_DIP * lunge
 }
 
@@ -618,22 +615,10 @@ export function poseMonster(kept: KeptCreature, monster: MonsterView, scale: num
   if (nocked) nocked.visible = act?.k === 'aim'
   const spearArm = object.getObjectByName('spear-arm')
   if (spearArm) poseSpearArm(spearArm, act)
-  // A goblin's blow: a lurch forward into it, as a mummy's.
-  if (spearArm && act?.k === 'swipe') {
-    const lurch = Math.sin(Math.PI * Math.min(1, act.progress)) * MUMMY_LURCH * scale
-    object.position.x += Math.cos(kept.angle) * lurch
-    object.position.z += Math.sin(kept.angle) * lurch
-  }
-  if (monster.kind === 'mummy') {
-    poseMummyArms(object, act)
-    // Its blow: a lurch forward into it.
-    if (act?.k === 'swipe') {
-      const lurch = Math.sin(Math.PI * Math.min(1, act.progress)) * MUMMY_LURCH * scale
-      object.position.x += Math.cos(kept.angle) * lurch
-      object.position.z += Math.sin(kept.angle) * lurch
-    }
-  }
-  // The golem: posed for its attack, and up in the air in a leap.
+  if (monster.kind === 'mummy') poseMummyArms(object, act)
+  // A goblin's or a mummy's blow: a lurch forward into it.
+  if ((spearArm || monster.kind === 'mummy') && act?.k === 'swipe') moveForward(kept, Math.sin(Math.PI * Math.min(1, act.progress)) * BLOW_LURCH * scale)
+  // The golem: posed for its attack.
   if (monster.kind === 'golem') object.position.y += poseGolem(object, act, now)
   const staff = object.getObjectByName('staff')
   const glow = object.getObjectByName('glow')

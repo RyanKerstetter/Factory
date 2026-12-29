@@ -1,5 +1,5 @@
 import cropsData from '../../../../data/crops.json' with { type: 'json' }
-import { failIn, fieldsOf, numberField, onlyFields, textField, wholeField } from '../core/data-check.ts'
+import { failIn, fieldsOf, flagField, numberField, onlyFields, textField, wholeField } from '../core/data-check.ts'
 import { getItem, itemFromKey } from '../items/items.ts'
 import { type ItemId } from '../core/item-id.ts'
 
@@ -31,7 +31,6 @@ function parseCrops(data: unknown): CropDef[] {
     const fail = failIn(`data/crops.json, crop ${index + 1}`)
     const raw = fieldsOf(entry, 'it', fail)
     onlyFields(raw, ['key', 'name', 'seed', 'growTicks', 'produce', 'produceMin', 'produceMax', 'seedsMin', 'seedsMax', 'snow'], fail)
-    if (raw.snow !== undefined && typeof raw.snow !== 'boolean') fail('"snow" must be true or false')
     const crop: CropDef = {
       id: index + 1,
       key: textField(raw, 'key', fail),
@@ -43,7 +42,7 @@ function parseCrops(data: unknown): CropDef[] {
       produceMax: wholeField(raw, 'produceMax', fail),
       seedsMin: wholeField(raw, 'seedsMin', fail),
       seedsMax: wholeField(raw, 'seedsMax', fail),
-      snow: raw.snow === true,
+      snow: flagField(raw, 'snow', fail, false),
     }
     if (crop.produceMax < crop.produceMin || crop.seedsMax < crop.seedsMin) fail('a "...Max" is less than its "...Min"')
     if (getItem(crop.seed).crop !== crop.key) fail(`its seed (${getItem(crop.seed).key}) does not say "crop": "${crop.key}" in items.json`)

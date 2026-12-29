@@ -46,6 +46,15 @@ export function chunkOfTile(x: number, y: number): number {
   return chunkId(floorDiv(x, CHUNK_SIZE), floorDiv(y, CHUNK_SIZE))
 }
 
+// A tile by its coordinates, as one number (for sets and maps of tiles).
+const TILE_SPAN = 2 ** 21
+export function tileKey(x: number, y: number): number {
+  return (x + TILE_SPAN / 2) * TILE_SPAN + (y + TILE_SPAN / 2)
+}
+export function tileOfKey(key: number): { x: number; y: number } {
+  return { x: Math.floor(key / TILE_SPAN) - TILE_SPAN / 2, y: (key % TILE_SPAN) - TILE_SPAN / 2 }
+}
+
 // The tile a fixed-point position is on.
 export function tileOfUnits(units: number): number {
   return floorDiv(units, SUB)

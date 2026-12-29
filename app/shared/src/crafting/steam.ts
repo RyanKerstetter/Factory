@@ -6,10 +6,10 @@ import { type ItemId } from '../core/item-id.ts'
 
 // Steam: the bronze boiler boils water into it, and the mechanical loom works on it (see buildings.ts). What each does
 // every tick is here, in the simulation, so every page that simulates its chunk does the same. Water is piped into a
-// boiler (or poured in by the bucket) and steam out of it, and steam into a loom, by the pipes' networks, which only the
-// server runs (see pipes.ts and the room's pipes.ts): each bucket that goes in or out reaches the pages as a result in
-// phase B (`pipeFlow`). What pipes may put into and take out of each building is its tanks' say (see tanks.ts). The bronze
-// heater beside a boiler is a fire like a campfire (see machines.ts), whose fuel lasts longer.
+// boiler (or poured in by the bucket) and steam out of it, and steam into a loom, by the pipes' networks, which only
+// the server runs (see pipes.ts and the room's pipes.ts): each bucket that goes in or out reaches the pages as a result
+// in phase B (`pipeFlow`). What pipes may put into and take out of each building is its tanks' say (see tanks.ts). The
+// bronze heater beside a boiler is a fire like a campfire (see machines.ts), whose fuel lasts longer.
 
 // ---- the boiler
 

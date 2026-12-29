@@ -1,6 +1,6 @@
 {
   "name": "Deer",
-  "hp": 45,
+  "hp": 25,
   "armor": 0,
   "speed": 1.9,
   "size": 1.0,

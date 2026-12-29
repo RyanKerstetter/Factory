@@ -56,6 +56,7 @@
     { "category": "Weapons", "tool": "knife", "inputs": { "stick": 3, "rope": 1, "leather": 1 }, "output": "bow", "count": 1, "seconds": 12 },
     { "category": "Ammo", "inputs": { "flint": 1, "stick": 2, "feather": 1 }, "output": "arrow", "count": 10, "seconds": 2 },
     { "category": "Ammo", "tool": "mortar", "inputs": { "arrow": 20, "poisonous-mushroom": 1 }, "output": "poison-arrow", "count": 20, "seconds": 2 },
+    { "category": "Ammo", "inputs": { "bolt": 20, "poison-potion": 1 }, "output": "poison-bolt", "count": 20, "seconds": 2 },
     { "category": "Ammo", "inputs": { "stone": 1 }, "output": "sling-stone", "count": 10, "seconds": 1 },
     { "category": "Buildings", "inputs": { "oak-plank": 3, "compost": 1 }, "output": "farmland", "count": 1, "seconds": 3 },
     { "category": "Buildings", "inputs": { "oak-plank": 4 }, "output": "feed-trough", "count": 1, "seconds": 3 },
@@ -78,8 +79,9 @@
   ] },
   "alchemy-table": { "speed": 1, "tank": 1, "recipes": [
     { "category": "Glass", "inputs": { "glass": 1 }, "output": "empty-potion", "count": 1, "seconds": 3 },
-    { "category": "Potions", "inputs": { "empty-potion": 1, "sunflower": 4, "mushroom": 8 }, "liquid": "honey", "output": "rejuvenation-potion", "count": 1, "seconds": 5 },
-    { "category": "Potions", "inputs": { "empty-potion": 1, "cactus": 1, "bronze-ingot": 1 }, "liquid": "frostgrass soup", "output": "defense-potion", "count": 1, "seconds": 5 }
+    { "category": "Potions", "inputs": { "empty-potion": 1, "sunflower": 4, "mushroom": 16 }, "liquid": "honey", "output": "rejuvenation-potion", "count": 1, "seconds": 5 },
+    { "category": "Potions", "inputs": { "empty-potion": 1, "scales": 4, "bronze-ingot": 4 }, "liquid": "frostgrass soup", "output": "defense-potion", "count": 1, "seconds": 5 },
+    { "category": "Potions", "inputs": { "empty-potion": 1, "poisonous-mushroom": 4, "cactus": 16 }, "liquid": "blood", "output": "poison-potion", "count": 1, "seconds": 5 }
   ] },
   "anvil": { "speed": 1, "tool": "hammer", "recipes": [
     { "category": "Tools", "tool": false, "inputs": { "bronze-ingot": 2, "stick": 5, "linen": 1 }, "output": "hammer", "count": 1, "seconds": 5 },

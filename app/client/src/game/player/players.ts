@@ -1,4 +1,4 @@
-import { ARMOR_SLOT, HURT_GRACE_TICKS, isBedKind, isSeatKind, seatFacing, SUB, TICK_MS, toRaft } from '@factory/shared'
+import { ARMOR_SLOT, HURT_GRACE_TICKS, isBedKind, isSeatKind, seatFacing, smooth, SUB, TICK_MS, toRaft } from '@factory/shared'
 import { bedTopOf, seatTopOf } from '../../render3d/building-looks.ts'
 import type { PlayerPose, PlayerView } from '../../render3d/frame.ts'
 import type { Attacks } from '../combat/attacks.ts'
@@ -77,8 +77,7 @@ export class PlayerViews {
     const bed = this.game.mirror.world.entityAt(lying.x, lying.y)
     if (!bed || !isBedKind(bed.kind) || Math.hypot(x - (lying.x + 0.5), y - (lying.y + 0.5)) > IN_BED) return undefined
     const t = (now - lying.at) / (lying.until - lying.at)
-    const ease = (v: number): number => v * v * (3 - 2 * v)
-    const lie = ease(Math.min(1, t / LIE_DOWN)) * ease(Math.min(1, (1 - t) / LIE_DOWN))
+    const lie = smooth(Math.min(1, t / LIE_DOWN)) * smooth(Math.min(1, (1 - t) / LIE_DOWN))
     // Head to the head of the bed: north, turned with it.
     const dir = 'dir' in bed ? bed.dir : 0
     return { head: -Math.PI / 2 + (dir * Math.PI) / 2, lie, height: bedTopOf(bed.kind) }

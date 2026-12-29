@@ -2,7 +2,7 @@ import { SUB, TICK_MS, type Sighting } from '@factory/shared'
 import { RemotePlayers, type RemotePosition } from './remote-players.ts'
 
 // How long a creature that has just been hit is lit up, and how long one killed takes to fall over before it is gone
-// (its drops show once it has: see BuildingViews.drops in game/building-views.ts).
+// (its drops show once it has: see BuildingViews.drops in game/buildings/building-views.ts).
 export const HURT_MS = 260
 export const DEATH_MS = 450
 

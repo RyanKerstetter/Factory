@@ -2,7 +2,11 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { GameRoom, type Monster } from '@factory/room'
 import {
+  damageAfterArmor,
   PUNCH_COOLDOWN_TICKS,
+  BUILDINGS,
+  createEntity,
+  hpOf,
   ALTAR_RECIPES,
   ARMOR_SETS,
   ARMOR_SLOT,
@@ -70,6 +74,37 @@ const chargedAttack = (room: GameRoom, client: TestClient, slot: number, at: { x
 const kill = (room: GameRoom, client: TestClient, which: (monster: Monster) => boolean): void => {
   for (const monster of room.mobs.monsters.list().filter(which)) room.mobs.monsters.damage(monster.id, 1_000_000, client.player.position, room.tick)
 }
+
+test('a camp takes many hits to break, one a swing whatever breaks it (its health bar showing between); with a hit less it still stands', () => {
+  for (const [kind, tool] of [
+    ['skeleton-camp', 'bronze-pickaxe'],
+    ['goblin-camp', 'building-hammer'],
+    ['tomb', 'building-hammer'],
+  ] as const) {
+    const hits = BUILDINGS[kind].maxHp
+    assert.ok(hits > 1, `${kind}: not at one hit`)
+    const room = new GameRoom(`HITS${hits}${kind.length}`, 11, { wildAnimals: false, plants: false, animals: false })
+    const client = new TestClient(room, 'Breaker')
+    run(room, [client], 5)
+    const camp = createEntity(900_500, kind, 2, 0, 0)
+    room.world.addEntity(camp)
+    client.player.inventory.slots[0] = { item: itemId(tool), count: 1 }
+    const swing = (): void => {
+      client.beside(2, 0, () => {
+        client.command(tool === 'building-hammer' ? { k: 'hammer', x: 2, y: 0, slot: 0 } : { k: 'punch', id: camp.id, slot: 0 })
+        run(room, [client], PUNCH_COOLDOWN_TICKS + 1)
+      })
+    }
+    for (let i = 1; i < hits; i++) {
+      swing()
+      const left = room.world.entity(camp.id)
+      assert.ok(left, `${kind}: standing after ${i} of ${hits}`)
+      assert.equal(hpOf(left), hits - i, `${kind}: a hit a swing`)
+    }
+    swing()
+    assert.equal(room.world.entity(camp.id), undefined, `${kind}: broken at the last`)
+  }
+})
 
 test('each camp is kept by a building in the world, with its rocks by it: broken (for nothing), the camp is gone and nothing comes back to it; its rocks (and frostgrass) come back as its monsters do', () => {
   const room = new GameRoom('CAMPS', 7, { terrain: { radius: 70 } })
@@ -312,10 +347,13 @@ test('the frost lich leaves every player who hurt it one of its weapons and a li
   const all = [a, b, thief]
   b.player.inventory.slots[0] = { item: itemId('club'), count: 1 }
   run(room, all, 3)
-  const lich = lichBeside(room, a, 20)
+  // Health for two blows of a club: more than one, and gone by the second.
+  const blow = damageAfterArmor(WEAPONS.get('club')!.damage, monsterDef('frost-lich').armor)
+  const health = Math.ceil(blow * 1.5)
+  const lich = lichBeside(room, a, health)
   a.command({ k: 'attack', slot: 0, x: lich.x, y: lich.y })
   run(room, all, 3)
-  assert.ok(lich.hp < 20 && lich.hp > 0, 'hurt by the first')
+  assert.ok(lich.hp < health && lich.hp > 0, 'hurt by the first')
   // The first leaves (as if fallen); the second finishes it.
   const away = center(60, 60)
   a.player.position = { ...away }

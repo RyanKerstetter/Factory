@@ -13,13 +13,13 @@ import { airTemperatureAt, type Terrain } from './terrain.ts'
 // server does, and frosts the view over as it falls).
 
 // The numbers. A body warms and cools towards the temperature round it: the air's, plus INSULATION_WARMTH degrees for
-// each level of insulation worn (each piece of armour's own, added together), or, by a lit campfire (within CAMPFIRE_WARMTH_RADIUS tiles), that CAMPFIRE_WARMTH degrees warmer and never less than
-// CAMPFIRE_COMFORT. It starts at BODY_NORMAL and never goes above BODY_MAX. It cools by BODY_COOLING degrees a second, plus
-// BODY_COOLING_GAP percent of how much colder the air is than the body (so bitter cold bites faster), and warms
-// likewise by BODY_WARMING and BODY_WARMING_GAP percent.
-// Below COLD_AT a player is cold, and slows down more and more the colder their body is, to FREEZING_SPEED_PERCENT
-// at DEADLY_COLD_AT; below DEADLY_COLD_AT they lose COLD_DAMAGE health every COLD_DAMAGE_EVERY ticks, which no armour
-// stops.
+// each level of insulation worn (each piece of armour's own, added together), or, by a lit campfire (within
+// CAMPFIRE_WARMTH_RADIUS tiles), that CAMPFIRE_WARMTH degrees warmer and never less than CAMPFIRE_COMFORT. It starts at
+// BODY_NORMAL and never goes above BODY_MAX. It cools by BODY_COOLING degrees a second, plus BODY_COOLING_GAP percent
+// of how much colder the air is than the body (so bitter cold bites faster), and warms likewise by BODY_WARMING and
+// BODY_WARMING_GAP percent. Below COLD_AT a player is cold, and slows down more and more the colder their body is, to
+// FREEZING_SPEED_PERCENT at DEADLY_COLD_AT; below DEADLY_COLD_AT they lose COLD_DAMAGE health every COLD_DAMAGE_EVERY
+// ticks, which no armour stops.
 export const COLD_AT = 0
 export const FREEZING_AT = -10
 export const DEADLY_COLD_AT = -25

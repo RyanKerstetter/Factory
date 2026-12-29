@@ -1,7 +1,8 @@
 import stationsData from '../../../../data/stations.json' with { type: 'json' }
+import { STACK_SIZE } from '../core/constants.ts'
 import { failIn, fieldsOf, onlyFields, secondsField, textField, wholeField, type Fail, type Fields } from '../core/data-check.ts'
 import { cloneInventory, countIn, fitsIn, inventoryTotals, putIn, setSlot, takeIn, type Inventory } from '../items/inventory.ts'
-import { getItem, itemFromKey, ITEMS, matches, matchesOf, TOOL_KINDS, type Match, type ToolKind } from '../items/items.ts'
+import { getItem, itemFromKey, ITEMS, matches, matchesOf, stackLimit, TOOL_KINDS, type Match, type ToolKind } from '../items/items.ts'
 import { ALTAR_RECIPES } from './altar.ts'
 import { LIQUID_NONE, LIQUID_STEAM, LIQUIDS } from './machines.ts'
 import { PLAYER_CRAFT_SPEED, RECIPES } from './recipes.ts'
@@ -11,8 +12,8 @@ import { type ItemId } from '../core/item-id.ts'
 // kind of building in the simulation: see entity.ts). Each has a slot for a tool, slots for what it works from, and one
 // for what comes out (STATION_LAYOUT). The player picks a recipe and presses Craft: enough for one more (or five, or
 // all) goes in from their inventory, and the tool the recipe needs goes into the tool slot (taking the place of any
-// other tool there, which goes back to the player); then it makes the recipe every `seconds`, again and again while
-// what is in it is enough, but only while a player stays at it (the server runs it: see the room's server-machines.ts).
+// other tool there, which goes back to the player); then it makes the recipe every `seconds`, again and again for as
+// long as what is in it is enough, whether anyone stays at it or not.
 // A tool is not used up, and a full bucket (a bucket of honey) is only emptied: the empty bucket is left where it was
 // (see `stationMake`).
 //
@@ -160,7 +161,24 @@ function parseStations(data: unknown): Record<StationKind, StationRecipe[]> {
   const all = Object.fromEntries(STATION_KINDS.map((kind) => [kind, resolve(kind, [])])) as Record<StationKind, StationRecipe[]>
   const table = all['disassembly-table']
   for (const recipe of takenApart(all, table)) table.push({ ...recipe, number: table.length + 1 })
+  for (const kind of STATION_KINDS) {
+    for (const recipe of all[kind]) {
+      const problem = whyNeverMade(kind, recipe)
+      if (problem) throw new Error(`data/stations.json, ${kind}: its recipe for ${getItem(recipe.output).key} ${problem}`)
+    }
+  }
   return all
+}
+
+// Why a station could never make a recipe, for what fits in its slots: it makes more of a thing at once than an output
+// slot holds, or takes more than all its input slots do. (Undefined: it can.)
+export function whyNeverMade(kind: StationKind, recipe: StationRecipe): string | undefined {
+  const holds = (match: Match): number => Math.max(...ITEMS.filter((item) => matches(match, item.id)).map((item) => stackLimit(item.id, STACK_SIZE)))
+  const tooMany = stationProducts(recipe).find(([item, count]) => count > holds(item))
+  if (tooMany) return `makes ${tooMany[1]} ${getItem(tooMany[0]).key} at once, and a slot holds ${holds(tooMany[0])}`
+  const room = STATION_LAYOUT[kind].inputs.length
+  const slots = recipe.inputs.reduce((sum, [match, need]) => sum + Math.ceil(need / holds(match)), 0)
+  return slots > room ? `takes ${slots} slots of things, and it has ${room}` : undefined
 }
 
 // The disassembly table's recipes besides its own in the data: every weapon and piece of armour made one at a time
@@ -264,17 +282,16 @@ function parseRecipe(station: StationKind, entry: unknown, index: number, always
 // sandwich takes all four: steak and chicken both would leave no room for the egg). That kind is the one already in
 // the station, if the player has some of it; else the one the player has most of. Each as [item, how many for one]
 // (still the "#tag", if the player has none of it). Only the player's ordinary slots count (see `ordinary`).
+// `slots`: the station's input slots (or a loom's).
 export function oneKindEach(
-  kind: StationKind,
+  slots: readonly number[],
   station: Inventory,
   player: Inventory,
   inputs: ReadonlyArray<readonly [Match, number]>,
 ): Array<readonly [Match, number]> {
   return inputs.map(([match, need]) => {
     if (typeof match !== 'string') return [match, need] as const
-    const there = STATION_LAYOUT[kind].inputs
-      .map((slot) => station.slots[slot])
-      .find((slot) => slot && slot.count > 0 && slot.data === undefined && matches(match, slot.item))
+    const there = slots.map((slot) => station.slots[slot]).find((slot) => slot && slot.count > 0 && slot.data === undefined && matches(match, slot.item))
     const mine = inventoryTotals(ordinary(player)).filter(({ item, data }) => data === undefined && matches(match, item))
     const kept = there ? mine.find(({ item }) => item === there.item) : undefined
     const most = mine.reduce<{ item: ItemId; count: number } | undefined>((best, one) => (!best || one.count > best.count ? one : best), undefined)
@@ -375,6 +392,28 @@ export function stationMake(kind: StationKind, inv: Inventory, recipe: StationRe
   putProducts(kind, inv, recipe, true)
 }
 
+// A work station's numbers, as its step works on them (see StationEntity in sim/entity.ts): one with a tank (see
+// STATION_TANKS) has what is in it as its `liquid` and `amount`.
+export type Station = { kind: StationKind; inv: Inventory; recipe: number; progress: number; active: number; liquid?: number; amount?: number }
+
+// A tick of a work station, in lockstep: set working by Craft (`active`), it makes the recipe picked again and again
+// while what is in it is enough, whether anyone is there or not; out of what it takes, or of room for what it makes, or
+// its tool taken out, it stops and starts over.
+export function stepStation(station: Station): void {
+  if (station.active === 0) return
+  const recipe = STATION_RECIPES[station.kind][station.recipe - 1]
+  const tank = STATION_TANKS[station.kind] ? (station as Station & StationTank) : undefined
+  if (!recipe || !stationCan(station.kind, station.inv, recipe, tank)) {
+    station.active = 0
+    station.progress = 0
+    return
+  }
+  station.progress++
+  if (station.progress < recipe.ticks) return
+  station.progress = 0
+  stationMake(station.kind, station.inv, recipe, tank)
+}
+
 // The empty bucket, and whether an item is a full bucket that a recipe empties (a tool: not a liquid that is an item
 // of its own).
 const EMPTY_BUCKET: ItemId = ITEMS.find((item) => item.bucket === 'empty')?.id ?? 0
@@ -384,7 +423,8 @@ function emptiesToBucket(item: ItemId): boolean {
 }
 
 // Which slots of a station an item put in by hand goes to: a tool to the tool slot (one), at a station with one;
-// anything else to the input slots (the stump only takes what one of its recipes works from); nothing goes into the output slot by hand.
+// anything else to the input slots (the stump only takes what one of its recipes works from); nothing goes into the
+// output slot by hand.
 export function stationSlotsFor(kind: StationKind, item: ItemId): { slots: readonly number[]; limit?: number } | undefined {
   const layout = STATION_LAYOUT[kind]
   if (getItem(item).tool && layout.tool !== undefined) return { slots: [layout.tool], limit: 1 }

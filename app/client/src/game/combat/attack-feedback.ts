@@ -3,7 +3,7 @@ import type { SoundId } from '../../audio/sounds.ts'
 import { hitLook } from '../../render3d/building-looks.ts'
 
 // How a hit sounds and sparks, by what it hits, and how an attack sounds, by its weapon: the same for this player's own
-// attacks and everyone else's (see game/attacks.ts).
+// attacks and everyone else's (see attacks.ts).
 
 // Rock and what is like it (copper, tin, clay, the pyramid's sandstone walls) knock like stone; what is green or soft
 // (sunflowers, cacti, sand, a wild hive's comb, mushrooms, frostgrass) rustles; the rest knocks like wood. Each

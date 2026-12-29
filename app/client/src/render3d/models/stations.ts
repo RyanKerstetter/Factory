@@ -398,10 +398,10 @@ export function potteryStation(): THREE.Group {
   return made
 }
 
-// An anvil, after its icon (icons/buildings/station/bronze-anvil.png): a bronze anvil, its broad flat face (polished pale)
-// over a narrow waist on a spreading foot, a horn tapering out to the left and a square heel at the right with its
-// hardy hole, set on a squat dark block of wood; and the tool in its tool slot (`tool`, an item key: the hammer) lying
-// on its face.
+// An anvil, after its icon (icons/buildings/station/bronze-anvil.png): a bronze anvil, its broad flat face (polished
+// pale) over a narrow waist on a spreading foot, a horn tapering out to the left and a square heel at the right with
+// its hardy hole, set on a squat dark block of wood; and the tool in its tool slot (`tool`, an item key: the hammer)
+// lying on its face.
 const ANVIL_TOP = 0.33
 export function anvil(tool?: string): THREE.Group {
   const made = group()

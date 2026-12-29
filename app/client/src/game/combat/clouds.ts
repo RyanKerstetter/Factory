@@ -25,28 +25,111 @@ function swell(age: number, rise: number): number {
   return age < rise ? age / rise : Math.max(0, 1 - (age - rise) / (1 - rise))
 }
 
-// Frost where ice has landed (x, y; it hurts within `reach`), `age` 0 to 1 through it: cold mist flowing out over the
-// ground from where it hit, fast and then slowing, out to `reach`, swelling as it goes and fading away.
-export function frostBurst(x: number, y: number, reach: number, age: number, seed: number): PuffView[] {
+// A cloud bursting out over the ground from where something came down: fast and then slowing (`slowing`: how much),
+// swelling as it goes and fading away. How many puffs (`count`, and `perTile` more a tile of its reach), how big each is
+// (tiles: `size` and up to `sizeSpread` more, times `start` at first, `grows` more by the end), how far in from its reach
+// a puff's middle stops (`edge`, of its size, so its soft edge is just at the reach) and how far out it starts at least
+// (`hollow`, of the reach), how far each rolls round as it goes, and how high it is (`low`, rising by `rise` and up to
+// `riseSpread` more).
+type Burst = {
+  colors: readonly number[]
+  slowing: number
+  comesIn: number
+  alpha: number
+  count: number
+  perTile: number
+  size: number
+  sizeSpread: number
+  start: number
+  grows: number
+  hollow: number
+  edge: number
+  rolls: number
+  low: number
+  rise: number
+  riseSpread: number
+}
+const FROST_BURST: Burst = {
+  colors: FROST,
+  slowing: 3,
+  comesIn: 0.12,
+  alpha: 0.6,
+  count: 12,
+  perTile: 16,
+  size: 0.4,
+  sizeSpread: 0.3,
+  start: 0.6,
+  grows: 0.6,
+  hollow: 0.1,
+  edge: 0.4,
+  rolls: 0,
+  low: 0.06,
+  rise: 0,
+  riseSpread: 0.12,
+}
+// Poison rolls as it spreads, and rises the most.
+const POISON_BURST: Burst = {
+  colors: POISON,
+  slowing: 2.2,
+  comesIn: 0.1,
+  alpha: 0.62,
+  count: 14,
+  perTile: 14,
+  size: 0.35,
+  sizeSpread: 0.35,
+  start: 0.5,
+  grows: 0.9,
+  hollow: 0,
+  edge: 0.35,
+  rolls: 0.8,
+  low: 0.1,
+  rise: 0.25,
+  riseSpread: 0.45,
+}
+const DUST_BURST: Burst = {
+  colors: DUST,
+  slowing: 3,
+  comesIn: 0.08,
+  alpha: 0.6,
+  count: 10,
+  perTile: 10,
+  size: 0.3,
+  sizeSpread: 0.3,
+  start: 0.6,
+  grows: 0.7,
+  hollow: 0,
+  edge: 0.3,
+  rolls: 0,
+  low: 0.08,
+  rise: 0.2,
+  riseSpread: 0.35,
+}
+function billow(cloud: Burst, x: number, y: number, reach: number, age: number, seed: number): PuffView[] {
   const puffs: PuffView[] = []
-  const out = 1 - (1 - age) ** 3
-  const strength = swell(age, 0.12)
-  const count = Math.round(12 + reach * 16)
+  const out = 1 - (1 - age) ** cloud.slowing
+  const strength = swell(age, cloud.comesIn)
+  const count = Math.round(cloud.count + reach * cloud.perTile)
   for (let i = 0; i < count; i++) {
-    const angle = ((i + rand(seed, i, 1)) / count) * Math.PI * 2
-    const size = (0.4 + 0.3 * rand(seed, i, 3)) * (0.6 + 0.6 * age) * Math.max(0.6, Math.min(1.3, reach))
-    // Where it ends up: anywhere out to the reach, its soft edge just there, so the whole of it is covered.
-    const far = Math.max(0, reach * (0.1 + 0.9 * Math.sqrt(rand(seed, i, 2))) - size * 0.4)
+    const angle = ((i + rand(seed, i, 1)) / count) * Math.PI * 2 + age * (rand(seed, i, 5) - 0.5) * cloud.rolls
+    const size = (cloud.size + cloud.sizeSpread * rand(seed, i, 3)) * (cloud.start + cloud.grows * age) * Math.max(0.6, Math.min(1.3, reach))
+    const far = Math.max(0, reach * (cloud.hollow + (1 - cloud.hollow) * Math.sqrt(rand(seed, i, 2))) - size * cloud.edge)
     puffs.push({
       x: x + Math.cos(angle) * far * out,
       y: y + Math.sin(angle) * far * out,
-      height: 0.06 + 0.12 * age * rand(seed, i, 4),
+      height: cloud.low + age * (cloud.rise + cloud.riseSpread * rand(seed, i, 4)),
       size,
-      color: FROST[i % FROST.length],
-      alpha: 0.6 * strength,
+      color: cloud.colors[i % cloud.colors.length],
+      alpha: cloud.alpha * strength,
     })
   }
-  // Glittering bits of ice thrown out with it.
+  return puffs
+}
+
+// Frost where ice has landed (x, y; it hurts within `reach`), `age` 0 to 1 through it: cold mist flowing out over the
+// ground from where it hit, and glittering bits of ice thrown out with it.
+export function frostBurst(x: number, y: number, reach: number, age: number, seed: number): PuffView[] {
+  const puffs = billow(FROST_BURST, x, y, reach, age, seed)
+  const out = 1 - (1 - age) ** FROST_BURST.slowing
   for (let i = 0; i < 10; i++) {
     const angle = rand(seed, i, 5) * Math.PI * 2
     const far = reach * (0.3 + 0.7 * rand(seed, i, 6)) * out
@@ -87,49 +170,13 @@ export function frostGathering(x: number, y: number, reach: number, fall: number
 // Poison billowing out where a hex burst (x, y; it hurts within `reach`), `age` 0 to 1 through it: green clouds rolling
 // out to the reach and rising a little as they swell, then thinning away.
 export function poisonBurst(x: number, y: number, reach: number, age: number, seed: number): PuffView[] {
-  const puffs: PuffView[] = []
-  const out = 1 - (1 - age) ** 2.2
-  const strength = swell(age, 0.1)
-  const count = Math.round(14 + reach * 14)
-  for (let i = 0; i < count; i++) {
-    const angle = ((i + rand(seed, i, 1)) / count) * Math.PI * 2
-    const size = (0.35 + 0.35 * rand(seed, i, 3)) * (0.5 + 0.9 * age) * Math.max(0.6, Math.min(1.3, reach))
-    const far = Math.max(0, reach * Math.sqrt(rand(seed, i, 2)) - size * 0.35)
-    // Rolling as it goes: turned a little as it spreads.
-    const roll = angle + age * (rand(seed, i, 5) - 0.5) * 0.8
-    puffs.push({
-      x: x + Math.cos(roll) * far * out,
-      y: y + Math.sin(roll) * far * out,
-      height: 0.1 + age * (0.25 + 0.45 * rand(seed, i, 4)),
-      size,
-      color: POISON[i % POISON.length],
-      alpha: 0.62 * strength,
-    })
-  }
-  return puffs
+  return billow(POISON_BURST, x, y, reach, age, seed)
 }
 
 // Dust thrown up where a rock fell (x, y; it hurt within `reach`), `age` 0 to 1 through it: sandy clouds bursting out to
 // the reach and rising a little, then settling away.
 export function dustBurst(x: number, y: number, reach: number, age: number, seed: number): PuffView[] {
-  const puffs: PuffView[] = []
-  const out = 1 - (1 - age) ** 3
-  const strength = swell(age, 0.08)
-  const count = Math.round(10 + reach * 10)
-  for (let i = 0; i < count; i++) {
-    const angle = ((i + rand(seed, i, 1)) / count) * Math.PI * 2
-    const size = (0.3 + 0.3 * rand(seed, i, 3)) * (0.6 + 0.7 * age) * Math.max(0.6, Math.min(1.3, reach))
-    const far = Math.max(0, reach * Math.sqrt(rand(seed, i, 2)) - size * 0.3)
-    puffs.push({
-      x: x + Math.cos(angle) * far * out,
-      y: y + Math.sin(angle) * far * out,
-      height: 0.08 + age * (0.2 + 0.35 * rand(seed, i, 4)),
-      size,
-      color: DUST[i % DUST.length],
-      alpha: 0.6 * strength,
-    })
-  }
-  return puffs
+  return billow(DUST_BURST, x, y, reach, age, seed)
 }
 
 // A wisp of steam off metal that has just hardened in a mold at x, y, `age` 0 to 1 through it: a few small puffs rising

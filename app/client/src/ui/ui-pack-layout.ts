@@ -16,11 +16,12 @@ const ICON_SIDE = 16
 const HOTBAR_ICON_SCALE = 4
 // What every pack is drawn to, in art pixels (its layout): the health bar's rim round the red, the same on every side;
 // the scroll thumb's light outline, kept as drawn while the inside stretches; a framed box's border, past the frame's
-// band (the shadow under the top one is cleared by each box's own padding); and the rounded end of each of the scroll
-// track's caps, which the thumb travels between.
+// band (the shadow under the top one is cleared by each box's own padding), and how far in the band goes, its dark
+// lines and all; and the rounded end of each of the scroll track's caps, which the thumb travels between.
 const HEALTH_RIM = 5
 const THUMB_OUTLINE = 1
 const FRAME_BORDER = 8
+const FRAME_BAND = 7
 const TRACK_CAP = 4
 
 // The special slots, each of which can have a square of its own (what goes in it drawn in it), drawn while it is empty
@@ -97,6 +98,9 @@ export function uiPackLayout(sizeOf: (file: string) => PieceSize | undefined): P
       '--pack-panel-edge': edge(panelCut),
       '--pack-panel-least-height': length(rows[0] + rows[2]),
       '--pack-frame': length(FRAME_BORDER),
+      // A bar down the inside of a box is the band of the frame's left side, between its corners.
+      '--pack-bar-cut': cut([rows[0], 0, rows[2], FRAME_BAND]),
+      '--pack-bar-width': length(FRAME_BAND),
     })
   }
 

@@ -283,8 +283,13 @@ test('the ice crypt is colder than the snow outside it, and a whole set of armou
     assert.ok(dressed(set) >= COLD_AT, `${set.join(', ')}: not slowed`)
   assert.ok(dressed(['leather-armor', 'leather-boots']) < FREEZING_AT, 'two pieces: not enough')
   // Every piece counts by its insulation alone, whichever it is.
-  assert.equal(dressed(['wolf-helmet', 'leather-armor']), dressed(['leather-armor', 'leather-boots']))
-  assert.equal(dressed(['wolf-helmet', 'bone-chestplate']), dressed(['bronze-helmet', 'leather-boots']))
+  for (const pieces of [
+    ['wolf-helmet', 'leather-armor'],
+    ['bronze-helmet', 'leather-boots'],
+  ]) {
+    const insulation = pieces.reduce((sum, key) => sum + getItem(itemId(key)).armor!.insulation, 0)
+    assert.equal(dressed(pieces), warmthAround(terrain, world, inside, insulation).target, pieces.join(', '))
+  }
 })
 
 test('insulation stacks: each piece worn adds its own, and each level keeps the body INSULATION_WARMTH degrees warmer', () => {
@@ -304,7 +309,7 @@ test('insulation stacks: each piece worn adds its own, and each level keeps the 
   const world = new FactoryWorld()
   const spot = center(mountainTile(terrain, -30).x, mountainTile(terrain, -30).y)
   const bare = warmthAround(terrain, world, spot).target
-  assert.ok(Math.abs(warmthAround(terrain, world, spot, expected).target - (bare + expected * INSULATION_WARMTH)) < 1e-9)
+  for (const level of [1, 2]) assert.ok(Math.abs(warmthAround(terrain, world, spot, level).target - (bare + level * INSULATION_WARMTH)) < 1e-9)
 })
 
 test('a pickaxe strikes a small spot ahead, not a sweep', () => {
@@ -333,6 +338,28 @@ test('deer run from a player who comes near, faster than a player can run', () =
   assert.ok(animalDef('deer').speed * animalDef('deer').life.fleePace > PLAYER_SPEED, 'faster than a player')
   // They are bred with berries.
   assert.ok(animalDef('deer').life.foods.has(itemId('berries')))
+})
+
+test('a deer killed sets the rest of its herd running, as a deer hit does', () => {
+  const room = new GameRoom('DEERKILL', 11, { wildAnimals: false, plants: false, animals: true })
+  const client = new TestClient(room, 'Hunter')
+  run(room, [client], 2)
+  // Out of the player's sight (so it is the kill they run from, not the player), two of a herd side by side.
+  const deer = animalDef('deer')
+  const sight = Math.ceil(deer.life.fleeRadius / SUB)
+  const killed = room.mobs.animals.spawn(deer, center(sight + 2, 0).x, center(0, 0).y)
+  const herd = room.mobs.animals.spawn(deer, center(sight + 4, 0).x, center(0, 0).y)
+  run(room, [client], 2)
+  assert.ok(herd.life.fleeUntil <= room.tick, 'grazing, not running')
+  const from = { ...client.player.position }
+  assert.ok(Math.hypot(herd.x - from.x, herd.y - from.y) > deer.life.fleeRadius, 'out of sight of the player')
+  const drops = room.mobs.animals.damage(killed.id, killed.hp, from, room.tick, {}, client.player.id)
+  assert.ok(drops, 'the one blow killed it')
+  run(room, [client], 1)
+  assert.ok(herd.life.fleeUntil > room.tick, 'the other runs')
+  const start = { x: herd.x, y: herd.y }
+  run(room, [client], TPS)
+  assert.ok(Math.hypot(herd.x - from.x, herd.y - from.y) > Math.hypot(start.x - from.x, start.y - from.y) + SUB, 'away from where the blow came from')
 })
 
 test('wolves leave a player alone at a distance, but go for one who comes close, all together, from all sides', () => {

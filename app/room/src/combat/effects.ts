@@ -1,10 +1,9 @@
 import { TPS, type EffectKind, type FoodEffect, type ItemId, type StreamEvent } from '@factory/shared'
 
-// What a player has eaten that is still working on them (see `effect` in items.ts and data/food.json): health back
-// over a while (`regen`), more armour (`armor`) or health lost through any armour (`poison`). A creature can have
-// them too (see CreatureSet.afflict: a pet's hits can poison). At most one of each kind
-// at once: eating another of a kind while one is on takes its place, from the start (see the `eat` command). None of it
-// is saved, and a knock-out ends it all.
+// What a player has eaten that is still working on them (see `effect` in items.ts and data/food.json): health back over
+// a while (`regen`), more armour (`armor`) or health lost through any armour (`poison`). A creature can have them too
+// (see CreatureSet.afflict: a pet's hits can poison). At most one of each kind at once: eating another of a kind while
+// one is on takes its place, from the start (see the `eat` command). None of it is saved, and a knock-out ends it all.
 
 export type ActiveEffect = {
   kind: EffectKind
@@ -44,7 +43,8 @@ export function armorFromEffects(player: HasEffects): number {
 export const POISON_EVERY = TPS / 2
 
 // A tick of a player's effects: regen heals (a point at a time, as each whole point comes due) and poison hurts (every
-// POISON_EVERY ticks, what has come due since), and what has run out wears off. `heal` and `hurt` change their health; gives whether any wore off.
+// POISON_EVERY ticks, what has come due since), and what has run out wears off. `heal` and `hurt` change their health;
+// gives whether any wore off.
 export function stepEffects(player: HasEffects, tick: number, heal: (amount: number) => void, hurt: (amount: number) => void): boolean {
   const effects = player.effects
   if (!effects || effects.length === 0) return false

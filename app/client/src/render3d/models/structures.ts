@@ -51,12 +51,12 @@ export function gate(across: boolean, open: boolean): THREE.Group {
   return made
 }
 
-// A wooden wall: a frame clad in upright boards on both faces, as thick as what of it stands in the way (`wallBoxes`
-// in fences.ts). Each board stands a little proud of or back from the ones beside it, its top a little uneven, with dark
-// gaps between, over a dark sill at the foot. Seen from
-// above it is open between its two faces down to a dark cavity, a narrow top beam running along it, and a post stands
-// at each corner where two faces meet (its ends, its outside corners). A block in the middle of its tile, and a stretch
-// out to each side it joins (`mask`, as a fence's), so walls side by side run on unbroken.
+// A wooden wall: a frame clad in upright boards on both faces, as thick as what of it stands in the way (`wallBoxes` in
+// fences.ts). Each board stands a little proud of or back from the ones beside it, its top a little uneven, with dark
+// gaps between, over a dark sill at the foot. Seen from above it is open between its two faces down to a dark cavity, a
+// narrow top beam running along it, and a post stands at each corner where two faces meet (its ends, its outside
+// corners). A block in the middle of its tile, and a stretch out to each side it joins (`mask`, as a fence's), so walls
+// side by side run on unbroken.
 const WALL_THICK = 0.75
 const WALL_HEIGHT = 0.95
 // How wide a board is (as the floor's planks): a quarter of a tile. Boards lie on a grid of that, from the tile's

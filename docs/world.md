@@ -56,7 +56,7 @@ Code: `cold.ts` (`INSULATION_WARMTH`, `coldSpeedPercent`), `frost-view.ts`, `ren
 
 ## Camps
 
-Every camp is kept by a building that stands at its middle: a skeletons' **statue** (mountains), a goblins' **lean-to** (meadow) or a mummies' **tomb** (desert). While it stands, its monsters come back some time after being killed (never while a player is watching), and so do its rocks and frostgrass. **Break the building** (a statue with a pickaxe, the others with the building hammer) and the camp is gone: nothing comes back. How many of each monster a camp keeps is rolled when it is made, and again each time its dead return.
+Every camp is kept by a building that stands at its middle: a skeletons' **statue** (mountains), a goblins' **lean-to** (meadow) or a mummies' **tomb** (desert). While it stands, its monsters come back some time after being killed (never while a player is watching), and so do its rocks and frostgrass. **Break the building** (a statue with a pickaxe, the others with the building hammer) and the camp is gone: nothing comes back. It takes many hits, one a swing whatever the tool, with a health bar over it meanwhile, and mends if left alone for a few seconds. How many of each monster a camp keeps is rolled when it is made, and again each time its dead return.
 
 Camps are spread evenly over their island, with a minimum per island scaled by its size, so no world is ever without a kind of camp, or its metal. Half the skeletons' camps are in the snow, where frostgrass grows. Monsters at a camp patrol round its fire, each picking spots away from the others; alert one and the whole camp comes. Camps can also be placed as items, each only in its own biome.
 
@@ -64,7 +64,9 @@ Code: `Camps` in the room's `camps.ts`, `spreadCamps` in `terrain.ts`, `data/cam
 
 ## The dungeon: the ice crypt
 
-A mausoleum deep in the mountains' snow is the way in. Its doorway takes each player into a **copy** of the dungeon of their own, or into the copy a friend is already in. Copies are never saved, and an empty one is cleared away after a while. Nothing can be built or broken inside.
+A mausoleum deep in the mountains' snow is the way in. Its doorway takes each player into a **copy** of the dungeon of their own, or into the copy a friend is already in. Nothing can be built or broken inside.
+
+**It stays as you leave it until the lich falls.** A room you cleared of every guard stays cleared, whether you walk out, get knocked out or close the world, and whoever goes in next goes into the same one. A room with any guard still standing doesn't: once everyone is out of the dungeon, its dead guards are back and the rest are healed. Once the lich is dead and everyone has left, the next to go in finds it whole again.
 
 - **The way through** passes room after room of guards. The layout keeps each room's guards out of sight of the next room, and close enough together that hitting one wakes the whole room.
 - **Spike traps**, hard to see, lie in the floor and walls. Stepped on, one fires a moment later, hurting players and monsters alike, then recharges: set it off, step back, and go while it recharges.
@@ -75,8 +77,10 @@ Code: `app/shared/src/world/dungeon.ts` (the layout is text: edit it to change t
 
 ## The pyramid
 
-The desert's dungeon works the same way: copies per group, rooms of guards (mummies and dust elementals), a door, a line and a boss hall, with the same reset. Each way between rooms is blocked by sandstone walls that only a **bronze pickaxe** breaks; nothing else inside can be broken. It is as warm as the desert outside, and has no traps.
+The desert's dungeon works the same way: copies per group, rooms of guards (mummies and dust elementals), a door, a line and a boss hall, with the same reset for the boss. Its three rooms are small, each with a pillar or a short wall in the middle, and the passages between them turn, so there is no long straight run to back away down while shooting. The way into each is blocked by sandstone walls that only a **bronze pickaxe** breaks; nothing else inside can be broken. It is as warm as the desert outside, and has no traps.
 
-**The golem** walks after you, slower than you run. When close it stomps or swings its fists; further off it throws boulders or leaps at you. Nothing on the ground warns where an attack will land, only its pose and sound. Once started, an attack can't be stopped, and the golem can't be knocked back. Every so often it pounds the ground and rocks fall across the hall in waves, each warned only by a growing shadow, and the gap between rockfalls shortens as the fight goes on. It leaves every player who hurt it a golem core of their own, bound to them.
+Like the crypt, it stays as you leave it until its boss falls, broken walls and all.
+
+**The golem** is the pyramid's guardian: a tall figure of carved sandstone blocks, its core glowing in its chest. It walks after you, slower than you run. When close it stomps, or scoops up gravel and flings it in a fan at where you were a moment before, so keep moving. The stomp hurts everyone close round it and splits the ground: cracks run out from its feet, and a moment later an earthquake hurts everyone still standing within their reach, so run clear of them. Further off it throws boulders, or fires its laser: its core glows and a thin line of light from it settles on you, then draws back a little counter-clockwise (as the screen shows it) to where the beam will start, and then the beam fires from its chest and sweeps clockwise through half a circle, so its other side is safe. The beam reaches across the hall but stops at its walls. Close to the golem you can stay ahead of it by running round; far off you can't, so get in close before it reaches you. With more of you there, it throws gravel at each player in range in turn, and its boulders at the one it is after, then a few at each of the others. Apart from the laser and the cracks, nothing on the ground warns where an attack will land, only its pose and sound. Once started, an attack can't be stopped, and the golem can't be knocked back. Every so often it pounds the ground and rocks fall across the hall in waves, each warned only by a growing shadow, and the gap between rockfalls shortens as the fight goes on. It leaves every player who hurt it a golem core of their own, bound to them.
 
 Code: `PYRAMID_LAYOUT` in `dungeon.ts`, `app/room/src/creatures/monsters/golem.ts`, `data/mobs/golem.json`.

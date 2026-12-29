@@ -25,6 +25,10 @@
   --slot-size: 48px;
   --hotbar-slot-size: 76px;
   --hotbar-edge: 5px;
+  /* From the bottom of the screen to over the hotbar, its health bar and the name of what is held (see .hotbar-wrap). */
+  --hotbar-space: calc(6px + var(--hotbar-slot-size) + 2 * var(--hotbar-edge) + var(--pack-health-height, 14px) + 2.9rem);
+  /* Over the world while something is open. */
+  --shade: rgba(16, 17, 14, 0.6);
   color-scheme: dark;
 }
 
@@ -215,11 +219,8 @@ input {
 
 .menu-card {
   border: 1px solid var(--line);
-  background: var(--panel);
-}
-
-.menu-card {
   border-top: 4px solid var(--accent);
+  background: var(--panel);
   padding: 1.5rem 1.5rem 1rem;
 }
 
@@ -234,11 +235,6 @@ input {
   line-height: 1;
   letter-spacing: 0.02em;
   text-transform: uppercase;
-}
-
-.menu-lede {
-  margin: 0 0 1.4rem;
-  color: var(--muted);
 }
 
 .menu-section {
@@ -296,8 +292,17 @@ input {
   pointer-events: none;
 }
 
+/* (Each a layer of its own, so nothing in one, whatever its z-index, is drawn over those after it.) */
 .game-hud > * {
   pointer-events: auto;
+  isolation: isolate;
+}
+
+.screen-shade {
+  position: absolute;
+  inset: 0;
+  background: var(--shade);
+  pointer-events: none;
 }
 
 .topbar {
@@ -417,7 +422,7 @@ kbd {
   gap: 4px;
 }
 
-/* The potion slot, at the right end of the hotbar, apart from the rest. */
+/* The food slot, at the right end of the hotbar, apart from the rest. */
 .hotbar-gap {
   width: 10px;
 }
@@ -438,10 +443,6 @@ kbd {
   position: relative;
   display: inline-block;
   line-height: 0;
-}
-
-.cooldown-picture[hidden] {
-  display: none;
 }
 
 .cooldown-grey {
@@ -476,13 +477,8 @@ kbd {
   pointer-events: auto;
 }
 
-.buff-bar[hidden],
-.buff[hidden] {
-  display: none;
-}
-
-/* Over the potion slot (the hotbar's right end: its panel's padding and border, then the slot, the 40px picture centred
-   over it), while the potion cooldown runs. */
+/* Over the food slot (the hotbar's right end: its panel's padding and border, then the slot, the 40px picture centred
+   over it), while its cooldown runs. */
 .food-cooldown {
   position: absolute;
   right: calc(var(--hotbar-edge) + (var(--hotbar-slot-size) - 40px) / 2);
@@ -497,10 +493,6 @@ kbd {
   height: 0;
   pointer-events: none;
   z-index: 5;
-}
-
-.pet-menu[hidden] {
-  display: none;
 }
 
 .pet-ring {
@@ -537,10 +529,7 @@ kbd {
   white-space: nowrap;
 }
 
-.pet-choice.is-current {
-  color: var(--text);
-}
-
+.pet-choice.is-current,
 .pet-choice.is-lit {
   color: var(--text);
 }
@@ -625,7 +614,7 @@ kbd {
 
 .toast {
   position: absolute;
-  bottom: 9.8rem;
+  bottom: var(--hotbar-space);
   left: 50%;
   transform: translateX(-50%);
   max-width: min(32rem, 90%);
@@ -640,8 +629,7 @@ kbd {
   border-left-color: var(--danger);
 }
 
-/* The inventory and the open building. */
-/* Centred by layout (a little above the middle), not by a transform: see .hotbar-wrap. Only the panels themselves take
+/* The inventory and the open building. Centred by layout (a little above the middle), not by a transform: see .hotbar-wrap. Only the panels themselves take
    the mouse: under a shorter one (beside a taller one) and between them is the world, where a stack dragged out of a
    panel is dropped. */
 .panels {
@@ -689,6 +677,7 @@ kbd {
 }
 
 .panel-close {
+  flex: none;
   width: 1.8rem;
   height: 1.8rem;
   padding: 0;
@@ -708,10 +697,6 @@ kbd {
   margin: 0 0 0.45rem;
   color: var(--muted);
   font-size: 0.85rem;
-}
-
-.panel-note.is-warning {
-  color: var(--danger);
 }
 
 .panel-hint {
@@ -825,7 +810,7 @@ kbd {
   inset: 0;
   display: grid;
   place-items: center;
-  background: rgba(16, 17, 14, 0.6);
+  background: var(--shade);
 }
 
 .pause-card {
@@ -1047,7 +1032,6 @@ kbd {
   bottom: 2px;
 }
 
-/* What the player has just picked up, over the hotbar on the right. */
 /* Who comes and goes, under the bar at the top left. */
 .notice-feed {
   position: absolute;
@@ -1084,10 +1068,6 @@ kbd {
   background: var(--panel);
   transform: translateX(-50%);
   pointer-events: none;
-}
-
-.player-list[hidden] {
-  display: none;
 }
 
 .player-list-title {
@@ -1137,6 +1117,7 @@ kbd {
   color: var(--accent);
 }
 
+/* What the player has just picked up, over the hotbar on the right. */
 .pickup-feed {
   position: absolute;
   right: 0.9rem;
@@ -1165,23 +1146,25 @@ kbd {
   width: 22rem;
 }
 
-/* Item spawning: a search box and how many a click takes, over every item in the game. */
-.item-spawner-controls {
+/* The cheat panel: a place to teleport to and the button to go; a search box and how many a click takes, over every
+   item in the game. */
+.cheat-panel-controls {
   display: flex;
   gap: 0.4rem;
   margin-bottom: 0.5rem;
 }
 
-.item-spawner-search {
+.cheat-panel-search,
+.cheat-panel-place {
   flex: 1;
   min-width: 0;
 }
 
-.item-spawner-amount {
+.cheat-panel-amount {
   width: 5rem;
 }
 
-.item-spawner-list {
+.cheat-panel-list {
   max-height: 28rem;
 }
 
@@ -1254,7 +1237,6 @@ kbd {
 }
 
 /* A dry recipe in a barrel: on its row, a drop struck through. */
-
 .no-liquid {
   position: relative;
 }
@@ -1517,8 +1499,7 @@ kbd {
   pointer-events: none;
 }
 
-/* A campfire's flame, between what cooks and the fuel: it burns down as the fuel does. */
-/* A fire's flame: its picture (res/icons/general/fire.png, set as --fire), grey, filling in colour from the bottom as
+/* A fire's flame, between what cooks and the fuel: its picture (res/icons/general/fire.png, set as --fire), grey, filling in colour from the bottom as
    long as what it burns has left to go. */
 .station-flame {
   position: relative;
@@ -1670,14 +1651,6 @@ kbd {
   text-shadow: var(--number-outline);
 }
 
-.repeat-label {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  font-size: 0.85rem;
-  cursor: pointer;
-}
-
 /* Health, just over the hotbar's panel, apart from it: its bar (see health-bars.ts) from its left end, as wide as it at
    its longest. What is empty a dull red; the health red, in bands from light at the top to dark at the bottom; health
    past a whole bar's worth yellow over the red, in bands the same way. */
@@ -1727,7 +1700,7 @@ kbd {
   background: rgba(255, 255, 255, 0.35);
 }
 
-/* The Gear panel: the armour in a row; the accessory slots under it; the ammunition, potion, pet and trash slots along
+/* The Gear panel: the armour in a row; the accessory slots under it; the ammunition, food, pet and trash slots along
    the bottom. */
 .gear-top {
   display: flex;
@@ -1744,7 +1717,7 @@ kbd {
   margin-bottom: 0.6rem;
 }
 
-/* Between the ammunition, potion and pet slots and the trash. */
+/* Between the ammunition, food and pet slots and the trash. */
 .gear-gap {
   width: 22px;
 }
@@ -1777,9 +1750,7 @@ kbd {
   display: none;
 }
 
-/* The trash: a red bin, so nothing is put there by mistake. */
-
-/* A bin, drawn: its lid (with a handle) and its body; small in the corner once something is in it. */
+/* The trash: a red bin, so nothing is put there by mistake. Drawn: its lid (with a handle) and its body; small in the corner once something is in it. */
 .trash-mark {
   position: absolute;
   left: 50%;
@@ -2003,10 +1974,6 @@ select.field-input {
   pointer-events: none;
 }
 
-.boss-bar[hidden] {
-  display: none;
-}
-
 .boss-name {
   color: #cfeaff;
   font-size: 1rem;
@@ -2057,94 +2024,197 @@ select.field-input {
   transition: transform 0.15s;
 }
 
-/* The map (M): a card in the middle of the screen, the world on it a pixel to a tile, scaled up sharp. */
+/* The map (M) and the quests (L): a square card, as big as there is room for over the hotbar, filled to its frame, with
+   no more on it than the panel's own colour where there is nothing to show. */
 .map-overlay {
+  --map-size: calc(min(100cqh, 100cqw) - 1rem);
+  --quests-width: min(max(var(--map-size), 24rem) + 7rem, 100cqw - 1rem);
   position: absolute;
-  inset: 0;
+  inset: 0 0 var(--hotbar-space);
   display: grid;
   place-items: center;
-  background: rgba(6, 10, 14, 0.55);
   pointer-events: none;
-}
-
-.map-overlay[hidden] {
-  display: none;
+  container-type: size;
 }
 
 .map-card {
-  display: grid;
-  justify-items: center;
-  gap: 0.5rem;
-  padding: 0.8rem 1rem;
+  width: var(--map-size);
+  height: var(--map-size);
+  overflow: hidden;
   border: 1px solid var(--line-strong);
   background: var(--panel);
 }
 
-.map-title {
-  margin: 0;
-  color: var(--muted);
-  font-size: 0.8rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+.map-canvas {
+  display: block;
+  image-rendering: pixelated;
 }
 
-.map-canvas {
-  max-width: 80vw;
-  max-height: 75vh;
-  image-rendering: pixelated;
+/* The overlay lets clicks through to the world; what is dragged to look around takes them. */
+.map-canvas,
+.quest-window {
   cursor: grab;
   touch-action: none;
-  /* The overlay lets clicks through to the world; the map itself takes them, to be dragged. */
   pointer-events: auto;
 }
 
-.map-canvas.is-panning {
+.map-canvas.is-panning,
+.quest-window.is-panning {
   cursor: grabbing;
 }
 
-/* Under the map: the zoom buttons, at the right. */
-.map-foot {
+/* Wider than the map by its areas, and than it is high where there is little room over the hotbar, so three quests fit
+   across. */
+.quest-card {
   display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 1rem;
-  width: 100%;
-}
-
-.map-zoom {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-  /* The overlay lets clicks through to the world; the buttons take them. */
+  width: var(--quests-width);
   pointer-events: auto;
 }
 
-.map-zoom-button {
-  width: 1.7rem;
-  height: 1.7rem;
+/* The areas, down the left of the card: each a slot with what its boss leaves, and its name. (Wider by its scroll bar,
+   where there is not the room for them all.) */
+.quest-areas {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 6rem;
+  padding: 0.75rem;
+  overflow: hidden auto;
+}
+
+/* Between the areas and the tree: a bar like the card's own frame (see .ui-pack-panel .quest-bar). */
+.quest-bar {
+  flex: none;
+  width: 4px;
+  background: var(--line-strong);
+}
+
+.quest-area {
+  --slot-size: var(--hotbar-slot-size);
+  display: grid;
+  justify-items: center;
+  gap: 0.25rem;
   padding: 0;
-  border: 1px solid var(--line-strong);
-  background: var(--line);
-  font-weight: 700;
-  line-height: 1;
+  border: 0;
+  background: none;
   cursor: pointer;
 }
 
-.map-zoom-button:hover:not(:disabled) {
-  border-color: var(--accent);
-}
-
-.map-zoom-button:disabled {
-  opacity: 0.4;
+.quest-area.is-ahead {
   cursor: default;
 }
 
-.map-zoom-text {
-  min-width: 3rem;
+.quest-area .slot {
+  display: grid;
+  place-items: center;
+}
+
+.quest-area-name {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.quest-area.is-ahead .quest-area-name {
   color: var(--muted);
+}
+
+/* The tree of the area picked, seen through this. */
+.quest-window {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* The tree, from its first quest's middle, moved about by the page. */
+.quest-tree {
+  position: relative;
+  width: 0;
+  height: 0;
+}
+
+.quest-lines {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 2px;
+  pointer-events: none;
+}
+
+.quest-lines .is-done {
+  stroke: var(--accent);
+}
+
+/* As big as the hotbar's slots. */
+.quest-node {
+  --slot-size: var(--hotbar-slot-size);
+  position: absolute;
+  margin: calc(var(--slot-size) / -2) 0 0 calc(var(--slot-size) / -2);
+  cursor: pointer;
+}
+
+.quest-area .slot-icon,
+.quest-node .slot-icon {
+  width: 64px;
+  height: 64px;
+}
+
+.quest-area.is-ahead .slot-icon,
+.quest-node.is-ahead .slot-icon {
+  opacity: 0.35;
+}
+
+.quest-node.is-done::after {
+  content: '✓';
+  position: absolute;
+  right: 3px;
+  bottom: -3px;
+  color: #9bdc6a;
+  font-size: 1.7rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-shadow: var(--number-outline);
+}
+
+/* The quest picked: beside the card, level with its top; over its edge where there is not the room. */
+.quest-panel {
+  position: absolute;
+  top: calc(50cqh - var(--map-size) / 2);
+  right: max(0.75rem, 50cqw - var(--quests-width) / 2 - 17.75rem);
+  width: min(17rem, 100cqw - 1.5rem);
+  max-height: var(--map-size);
+  overflow-y: auto;
+  pointer-events: auto;
+}
+
+.quest-panel .panel-header {
+  min-height: 0;
+  margin-bottom: 0.5rem;
+}
+
+.quest-panel .panel-title {
   font-size: 0.8rem;
-  text-align: center;
+  letter-spacing: 0.06em;
+}
+
+.quest-goal {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.85rem;
+  line-height: 1.25;
+}
+
+.quest-goal-amount {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 /* A tool is one of its kind: no count in the tool slot (the knife mark sits in that corner). */
@@ -2163,39 +2233,55 @@ select.field-input {
 /* Scroll bars in the panels' colours: thin, a dark track and a bar like a slot's edge. */
 .recipe-list,
 .controls-scroll,
-.world-list {
+.world-list,
+.waystone-list,
+.quest-areas {
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) var(--slot);
 }
 
 .recipe-list::-webkit-scrollbar,
 .controls-scroll::-webkit-scrollbar,
-.world-list::-webkit-scrollbar {
+.world-list::-webkit-scrollbar,
+.waystone-list::-webkit-scrollbar,
+.quest-areas::-webkit-scrollbar {
   width: 8px;
 }
 
 .recipe-list::-webkit-scrollbar-track,
 .controls-scroll::-webkit-scrollbar-track,
-.world-list::-webkit-scrollbar-track {
+.world-list::-webkit-scrollbar-track,
+.waystone-list::-webkit-scrollbar-track,
+.quest-areas::-webkit-scrollbar-track {
   background: var(--slot);
 }
 
 .recipe-list::-webkit-scrollbar-thumb,
 .controls-scroll::-webkit-scrollbar-thumb,
-.world-list::-webkit-scrollbar-thumb {
+.world-list::-webkit-scrollbar-thumb,
+.waystone-list::-webkit-scrollbar-thumb,
+.quest-areas::-webkit-scrollbar-thumb {
   background: var(--line-strong);
   border: 1px solid var(--slot);
 }
 
 .recipe-list::-webkit-scrollbar-thumb:hover,
 .controls-scroll::-webkit-scrollbar-thumb:hover,
-.world-list::-webkit-scrollbar-thumb:hover {
+.world-list::-webkit-scrollbar-thumb:hover,
+.waystone-list::-webkit-scrollbar-thumb:hover,
+.quest-areas::-webkit-scrollbar-thumb:hover {
   background: var(--accent-dark);
 }
 
-/* What is being made by hand, under the crafting book. */
-.recipe-book .hand-craft {
+/* What is being made by hand, at the foot of the inventory's panel. */
+.hand-craft {
+  display: grid;
+  gap: 0.5rem;
   margin-top: 0.6rem;
+}
+
+.hand-craft .gauge {
+  grid-template-columns: auto 1fr auto;
 }
 
 /* A waystone's panel: its name, and the other waystones to travel to. */
@@ -2281,7 +2367,6 @@ select.field-input {
 .ui-pack .player-list-tag,
 .ui-pack .gauge-bar,
 .ui-pack .world-row,
-.ui-pack .map-zoom-button,
 .ui-pack .waystone-destination,
 .ui-pack .slot,
 .ui-pack .hotbar-slot,
@@ -2337,6 +2422,22 @@ select.field-input {
 
 .ui-pack-panel .hotbar-panel {
   padding: 0;
+}
+
+/* The frame's side again, down between two parts of a box, and into the frame at both ends as far as the dark line
+   inside its band, so the two are joined (over the box's border, which it must not cut off). */
+.ui-pack-panel .quest-card {
+  overflow: visible;
+}
+
+.ui-pack-panel .quest-bar {
+  width: var(--pack-bar-width);
+  margin: calc(var(--pack-bar-width) - var(--pack-frame) - 2px) 0;
+  background: none;
+  border-image: var(--pack-panel) var(--pack-bar-cut) / 0 0 0 var(--pack-bar-width) repeat;
+  border-style: solid;
+  border-width: 0;
+  image-rendering: pixelated;
 }
 
 /* Centred by layout rather than moved back by half their size, as the hotbar is: half a pixel off the screen's pixels,
@@ -2590,7 +2691,8 @@ select.field-input {
 .ui-pack-scroll .recipe-list,
 .ui-pack-scroll .controls-scroll,
 .ui-pack-scroll .world-list,
-.ui-pack-scroll .waystone-list {
+.ui-pack-scroll .waystone-list,
+.ui-pack-scroll .quest-areas {
   scrollbar-width: auto;
   scrollbar-color: auto;
 }
@@ -2598,7 +2700,8 @@ select.field-input {
 .ui-pack-scroll .recipe-list::-webkit-scrollbar,
 .ui-pack-scroll .controls-scroll::-webkit-scrollbar,
 .ui-pack-scroll .world-list::-webkit-scrollbar,
-.ui-pack-scroll .waystone-list::-webkit-scrollbar {
+.ui-pack-scroll .waystone-list::-webkit-scrollbar,
+.ui-pack-scroll .quest-areas::-webkit-scrollbar {
   width: var(--pack-scroll-width);
   border-image: var(--pack-track) var(--pack-track-cut) fill / var(--pack-track-edge) repeat;
   image-rendering: pixelated;
@@ -2607,7 +2710,8 @@ select.field-input {
 .ui-pack-scroll .recipe-list::-webkit-scrollbar-track,
 .ui-pack-scroll .controls-scroll::-webkit-scrollbar-track,
 .ui-pack-scroll .world-list::-webkit-scrollbar-track,
-.ui-pack-scroll .waystone-list::-webkit-scrollbar-track {
+.ui-pack-scroll .waystone-list::-webkit-scrollbar-track,
+.ui-pack-scroll .quest-areas::-webkit-scrollbar-track {
   margin: var(--pack-track-inset) 0;
   background: transparent;
 }
@@ -2616,10 +2720,12 @@ select.field-input {
 .ui-pack-scroll .controls-scroll::-webkit-scrollbar-thumb,
 .ui-pack-scroll .world-list::-webkit-scrollbar-thumb,
 .ui-pack-scroll .waystone-list::-webkit-scrollbar-thumb,
+.ui-pack-scroll .quest-areas::-webkit-scrollbar-thumb,
 .ui-pack-scroll .recipe-list::-webkit-scrollbar-thumb:hover,
 .ui-pack-scroll .controls-scroll::-webkit-scrollbar-thumb:hover,
 .ui-pack-scroll .world-list::-webkit-scrollbar-thumb:hover,
-.ui-pack-scroll .waystone-list::-webkit-scrollbar-thumb:hover {
+.ui-pack-scroll .waystone-list::-webkit-scrollbar-thumb:hover,
+.ui-pack-scroll .quest-areas::-webkit-scrollbar-thumb:hover {
   border: 0;
   background: transparent;
   border-image: var(--pack-thumb) var(--pack-thumb-cut) fill / var(--pack-thumb-edge) stretch;
@@ -2631,7 +2737,8 @@ select.field-input {
   .ui-pack-scroll .recipe-list,
   .ui-pack-scroll .controls-scroll,
   .ui-pack-scroll .world-list,
-  .ui-pack-scroll .waystone-list {
+  .ui-pack-scroll .waystone-list,
+  .ui-pack-scroll .quest-areas {
     scrollbar-color: var(--accent-dark) var(--slot);
   }
 }
@@ -2650,12 +2757,6 @@ select.field-input {
 .ui-pack .buff {
   padding: 2px;
   border: 2px solid var(--stone);
-}
-
-/* Over the hotbar, which a pack makes taller: its frame thicker than the panel's 5px edge, its health bar taller than
-   14px, and the caption over it 4px taller with its outline. */
-.ui-pack .toast {
-  bottom: calc(9.8rem + 2 * (var(--pack-frame, 5px) - 5px) + (var(--pack-health-height, 14px) - 14px) + 4px);
 }
 
 .ui-pack .toast,

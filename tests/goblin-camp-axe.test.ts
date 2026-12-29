@@ -2,11 +2,11 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { BUILDINGS, resourceDamage, WEAPONS, type BuildingKind } from '@factory/shared'
 
-test("the goblins' camps and the tombs only come down to the building hammer, a hit a swing: no axe or pickaxe touches them; the skeletons' statue only to a pickaxe", () => {
+test("the goblins' camps and the tombs only come down to the building hammer, a hit a swing: no axe or pickaxe touches them; the skeletons' statue only to a pickaxe, a hit a swing too", () => {
   const hand = WEAPONS.get('hand')!
   const pickaxe = WEAPONS.get('pickaxe')!
-  assert.equal(resourceDamage('skeleton-camp', pickaxe, 'pickaxe'), pickaxe.harvest, 'the statue: a pickaxe')
-  assert.equal(resourceDamage('skeleton-camp', WEAPONS.get('bronze-pickaxe')!, 'pickaxe'), WEAPONS.get('bronze-pickaxe')!.harvest, 'and a bronze one')
+  assert.equal(resourceDamage('skeleton-camp', pickaxe, 'pickaxe'), 1, 'the statue: a pickaxe, a hit a swing')
+  assert.equal(resourceDamage('skeleton-camp', WEAPONS.get('bronze-pickaxe')!, 'pickaxe'), 1, 'and a bronze one, the same')
   assert.equal(resourceDamage('skeleton-camp', hand, 'building-hammer'), 0, 'the statue: not the hammer')
   assert.equal(resourceDamage('skeleton-camp', WEAPONS.get('axe')!, 'axe'), 0, 'nor an axe')
   for (const camp of ['goblin-camp', 'tomb'] as const) {

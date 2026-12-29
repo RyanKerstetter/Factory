@@ -13,9 +13,9 @@ import { NO_ITEM, type ItemId } from '../core/item-id.ts'
 // `seconds` long, putting what it makes in its slot at the end (a ritual only starts with room there for it: the same
 // item, or nothing). When the burst at the end is over, the server starts the same ritual again, for as long as the
 // pedestals and barrels round it hold what it takes and there is room on the altar. The server alone runs an altar (see
-// the room's server-machines.ts). The offerings are only for showing it: the page draws
-// each pedestal's item drawn in to the altar on a beam, one after another, then the liquid from each barrel, and the
-// burst at the end (see ritual-effects.ts in the client).
+// the room's server-machines.ts). The offerings are only for showing it: the page draws each pedestal's item drawn in
+// to the altar on a beam, one after another, then the liquid from each barrel, and the burst at the end (see
+// ritual-effects.ts in the client).
 //
 // The rituals are "altar" in data/machines.json: `inputs` (items, or "#tag" for any item with the tag), `liquids` (by
 // name, as a bucket item holds it, and how many buckets), what it makes (`output`, `count`), and `seconds`; and what
@@ -44,34 +44,32 @@ export type AltarRecipe = {
   onAltar?: { item: ItemId; count: number }
 }
 
-export const ALTAR_RECIPES: readonly AltarRecipe[] = (() => {
-  return machineList('altar').map((entry, index): AltarRecipe => {
-    const fail = machineFail('altar', `ritual ${index + 1}`)
-    const raw = fieldsOf(entry, 'it', fail)
-    onlyFields(raw, ['onAltar', 'inputs', 'liquids', 'output', 'count', 'seconds'], fail)
-    const onAltarRaw = raw.onAltar === undefined ? undefined : fieldsOf(raw.onAltar, '"onAltar"', fail)
-    const onAltarKeys = onAltarRaw ? Object.keys(onAltarRaw) : []
-    if (onAltarRaw && onAltarKeys.length !== 1) fail('"onAltar" names one item, and how many')
-    const onAltar = onAltarRaw ? { item: itemFromKey(onAltarKeys[0], fail), count: wholeField(onAltarRaw, onAltarKeys[0], fail, 1) } : undefined
-    const liquidsRaw = raw.liquids === undefined ? {} : fieldsOf(raw.liquids, '"liquids"', fail)
-    const liquids = Object.keys(liquidsRaw).map((name) => {
-      const liquid = LIQUIDS.indexOf(name)
-      if (liquid <= 0) fail(`there is no liquid "${name}" (a liquid is what a bucket item holds)`)
-      return [liquid, wholeField(liquidsRaw, name, fail, 1)] as const
-    })
-    const inputs = raw.inputs === undefined ? [] : matchesOf(raw.inputs, fail)
-    if (inputs.length === 0 && liquids.length === 0 && !onAltar) fail('it needs something to take')
-    return {
-      number: index + 1,
-      inputs,
-      liquids,
-      output: itemFromKey(raw.output, fail),
-      count: wholeField(raw, 'count', fail, 1, 1),
-      ticks: secondsField(raw, 'seconds', fail),
-      ...(onAltar ? { onAltar } : {}),
-    }
+export const ALTAR_RECIPES: readonly AltarRecipe[] = machineList('altar').map((entry, index): AltarRecipe => {
+  const fail = machineFail('altar', `ritual ${index + 1}`)
+  const raw = fieldsOf(entry, 'it', fail)
+  onlyFields(raw, ['onAltar', 'inputs', 'liquids', 'output', 'count', 'seconds'], fail)
+  const onAltarRaw = raw.onAltar === undefined ? undefined : fieldsOf(raw.onAltar, '"onAltar"', fail)
+  const onAltarKeys = onAltarRaw ? Object.keys(onAltarRaw) : []
+  if (onAltarRaw && onAltarKeys.length !== 1) fail('"onAltar" names one item, and how many')
+  const onAltar = onAltarRaw ? { item: itemFromKey(onAltarKeys[0], fail), count: wholeField(onAltarRaw, onAltarKeys[0], fail, 1) } : undefined
+  const liquidsRaw = raw.liquids === undefined ? {} : fieldsOf(raw.liquids, '"liquids"', fail)
+  const liquids = Object.keys(liquidsRaw).map((name) => {
+    const liquid = LIQUIDS.indexOf(name)
+    if (liquid <= 0) fail(`there is no liquid "${name}" (a liquid is what a bucket item holds)`)
+    return [liquid, wholeField(liquidsRaw, name, fail, 1)] as const
   })
-})()
+  const inputs = raw.inputs === undefined ? [] : matchesOf(raw.inputs, fail)
+  if (inputs.length === 0 && liquids.length === 0 && !onAltar) fail('it needs something to take')
+  return {
+    number: index + 1,
+    inputs,
+    liquids,
+    output: itemFromKey(raw.output, fail),
+    count: wholeField(raw, 'count', fail, 1, 1),
+    ticks: secondsField(raw, 'seconds', fail),
+    ...(onAltar ? { onAltar } : {}),
+  }
+})
 
 // What goes in the altar's own slot (ALTAR_CORE): what some ritual takes from the altar itself.
 export const ALTAR_CORE_ITEMS: ReadonlySet<ItemId> = new Set(ALTAR_RECIPES.flatMap((recipe) => (recipe.onAltar ? [recipe.onAltar.item] : [])))
@@ -116,16 +114,20 @@ export type AltarSurroundings = {
   barrels: ReadonlyArray<{ id: number; dx: number; dy: number; liquid: number; amount: number }>
 }
 
-// The pedestals and barrels round an altar at x, y, in the order a ritual draws on them: round the altar clockwise,
-// from the north (nearer first where two are in a line).
-export function altarSurroundings(x: number, y: number, at: (x: number, y: number) => AltarNeighbour | undefined): AltarSurroundings {
+// The tiles round an altar a ritual draws on, in the order it does: round the altar clockwise, from the north (nearer
+// first where two are in a line).
+const ALTAR_SPOTS = ((): ReadonlyArray<{ dx: number; dy: number }> => {
   const spots: Array<{ dx: number; dy: number }> = []
   for (let dy = -ALTAR_REACH; dy <= ALTAR_REACH; dy++) for (let dx = -ALTAR_REACH; dx <= ALTAR_REACH; dx++) if (dx !== 0 || dy !== 0) spots.push({ dx, dy })
   const turn = (spot: { dx: number; dy: number }): number => (Math.atan2(spot.dx, -spot.dy) + Math.PI * 2) % (Math.PI * 2)
-  spots.sort((a, b) => turn(a) - turn(b) || Math.max(Math.abs(a.dx), Math.abs(a.dy)) - Math.max(Math.abs(b.dx), Math.abs(b.dy)))
+  return spots.sort((a, b) => turn(a) - turn(b) || Math.max(Math.abs(a.dx), Math.abs(a.dy)) - Math.max(Math.abs(b.dx), Math.abs(b.dy)))
+})()
+
+// The pedestals and barrels round an altar at x, y, in the order a ritual draws on them.
+export function altarSurroundings(x: number, y: number, at: (x: number, y: number) => AltarNeighbour | undefined): AltarSurroundings {
   const pedestals: Array<AltarSurroundings['pedestals'][number]> = []
   const barrels: Array<AltarSurroundings['barrels'][number]> = []
-  for (const { dx, dy } of spots) {
+  for (const { dx, dy } of ALTAR_SPOTS) {
     const there = at(x + dx, y + dy)
     if (there?.kind === 'pedestal' && there.inv) {
       // (Not what carries something, a crucible holding metal, a lunchbox holding food: a ritual never takes it.)

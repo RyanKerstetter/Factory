@@ -3,13 +3,12 @@ import type { ToolKind } from '../items/items.ts'
 import { type BuildingKind } from './kinds.ts'
 
 // How the plants, rocks and camps of the world come apart under a hit, each by its `breaks` (a BreakRule, in its entry
-// in buildings.ts): what wears one down,
-// what a hit with anything else is told, whether it goes at a single hit, and what it drops when it goes (a list in
-// data/drops.json; how many of each, and its hits, are data). The server's `hit` (commands.ts) goes by this for every
-// kind here, and handles the few that do more than come apart (a tree punched for sticks, grass, a beehive, farmland,
-// what lies loose, a mushroom's bulbs) itself.
-// - `by`: what wears it down, and by how much a hit: `any` weapon, by its `harvest`; a kind of `tool`, by its harvest;
-//   one `weapon` only, by its harvest, or (`perHit`) a hit a swing; or `hammer`, the building hammer, a hit a swing.
+// in buildings.ts): what wears one down, what a hit with anything else is told, whether it goes at a single hit, and
+// what it drops when it goes (a list in data/drops.json; how many of each, and its hits, are data). The server's `hit`
+// (hits.ts) goes by this for every kind here, and handles the few that do more than come apart (a tree punched for
+// sticks, grass, a beehive, farmland, what lies loose, a mushroom's bulbs) itself.
+// - `by`: what wears it down, and by how much a hit: `any` weapon, by its `harvest`; a kind of `tool`, or one `weapon`
+//   only, by its harvest, or (`perHit`) a hit a swing; or `hammer`, the building hammer, a hit a swing.
 // - `refuse`: what a hit with anything that does not wear it down is told (none: it is just not hurt).
 // - `pops`: it goes at a single hit, whatever it is (no hits of its own: its `hits` is 'one').
 // - `drops`: the list it drops when it goes (none: nothing).
@@ -32,7 +31,7 @@ export function resourceDamage(kind: BuildingKind, weapon: Striking, tool: ToolK
     const by = rule.by
     if (by === 'any') return weapon.harvest
     if (by === 'hammer') return tool === 'building-hammer' ? 1 : 0
-    if ('tool' in by) return tool === by.tool ? weapon.harvest : 0
+    if ('tool' in by) return tool === by.tool ? (by.perHit ? 1 : weapon.harvest) : 0
     return weapon.key === by.weapon ? (by.perHit ? 1 : weapon.harvest) : 0
   }
   if (isHammered(kind)) return tool === 'building-hammer' ? 1 : 0

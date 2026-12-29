@@ -6,6 +6,7 @@ import {
   rodOf,
   CATCHABLE_BEES,
   dugGroundAt,
+  tileKey,
   tileMiddle,
   handPut,
   castingStage,
@@ -41,6 +42,7 @@ import {
   TICK_MS,
   toolIn,
   waterAt,
+  whyNotEat,
   type Direction,
   type Entity,
   type Inventory,
@@ -71,8 +73,9 @@ export class Use {
   // runs down).
   private foodReadyAt = 0
   private foodTaken = NO_ITEM
-  // When each tile this player turned with a spade was turned (page time, by "x,y"): not again for a while (see BUGS).
-  private readonly turned = new Map<string, number>()
+  // When each tile this player turned with a spade was turned (page time, by `tileKey`): not again for a while (see
+  // BUGS).
+  private readonly turned = new Map<number, number>()
 
   constructor(
     private readonly game: Game,
@@ -232,7 +235,7 @@ export class Use {
     if (Math.hypot(middle.x - local.position.x, middle.y - local.position.y) > BUGS.spadeReach) return void hud.toast(REFUSALS.reach, 'error')
     if (!this.canDig(tile)) return void hud.toast(REFUSALS.cannotDig, 'error')
     const now = performance.now()
-    const key = `${tile.x},${tile.y}`
+    const key = tileKey(tile.x, tile.y)
     if (now < (this.turned.get(key) ?? -Infinity) + BUGS.spadeCooldown * TICK_MS) return void hud.toast(REFUSALS.digTooSoon, 'error')
     this.turned.set(key, now)
     this.game.send({ k: 'dig', x: tile.x, y: tile.y, slot })
@@ -286,15 +289,18 @@ export class Use {
     let foodReady = now >= this.foodReadyAt
     let eaten = 0
     let sight = false
+    let refused: Refusal | undefined
     for (const stack of lunchOf(lunchbox).slots) {
       for (let i = 0; i < stack.count; i++) {
         const food = getItem(stack.item)
-        if (food.hurts !== undefined && health <= food.hurts) break
+        const why = whyNotEat(food, health, most, foodReady)
+        if (why) {
+          refused ??= why
+          break
+        }
         if (foodCoolsDown(food.id)) {
-          if (!foodReady || (food.heals && !food.effect && !food.hurts && health >= most)) break
           foodReady = false
-          this.foodReadyAt = now + FOOD_COOLDOWN_TICKS * TICK_MS
-          this.foodTaken = food.id
+          this.coolDown(food.id, now)
         }
         if (food.hurts !== undefined) health -= food.hurts
         if (food.heals) health = Math.min(most, health + food.heals)
@@ -303,7 +309,7 @@ export class Use {
       }
     }
     if (eaten === 0) {
-      hud.toast(REFUSALS.lunchboxEmpty, 'error')
+      hud.toast(REFUSALS[refused ?? 'lunchboxEmpty'], 'error')
       sounds.play('craft/fail')
       return
     }
@@ -322,23 +328,23 @@ export class Use {
     const food = held && held.count > 0 && isFood(held.item) ? getItem(held.item) : undefined
     const now = performance.now()
     const refuse = (why?: Refusal): void => {
-      if (why) hud.toast(REFUSALS[why], 'error')
+      if (why === 'potionInFoodSlot' || why === 'wouldKill') hud.toast(REFUSALS[why], 'error')
       sounds.play('craft/fail')
     }
     if (!food) return refuse()
-    const potion = isPotion(food.id)
-    if (slot === FOOD_SLOT && potion) return refuse('potionInFoodSlot')
-    if (food.hurts !== undefined && session.health <= food.hurts) return refuse('wouldKill')
-    if (foodCoolsDown(food.id)) {
-      if (now < this.foodReadyAt) return refuse()
-      const onlyHeals = food.heals && !food.effect && food.hurts === undefined
-      if (onlyHeals && session.health >= playerMaxHealth(this.game.predictedInventory(), session.truesight)) return refuse()
-      this.foodReadyAt = now + FOOD_COOLDOWN_TICKS * TICK_MS
-      this.foodTaken = food.id
-    }
+    if (slot === FOOD_SLOT && isPotion(food.id)) return refuse('potionInFoodSlot')
+    const most = playerMaxHealth(this.game.predictedInventory(), session.truesight)
+    const why = whyNotEat(food, session.health, most, now >= this.foodReadyAt)
+    if (why) return refuse(why)
+    if (foodCoolsDown(food.id)) this.coolDown(food.id, now)
     this.game.send({ k: 'eat', slot })
     if (food.truesight) session.expectingSight = true
     sounds.play('eat')
+  }
+
+  private coolDown(food: ItemId, now: number): void {
+    this.foodReadyAt = now + FOOD_COOLDOWN_TICKS * TICK_MS
+    this.foodTaken = food
   }
 
   // The food eaten last while the cooldown runs: what it was, how far through the cooldown it is (0 to 1), and how long
@@ -363,7 +369,7 @@ export class Use {
     const slot = this.game.selection.slot
     const there = mirror.world.entityAt(x, y)
     // A building that takes a right click (see `use` in buildings.ts): its own rule, on the server (see the room's
-    // building-uses.ts). What is checked here is only to say why not at once, and to pass quietly over what a drag
+    // building-rules.ts). What is checked here is only to say why not at once, and to pass quietly over what a drag
     // cannot go on.
     if (there && BUILDINGS[there.kind].use) return this.useOn(there, quiet)
     // A bucket or compost is used on what it is pointed at: a pond, a barrel, farmland.

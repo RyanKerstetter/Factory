@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { smooth } from '@factory/shared'
 import { liquidLook } from '../../ui/liquids.ts'
 import { POND_COLOR } from '../ground-colors.ts'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
@@ -246,15 +247,14 @@ export function weave(loom: THREE.Object3D, now?: number): void {
     shuttle.position.x = -LOOM_SHUTTLE_RUN
     return
   }
-  const ease = (t: number): number => t * t * (3 - 2 * t)
   const picks = now / LOOM_PICK_MS
   const pick = Math.floor(picks)
   const into = picks - pick
   // The first half of a pass the shuttle crosses; then the beat; then the heddles change over for the next.
   const from = pick % 2 === 0 ? -1 : 1
-  shuttle.position.x = from * LOOM_SHUTTLE_RUN * (1 - 2 * ease(Math.min(1, into / 0.5)))
+  shuttle.position.x = from * LOOM_SHUTTLE_RUN * (1 - 2 * smooth(Math.min(1, into / 0.5)))
   beater.position.z = into > 0.5 && into < 0.75 ? Math.sin(((into - 0.5) / 0.25) * Math.PI) * LOOM_BEAT : 0
-  const lift = (pick % 2 === 0 ? 1 : -1) * (1 - 2 * (into > 0.75 ? ease((into - 0.75) / 0.25) : 0)) * LOOM_LIFT
+  const lift = (pick % 2 === 0 ? 1 : -1) * (1 - 2 * (into > 0.75 ? smooth((into - 0.75) / 0.25) : 0)) * LOOM_LIFT
   heddles[0].position.y = lift
   heddles[1].position.y = -lift
   drive.rotation.z = -((now / 1000) * LOOM_TURN) % (Math.PI * 2)
@@ -262,10 +262,10 @@ export function weave(loom: THREE.Object3D, now?: number): void {
 
 // A copper pipe, after its icon (icons/buildings/automation/copper-pipe.png), lying on the ground: from the middle of
 // its tile out to each end that joins something (see pipes.ts: `ends`, two bits each by Direction), rounded where they
-// meet unless it runs straight through. Where an end meets a building, it reaches over to it (`reach`: how far past
-// the edge of its tile, by Direction: see `pipedReach` in building-looks.ts) and flares out wide if it is an input (into the
-// network, from what is there), or narrows if it is an export (out of the network, into what is there), a lip round its
-// mouth. With no end joined at all, a straight length across the tile, flanged at both ends, as in its icon.
+// meet unless it runs straight through. Where an end meets a building, it reaches over to it (`reach`: how far past the
+// edge of its tile, by Direction: see `pipedReach` in building-looks.ts) and flares out wide if it is an input (into
+// the network, from what is there), or narrows if it is an export (out of the network, into what is there), a lip round
+// its mouth. With no end joined at all, a straight length across the tile, flanged at both ends, as in its icon.
 const PIPE = { radius: 0.1, y: 0.11, input: 0.16, export: 0.055 }
 export function pipe(ends: number, reach: readonly number[] = []): THREE.Group {
   const made = group()
@@ -845,8 +845,9 @@ export function barrel(sealed = false, liquid = '', fill = 0, composting = false
   return made
 }
 
-// A well, after its icon: a round wall of grey stones with water deep inside (the colour of a pond), two wooden posts holding a pitched
-// roof of planks, and a crossbar between them with a rope wound on it, a bucket hanging from it over the water.
+// A well, after its icon: a round wall of grey stones with water deep inside (the colour of a pond), two wooden posts
+// holding a pitched roof of planks, and a crossbar between them with a rope wound on it, a bucket hanging from it over
+// the water.
 const WELL_WATER = new THREE.MeshStandardMaterial({ color: POND_COLOR, roughness: 1, metalness: 0 })
 export function well(): THREE.Group {
   const made = group()

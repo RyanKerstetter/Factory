@@ -85,49 +85,26 @@ export const PALETTE = {
   water: 0x3a78b8,
 }
 
-const doubleSided = new Map<number, THREE.MeshStandardMaterial>()
+// A kind of material, one for each colour: made the first time the colour is asked for, and shared by everything in it.
+function perColor<M extends THREE.Material>(make: (color: number) => M): (color: number) => M {
+  const made = new Map<number, M>()
+  return (color) => {
+    let one = made.get(color)
+    if (!one) made.set(color, (one = make(color)))
+    return one
+  }
+}
+// What nearly every model is made of: dull, in flat facets.
+export const material = perColor((color) => new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.95, metalness: 0 }))
 // The same, seen from both sides (the inside of an open barrel).
-export function bothSides(color: number): THREE.MeshStandardMaterial {
-  let made = doubleSided.get(color)
-  if (!made) {
-    made = new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.95, metalness: 0, side: THREE.DoubleSide })
-    doubleSided.set(color, made)
-  }
-  return made
-}
-
-const materials = new Map<number, THREE.MeshStandardMaterial>()
-export function material(color: number): THREE.MeshStandardMaterial {
-  let made = materials.get(color)
-  if (!made) {
-    made = new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.95, metalness: 0 })
-    materials.set(color, made)
-  }
-  return made
-}
-
-const glowingMaterials = new Map<number, THREE.MeshBasicMaterial>()
-// A colour that is not lit, but glows as it is (embers, flames, eyes), shared by everything that colour. (One that
-// changes as it is drawn, fading or flashing, has its own.)
-export function glowing(color: number): THREE.MeshBasicMaterial {
-  let made = glowingMaterials.get(color)
-  if (!made) {
-    made = new THREE.MeshBasicMaterial({ color })
-    glowingMaterials.set(color, made)
-  }
-  return made
-}
-
-const shinyMaterials = new Map<number, THREE.MeshStandardMaterial>()
-// The same, smooth and a little glossy (flint, catching the light).
-export function shiny(color: number): THREE.MeshStandardMaterial {
-  let made = shinyMaterials.get(color)
-  if (!made) {
-    made = new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.3, metalness: 0.15 })
-    shinyMaterials.set(color, made)
-  }
-  return made
-}
+export const bothSides = perColor(
+  (color) => new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.95, metalness: 0, side: THREE.DoubleSide }),
+)
+// The same, smoother and a little glossy (flint, catching the light).
+export const shiny = perColor((color) => new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.3, metalness: 0.15 }))
+// A colour that is not lit, but glows as it is (embers, flames, eyes). (One that changes as it is drawn, fading or
+// flashing, has its own.)
+export const glowing = perColor((color) => new THREE.MeshBasicMaterial({ color }))
 
 const geometries = new Map<string, THREE.BufferGeometry>()
 export function geometry(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
@@ -194,10 +171,10 @@ export function stick(color: number, from: [number, number, number], to: [number
   return mesh
 }
 
-// ---- models of many small parts, merged
-// A model of many small parts (the bricks of a kiln, the staves of a tub) is built once and kept as one merged
-// geometry for each colour, so it costs a few draw calls however many parts it has. `make` lists the parts: a shape, a
-// colour, where it goes, and its size and turn (or, with `facing`, which way its +z looks, its +y kept up).
+// ---- models of many small parts, merged A model of many small parts (the bricks of a kiln, the staves of a tub) is
+// built once and kept as one merged geometry for each colour, so it costs a few draw calls however many parts it has.
+// `make` lists the parts: a shape, a colour, where it goes, and its size and turn (or, with `facing`, which way its +z
+// looks, its +y kept up).
 export type Piece = {
   shape: THREE.BufferGeometry
   color: number
@@ -294,15 +271,7 @@ export const FURNITURE = {
   ring: 0x7a5a38,
   dark: 0x3a2818,
 }
-const smoothMaterials = new Map<number, THREE.MeshStandardMaterial>()
-function smooth(color: number): THREE.MeshStandardMaterial {
-  let made = smoothMaterials.get(color)
-  if (!made) {
-    made = new THREE.MeshStandardMaterial({ color, flatShading: false, roughness: 0.8, metalness: 0 })
-    smoothMaterials.set(color, made)
-  }
-  return made
-}
+const polished = perColor((color) => new THREE.MeshStandardMaterial({ color, flatShading: false, roughness: 0.8, metalness: 0 }))
 // A part of a piece of furniture, in its smooth wood.
 export function wood(
   shape: THREE.BufferGeometry,
@@ -312,7 +281,7 @@ export function wood(
   turn: [number, number, number] = [0, 0, 0],
 ): THREE.Mesh {
   const mesh = part(shape, color, at, scale, turn)
-  mesh.material = smooth(color)
+  mesh.material = polished(color)
   return mesh
 }
 // A slab with softly rounded edges, of a size (cached by it).
@@ -334,7 +303,7 @@ export function turned(key: string, profile: ReadonlyArray<readonly [number, num
 // A part of something soft (a mattress, a pillow, a mat of straw): smooth, as the furniture's wood is.
 export function soft(shape: THREE.BufferGeometry, color: number, at: [number, number, number], scale: [number, number, number] = [1, 1, 1]): THREE.Mesh {
   const mesh = part(shape, color, at, scale)
-  mesh.material = smooth(color)
+  mesh.material = polished(color)
   return mesh
 }
 

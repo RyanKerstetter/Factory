@@ -1,17 +1,18 @@
 import * as THREE from 'three'
-import { airTemperatureAt, BIOMES, BOSS_AIR, dungeonSlotAt, inBossRooms, SNOW_STARTS_AT, type Terrain } from '@factory/shared'
+import { airTemperatureAt, BIOMES, BOSS_AIR, dungeonSlotAt, inBossRooms, SNOW_STARTS_AT, tileKey, type Terrain } from '@factory/shared'
 import type { TileBounds } from '../camera.ts'
+import { sizeInTiles } from './point-size.ts'
 
 // Snow falling in the world: flakes in the air over the ground in view, each falling to the ground and blown along by
-// the wind as it goes (and on the ground, melting away over MELT seconds), so they stay where they are as the view moves, and what stands in front of one hides it. It
-// snows as hard as the air is cold where each flake is (see `snowIntensity`): none in the warm, a few slow flakes
-// drifting down where it first gets cold enough, thicker and faster and whipped about harder the colder it gets, and
-// at the coldest a full snowstorm; so the snowline shows from outside it. None in the dungeons, but for the frost lich's
-// rooms while it is fought, as their air grows colder and colder (`hallAir`: see the server's Dungeons.airAt). The flakes are as
-// bright as the sky's light (dimmed at night: see lighting.ts). Each is a six-armed crystal, every one a little
-// different (its arms' thickness, where its side branches are and how long, its middle) and turning slowly as it falls,
-// each its own way; one too small to show that is a round dot.
-// (The white haze at the edges of the view in the deep cold is the page's: see ui/snowstorm-view.ts.)
+// the wind as it goes (and on the ground, melting away over MELT seconds), so they stay where they are as the view
+// moves, and what stands in front of one hides it. It snows as hard as the air is cold where each flake is (see
+// `snowIntensity`): none in the warm, a few slow flakes drifting down where it first gets cold enough, thicker and
+// faster and whipped about harder the colder it gets, and at the coldest a full snowstorm; so the snowline shows from
+// outside it. None in the dungeons, but for the frost lich's rooms while it is fought, as their air grows colder and
+// colder (`hallAir`: see the server's Dungeons.airAt). The flakes are as bright as the sky's light (dimmed at night:
+// see lighting.ts). Each is a six-armed crystal, every one a little different (its arms' thickness, where its side
+// branches are and how long, its middle) and turning slowly as it falls, each its own way; one too small to show that
+// is a round dot. (The white haze at the edges of the view in the deep cold is the page's: see ui/snowstorm-view.ts.)
 
 // How heavy the snow is (0 to 1) in air of a temperature: from none where it is just cold enough to snow
 // (SNOW_STARTS_AT) to a full snowstorm in the coldest air anywhere (the coldest biome's far side), evenly between.
@@ -181,9 +182,9 @@ export class Snowfall {
   private readonly age = new Float32Array(MAX_FLAKES)
   // How long each has lain on the ground (seconds), melting away; below 0 while it is still in the air.
   private readonly landed = new Float32Array(MAX_FLAKES)
-  // How hard it snows on each tile, as worked out (it never changes for a world): by "x,y". (The frost lich's rooms are
-  // not kept in it: their cold changes as it is fought.)
-  private readonly snowOn = new Map<string, number>()
+  // How hard it snows on each tile, as worked out (it never changes for a world): by `tileKey`. (The frost lich's rooms
+  // are not kept in it: their cold changes as it is fought.)
+  private readonly snowOn = new Map<number, number>()
   private terrain: Terrain | undefined
   private thickness: { key: string; mean: number; most: number } | undefined
   private at: number | undefined
@@ -205,13 +206,8 @@ export class Snowfall {
     this.points = new THREE.Points(this.geometry, material)
     this.points.frustumCulled = false
     this.points.renderOrder = 15
-    // A flake's size is in tiles: as many pixels across as a tile is on the screen, worked out as it is drawn.
-    const drawing = new THREE.Vector2()
-    this.points.onBeforeRender = (renderer, _scene, camera) => {
-      if (!(camera instanceof THREE.OrthographicCamera)) return
-      renderer.getDrawingBufferSize(drawing)
-      snowUniforms.scale.value = (drawing.y * camera.zoom) / (camera.top - camera.bottom)
-    }
+    // A flake's size is in tiles.
+    sizeInTiles(this.points, snowUniforms.scale)
     this.points.visible = false
   }
 
@@ -341,7 +337,7 @@ export class Snowfall {
     const tz = Math.floor(z)
     const slot = dungeonSlotAt(tx, tz)
     if (slot !== undefined) return hallAir !== undefined && inBossRooms(slot, tx, tz) ? hallSnowIntensity(hallAir) : 0
-    const key = `${tx},${tz}`
+    const key = tileKey(tx, tz)
     let found = this.snowOn.get(key)
     if (found === undefined) {
       found = snowIntensity(airTemperatureAt(terrain, tx + 0.5, tz + 0.5))

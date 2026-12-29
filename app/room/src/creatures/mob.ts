@@ -75,6 +75,11 @@ export type Mob = {
   bee?: BeeState
 }
 
+// What every new mob starts as: whole, still, and after nobody.
+export function newMob<Def extends MobDef>(id: number, def: Def, x: number, y: number, maxHp = def.hp): Mob & { def: Def } {
+  return { id, def, x, y, hp: maxHp, maxHp, vx: 0, vy: 0, stunnedUntil: 0, target: 0, readyAt: 0 }
+}
+
 // An animal (one that lives with a herd), and a monster (one that fights from where it keeps).
 export type Animal = Mob & { def: AnimalDef; life: LifeState; hunt: HuntState }
 export type Monster = Mob & { def: MonsterDef; fight: FightState }
@@ -118,7 +123,8 @@ export type LifeState = {
   // A hunter's pack (the ID of the first of it; 0 for an animal with no pack): it keeps with its own pack and away from
   // others of its kind.
   pack: number
-  // Food it could not get to (a tuft through a fence, a feed trough out of reach), let be until `until` (see `moveToward`).
+  // Food it could not get to (a tuft through a fence, a feed trough out of reach), let be until `until` (see
+  // `moveToward`).
   shunned?: { id: number; until: number }
 }
 
@@ -126,8 +132,8 @@ export type LifeState = {
 export type HuntState = {
   // A hunter on a chase: how far from its prey it is measured from (units), and when it last closed on them or bit them.
   chase?: { from: number; since: number }
-  // A bull angered by a player hurting its herd (see `guard` in its file in data/mobs; its `target` is that player): since when,
-  // and where it was then (it walks back there once it calms down).
+  // A bull angered by a player hurting its herd (see `guard` in its file in data/mobs; its `target` is that player):
+  // since when, and where it was then (it walks back there once it calms down).
   guarding?: { since: number; x: number; y: number }
   // A player a hunter could not get at, left alone until `until` (see UNREACHABLE_TICKS).
   ignoring?: { player: number; until: number }
@@ -176,7 +182,7 @@ export type FightState = {
   calmUntil: number
   // When it can charge again, and what it is doing: winding up a swing or a charge, dashing (and whom
   // it has hit on the way), recovering, or aiming (`at` when it started, `until` when it is done, `angle` which way); or
-  // the golem's attacks (see golem.ts: `to` where a blow or a leap comes down, units).
+  // the golem's attacks (see golem.ts).
   chargeReadyAt?: number
   // A goblin's next attack, picked when it is ready (see `chance` in its `throw`), kept until it has done it.
   next?: 'jab' | 'throw'
@@ -186,7 +192,6 @@ export type FightState = {
     until: number
     angle: number
     hit?: Set<number>
-    to?: { x: number; y: number }
   }
   // When a mummy can next slam (see `slam` in its attack).
   slamReadyAt?: number

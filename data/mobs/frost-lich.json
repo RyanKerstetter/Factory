@@ -17,10 +17,10 @@
     "firstCast": 2,
     "closeRange": 5.5,
     "blizzard": { "radius": 5.5, "duration": 4, "every": 0.5, "damage": 8 },
-    "wisps": { "perPlayer": 4, "over": 6, "clear": 5, "apart": 1.5 },
+    "wisps": { "perPlayer": 5, "over": 6, "clear": 5, "apart": 1 },
     "icicles": { "warning": 0.75, "radius": 0.9, "damage": 40, "extra": 4, "spread": 2 },
-    "shards": { "count": 7, "arc": 70, "speed": 10, "duration": 2, "damage": 25 },
-    "summon": { "chance": 0.25, "afterCasts": 10, "base": 3, "perExtraPlayer": 2 }
+    "shards": { "count": 7, "arc": 65, "speed": 12, "duration": 2, "damage": 30 },
+    "summon": { "chance": 0.25, "afterCasts": 8, "base": 3, "perExtraPlayer": 2 }
   },
   "drops": [
     { "item": "lich-core", "min": 1, "max": 1 }

@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { PuffView } from './frame.ts'
+import { sizeInTiles } from './point-size.ts'
 
 // Soft puffs (mist, poison, blown snow, snowflakes): every one a frame lists (see PuffView), each drawn as a round
 // point facing the screen, its colour fading out to nothing at its edge, so a cloud of them has no hard edge. All in one
@@ -55,13 +56,8 @@ export class Puffs {
     this.points = new THREE.Points(this.geometry, this.material)
     this.points.frustumCulled = false
     this.points.renderOrder = 16
-    // A puff's size is in tiles: as many pixels across as a tile is on the screen, worked out as it is drawn.
-    const drawing = new THREE.Vector2()
-    this.points.onBeforeRender = (renderer, _scene, camera) => {
-      if (!(camera instanceof THREE.OrthographicCamera)) return
-      renderer.getDrawingBufferSize(drawing)
-      this.material.uniforms.scale.value = (drawing.y * camera.zoom) / (camera.top - camera.bottom)
-    }
+    // A puff's size is in tiles.
+    sizeInTiles(this.points, this.material.uniforms.scale)
   }
 
   update(puffs: readonly PuffView[]): void {

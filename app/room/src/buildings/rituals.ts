@@ -11,8 +11,7 @@ import {
   BARREL_CAPACITY,
   LIQUID_NONE,
   withNumbers,
-  isWithinReach,
-  SUB,
+  tileMiddle,
   type Entity,
   altarHasCore,
   ALTAR_CORE,
@@ -28,8 +27,6 @@ import type { CommandContext, CommandOutcome } from '../commands/command-context
 // it at once, and the altar keeps what came from where (its offerings, for showing it) and works through it on its own.
 // What is on the altar need not be cleared first, so long as what the ritual makes fits with it (more of the same).
 export function startRitual(context: CommandContext, altar: Extract<Entity, { kind: 'altar' }>, number: number): CommandOutcome {
-  const { player } = context
-  if (!isWithinReach(player.position, altar.x, altar.y)) return { ok: false, why: 'reach' }
   const recipe = ALTAR_RECIPES[number - 1]
   if (!recipe) return { ok: false, why: 'noRecipe' }
   if (altarBusy(altar)) return { ok: false, why: 'busy' }
@@ -86,8 +83,7 @@ function stopRitual(context: CommandContext, altar: Extract<Entity, { kind: 'alt
             id: context.drops.nextId(),
             item: offering.item,
             count: offering.count,
-            x: x * SUB + SUB / 2,
-            y: y * SUB + SUB / 2,
+            ...tileMiddle(x, y),
             born: context.tick,
           }),
         })

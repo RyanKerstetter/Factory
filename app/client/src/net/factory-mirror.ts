@@ -61,8 +61,8 @@ export type MirrorCallbacks = {
 // This page's copy of the factory: the chunks near the player, simulated tick by tick from the server's log. It never
 // guesses: it simulates a tick only when it has everything the server logged for it, so it is always a few ticks
 // behind the server and never has to undo anything. What the player has just asked for is drawn over it as a
-// prediction (see prediction.ts), not put in it. The buildings the server alone runs (the work stations, the altars:
-// see `server` in sim/entity.ts) it does not simulate: it has each as the server last sent it, and draws its running
+// prediction (see prediction.ts), not put in it. The buildings the server alone runs (the altars: see `server` in
+// sim/entity.ts) it does not simulate: it has each as the server last sent it, and draws its running
 // numbers on from then (see `drawn`).
 //
 // The log is complete up to `through`: a log message says how far it completes it, and so does each state message,

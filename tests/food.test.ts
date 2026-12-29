@@ -7,6 +7,7 @@ import {
   BARREL_OUTPUT,
   BARREL_RECIPES,
   BARREL_SOLIDS,
+  cookingOf,
   createEntity,
   damageAfterArmor,
   getItem,
@@ -15,6 +16,7 @@ import {
   itemId,
   LIQUID_WATER,
   LIQUIDS,
+  matches,
   playerMaxHealth,
   FOOD_SLOT,
   FOOD_COOLDOWN_TICKS,
@@ -24,6 +26,7 @@ import {
   STATION_RECIPES,
   stepBarrel,
   TPS,
+  whyNotEat,
   wornArmor,
   type BarrelEntity,
   type PlayerPosition,
@@ -55,6 +58,17 @@ test('every food heals at once, by its own amount (food.json), and goes in the f
   }
   assert.equal(getItem(itemId('rejuvenation-potion')).effect?.kind, 'regen', 'the rejuvenation potion heals over a while')
   assert.equal(getItem(itemId('poisonous-mushroom')).effect?.kind, 'poison')
+})
+
+test('raw fish cooks over a fire into cooked fish, a cooked meat as the others are: it goes where any cooked meat does, and heals at once', () => {
+  const fish = itemId('raw-fish')
+  const cooked = itemId('cooked-fish')
+  for (const fire of ['campfire', 'oven'] as const) assert.equal(cookingOf(fish, fire)?.into, cooked, `on a ${fire}`)
+  assert.deepEqual(getItem(cooked).tags, getItem(itemId('cooked-meat')).tags, 'the same kind as cooked meat')
+  assert.ok(matches('#cooked meat', cooked), 'any cooked meat')
+  const food = getItem(cooked)
+  assert.ok((food.heals ?? 0) > 0 && !food.effect && fitsSlot(playerInventory().slots[FOOD_SLOT], cooked), 'eaten from the food slot, healing at once')
+  assert.ok(!isFood(fish), 'raw fish is not eaten')
 })
 
 test('the soups work for a while, as long as each other: rejuvenation soup heals a second, frostgrass soup gives armour', () => {
@@ -260,4 +274,15 @@ test('the anvil makes nails of every metal, and the bronze axe and pickaxe', () 
     )
     assert.equal(getItem(itemId(key)).tool, tool)
   }
+})
+
+test('why a food cannot be eaten: it would knock them out, they are not hurt, or it is too soon; what works for a while is eaten whenever', () => {
+  const [bread, flesh, soup] = ['bread', 'truesight-flesh', 'bowl-rejuvenation-soup'].map((key) => getItem(itemId(key)))
+  const most = 100
+  assert.equal(whyNotEat(bread, most, most, true), 'fullHealth')
+  assert.equal(whyNotEat(bread, most - 1, most, false), 'eatTooSoon')
+  assert.equal(whyNotEat(bread, most - 1, most, true), undefined)
+  assert.equal(whyNotEat(soup, most, most, false), undefined, 'a soup, at full health and under the cooldown')
+  assert.equal(whyNotEat(flesh, flesh.hurts!, most, true), 'wouldKill')
+  assert.equal(whyNotEat(flesh, flesh.hurts! + 1, most, true), undefined)
 })

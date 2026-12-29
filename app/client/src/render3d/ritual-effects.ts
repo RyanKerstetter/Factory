@@ -1,9 +1,10 @@
 import * as THREE from 'three'
-import { ALTAR_REACH } from '@factory/shared'
+import { ALTAR_REACH, smooth } from '@factory/shared'
 import { drawnAt, LIQUID_END, offeringWindows } from './ritual-timeline.ts'
 import type { RitualView } from './frame.ts'
 import { FLOATING_SIZE, floatingAt, itemPlaneMaterial } from './item-pictures.ts'
 import { ALTAR_BOWL, ALTAR_HOLD_Y, BARREL_TOP, PEDESTAL_HOLD_Y } from './models.ts'
+import { glowPool, type Glow } from './glow.ts'
 import { Pool, showObject } from './reuse.ts'
 
 // An altar's ritual, drawn (see ritual-timeline.ts for when each part comes):
@@ -15,7 +16,7 @@ import { Pool, showObject } from './reuse.ts'
 //   circling over the altar, spinning;
 // - each barrel's liquid in turn: a stream of it drawn up out of the barrel and through the air to the altar's basin,
 //   dark and glossy like the liquid itself (not a beam of light), drops running down it, a faint dark-red haze round
-//   it, and the basin filling (the barrel drains as it goes: see game/building-views.ts);
+//   it, and the basin filling (the barrel drains as it goes: see game/buildings/building-views.ts);
 // - the ending: the items close in faster and faster, the blood rising out of the basin in a column into them, a white
 //   core swelling between them;
 // - and afterwards (the altar's glow), a burst: a flash, a shockwave over the ground, sparks thrown out and a pillar of
@@ -30,18 +31,11 @@ const BLOOD = 0x6e0a16
 const BLOOD_DROP = 0x8a1020
 const BLOOD_HAZE = 0x4a0610
 
-// Something that glows: added on, not lit, drawn after the solid world, not hiding what is behind it.
-function glowMaterial(color: number): THREE.MeshBasicMaterial {
-  return new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false })
-}
-
 const BEAM = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true)
 const SPARK = new THREE.IcosahedronGeometry(1, 1)
 const RING = new THREE.RingGeometry(0.92, 1, 48).rotateX(-Math.PI / 2)
 const BOWL = new THREE.CylinderGeometry(1, 1, 1, 16)
 const UP = new THREE.Vector3(0, 1, 0)
-
-type Glow = { mesh: THREE.Mesh; material: THREE.MeshBasicMaterial }
 
 type Liquid = { mesh: THREE.Mesh; material: THREE.MeshStandardMaterial }
 
@@ -59,18 +53,9 @@ export class RitualEffects {
   private readonly along = new THREE.Vector3()
 
   constructor() {
-    const glow = (geometry: THREE.BufferGeometry, order: number) => (): Glow => {
-      const material = glowMaterial(WHITE)
-      const mesh = new THREE.Mesh(geometry, material)
-      mesh.renderOrder = order
-      mesh.frustumCulled = false
-      this.group.add(mesh)
-      return { mesh, material }
-    }
-    const show = (made: Glow, shown: boolean): void => showObject(made.mesh, shown)
-    this.beams = new Pool(glow(BEAM, 8), show)
-    this.sparks = new Pool(glow(SPARK, 9), show)
-    this.rings = new Pool(glow(RING, 7), show)
+    this.beams = glowPool(this.group, BEAM, WHITE, 8)
+    this.sparks = glowPool(this.group, SPARK, WHITE, 9)
+    this.rings = glowPool(this.group, RING, WHITE, 7)
     this.items = new Pool<THREE.Mesh>(() => {
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1))
       mesh.renderOrder = 6
@@ -171,7 +156,7 @@ export class RitualEffects {
         this.beam(this.from, center, 0.03 + 0.01 * Math.sin(seconds * 30), WHITE, 0.9 * strength)
         for (let j = 0; j < 5; j++) this.spark(this.along.lerpVectors(this.from, center, (seconds * 1.3 + j / 5) % 1), 0.028, GOLD, strength)
         const travel = Math.min(1, Math.max(0, (drawn - 0.2) / 0.8))
-        const eased = travel * travel * (3 - 2 * travel)
+        const eased = smooth(travel)
         const lifted = new THREE.Vector3(sx, PEDESTAL_HOLD_Y + Math.min(drawn, 0.2) * 1.5, sz)
         const at = lifted.lerp(orbit, eased)
         at.y += Math.sin(Math.PI * travel) * 0.4

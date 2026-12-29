@@ -8,9 +8,9 @@ import {
   addItems,
   cloneInventory,
   withNumbers,
-  isWithinReach,
   takeFromSlot,
   setSlot,
+  type Entity,
 } from '@factory/shared'
 import type { CommandContext, CommandOutcome } from '../commands/command-context.ts'
 
@@ -42,11 +42,8 @@ export function useCrucible(context: CommandContext, slot: number, action: 'put'
 // A right click on an ingot mold put down, holding slot `slot` (see crucible.ts): the ingot taken out once it has
 // hardened (and the mold is gone); else, into an empty mold, one ingot's worth of a crucible's molten metal poured in,
 // at once.
-export function cast(context: CommandContext, id: number, slot: number): CommandOutcome {
-  const { player, world } = context
-  const mold = world.entity(id)
-  if (!mold || mold.kind !== 'mold') return { ok: false, why: 'missing' }
-  if (!isWithinReach(player.position, mold.x, mold.y)) return { ok: false, why: 'reach' }
+export function cast(context: CommandContext, mold: Extract<Entity, { kind: 'mold' }>, slot: number): CommandOutcome {
+  const { player } = context
   const { stage, ingot } = castingStage(mold)
   if (stage === 'done') {
     if (addItems(player.inventory, ingot, 1) === 0) return { ok: false, why: 'inventoryFull' }

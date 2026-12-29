@@ -129,6 +129,12 @@ test("the border-image cuts are the pieces' own sizes, drawn at PACK_SCALE", () 
       assert.equal(px(made.properties['--pack-panel-least-height']), top + bottom, `${pack}: never shorter than its corners`)
       const frame = px(made.properties['--pack-frame'])
       assert.ok(frame % PACK_SCALE === 0 && frame > 0 && frame < Math.min(...edgeOf(made, 'panel')), `${pack}: a frame border inside its corners`)
+      // The bar inside a box: the frame's side between its corners, no thicker than the border.
+      const [barTop, barRight, barBottom, barLeft] = cutOf(made, 'bar')
+      const [cutTop, , cutBottom] = cutOf(made, 'panel')
+      assert.deepEqual([barTop, barRight, barBottom], [cutTop, 0, cutBottom], pack)
+      assert.equal(px(made.properties['--pack-bar-width']), barLeft * PACK_SCALE, pack)
+      assert.ok(barLeft > 0 && barLeft * PACK_SCALE <= frame, `${pack}: a bar as thick as the frame`)
     }
     if (made.parts.includes('health')) {
       const [, right, , left] = edgeOf(made, 'health')

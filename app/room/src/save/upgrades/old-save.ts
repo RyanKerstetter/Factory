@@ -7,6 +7,9 @@ export type OldSave = {
   chunks: Array<{ entities: Array<{ kind: string; slots?: unknown[] }> }>
   // Each player's things, slot by slot: [item key, how many, what it carries], or null.
   players: Record<string, { inventory: Array<unknown[] | null> }>
+  // How the pyramid was left (version 11), and each dungeon (from 12).
+  pyramid?: unknown
+  dungeons?: { pyramid?: unknown }
 }
 
 // An item's key renamed wherever a save names it by key: in each of its lists of keys (a recipe's key is what it makes,

@@ -127,9 +127,9 @@ export function chicken(male: boolean): THREE.Group {
 }
 
 // A deer: slender and long-legged, with a pale belly and tail; a buck darker at the neck, with antlers. Jointed so it
-// can walk and run (see `gaitDeer` in creature-poses.ts): all of it hangs from the middle of its back (`body`), so it can rise
-// and pitch; its neck and head from the base of the neck (`head`); its tail from its rump (`tail`); and each straight
-// leg from the hip or shoulder (`leg-fl`, `leg-fr`, `leg-hl`, `leg-hr`: front or hind, left or right).
+// can walk and run (see `gaitDeer` in creature-poses.ts): all of it hangs from the middle of its back (`body`), so it
+// can rise and pitch; its neck and head from the base of the neck (`head`); its tail from its rump (`tail`); and each
+// straight leg from the hip or shoulder (`leg-fl`, `leg-fr`, `leg-hl`, `leg-hr`: front or hind, left or right).
 export function deer(male: boolean): THREE.Group {
   // Antlers: a tall beam and three tines each side.
   const antlers = male

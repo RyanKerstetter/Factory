@@ -1,4 +1,4 @@
-import { AMMO_SLOT, dataKeys, type FactoryWorld, type Terrain } from '@factory/shared'
+import { addItems, cloneInventory, dataKeys, itemId, type FactoryWorld, type Terrain } from '@factory/shared'
 import type { Pipes } from '../buildings/pipes.ts'
 import type { Bees } from '../creatures/bees.ts'
 import type { Mobs } from '../creatures/mobs.ts'
@@ -8,6 +8,7 @@ import { playerSave } from '../players/server-player.ts'
 import { linkFromSave, linkToSave, remapPlayer, remapsFrom, type PlayerSave, type WorldSave } from '../save/save.ts'
 import { SAVE_VERSION } from '../save/save-schema.ts'
 import type { ChunkGrowth } from '../world/chunk-growth.ts'
+import type { Dungeons } from '../world/dungeons.ts'
 import type { RoomPlayers } from './room-players.ts'
 import type { RoomState } from './room-state.ts'
 
@@ -24,6 +25,7 @@ export type RoomSaveParts = {
   rafts: Rafts
   pipes: Pipes
   digging: Digging
+  dungeons: Dungeons
   players: RoomPlayers
   // What loading a save had to say (a chunk grown differently than when it was saved), for the server's log.
   loadWarnings: string[]
@@ -35,19 +37,17 @@ export function exportSave(state: RoomState, parts: RoomSaveParts, now: number):
   const { settings } = state
   const players: Record<string, PlayerSave> = {}
   for (const [name, saved] of state.savedPlayers) players[name] = saved
-  for (const player of state.players.values()) players[player.name.toLowerCase()] = playerSave(player, parts.terrain)
-  for (const { lead } of parts.players.leads()) {
-    const leader = lead.leader ? state.players.get(lead.leader) : undefined
-    const saved = leader ? players[leader.name.toLowerCase()] : undefined
-    if (!saved) continue
-    // (An ordinary slot: not the ammunition, armour, potion, trash or pet slot.)
-    const free = saved.inventory.findIndex((slot, i) => slot === null && i < AMMO_SLOT)
-    if (free >= 0) saved.inventory[free] = ['rope', 1]
+  const leads = parts.players.leads()
+  for (const player of state.players.values()) {
+    const inventory = cloneInventory(player.inventory)
+    addItems(inventory, itemId('rope'), leads.filter(({ lead }) => lead.leader === player.id).length)
+    players[player.name.toLowerCase()] = playerSave({ ...player, inventory }, parts.terrain)
   }
   const swarms = parts.bees.toSave()
   const rafts = parts.rafts.toSave()
   const pipes = parts.pipes.toSave()
   const dug = parts.digging.toSave()
+  const dungeons = parts.dungeons.toSave(parts.world, parts.mobs.monsters)
   const { grown, generated, chunks } = parts.growth.toSave()
   return {
     version: SAVE_VERSION,
@@ -69,6 +69,7 @@ export function exportSave(state: RoomState, parts: RoomSaveParts, now: number):
     ...(rafts.length > 0 ? { rafts } : {}),
     ...(pipes.length > 0 ? { pipes } : {}),
     ...(dug.length > 0 ? { dug } : {}),
+    ...(Object.keys(dungeons).length > 0 ? { dungeons } : {}),
     players,
     ...(settings.host ? { host: settings.host } : {}),
     pvp: settings.pvp,
@@ -99,5 +100,6 @@ export function loadSave(state: RoomState, parts: RoomSaveParts, save: WorldSave
   if (save.rafts) parts.rafts.loadSave(save.rafts)
   if (save.pipes) parts.pipes.loadSave(save.pipes)
   parts.digging.loadSave(save.dug ?? [])
+  if (save.dungeons) parts.dungeons.loadSave(save.dungeons)
   for (const [name, player] of Object.entries(save.players)) state.savedPlayers.set(name.toLowerCase(), remapPlayer(player, remaps.items))
 }

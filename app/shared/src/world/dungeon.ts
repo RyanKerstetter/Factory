@@ -4,39 +4,46 @@ import { TPS } from '../core/constants.ts'
 // in terrain.ts), fought through room by room to the frost lich's hall; and a pyramid in the desert (`pyramidSite` in
 // terrain.ts), fought through to the golem's square hall. They are instanced: whoever goes in gets a copy of their own
 // (or joins the copy of that dungeon someone is already in), so each copy is fought through from the start, and is
-// cleared away once nobody is in it.
+// cleared away once its boss has fallen and nobody is in it (until then it stays as it was left).
 //
 // The copies are laid out side by side in a far corner of the world, further out at sea than anyone could sail
 // (DUNGEON_ORIGIN, near the world's edge: see WORLD_RADIUS_CHUNKS): for each kind of dungeon (DUNGEON_KINDS, in order,
 // left to right), a grid of DUNGEON_GRID by DUNGEON_GRID slots DUNGEON_SPACING tiles apart, each copy in the middle of
 // its slot, far enough from the next that a page in one is never sent what is in another), where nobody can walk to:
-// players only get there through the way in, and back through the stairs out. Each copy of a kind is the same layout,
-// below. Like the rest of the ground, it is worked out from the tile alone, the same on the server and every page: its
-// floor can be walked on, and its walls (and the solid rock round them) cannot.
+// players only get there through the way in (or the cheat panel's teleport), and back through the stairs out. Each copy
+// of a kind is the same layout, below. Like the rest of the ground, it is worked out from the tile alone, the same on
+// the server and every page: its floor can be walked on, and its walls (and the solid rock round them) cannot.
 
 export type DungeonKind = 'crypt' | 'pyramid'
 export const DUNGEON_KINDS: readonly DungeonKind[] = ['crypt', 'pyramid']
+// Where the cheat panel's teleport goes (see the 'teleport' command): in front of the ice crypt's way in, or into a
+// copy of it just short of the frost lich's hall; and the same for the pyramid and the golem's hall.
+export const TELEPORT_PLACES = ['crypt', 'lich', 'pyramid', 'golem'] as const
+export type TeleportPlace = (typeof TELEPORT_PLACES)[number]
 
 // The layouts, drawn by hand (edit them to change the dungeons). From the stairs at the bottom, the way goes through
 // every room in turn, then through the door to the boss's rooms. Each room's guards stand in it, and the rooms are far
 // enough apart that no guard notices a player in another room (a monster notices within its `aggroRadius`, see
 // its file in data/mobs; tests/dungeon.test.ts checks it).
 //
-//   '#' rock                     '.' floor
-//   'S' where a player arrives   'E' the stairs out
-//   the guards, by the layout's own letters (see `guards` in PLANS): in the crypt 'k' a skeleton and 'a' a skeleton
-//   archer; in the pyramid 'm' a mummy and 'e' a dust elemental
-//   'x' spikes in the floor      '<' '>' '^' 'v' spikes in a wall, shooting that way across the floor beside it
-//   'D' the door to the boss's rooms: shut until every guard in the copy is dead (see dungeons.ts)
-//   ',' the waiting room          '=' the line across the mouth of the boss's hall: whoever crosses it starts the fight
-//   'W' a sandstone wall across the way (floor under it), which only a bronze pickaxe breaks, put up again in every
-//       fresh copy (see dungeons.ts); in the pyramid, three thick across every way between two rooms
+//   '#' rock                     '.' floor 'S' where a player arrives   'E' the stairs out the guards, by the layout's
+//   own letters (see `guards` in PLANS): in the crypt 'k' a skeleton and 'a' a skeleton archer; in the pyramid 'm' a
+//   mummy and 'e' a dust elemental 'x' spikes in the floor      '<' '>' '^' 'v' spikes in a wall, shooting that way
+//   across the floor beside it 'D' the door to the boss's rooms: shut until every guard in the copy is dead (see
+//   dungeons.ts) ',' the waiting room          '=' the line across the mouth of the boss's hall: whoever crosses it
+//   starts the fight 'W' a sandstone wall across the way (floor under it), which only a bronze pickaxe breaks, put up
+//   again in every
+//       fresh copy (see dungeons.ts); in the pyramid, three thick across every way into a room
 //
 // The boss's hall itself, above all this, is made by `roundHall` (the frost lich's, a great round chamber) or
 // `squareHall` (the golem's), with the boss ('M') in its middle, and set into the wall at the top, a second way out
 // ('X'), so nobody has to walk all the way back: sealed until the boss falls (see dungeons.ts). Rows shorter than the
 // longest are filled out with rock.
 export const BOSS_HALL_RADIUS = 11.4
+// How far out from the frost lich the archers it calls up come (tiles), and how long a spike trap's spikes stay up once
+// they are up (ticks): what the server does and what the pages draw.
+export const LICH_SUMMON_RING = BOSS_HALL_RADIUS - 1.8
+export const TRAP_ACTIVE = TPS
 const CRYPT_BELOW_HALL = [
   '############################===###########################',
   '############################,,,###########################',
@@ -103,10 +110,11 @@ const CRYPT_BELOW_HALL = [
   '##########################################################',
 ]
 
-// The pyramid: sandstone halls, from the way in at the bottom through the first room, the mummies' gallery and the
-// chamber of the elementals (each big, with pillars and short walls to fight round, and five or six mummies and three
-// or four dust elementals in it), every way between two of them walled off with sandstone three thick, to the door,
-// the waiting room and the golem's square hall (PYRAMID_HALL_SIDE tiles of floor a side).
+// The pyramid: sandstone chambers, from the way in at the bottom through three small rooms (three or four mummies and
+// two dust elementals in each, and a pillar or two or a short wall in the middle), every way into one walled off with
+// sandstone three thick, to the door, the waiting room and the golem's square hall (PYRAMID_HALL_SIDE tiles of floor a
+// side). The ways between the rooms turn, and each room's ways in and out are not in line, so there is no long straight
+// run to back away down, shooting a row of guards.
 export const PYRAMID_HALL_SIDE = 21
 const PYRAMID_BELOW_HALL = [
   '############################===###########################',
@@ -119,88 +127,66 @@ const PYRAMID_BELOW_HALL = [
   '############################...###########################',
   '############################...###########################',
   '############################...###########################',
-  '############...................................###########',
-  '############...................................###########',
-  '############........e.....m......m....e........###########',
-  '############....##.......................##....###########',
-  '############....##...........e.....#.....##....###########',
-  '############.......................#...........###########',
-  '############...........#...........#...........###########',
-  '############..m........#...........#........m..###########',
-  '############...........#.....e.....#...........###########',
-  '############...........#.......................###########',
-  '############....##.....#.................##....###########',
-  '############....##.......................##....###########',
-  '############........m......#####......m........###########',
-  '############...................................###########',
-  '############...................................###########',
-  '########################################...###############',
-  '########################################...###############',
-  '########################################...###############',
-  '########################################...###############',
-  '########################################WWW###############',
-  '########################################WWW###############',
-  '########################################WWW###############',
-  '########################################...###############',
-  '########################################...###############',
-  '########################################...###############',
-  '########################################...###############',
-  '########################################...###############',
-  '##########...................................#############',
-  '##########...................................#############',
-  '##########..........m.....#.....m............#############',
-  '##########....##..........#...........e......#############',
-  '##########....##..........#..................#############',
-  '##########................#..................#############',
-  '##########..........................####.....#############',
-  '##########..m......###.e.....................#############',
-  '##########......................e............#############',
-  '##########................#..................#############',
-  '##########....##..........#.............m....#############',
-  '##########....##..........#..................#############',
-  '##########...........m....#....m.............#############',
-  '##########...................................#############',
-  '##########...................................#############',
-  '##############...#########################################',
-  '##############...#########################################',
-  '##############...#########################################',
-  '##############...#########################################',
-  '##############WWW#########################################',
-  '##############WWW#########################################',
-  '##############WWW#########################################',
-  '##############...#########################################',
-  '##############...#########################################',
-  '##############...#########################################',
-  '##############...#########################################',
-  '##############...#########################################',
-  '######...................................#################',
-  '######...................................#################',
-  '######........m.........m................#################',
-  '######....##.....................##......#################',
-  '######....##..................e..##......#################',
-  '######...................................#################',
-  '######............######.............m...#################',
-  '######..m................................#################',
-  '######......................#............#################',
-  '######...............e......#............#################',
-  '######....##................#....##......#################',
-  '######....##................#....##......#################',
-  '######...........m.............e.........#################',
-  '######...................................#################',
-  '######...................................#################',
-  '########################...###############################',
-  '########################...###############################',
-  '########################WWW###############################',
-  '########################WWW###############################',
-  '########################WWW###############################',
-  '########################...###############################',
-  '########################...###############################',
-  '########################...###############################',
-  '###################.............##########################',
-  '###################......S......##########################',
-  '###################.............##########################',
-  '###################......E......##########################',
-  '###################.............##########################',
+  '#########################...............##################',
+  '#########################...............##################',
+  '#########################...............##################',
+  '#########################..e....m....e..##################',
+  '#########################...............##################',
+  '#########################....######.....##################',
+  '#########################...............##################',
+  '#########################..m...m...m....##################',
+  '#########################...............##################',
+  '#########################...............##################',
+  '#########################...............##################',
+  '#####################################...##################',
+  '#####################################WWW##################',
+  '#####################################WWW##################',
+  '#####################################WWW##################',
+  '#####################################...##################',
+  '#####################################........#############',
+  '#####################################........#############',
+  '#####################################........#############',
+  '##########################################...#############',
+  '################################...............###########',
+  '################################...............###########',
+  '################################...............###########',
+  '################################..e...m..##.e..###########',
+  '################################.........##....###########',
+  '################################...............###########',
+  '################################....##.........###########',
+  '################################..m.##..m...m..###########',
+  '################################...............###########',
+  '################################...............###########',
+  '################################...............###########',
+  '#################################...######################',
+  '#################################WWW######################',
+  '#################################WWW######################',
+  '#################################WWW######################',
+  '#################################...######################',
+  '############################........######################',
+  '############################........######################',
+  '############################........######################',
+  '############################...###########################',
+  '##################...............#########################',
+  '##################...............#########################',
+  '##################.......m.......#########################',
+  '##################...e...........#########################',
+  '##################......###..e...#########################',
+  '##################......###......#########################',
+  '##################...............#########################',
+  '##################...m.......m...#########################',
+  '##################...............#########################',
+  '##################...............#########################',
+  '##################...............#########################',
+  '###################...####################################',
+  '###################WWW####################################',
+  '###################WWW####################################',
+  '###################WWW####################################',
+  '###################...####################################',
+  '##############.............###############################',
+  '##############......S......###############################',
+  '##############.............###############################',
+  '##############......E......###############################',
   '##########################################################',
 ]
 
@@ -242,8 +228,8 @@ function squareHall(below: readonly string[], side: number): string[] {
 
 type Point = { x: number; y: number }
 export type DungeonPart = 'floor' | 'wall' | 'void'
-// A guard's post in a layout, the kind of monster that keeps it, and its room (guards are in one room if they stand within
-// ROOM_SPAN tiles of each other, or of another guard in it: a guard woken wakes every other in its room, see the
+// A guard's post in a layout, the kind of monster that keeps it, and its room (guards are in one room if they stand
+// within ROOM_SPAN tiles of each other, or of another guard in it: a guard woken wakes every other in its room, see the
 // server's monsters.ts).
 export type DungeonPost = Readonly<Point & { monster: string; room: number }>
 const ROOM_SPAN = 14

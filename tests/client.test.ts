@@ -4,7 +4,9 @@ import { existsSync } from 'node:fs'
 import { diffChunkSnapshots } from '../app/client/src/net/desync-diff.ts'
 import { Session } from '../app/client/src/game/context.ts'
 import { Prediction } from '../app/client/src/net/prediction.ts'
+import { changedCells } from '../app/client/src/ui/map-cells.ts'
 import {
+  CHUNK_SIZE,
   countOf,
   createEntity,
   createInventory,
@@ -15,6 +17,7 @@ import {
   itemId,
   ITEMS,
   playerInventory,
+  type BuildingKind,
   type ChestEntity,
   type Thing,
 } from '@factory/shared'
@@ -99,4 +102,20 @@ test('a W let go while Ctrl is down (zooming) is let go with Ctrl, as the browse
   // Cmd (on a Mac) let go: everything.
   keys.modifierUp('MetaLeft')
   assert.equal(keys.movement(), 0)
+})
+
+test('the map paints again only where what stands on it has changed; a chunk just loaded, all of it', () => {
+  const tree = [
+    [0, 'tree'],
+    [CHUNK_SIZE * CHUNK_SIZE - 1, 'rock'],
+  ] as const
+  const before = new Map<number, BuildingKind>(tree)
+  assert.equal(changedCells(undefined, before), 'all')
+  assert.deepEqual(changedCells(before, new Map(tree)), new Set())
+  const felled = changedCells(before, new Map([tree[1]]))
+  const built = changedCells(before, new Map<number, BuildingKind>([...tree, [1, 'chest']]))
+  const swapped = changedCells(before, new Map<number, BuildingKind>([[0, 'chest'], tree[1]]))
+  assert.ok(felled !== 'all' && built !== 'all' && swapped !== 'all')
+  assert.deepEqual([felled.size, built.size, swapped.size], [1, 1, 1], 'one cell each')
+  assert.deepEqual(felled, swapped, 'the cell the tree stood in')
 })

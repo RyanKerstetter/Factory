@@ -12,6 +12,7 @@ import {
   SUB,
   tileMiddle,
   type CampKind,
+  type CampPlant,
   type Entity,
   type FactoryWorld,
   type IsSolid,
@@ -22,13 +23,13 @@ import {
 } from '@factory/shared'
 import type { Monster } from '../mob.ts'
 
-// The camps: one round each skeletons' tent, goblins' lean-to and mummies' tomb standing in the world (see `isCampKind`:
-// the seed grows them, and a camp made or spawned can be put down in its own land). Each keeps the monsters its kind
-// has in data/camps.json (see CAMPS), first put CAMP_POST tiles out from what keeps it. One that is killed comes back
-// its camp's `respawnSeconds` later, once a player is within CAMP_ACTIVE tiles of the camp and none is within
-// CAMP_UNSEEN tiles (so they never appear in front of anyone); and as one comes back, the camp's rocks that have been
-// broken come back too, and its frostgrass that was picked (see `refillRocks`). Broken, what keeps a camp is gone, and so is the camp: its monsters still
-// standing stay, but none comes back. Looked after every CAMP_EVERY ticks.
+// The camps: one round each skeletons' statue, goblins' lean-to and mummies' tomb standing in the world (see
+// `isCampKind`: the seed grows them, and a camp made or spawned can be put down in its own land). Each keeps the
+// monsters its kind has in data/camps.json (see CAMPS), first put CAMP_POST tiles out from what keeps it. One that is
+// killed comes back its camp's `respawnSeconds` later, once a player is within CAMP_ACTIVE tiles of the camp and none
+// is within CAMP_UNSEEN tiles (so they never appear in front of anyone); and as one comes back, the camp's rocks that
+// have been broken come back too, and its frostgrass that was picked (see `refillRocks`). Broken, what keeps a camp is
+// gone, and so is the camp: its monsters still standing stay, but none comes back. Looked after every CAMP_EVERY ticks.
 const CAMP_POST = 2.2
 // A camp's middle, where its monsters keep to (its fire), is this many tiles in front of (south of) what keeps it, which
 // stands in the way.
@@ -69,7 +70,7 @@ export type CampContext = {
   terrain: Terrain
   players: ReadonlyArray<{ position: PlayerPosition }>
   isGrown: (chunk: number) => boolean
-  addRock?: (kind: 'rock' | 'tin-rock' | 'copper-rock' | 'frostgrass', x: number, y: number) => void
+  addRock?: (kind: CampPlant, x: number, y: number) => void
 }
 
 // The camps the monsters keep, by the ID of what keeps each. Their rolls use the monsters' own random numbers, handed in,
@@ -203,7 +204,7 @@ export class Camps {
     const add = context.addRock
     if (!add) return
     const { rock, count } = CAMP_ROCKS[camp.kind]
-    const refill = (kind: 'rock' | 'tin-rock' | 'copper-rock' | 'frostgrass', spots: ReadonlyArray<{ x: number; y: number }>): void => {
+    const refill = (kind: CampPlant, spots: ReadonlyArray<{ x: number; y: number }>): void => {
       for (const spot of spots) {
         if (context.world.entityAt(spot.x, spot.y) || context.world.floorAt(spot.x, spot.y) || groundBlocks(context.terrain, spot.x, spot.y)) continue
         const middle = tileMiddle(spot.x, spot.y)

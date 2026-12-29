@@ -2,22 +2,18 @@ import {
   CATCHABLE_BEES,
   itemId,
   attackClear,
-  BUILDINGS,
   CAMPS,
-  chunkOfTile,
   dungeonBlocks,
   floorDiv,
   getItem,
   pickReward,
-  graveyardBoxes,
-  groundBlocks,
   inSwing,
-  isInsideWorld,
   moveBox,
   PLAYER_HALF_SIZE,
   Rng,
   SUB,
   TPS,
+  type CampPlant,
   type FactoryWorld,
   type IsSolid,
   type ItemId,
@@ -31,18 +27,18 @@ import {
 import type { Body } from '../bodies.ts'
 import type { Dropped } from '../../combat/drops.ts'
 import { looksNow, type HitEffects } from '../creatures.ts'
-import { isMonster, type Monster } from '../mob.ts'
+import { isMonster, newMob, type Monster } from '../mob.ts'
 import { callOthers, lookRound, stepBlow, type LookRules } from '../hunting.ts'
 import type { Foe } from '../pets.ts'
-import { pursue, sightClear, stepToward, straightClear } from '../steering.ts'
+import { blocksWalkers, pursue, sightClear, stepToward, straightClear } from '../steering.ts'
 import type { MobStore } from '../mob-store.ts'
 import { Camps } from './camps.ts'
 
-// The monsters (see data/mobs): the skeletons that keep the mountains' camps (see camps.ts) and guard the
-// dungeons' rooms (see dungeons.ts), the bosses (the frost lich and what it calls up, see frost-lich.ts, and the golem, see golem.ts), the goblins (and their
-// archers and shamans) that keep the meadow's camps and the mummies the desert's tombs, and the bees out of their hives
-// (what they do is bees.ts's: here they are only kept, and hit). Like the animals,
-// they are the server's alone: pages are sent where they are with the players' positions, and what each one is
+// The monsters (see data/mobs): the skeletons that keep the mountains' camps (see camps.ts) and guard the dungeons'
+// rooms (see dungeons.ts), the bosses (the frost lich and what it calls up, see frost-lich.ts, and the golem, see
+// golem.ts), the goblins (and their archers and shamans) that keep the meadow's camps and the mummies the desert's
+// tombs, and the bees out of their hives (what they do is bees.ts's: here they are only kept, and hit). Like the
+// animals, they are the server's alone: pages are sent where they are with the players' positions, and what each one is
 // (MonsterInfo) whenever that changes.
 //
 // What a monster does:
@@ -52,12 +48,12 @@ import { Camps } from './camps.ts'
 //   see it. Hurt, it goes for whoever hurt it, and calls the others the same way.
 // - It gives a chase up once the player is more than its `leash` from where it keeps, or out of its sight for
 //   LOST_TICKS, and goes back, not taking up another chase by itself for CALM_TICKS.
-// - It attacks (see `attack` in its file in data/mobs): a skeleton winds up and swings its sword close in, or from further off
-//   winds up a charge and dashes through the player; an archer (a skeleton's or a goblin's) aims and looses an arrow, and a goblin shaman a hex; a wisp drifts after the nearest
-//   player and bursts against them; a goblin walks up to the player and hits them. A monster winding up or making an attack (a skeleton's
-//   swing, charge or dash, a goblin's jab, a mummy's slam) is not knocked back (nor stunned) by a hit; and a boss never
-//   is. The charge and the arrow are aimed where the player was a moment before, so one who
-//   keeps moving can get out of the way.
+// - It attacks (see `attack` in its file in data/mobs): a skeleton winds up and swings its sword close in, or from
+//   further off winds up a charge and dashes through the player; an archer (a skeleton's or a goblin's) aims and looses
+//   an arrow, and a goblin shaman a hex; a wisp drifts after the nearest player and bursts against them; a goblin walks
+//   up to the player and hits them. A monster winding up or making an attack (a skeleton's swing, charge or dash, a
+//   goblin's jab, a mummy's slam) is not knocked back (nor stunned) by a hit; and a boss never is. The charge and the
+//   arrow are aimed where the player was a moment before, so one who keeps moving can get out of the way.
 // - Every hit on it knocks it back a little and stuns it for a moment (see combat.ts).
 
 // Going home after giving up, a monster goes RETURN_PACE times as fast as it chases.
@@ -113,7 +109,7 @@ export type MonsterContext = {
   // Where a player was `ago` ticks before (or is, if that is not known), for aiming behind them.
   playerWas: (id: number, ago: number) => PlayerPosition | undefined
   // Puts a camp's rock, or its frostgrass, back on a tile (see Camps in camps.ts).
-  addRock?: (kind: 'rock' | 'tin-rock' | 'copper-rock' | 'frostgrass', x: number, y: number) => void
+  addRock?: (kind: CampPlant, x: number, y: number) => void
 }
 
 export class Monsters {
@@ -190,7 +186,6 @@ export class Monsters {
       angle: Math.round(act.angle * 100) / 100,
       ticks: act.until - act.at,
       at: act.at,
-      ...(act.to ? { to: [Math.round(act.to.x), Math.round(act.to.y)] as [number, number] } : {}),
     }
   }
 
@@ -220,19 +215,8 @@ export class Monsters {
   // ---- making them
 
   spawn(def: MonsterDef, x: number, y: number, options: { dungeon?: number; room?: number; post?: { camp: number; slot: number }; hp?: number } = {}): Monster {
-    const hp = options.hp ?? def.hp
     const monster: Monster = {
-      id: this.store.newId(),
-      def,
-      x,
-      y,
-      hp,
-      maxHp: hp,
-      vx: 0,
-      vy: 0,
-      stunnedUntil: 0,
-      target: 0,
-      readyAt: 0,
+      ...newMob(this.store.newId(), def, x, y, options.hp),
       fight: {
         homeX: x,
         homeY: y,
@@ -279,16 +263,13 @@ export class Monsters {
   damage(id: number, amount: number, from: PlayerPosition, tick: number, effects: HitEffects = {}, by = 0): Dropped | undefined {
     const monster = this.get(id)
     if (!monster) return undefined
-    // Winding up a plain blow (a mummy's or a goblin's, a bee's sting: see `stepBlow`) is not an attack it is committed
-    // to, as a swing, a charge or a slam is: a hit stops it, and knocks it back as any hit does.
-    const plain = monster.windup !== undefined
     const attacking =
       monster.fight.act?.k === 'swing' || monster.fight.act?.k === 'charge' || monster.fight.act?.k === 'dash' || monster.fight.act?.k === 'slam'
     if (monster.def.fight.boss && by !== 0) (monster.fight.hurtBy ??= new Set()).add(by)
     this.store.takeBlow(monster, amount, from, tick, effects, monster.def.fight.boss || attacking)
-    if (!effects.quiet) {
-      if (plain) monster.windup = undefined
-    }
+    // Winding up a plain blow (a mummy's or a goblin's, a bee's sting: see `stepBlow`) is not an attack it is committed
+    // to, as a swing, a charge or a slam is: a hit stops it, and knocks it back as any hit does.
+    if (!effects.quiet) monster.windup = undefined
     if (monster.hp > 0) {
       if (by !== 0 && !monster.def.fight.boss && monster.def.fight.aggroRadius > 0) {
         monster.target = by
@@ -307,7 +288,7 @@ export class Monsters {
     }
     const rewards = monster.def.fight.rewards
     if (rewards.length > 0) {
-      for (const player of fought) drops.push([getItem(pickReward(rewards, this.rng.nextU32() / 0x1_0000_0000)).key, 1, 'bound', player])
+      for (const player of fought) drops.push([getItem(pickReward(rewards, this.rng.next())).key, 1, 'bound', player])
     }
     return drops
   }
@@ -315,8 +296,8 @@ export class Monsters {
   // ---- each tick
 
   step(context: MonsterContext): void {
-    if (this.keepCamps && context.tick % CAMP_EVERY === 0) this.camps.tend(context, this.blockedFor(context))
-    const blocked = this.blockedFor(context)
+    if (this.keepCamps && context.tick % CAMP_EVERY === 0) this.camps.tend(context, blocksWalkers(context))
+    const blocked = blocksWalkers(context)
     for (const monster of this.list()) {
       if (!this.store.has(monster.id)) continue
       // Bees fly, knocked about over anything, and do what bees.ts has them do.
@@ -335,7 +316,8 @@ export class Monsters {
       if (looksNow(monster, context.tick)) lookRound(context, monster, this.looking)
       const was = { act: monster.fight.act, windup: monster.windup, struck: monster.struckAt }
       this.act(context, monster, blocked)
-      // An attack begun on a player (anything but standing after one, a blow wound up too), or a blow struck straight off.
+      // An attack begun on a player (anything but standing after one, a blow wound up too), or a blow struck straight
+      // off.
       const began =
         (monster.fight.act !== undefined && monster.fight.act !== was.act && monster.fight.act.k !== 'recover') ||
         (monster.windup !== undefined && monster.windup !== was.windup)
@@ -457,57 +439,7 @@ export class Monsters {
       }
       const target = context.players.find((player) => player.id === monster.target)
       if (monster.fight.act.k === 'aim' && (attack.kind === 'bow' || attack.kind === 'lob' || attack.kind === 'twister')) {
-        // Aiming: it turns to follow where the player was a moment ago while it can see them, and looses at the end (an
-        // arrow straight at them, or a spell lobbed up and over onto where they are).
-        if (!target) {
-          monster.fight.act = undefined
-          return
-        }
-        if (this.canSee(context, monster, target.position)) monster.fight.act.angle = this.aimBehind(context, monster, target.id, attack.lead)
-        if (tick < monster.fight.act.until) return
-        if (attack.kind === 'bow') {
-          context.shoot(
-            attack.item,
-            monster.x,
-            monster.y,
-            monster.fight.act.angle,
-            attack.speed,
-            attack.damage,
-            Math.ceil((attack.range * ARROW_FLIGHT) / Math.max(1, attack.speed)),
-          )
-        } else if (attack.kind === 'twister') {
-          // On to `past` beyond where the player was, the way it aimed, and there it sits spinning for `linger`.
-          const at = context.playerWas(target.id, attack.lead) ?? target.position
-          const away = Math.hypot(at.x - monster.x, at.y - monster.y) + attack.past
-          const angle = monster.fight.act.angle
-          context.twister(
-            attack.item,
-            monster.x,
-            monster.y,
-            monster.x + Math.cos(angle) * away,
-            monster.y + Math.sin(angle) * away,
-            attack.speed,
-            attack.damage,
-            attack.linger,
-            attack.width,
-          )
-        } else {
-          const at = context.playerWas(target.id, attack.lead) ?? target.position
-          const away = Math.hypot(at.x - monster.x, at.y - monster.y)
-          context.lob(
-            attack.item,
-            monster.x,
-            monster.y,
-            at.x,
-            at.y,
-            attack.base + Math.ceil(away / Math.max(1, attack.speed)),
-            attack.peak,
-            attack.radius,
-            attack.damage,
-          )
-        }
-        monster.fight.act = undefined
-        monster.readyAt = tick + attack.cooldown
+        this.loose(context, monster, attack, target)
         return
       }
       if (attack.kind === 'melee' && monster.fight.act.k === 'slam') {
@@ -600,18 +532,10 @@ export class Monsters {
       pursue(monster, monster.def.halfSize, prey.x, prey.y, monster.def.speed, Math.max(1, within - 4), blocked, tick)
       return
     }
-    // A goblin shaman: where it can see the player within its range, it raises its staff to lob a spell at them.
-    if (attack.kind === 'lob') {
+    // An archer, or what throws spells: where it can see the player within its range, it begins to aim at them (see
+    // `loose`).
+    if (attack.kind === 'bow' || attack.kind === 'twister' || attack.kind === 'lob') {
       if (distance <= attack.range && this.canSee(context, monster, prey)) {
-        if (tick >= monster.readyAt) monster.fight.act = { k: 'aim', at: tick, until: tick + attack.aim, angle }
-        return
-      }
-      pursue(monster, monster.def.halfSize, prey.x, prey.y, monster.def.speed, Math.round(attack.range * 0.75), blocked, tick)
-      return
-    }
-    if (attack.kind === 'bow' || attack.kind === 'twister') {
-      const clear = distance <= attack.range && this.canSee(context, monster, prey)
-      if (clear) {
         if (tick >= monster.readyAt)
           monster.fight.act = { k: 'aim', at: tick, until: tick + attack.aim, angle: this.aimBehind(context, monster, target.id, attack.lead) }
         return
@@ -671,6 +595,42 @@ export class Monsters {
   private aimBehind(context: MonsterContext, monster: Monster, playerId: number, lead: number): number {
     const was = context.playerWas(playerId, lead)
     return was ? Math.atan2(was.y - monster.y, was.x - monster.x) : (monster.fight.act?.angle ?? 0)
+  }
+
+  // Aiming: it turns to follow where the player was a moment ago while it can see them, and looses at the end: an arrow
+  // straight at them, a spell lobbed up and over onto where they were, or a twister, on to `past` beyond there, where it
+  // sits spinning for `linger`. (With nobody to aim at any more, it leaves off.)
+  private loose(
+    context: MonsterContext,
+    monster: Monster,
+    attack: Extract<MonsterAttack, { kind: 'bow' | 'lob' | 'twister' }>,
+    target: { id: number; position: PlayerPosition } | undefined,
+  ): void {
+    const { tick } = context
+    const act = monster.fight.act!
+    if (!target) {
+      monster.fight.act = undefined
+      return
+    }
+    if (this.canSee(context, monster, target.position)) act.angle = this.aimBehind(context, monster, target.id, attack.lead)
+    if (tick < act.until) return
+    const { x, y } = monster
+    if (attack.kind === 'bow') {
+      context.shoot(attack.item, x, y, act.angle, attack.speed, attack.damage, Math.ceil((attack.range * ARROW_FLIGHT) / Math.max(1, attack.speed)))
+    } else {
+      const at = context.playerWas(target.id, attack.lead) ?? target.position
+      const away = Math.hypot(at.x - x, at.y - y)
+      if (attack.kind === 'lob') {
+        const flight = attack.base + Math.ceil(away / Math.max(1, attack.speed))
+        context.lob(attack.item, x, y, at.x, at.y, flight, attack.peak, attack.radius, attack.damage)
+      } else {
+        const on = away + attack.past
+        const to = { x: x + Math.cos(act.angle) * on, y: y + Math.sin(act.angle) * on }
+        context.twister(attack.item, x, y, to.x, to.y, attack.speed, attack.damage, attack.linger, attack.width)
+      }
+    }
+    monster.fight.act = undefined
+    monster.readyAt = tick + attack.cooldown
   }
 
   // A skeleton in the middle of a sword attack:
@@ -818,12 +778,10 @@ export class Monsters {
   // Each monster as a body, to be kept from standing on any other body (see bodies.ts): pushed, it is kept out of what it
   // cannot walk into; a boss never budges. Wisps are not bodies: they burst against whoever they touch.
   bodies(context: MonsterContext): Body[] {
-    const blocked = this.blockedFor(context)
-    // A skeleton dashing goes straight through whoever is in its way; the golem leaping goes over them.
+    const blocked = blocksWalkers(context)
+    // A skeleton dashing goes straight through whoever is in its way.
     return this.list()
-      .filter(
-        (monster) => monster.def.fight.attack.kind !== 'touch' && !isBee(monster) && monster.fight.act?.k !== 'dash' && monster.fight.act?.k !== 'airborne',
-      )
+      .filter((monster) => monster.def.fight.attack.kind !== 'touch' && !isBee(monster) && monster.fight.act?.k !== 'dash')
       .map((monster) => ({
         x: monster.x,
         y: monster.y,
@@ -835,19 +793,6 @@ export class Monsters {
           return { x: monster.x, y: monster.y }
         },
       }))
-  }
-
-  // What a monster cannot walk into: water and the dungeon's walls, ground not grown yet, and anything solid or that
-  // fences animals in (a fence, a gate, a tree's trunk, with its own shape).
-  private blockedFor(context: MonsterContext): IsSolid {
-    return (x, y) => {
-      if (!isInsideWorld(x, y) || !context.isGrown(chunkOfTile(x, y)) || groundBlocks(context.terrain, x, y)) return true
-      const grave = graveyardBoxes(context.terrain, x, y)
-      if (grave) return grave
-      const entity = context.world.entityAt(x, y)
-      if (!entity) return false
-      return BUILDINGS[entity.kind].solid || BUILDINGS[entity.kind].blocksAnimals
-    }
   }
 }
 

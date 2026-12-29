@@ -35,13 +35,13 @@ export const CHEST_SLOTS = 23
 // The longest name a chest (or a waystone) can be given.
 export const CHEST_NAME_LENGTH = 24
 export const FEEDER_SLOTS = 6
-// The player's inventory: the hotbar (its first HOTBAR_SLOTS slots, picked with 1 to 9), the rest of the inventory,
-// the ammunition slot (AMMO_SLOT), which only takes ammunition (items tagged "ammo": arrows, sling stones), and last
-// the three armour slots (head, body, feet, from ARMOR_SLOT on), which each take only armour worn there, and last the
-// food slot (FOOD_SLOT), which takes any food but a potion, and is what F eats from; and the trash slot (TRASH_SLOT),
-// which takes anything, nothing goes into by itself, and which throws away what is in it when something else is put
-// there. Food is eaten at most once every FOOD_COOLDOWN_TICKS, from the food slot or from the hand; what works for a
-// while (a soup, a potion) whenever (see `foodCoolsDown`).
+// The player's inventory: the hotbar (its first HOTBAR_SLOTS slots, picked with 1 to 9), the rest of the inventory, the
+// ammunition slot (AMMO_SLOT), which only takes ammunition (items tagged "ammo": arrows, sling stones), the three
+// armour slots (head, body, feet, from ARMOR_SLOT on), which each take only armour worn there, the food slot
+// (FOOD_SLOT), which takes any food but a potion, and is what F eats from; the trash slot (TRASH_SLOT), which takes
+// anything, nothing goes into by itself, and which throws away what is in it when something else is put there; and the
+// pet slot and the accessory slots, below. Food is eaten at most once every FOOD_COOLDOWN_TICKS, from the food slot or
+// from the hand; what works for a while (a soup, a potion) whenever (see `foodCoolsDown`).
 export const HOTBAR_SLOTS = 9
 export const AMMO_SLOT = 36
 export const ARMOR_SLOT = AMMO_SLOT + 1
@@ -49,7 +49,7 @@ export const FOOD_SLOT = ARMOR_SLOT + 3
 export const TRASH_SLOT = FOOD_SLOT + 1
 // The pet slot (PET_SLOT): only a pet goes in it, and the pet in it is out, at the player's side (see pets.ts).
 export const PET_SLOT = TRASH_SLOT + 1
-// The accessory slots (the Gear panel's row of them), each taking one accessory.
+// The accessory slots (the Gear panel's row of them), each taking one accessory, which works while it is in one.
 export const ACCESSORY_SLOT = PET_SLOT + 1
 export const ACCESSORY_SLOTS = 4
 export const PLAYER_SLOTS = ACCESSORY_SLOT + ACCESSORY_SLOTS
@@ -61,14 +61,14 @@ export const FOOD_COOLDOWN_TICKS = 10 * TPS
 // bush, a young cactus a cactus, and a mushroom a bulb, is in data/plants.json (see plants.ts).
 export const RANDOM_TICKS_PER_CHUNK = 3
 
-// A rope (leading an animal or a raft, or tying one to a fence) is a spring: slack up to LEAD_LENGTH, and past it it pulls
-// both its ends towards each other, ROPE_PULL for each unit it is stretched (see `ropeForce` in animals.ts). Each end
-// is sped up by that over its weight (`mass` in its file in data/mobs, against PLAYER_MASS; anything lighter than ROPE_MIN_MASS
-// counts as that, so a chicken does not whip about), loses ROPE_FRICTION of its rope speed each tick (so nothing slides
-// on past the other), and never goes faster than ROPE_MAX_SPEED on it (units a tick) (see `ropeStep`). So a deer
-// (heavy) running off barely slows, and drags its player along faster than they could walk; a cow (lighter than a
-// player) follows them. A fence does not give at all, and holds what is tied to it within ROPE_HELD (once it has been
-// drawn in that far: one tied from further off is drawn in first). A rope pulled past LEAD_BREAK snaps.
+// A rope (leading an animal or a raft, or tying one to a fence) is a spring: slack up to LEAD_LENGTH, and past it it
+// pulls both its ends towards each other, ROPE_PULL for each unit it is stretched (see `ropeForce` in animals.ts). Each
+// end is sped up by that over its weight (`mass` in its file in data/mobs, against PLAYER_MASS; anything lighter than
+// ROPE_MIN_MASS counts as that, so a chicken does not whip about), loses ROPE_FRICTION of its rope speed each tick (so
+// nothing slides on past the other), and never goes faster than ROPE_MAX_SPEED on it (units a tick) (see `ropeStep`).
+// So a deer (heavy) running off barely slows, and drags its player along faster than they could walk; a cow (lighter
+// than a player) follows them. A fence does not give at all, and holds what is tied to it within ROPE_HELD (once it has
+// been drawn in that far: one tied from further off is drawn in first). A rope pulled past LEAD_BREAK snaps.
 export const LEAD_LENGTH = 3 * SUB
 export const LEAD_BREAK = 10 * SUB
 export const ROPE_PULL = 0.08
@@ -91,10 +91,9 @@ export const PUNCH_COOLDOWN_TICKS = 8
 export const BUSH_SPEED_PERCENT = 30
 
 // Items on the ground. What a punch knocks loose is dropped around the plant, and a player who walks within
-// PICKUP_RADIUS of an item picks it up, once
-// it has been on the ground PICKUP_DELAY_TICKS (so it is seen popping out). An item nobody picks up is gone after
-// DROP_LIFETIME_TICKS (two minutes). A player drops an item DROP_THROW tiles off, towards the mouse, so it is not
-// picked straight back up.
+// PICKUP_RADIUS of an item picks it up, once it has been on the ground PICKUP_DELAY_TICKS (so it is seen popping out).
+// An item nobody picks up is gone after DROP_LIFETIME_TICKS (two minutes). A player drops an item DROP_THROW tiles off,
+// towards the mouse, so it is not picked straight back up.
 export const PICKUP_RADIUS = SUB
 export const PICKUP_DELAY_TICKS = 5
 export const DROP_LIFETIME_TICKS = TPS * 60 * 2

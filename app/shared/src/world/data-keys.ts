@@ -10,8 +10,9 @@ import { type ItemId } from '../core/item-id.ts'
 // recipes of each work station, of the loom, of the altar and of the barrel. A number is a place in its list plus one
 // (0 is none), worked out from the data alike by the server and every page; but the data changes between a world being
 // saved and loaded (items added, recipes put in another order), so a save keeps beside its numbers the key of each
-// (`dataKeys`: an item's key, a liquid's name, a crop's key, a recipe's output), and a world is loaded by key, each of its
-// numbers put right (see the room's save.ts, and `refs` in sim/entity.ts for which of a building's numbers name what).
+// (`dataKeys`: an item's key, a liquid's name, a crop's key, a recipe's output), and a world is loaded by key, each of
+// its numbers put right (see the room's save.ts, and `refs` in sim/entity.ts for which of a building's numbers name
+// what).
 export const KEYED_LISTS = ['items', 'liquids', 'crops', ...STATION_KINDS, 'loom', 'altar', 'barrel'] as const
 export type KeyedList = (typeof KEYED_LISTS)[number]
 

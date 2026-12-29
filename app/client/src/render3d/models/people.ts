@@ -336,8 +336,9 @@ function bronzeBoot(foot: THREE.Object3D): void {
 }
 
 // What a player holds in a hand (see `caveman`): a model of the weapon or tool, by its item key, pointing on from the
-// arm (along the hand's -y) with its working end out there; undefined for anything else (see `holdItem` in player-pose.ts, which holds
-// an item's picture instead). A bow is held in the left hand, its string (named `bow-string`) pulled back along +y.
+// arm (along the hand's -y) with its working end out there; undefined for anything else (see `holdItem` in
+// player-pose.ts, which holds an item's picture instead). A bow is held in the left hand, its string (named
+// `bow-string`) pulled back along +y.
 export function heldModel(key: string): THREE.Group | undefined {
   switch (key) {
     case 'axe':
@@ -412,10 +413,10 @@ export function heldModel(key: string): THREE.Group | undefined {
     case 'permafrost':
       return permafrost()
     case 'sling': {
-      // Two thin cords from the fist (a loop round a finger) down to a leather pouch cupping a stone. The cords and pouch
-      // hang from a pivot (`sling-cords`) along the hand's -y, so they hang down from the fist; turned a quarter round
-      // (see `poseArms` in player-pose.ts), they stand straight out to the side, to be whirled round. The stone (`sling-stone`)
-      // is gone once it has been let fly.
+      // Two thin cords from the fist (a loop round a finger) down to a leather pouch cupping a stone. The cords and
+      // pouch hang from a pivot (`sling-cords`) along the hand's -y, so they hang down from the fist; turned a quarter
+      // round (see `poseArms` in player-pose.ts), they stand straight out to the side, to be whirled round. The stone
+      // (`sling-stone`) is gone once it has been let fly.
       const cords = new THREE.Group()
       cords.name = 'sling-cords'
       const length = 0.24
@@ -574,8 +575,8 @@ export function pullString(string: THREE.Object3D, middle: [number, number, numb
   })
 }
 
-// The bronze sword, after its icon (icons/tools/weapons/bronze-sword.png): a straight bronze blade, paler down its middle,
-// coming to a point, a bronze crossguard and pommel, and a grip bound in leather.
+// The bronze sword, after its icon (icons/tools/weapons/bronze-sword.png): a straight bronze blade, paler down its
+// middle, coming to a point, a bronze crossguard and pommel, and a grip bound in leather.
 function bronzeSword(): THREE.Group {
   return group(
     metalPart(ball(), BRONZE.dark, [0, 0.075, 0], [0.05, 0.05, 0.05]),

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { CHUNK_SIZE, chunkCoords, chunkId, floorDiv, type Terrain } from '@factory/shared'
+import { CHUNK_SIZE, chunkCoords, chunkId, floorDiv, smooth, type Terrain } from '@factory/shared'
 import type { TileBounds } from '../camera.ts'
 import { FOG_DEPTH_GLSL, FOG_RAMP, fogDepth, fogDepthTexture } from './fog-depth.ts'
 
@@ -36,13 +36,13 @@ const LAYERS: readonly Layer[] = [
   { height: 3.1, opacity: 0.32, scale: 0.08, speed: -0.04, shade: 0xe0e5e9, light: 0xffffff },
 ]
 
-// Shared by every sheet: the time, and where the clearing is (`clearAt`, in the world; `clearOn` 0 for none) along the
-// way the camera looks (`viewDir`).
 // How light it is for the fog, which is not lit (see lighting.ts): 1 by day, down to nothing in the dark.
 export function setFogLight(level: number): void {
   shared.daylight.value = level
 }
 
+// Shared by every sheet: the time, and where the clearing is (`clearAt`, in the world; `clearOn` 0 for none) along the
+// way the camera looks (`viewDir`).
 const shared = {
   time: { value: 0 },
   // How light it is (dark at night: see lighting.ts).
@@ -72,10 +72,8 @@ function noiseMap(): THREE.DataTexture {
       const fy = (y / NOISE_SIZE) * cells
       const ix = Math.floor(fx)
       const iy = Math.floor(fy)
-      const tx = fx - ix
-      const ty = fy - iy
-      const sx = tx * tx * (3 - 2 * tx)
-      const sy = ty * ty * (3 - 2 * ty)
+      const sx = smooth(fx - ix)
+      const sy = smooth(fy - iy)
       const at = (cx: number, cy: number): number => values[((cy % cells) * cells + (cx % cells)) % values.length]
       const top = at(ix, iy) + (at(ix + 1, iy) - at(ix, iy)) * sx
       const bottom = at(ix, iy + 1) + (at(ix + 1, iy + 1) - at(ix, iy + 1)) * sx

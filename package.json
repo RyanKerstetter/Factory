@@ -14,9 +14,10 @@
     "dev:client": "npm run dev --workspace @factory/client",
     "dev:server": "npm run dev --workspace @factory/server",
     "start": "node --enable-source-maps app/server/dist/index.js",
+    "balance": "npm run dev --workspace @factory/balance",
     "build:client": "npm run build --workspace @factory/client",
-    "build": "node --max-old-space-size=256 node_modules/vite/bin/vite.js build app/client && npm run build --workspace @factory/server",
-    "typecheck": "npm run typecheck --workspace @factory/client && npm run typecheck --workspace @factory/server && tsc -p tests && tsc -p bench",
+    "build": "node --max-old-space-size=512 node_modules/vite/bin/vite.js build app/client && npm run build --workspace @factory/server",
+    "typecheck": "npm run typecheck --workspace @factory/client && npm run typecheck --workspace @factory/balance && npm run typecheck --workspace @factory/server && tsc -p tests && tsc -p bench",
     "test": "tsx --test \"tests/*.test.ts\"",
     "lint": "eslint .",
     "format": "prettier --write .",
@@ -32,9 +33,12 @@
     "browser:online": "node bench/browser/online.mjs",
     "browser:fishing": "node bench/browser/fishing.mjs",
     "browser:gear": "node bench/browser/gear.mjs",
+    "browser:craft": "node bench/browser/craft.mjs",
     "browser:ui-pack": "node bench/browser/ui-pack.mjs",
     "browser:place": "node bench/browser/place.mjs",
-    "browser:sit": "node bench/browser/sit.mjs"
+    "browser:sit": "node bench/browser/sit.mjs",
+    "browser:quests": "node bench/browser/quests.mjs",
+    "browser:balance": "node bench/browser/balance.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

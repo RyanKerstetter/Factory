@@ -2,6 +2,7 @@
   "fire": [
     { "input": "meat", "output": "cooked-meat", "heat": 200, "seconds": 8 },
     { "input": "raw-chicken", "output": "cooked-chicken", "heat": 200, "seconds": 6 },
+    { "input": "raw-fish", "output": "cooked-fish", "heat": 200, "seconds": 6 },
     { "input": "egg", "output": "fried-egg", "heat": 150, "seconds": 4 },
     { "input": "leaves", "smoke": true, "heat": 100, "seconds": 15 }
   ],

@@ -9,6 +9,6 @@
   "mass": 1.2,
   "aggroRadius": 0,
   "leash": 0,
-  "attack": { "kind": "touch", "damage": 30, "lifetime": 9 },
+  "attack": { "kind": "touch", "damage": 35, "lifetime": 9 },
   "drops": []
 }

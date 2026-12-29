@@ -5,8 +5,8 @@ import type { Game, TrackedPet } from '../context.ts'
 // How near the mouse has to be to a pet to be over it (tiles, for a pet a tile tall).
 const HOVER_REACH = 0.6
 
-// The pets near the player, as the server tells of them (see `onCreature` in factory-mirror.ts) and as they are drawn: the
-// player's own one under the mouse is the one the menu over it opens for (see PetMenu).
+// The pets near the player, as the server tells of them (see `onCreature` in factory-mirror.ts) and as they are drawn:
+// the player's own one under the mouse is the one the menu over it opens for (see PetMenu).
 export class Pets {
   // This player's pet under the mouse on the last frame, if it was.
   hovered: number | undefined

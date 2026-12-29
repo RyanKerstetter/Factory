@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { FACTORY_KINDS } from '../buildings/buildings.ts'
 import { FLY_PERCENT_MAX, FLY_PERCENT_MIN } from '../core/constants.ts'
 import { DAY_TICKS, MAX_CLOCK_SPEED } from '../world/daylight.ts'
+import { TELEPORT_PLACES } from '../world/dungeon.ts'
 import { isItemId } from '../items/items.ts'
 import { PET_MODES } from '../creatures/pets.ts'
 import { ALL_KEYS } from '../player/movement.ts'
@@ -69,21 +70,22 @@ export const CommandSchema = z.discriminatedUnion('k', [
   z.object({ k: z.literal('charge'), slot: handSlot }),
   // Make a recipe (see recipes.ts) from what is in the player's inventory.
   z.object({ k: z.literal('craft'), recipe: int.min(1).max(1_000) }),
+  // Call off up to `count` of a recipe that waits to be made by hand, the last asked for first.
+  z.object({ k: z.literal('cancelCraft'), recipe: int.min(1).max(1_000), count: int.min(1).max(1_000) }),
   // Start a work station (the stump, the oak workbench) on recipe `recipe` (its number: see StationRecipe), putting the
-  // tool it needs in from the player's inventory; it makes it for as long as what is in it is enough, while the player
-  // stays at it (see `open`). At an altar: start ritual `recipe` (see altar.ts). At a loom: pick what it weaves.
+  // tool it needs in from the player's inventory; it makes it for as long as what is in it is enough. At an altar:
+  // start ritual `recipe` (see altar.ts). At a loom: pick what it weaves.
   z.object({ k: z.literal('work'), id: int.min(1), recipe: int.min(1).max(1_000) }),
   // Use what is in slot `slot` on a tile: fill a bucket at a pond (fresh water) or the sea (salt water) or from a barrel,
   // pour one into a barrel, water farmland, or empty it on bare ground.
   z.object({ k: z.literal('apply'), x: tile, y: tile, slot }),
   // Light a campfire (or put it out); seal a barrel (or open it).
   z.object({ k: z.literal('machine'), id: int.min(1), action: z.enum(['light', 'douse', 'seal', 'unseal']) }),
-  // The building the player has open, or 0 when they close it: a station only works while someone is at it. `hand`:
-  // their inventory is open with nothing else (its crafting book showing), which hand crafting only goes on while
-  // (closing it calls off everything being made by hand).
-  z.object({ k: z.literal('open'), id: int.min(0), hand: z.literal(true).optional() }),
+  // The building the player has open, or 0 when they close it: a tool Craft lent a station comes back once they have
+  // left it, and a pipe's network is told of only to those who have it open.
+  z.object({ k: z.literal('open'), id: int.min(0) }),
   // A right click on a building that takes one (see `use` in buildings.ts), holding slot `slot` (-1: bare hands): what
-  // it does is the building's own rule (see the room's building-uses.ts): a gate or door kept open or shut; a bed slept
+  // it does is the building's own rule (see the room's building-rules.ts): a gate or door kept open or shut; a bed slept
   // in; a fence's animal or raft untied; a hide hung on a drying rack, or taken off it dried; an unfired brick stacked;
   // molten metal poured into an ingot mold, or the ingot taken out of it.
   z.object({ k: z.literal('use'), id: int.min(1), slot: handSlot }),
@@ -111,6 +113,8 @@ export const CommandSchema = z.discriminatedUnion('k', [
   z.object({ k: z.literal('clockSpeed'), speed: int.min(1).max(MAX_CLOCK_SPEED) }),
   // `count` of an item out of nothing, into the player's inventory (as much as fits), while item spawning is on.
   z.object({ k: z.literal('give'), item: realItem, count: int.min(1).max(10_000) }),
+  // Somewhere else at once (the cheat panel's teleport: see TELEPORT_PLACES), while item spawning is on.
+  z.object({ k: z.literal('teleport'), to: z.enum(TELEPORT_PLACES) }),
   // Back to the world spawn, or to the bed last slept in (from the menu: for a player stuck somewhere, a raft lost out
   // at sea). They keep their health and their things.
   z.object({ k: z.literal('respawn'), at: z.enum(['spawn', 'bed']) }),
@@ -128,8 +132,8 @@ export const CommandSchema = z.discriminatedUnion('k', [
   // Which hotbar slot the player has picked (-1: bare hands), so others see what they hold.
   z.object({ k: z.literal('hold'), slot: handSlot }),
   // A chest: sort what is in it (stacks merged, in item order), or top up the stacks it has from the player's inventory
-  // (each to a full stack, no further: nothing new goes in), or name it (`name`, up to CHEST_NAME_LENGTH; empty for none).
-  // A waystone is named the same way.
+  // (each to a full stack, no further: nothing new goes in), or name it (`name`, up to CHEST_NAME_LENGTH; empty for
+  // none). A waystone is named the same way.
   z.object({ k: z.literal('chest'), id: int.min(1), action: z.enum(['sort', 'stash']) }),
   z.object({ k: z.literal('rename'), id: int.min(1), name: z.string().max(64) }),
   // Travel from the waystone `id` (in reach) to the waystone `to` (see waystones.ts).

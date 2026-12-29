@@ -9,7 +9,8 @@ const START_TRIANGLES = 2048
 
 // Flat shapes painted on the ground, rebuilt every frame into one mesh: attack indicators (filled faintly and outlined
 // more strongly, as the example game draws them), tile frames, crosses. Each shape has its own colour and opacity. It
-// is drawn after the world, over everything on the ground (farmland, fences), so an indicator is never hidden.
+// is drawn after the world, over everything on the ground (farmland, fences), so an indicator is never hidden; or, made
+// `under`, hidden by whatever stands on it.
 export class GroundPaint {
   readonly mesh: THREE.Mesh
   private positions = new Float32Array(START_TRIANGLES * 9)
@@ -18,11 +19,11 @@ export class GroundPaint {
   private readonly geometry = new THREE.BufferGeometry()
   private readonly color = new THREE.Color()
 
-  constructor() {
+  constructor(under = false) {
     this.attach()
-    const material = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide })
+    const material = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, depthTest: under, side: THREE.DoubleSide })
     this.mesh = new THREE.Mesh(this.geometry, material)
-    this.mesh.renderOrder = 5
+    this.mesh.renderOrder = under ? 4 : 5
     this.mesh.frustumCulled = false
   }
 

@@ -15,6 +15,7 @@ import {
   CASTING_SLOT,
   CHUNK_SIZE,
   chunkOfTile,
+  fitsTool,
   createEntity,
   entityToState,
   Hasher,
@@ -39,6 +40,7 @@ import {
   type Entity,
   type ItemId,
   type Match,
+  type StationKind,
 } from '@factory/shared'
 import { differingChunks, run, TestClient } from './helpers.ts'
 
@@ -121,6 +123,22 @@ const WORKING: Partial<Record<BuildingKind, (x: number, y: number, id: number) =
     ),
   ],
   mold: (x, y, id) => [made(id, 'mold', x, y, {}, { [CASTING_SLOT]: [itemId('copper-ingot'), 1] })],
+  ...(Object.fromEntries(STATION_KINDS.map((kind) => [kind, workingStation(kind)])) as Record<StationKind, (x: number, y: number, id: number) => Entity[]>),
+}
+
+// A work station at work, on the first of its recipes whose ingredients three times over fit in its input slots, one to
+// a slot: with them in, the tool it needs in its tool slot, and the liquid it takes in its tank (the alchemy table's).
+function workingStation(kind: StationKind): (x: number, y: number, id: number) => Entity[] {
+  return (x, y, id) => {
+    const layout = STATION_LAYOUT[kind]
+    const recipe = STATION_RECIPES[kind].find(
+      (one) => one.inputs.length <= layout.inputs.length && one.inputs.every(([match, need]) => 3 * need <= stackLimit(itemFor(match), STACK_SIZE)),
+    )
+    assert.ok(recipe, `a recipe at the ${kind} to set it to work on`)
+    const slots: Record<number, [ItemId, number]> = Object.fromEntries(recipe.inputs.map(([match, need], i) => [layout.inputs[i], [itemFor(match), 3 * need]]))
+    if (recipe.tool) slots[layout.tool!] = [ITEMS.find((item) => fitsTool(recipe, item.id))!.id, 1]
+    return [made(id, kind, x, y, { recipe: recipe.number, active: 1, ...(recipe.liquid ? { liquid: recipe.liquid, amount: 3 } : {}) }, slots)]
+  }
 }
 // The kinds that set what is beside them over a chunk's edge, to have its heat come as the server's word.
 const OVER_THE_EDGE: ReadonlySet<BuildingKind> = new Set(['rack', 'boiler'])
@@ -154,16 +172,6 @@ test('every kind of building a page runs in lockstep stays as the server has it 
   assert.deepEqual(differingChunks(room, client), [])
 })
 
-// A recipe at a work station that needs no tool and no liquid, three of whose output stack in its output slot: the
-// station's kind and the recipe.
-function plainStationRecipe(): { kind: (typeof STATION_KINDS)[number]; recipe: (typeof STATION_RECIPES)['stump'][number] } {
-  for (const kind of STATION_KINDS) {
-    const recipe = STATION_RECIPES[kind].find((one) => !one.tool && !one.liquid && one.ticks > 1 && stackLimit(one.output, STACK_SIZE) >= 3 * one.count)
-    if (recipe) return { kind, recipe }
-  }
-  throw new Error('no work station has a recipe without a tool')
-}
-
 // What a page has of a building, its running numbers drawn on as it draws them now (between ticks: none).
 function drawnOn(client: TestClient, id: number): ReturnType<typeof entityToState> | undefined {
   const entity = client.mirror.world.entity(id)
@@ -172,14 +180,12 @@ function drawnOn(client: TestClient, id: number): ReturnType<typeof entityToStat
 
 test('a page has every building the server alone runs as the server has it, its running numbers drawn on exactly, tick by tick', () => {
   const room = new GameRoom('STEP02', 7, ROOM)
-  // A work station beside the spawn; and an altar, with a ritual's worth twice over on pedestals round it (and on it):
-  // the ritual that takes the fewest things and no liquid, with room on the altar for what it makes twice.
-  const { kind, recipe } = plainStationRecipe()
+  // An altar, with a ritual's worth twice over on pedestals round it (and on it): the ritual that takes the fewest
+  // things and no liquid, with room on the altar for what it makes twice.
   const ritual = ALTAR_RECIPES.filter((one) => one.liquids.length === 0 && stackLimit(one.output, STACK_SIZE) >= 2 * one.count).sort(
     (a, b) => a.inputs.reduce((sum, [, need]) => sum + need, 0) - b.inputs.reduce((sum, [, need]) => sum + need, 0),
   )[0]
   assert.ok(ritual, 'a ritual that takes no liquid')
-  const station = made(60_000, kind, 2, 0)
   const altar = made(60_001, 'altar', 6, 4, {}, ritual.onAltar ? { [ALTAR_CORE]: [ritual.onAltar.item, 2 * ritual.onAltar.count] } : {})
   const pedestals: Entity[] = []
   const spots: Array<[number, number]> = []
@@ -193,36 +199,24 @@ test('a page has every building the server alone runs as the server has it, its 
       left -= count
     }
   }
-  setUp(room, [station, altar, ...pedestals])
+  setUp(room, [altar, ...pedestals])
   const client = new TestClient(room, 'Maker')
   run(room, [client], 5)
-  // (Between the station and the altar, in reach of both.)
+  // (In reach of the altar.)
   client.player.position = { x: 4 * SUB + SUB / 2, y: SUB + SUB / 2 }
-  // Enough for three of the station's recipe, put in, and Craft pressed; and the ritual started.
-  recipe.inputs.forEach(([match, need], slot) => (client.player.inventory.slots[slot] = { item: itemFor(match), count: 3 * need }))
-  for (const [match, need] of recipe.inputs) client.command({ k: 'put', id: station.id, item: itemFor(match), max: 3 * need })
-  client.command({ k: 'work', id: station.id, recipe: recipe.number })
   client.command({ k: 'work', id: altar.id, recipe: ritual.number })
-  const madeOut = STATION_LAYOUT[kind].output
   let finished = 0
   let wasWorking = false
-  for (let tick = 0; tick < 3 * recipe.ticks + 2 * ritual.ticks + 200; tick++) {
+  for (let tick = 0; tick < 2 * ritual.ticks + 200; tick++) {
     run(room, [client], 1)
     assert.equal(client.mirror.simTick, room.tick)
-    for (const one of [station, altar]) {
-      assert.deepEqual(drawnOn(client, one.id), entityToState(room.world.entity(one.id)!), `the ${one.kind} on tick ${room.tick}`)
-    }
+    assert.deepEqual(drawnOn(client, altar.id), entityToState(room.world.entity(altar.id)!), `the altar on tick ${room.tick}`)
     const altarNow = room.world.entity(altar.id) as Entity & { recipe: number }
     if (wasWorking && altarNow.recipe === 0) finished++
     wasWorking = altarNow.recipe !== 0
   }
-  const stationNow = room.world.entity(station.id) as Entity & { active: number; inv: { slots: Array<{ count: number }> } }
-  assert.equal(stationNow.inv.slots[madeOut].count, 3 * recipe.count, 'the station made all three')
-  assert.equal(stationNow.active, 0, 'and stopped, out of what it takes')
   assert.equal(finished, 2, 'the altar did its ritual, and again by itself')
   assert.equal(client.desyncReports, 0)
-  // (Every kind the server runs is checked here: the work stations and the altar.)
-  for (const one of (Object.keys(BUILDINGS) as BuildingKind[]).filter(runsOnServer)) {
-    assert.ok(one === 'altar' || (STATION_KINDS as readonly string[]).includes(one), `the server runs "${one}": check it here too`)
-  }
+  // (Every kind the server runs is checked here: the altar.)
+  for (const one of (Object.keys(BUILDINGS) as BuildingKind[]).filter(runsOnServer)) assert.equal(one, 'altar', `the server runs "${one}": check it here too`)
 })

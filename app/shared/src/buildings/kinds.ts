@@ -3,7 +3,7 @@
 // rocks and beehives; in the desert cacti, sand and tin rocks); what players put up (fences,
 // gates, the stations and machines, farmland, feed troughs, beds (sleeping bags, straw mats, beds), bee boxes, wooden,
 // stone and brick walls, wooden doors and floors, stacks of bricks, copper pipes, armour stands); and the dungeon's ice
-// door; and what keeps each camp (the skeletons' tent, the goblins' lean-to, the mummies' tomb: see `isCampKind` in
+// door; and what keeps each camp (the skeletons' statue, the goblins' lean-to, the mummies' tomb: see `isCampKind` in
 // buildings.ts). Each takes one tile, but for a wooden floor, which lies under whatever stands on its tile (see
 // `isFloorKind`).
 // The names are listed here, below the buildings' definitions (BUILDINGS in buildings.ts), so that what only needs the

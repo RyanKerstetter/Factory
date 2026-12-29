@@ -77,7 +77,7 @@ export function machineView(entity: Entity, player: Inventory, inv: Inventory, a
 }
 
 // How far a machine is through what it is doing, 0 to 1, drawn between the factory's last tick and the next. (One the
-// server runs, a station or an altar, comes as it is drawn now: see FactoryMirror.drawn.)
+// server runs, an altar, comes as it is drawn now: see FactoryMirror.drawn.)
 export function machineProgress(entity: Entity, alpha: number): number | undefined {
   return (PANELS[entity.kind] as Panel<Entity['kind']> | undefined)?.progress?.(entity, alpha)
 }
@@ -103,21 +103,26 @@ const station: Panel<StationKind> = {
       status: stationStatus(entity.kind, entity.recipe, entity.active),
     }
   },
-  progress: (entity) => {
+  progress: (entity, alpha) => {
     const recipe = STATION_RECIPES[entity.kind][entity.recipe - 1]
-    return recipe && entity.active ? Math.min(1, entity.progress / recipe.ticks) : 0
+    return recipe && entity.active ? Math.min(1, (entity.progress + alpha) / recipe.ticks) : 0
   },
 }
+
+// What any fire shows: its flame, how hot it is, and the button that lights it or puts it out.
+const burning = (entity: EntityOf<FireKind>): Pick<MachineView, 'flame' | 'gauges' | 'buttons'> => ({
+  flame: isBurning(entity) ? burnFraction(entity) : 0,
+  gauges: [heatGauge(entity.heat)],
+  buttons: [{ id: 'fire', label: entity.lit ? 'Put out' : 'Light', disabled: false, primary: !entity.lit }],
+})
 
 // What cooks above, the flame, the fuel under it.
 const fire: Panel<'campfire' | 'oven' | 'kiln'> = {
   view: (entity, player, inv) => ({
     inputs: [{ index: CAMPFIRE_COOK }, { index: CAMPFIRE_FUEL }],
     outputs: [{ index: CAMPFIRE_COOKED }, { index: CAMPFIRE_CHARCOAL }],
-    flame: isBurning(entity) ? burnFraction(entity) : 0,
-    gauges: [heatGauge(entity.heat)],
-    buttons: [{ id: 'fire', label: entity.lit ? 'Put out' : 'Light', disabled: false, primary: !entity.lit }],
-    recipes: { title: FIRE_BOOK_TITLES[entity.kind], action: '', entries: fireBook(entity.kind, player, inv, entity.heat) },
+    ...burning(entity),
+    recipes: { title: FIRE_BOOK_TITLES[entity.kind], action: 'Craft', entries: fireBook(entity.kind, player, inv, entity.heat) },
     status: fireStatus(entity.kind, entity.inv, entity.heat),
   }),
   progress: (entity) => cookFraction(entity),
@@ -155,9 +160,7 @@ const PANELS: { readonly [K in Entity['kind']]?: Panel<K> } = {
     view: (entity) => ({
       inputs: [{ index: CAMPFIRE_FUEL }],
       outputs: [{ index: CAMPFIRE_CHARCOAL }],
-      flame: isBurning(entity) ? burnFraction(entity) : 0,
-      gauges: [heatGauge(entity.heat)],
-      buttons: [{ id: 'fire', label: entity.lit ? 'Put out' : 'Light', disabled: false, primary: !entity.lit }],
+      ...burning(entity),
       status: entity.lit ? 'Heating' : isBurning(entity) ? 'Burning out' : 'Not lit',
     }),
   },
@@ -227,7 +230,6 @@ const BOILER_STATUS: Readonly<Record<ReturnType<typeof boilerState>, string>> = 
   full: 'Not boiling: full of steam',
 }
 
-// How much of a liquid something holds, as a gauge in that liquid's colour.
 // A gauge for each of a building's tanks that keeps buckets (see tanks.ts): what is in it out of what it holds, named
 // for its liquid ("Liquid" for one that keeps any, with what it holds now), in that liquid's colour.
 function tankGauges(entity: Tanked): MachineView['gauges'] {

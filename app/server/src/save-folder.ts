@@ -17,8 +17,9 @@ export function fromBytes(bytes: Buffer): unknown {
 }
 
 // Where the worlds are saved unless SAVES_DIR says otherwise: outside the project, in the user's own data folder, so
-// git never touches them (a pull or a checkout cannot overwrite or delete a world). On Windows %APPDATA%\FactoryGame\saves,
-// on a Mac ~/Library/Application Support/FactoryGame/saves, elsewhere $XDG_DATA_HOME (or ~/.local/share)/factory-game/saves.
+// git never touches them (a pull or a checkout cannot overwrite or delete a world). On Windows
+// %APPDATA%\FactoryGame\saves, on a Mac ~/Library/Application Support/FactoryGame/saves, elsewhere $XDG_DATA_HOME (or
+// ~/.local/share)/factory-game/saves.
 export function defaultSavesDir(): string {
   if (process.platform === 'win32') return join(process.env.APPDATA ?? join(homedir(), 'AppData', 'Roaming'), 'FactoryGame', 'saves')
   if (process.platform === 'darwin') return join(homedir(), 'Library', 'Application Support', 'FactoryGame', 'saves')
@@ -57,9 +58,16 @@ export class SaveFolder {
     await rename(temporary, this.file(save.code))
   }
 
+  // Waits for whatever writes of a world are under way: what is read or deleted then is the last one asked for, not the
+  // one before it.
+  private async written(code: string): Promise<void> {
+    for (let write = this.writing.get(code); write; write = this.writing.get(code)) await write.catch(() => undefined)
+  }
+
   // A save, checked (see checkSave). For now (see the room's save/upgrades): one from an older version, upgraded as it
   // is read, is written back as it is now, the file as it was kept beside it (`<code>.json.gz.v<version>-backup`).
   async read(code: string): Promise<WorldSave | undefined> {
+    await this.written(code)
     try {
       const bytes = await readFile(this.file(code))
       const data = fromBytes(bytes)
@@ -84,17 +92,17 @@ export class SaveFolder {
     return had
   }
 
+  // The code of every save in the folder (whether or not it can be read).
+  async codes(): Promise<string[]> {
+    // (No folder yet: nothing has been saved.)
+    const names = await readdir(this.dir).catch(() => [])
+    return names.flatMap((name) => /^([A-Z0-9]{1,12})\.json\.gz$/.exec(name)?.[1] ?? [])
+  }
+
   // Every save in the folder, newest first.
   async list(): Promise<WorldSave[]> {
-    let names: string[]
-    try {
-      names = await readdir(this.dir)
-    } catch {
-      return []
-    }
-    const codes = new Set(names.flatMap((name) => /^([A-Z0-9]{1,12})\.json\.gz$/.exec(name)?.[1] ?? []))
     const saves: WorldSave[] = []
-    for (const code of codes) {
+    for (const code of await this.codes()) {
       const save = await this.read(code)
       if (save) saves.push(save)
     }

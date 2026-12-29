@@ -1,6 +1,6 @@
 import petsData from '../../../../data/pets.json' with { type: 'json' }
 import { SUB } from '../core/constants.ts'
-import { failIn, fieldsOf, numberField, onlyFields, secondsField, speedField, ticksField, tilesField, type Fail } from '../core/data-check.ts'
+import { failIn, fieldsOf, flagField, numberField, onlyFields, secondsField, speedField, ticksField, tilesField, type Fail } from '../core/data-check.ts'
 import { getItem, itemByKey } from '../items/items.ts'
 import { NO_ITEM, type ItemId } from '../core/item-id.ts'
 
@@ -21,10 +21,10 @@ import { NO_ITEM, type ItemId } from '../core/item-id.ts'
 //   it comes back towards them until it is within its `settle` of them (tiles), and stops there; `catchUp`: how far
 //   past its `settle` (tiles) it goes as fast as a player walks: nearer it goes slower, further faster (as much faster
 //   as it is further), up to `fastest` times as fast (and never slower than a quarter as fast), so it keeps pace behind
-//   an owner who walks on; `range`: how far round its owner it
-//   looks for something to fight (as its mode has it, see PET_MODES); `leash`: how far from its owner it chases
-//   something before it gives it up; `teleport`: how far it can fall behind its owner before it jumps to them; `stuck`:
-//   how long (seconds) it can go without getting any nearer to its owner, while it is behind, before it jumps to them.
+//   an owner who walks on; `range`: how far round its owner it looks for something to fight (as its mode has it, see
+//   PET_MODES); `leash`: how far from its owner it chases something before it gives it up; `teleport`: how far it can
+//   fall behind its owner before it jumps to them; `stuck`: how long (seconds) it can go without getting any nearer to
+//   its owner, while it is behind, before it jumps to them.
 export type PetStyle = 'rush' | 'stalk'
 export type PetDef = {
   kind: string
@@ -109,7 +109,6 @@ function parsePets(data: unknown): Map<string, PetDef> {
     onlyFields(raw, PET_FIELDS, fail)
     const item = itemByKey(kind)
     if (!item) fail('there is no item of that key (the pet is that item)')
-    if (typeof raw.flies !== 'boolean') fail('"flies" must be true or false')
     const style = raw.style as PetStyle
     if (style !== 'rush' && style !== 'stalk') fail('"style" must be "rush" or "stalk"')
     if ((style === 'stalk') !== (raw.stalk !== undefined)) fail('a "stalk" pet needs a "stalk", and only it has one')
@@ -129,7 +128,7 @@ function parsePets(data: unknown): Map<string, PetDef> {
     pets.set(kind, {
       kind,
       item: item!.id,
-      flies: raw.flies as boolean,
+      flies: flagField(raw, 'flies', fail),
       speed: speedField(raw, 'speed', fail),
       size,
       halfSize: Math.round(size * 0.3 * SUB),

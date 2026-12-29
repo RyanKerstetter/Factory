@@ -1,7 +1,20 @@
 import type { GameRoom, ServerPlayer } from '@factory/room'
-import { ARMOR_SLOT, chunkOfTile, createEntity, inventoryToWire, itemId, PET_SLOT, setSlot } from '@factory/shared'
+import {
+  ARMOR_SLOT,
+  chunkOfTile,
+  createEntity,
+  inventoryToWire,
+  itemId,
+  ITEMS,
+  matches,
+  PET_SLOT,
+  QUEST_AREAS,
+  setSlot,
+  type ChestEntity,
+} from '@factory/shared'
 
-// The gear check's world (see gear.mjs): a chest at (2, 2) beside the spawn, at noon; the player wearing a wolf helmet,
+// The gear check's world (see gear.mjs): a chest at (2, 2) beside the spawn, with what the first area's last quest asks
+// for in it (for the quests check: see quests.mjs), at noon; the player wearing a wolf helmet,
 // leather armour and leather boots, holding an axe (hotbar slot 0), with a wolf in the pet slot, and in their
 // inventory arrows, bread, a gnarled band and a straw golem (slots 12 to 15; their page told of it all).
 
@@ -12,7 +25,12 @@ export function before(room: GameRoom): void {
   room.growth.grow(chunkOfTile(2, 2))
   const there = room.world.entityAt(2, 2)
   if (there) room.world.removeEntity(there.id)
-  room.world.addEntity(createEntity(CHEST, 'chest', 2, 2, 0))
+  const chest = createEntity(CHEST, 'chest', 2, 2, 0) as ChestEntity
+  const [{ last, quests }] = QUEST_AREAS
+  quests
+    .find(({ key }) => key === last)!
+    .goals.forEach(({ match, count }, index) => setSlot(chest.inv.slots[index], ITEMS.find(({ id }) => matches(match, id))!.id, count))
+  room.world.addEntity(chest)
 }
 
 export function after(room: GameRoom, player: ServerPlayer): void {

@@ -3,12 +3,12 @@ import type { IconStyle } from '../settings.ts'
 import { pixelImage } from './dom.ts'
 import { iconPath, isSmoothPicture } from './icon-files.ts'
 
-// Every item's picture: its `icon` in data/items.json (or icons/items/<key>.png), a PNG
-// under res/. Vite gives each file its address, in development and in a build, and a new file is found on reload. An
-// item with no file yet is drawn as a stand-in: a gem in its colour. A metal's item (`metal` in items.json) is its
-// `icon`, a base picture, painted in the metal's colours (see metals.ts) by `prepareIcons` before the game starts.
-// In the high resolution icon style (see the Graphics settings) each is the picture at the same path under
-// res/high-res-icons/, where there is one (see icon-files.ts); a picture bigger than pixel art is drawn smooth.
+// Every item's picture: its `icon` in data/items.json (or icons/items/<key>.png), a PNG under res/. Vite gives each
+// file its address, in development and in a build, and a new file is found on reload. An item with no file yet is drawn
+// as a stand-in: a gem in its colour. A metal's item (`metal` in items.json) is its `icon`, a base picture, painted in
+// the metal's colours (see metals.ts) by `prepareIcons` before the game starts. In the high resolution icon style (see
+// the Graphics settings) each is the picture at the same path under res/high-res-icons/, where there is one (see
+// icon-files.ts); a picture bigger than pixel art is drawn smooth.
 const files = import.meta.glob('../../../../res/**/*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>
 const RES_PREFIX = '../../../../res/'
 const fileUrls = new Map(Object.entries(files).map(([path, url]) => [path.slice(RES_PREFIX.length), url]))
@@ -19,15 +19,10 @@ export const ICON_PIXELS = 16
 const made = new Map<ItemId, string>()
 let style: IconStyle = 'pixel'
 
-// The address of a file under res/, in the icon style shown.
-function styledUrl(file: string): string | undefined {
-  return fileUrls.get(iconPath(file, style, (path) => fileUrls.has(path)))
-}
-
-// The address of a picture under res/ that is not an item's (a liquid's, the fire's), in the icon style shown, if
-// there is such a file.
+// The address of a picture under res/ (an item's, a liquid's, the fire's), in the icon style shown, if there is such a
+// file.
 export function pictureUrl(file: string): string | undefined {
-  return styledUrl(file)
+  return fileUrls.get(iconPath(file, style, (path) => fileUrls.has(path)))
 }
 
 // The path under res/ an item's picture goes at (tests/client.test.ts looks for each the same way).
@@ -58,7 +53,8 @@ export function itemImage(className: string, item: ItemId): HTMLImageElement {
 
 const styleListeners = new Set<() => void>()
 
-// Calls `listener` whenever the icon style changes (once the new pictures are ready). Gives back a function that stops it.
+// Calls `listener` whenever the icon style changes (once the new pictures are ready). Gives back a function that stops
+// it.
 export function subscribeIcons(listener: () => void): () => void {
   styleListeners.add(listener)
   return () => styleListeners.delete(listener)
@@ -92,7 +88,7 @@ export function prepareIcons(): Promise<void> {
     const byLook = new Map<string, Promise<string | undefined>>()
     const paint = async (file: string, metal: string): Promise<string | undefined> => {
       let base = bases.get(file)
-      if (!base) bases.set(file, (base = pixelsOf(styledUrl(file))))
+      if (!base) bases.set(file, (base = pixelsOf(pictureUrl(file))))
       const pixels = await base
       if (!pixels) return undefined
       const copy = new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height)
@@ -141,7 +137,7 @@ export function iconUrl(item: ItemId): string {
   const metal = painted.get(item)
   if (metal) return metal
   // (A metal's base picture is never shown as it is: until it is painted, its stand-in is.)
-  const file = getItem(item).metal === undefined ? styledUrl(iconFile(item)) : undefined
+  const file = getItem(item).metal === undefined ? pictureUrl(iconFile(item)) : undefined
   if (file) return file
   let url = made.get(item)
   if (!url) {

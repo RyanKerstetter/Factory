@@ -2,8 +2,8 @@
 // put down with the left button, never the right. An acorn: a right click on a free tile puts nothing down, a left
 // click plants it, and a drag plants a row, a quick one too (every tile it crosses). Berries are planted by a left
 // click, not eaten. A wheat seed goes in the farmland; held over the grown wheat beside it, the click is still the
-// seed's (it cannot go there) and does not hit the wheat, and berries clicked there are neither planted nor eaten. A chest goes down. Berries in the food slot are
-// taken with F, healing.
+// seed's (it cannot go there) and does not hit the wheat, and berries clicked there are neither planted nor eaten. A
+// chest goes down. Berries in the food slot are taken with F, healing.
 import { check, openChrome, servePage, wait } from './browser.mjs'
 
 const PLOT = 62_000

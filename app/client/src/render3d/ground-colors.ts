@@ -14,6 +14,7 @@ import {
   hashInts,
   inDungeonDark,
   organicNoise,
+  smooth,
   waterAt,
   type DungeonKind,
   type DungeonPart,
@@ -35,6 +36,7 @@ export const PIXELS_PER_TILE_3D = 8
 
 // The sea is shallow on the shelf and deep beyond: which is which comes from the shared coast.ts (`isShelf`), which the
 // map and the rafts use too, so they all agree.
+
 // How far round a chunk what each tile is gets worked out: the 3D view's banks, walls and surf look one tile past the
 // chunk's edge.
 const FIELD_MARGIN = 1
@@ -359,7 +361,7 @@ export function paintDug(
         const wobble = (organicNoise(seed + 77, fx / DUG_BUMPS, fy / DUG_BUMPS, 1) - 0.5) * DUG_WOBBLE
         const d = Math.max(0, Math.hypot(dx, dy) + wobble) / DUG_FADE
         if (d >= 1) continue
-        const s = 1 - d * d * (3 - 2 * d)
+        const s = 1 - smooth(d)
         const i = py * size + px
         if (s > strength[i]) {
           strength[i] = s
@@ -375,7 +377,8 @@ export function paintDug(
     const px = i % size
     const py = (i - px) / size
     const grain = (hashInts(seed, left * perTile + px, top * perTile + py, 71) % 1000) / 1000
-    // The edge broken up pixel by pixel: some of the ground left showing in the fade, some of the dug ground reaching out.
+    // The edge broken up pixel by pixel: some of the ground left showing in the fade, some of the dug ground reaching
+    // out.
     const t = (strength[i] - 0.5) * 1.8 + 0.5 + (grain - 0.5) * 0.9
     if (t <= 0) continue
     const shade = (hashInts(seed, left * perTile + px, top * perTile + py, 72) % 1000) / 1000

@@ -9,17 +9,16 @@ import { TILE_LIGHT, uploadLightMap } from './tile-light.ts'
 
 // The light of day and night (see daylight.ts: the frame's `daylight`, rising from sunrise to 1 at noon, falling to
 // sunset and on to 0 in the depth of the night; and its `time` of day). By day the sun and the sky light the world, the
-// sun going round the sky (from the east in the morning, through the south at noon, to the west at sunset: `lightFromAt`)
-// and the shadows going round with it, warm when it is low. Over dusk they fade away to nothing: the night is pitch
-// black but for the light of fires and torches (those put down, and those players carry), which is the light map's
-// (see light.ts and tile-light.ts: every one lights its tiles, none of it through a wall), drawn in the shaders. What
-// the lights do not light (the pictures of items, the surf's foam, the falling snow, the fog over the far islands) is given just the
-// light the ground has where it is (`lightAt`): the sky's and the sun's, and the fires'. The shadows are drawn afresh
-// every frame anyway, so the sun moving costs nothing more.
+// sun going round the sky (from the east in the morning, through the south at noon, to the west at sunset:
+// `lightFromAt`) and the shadows going round with it, warm when it is low. Over dusk they fade away to nothing: the
+// night is pitch black but for the light of fires and torches (those put down, and those players carry), which is the
+// light map's (see light.ts and tile-light.ts: every one lights its tiles, none of it through a wall), drawn in the
+// shaders. What the lights do not light (the pictures of items, the surf's foam, the falling snow, the fog over the far
+// islands) is given just the light the ground has where it is (`lightAt`): the sky's and the sun's, and the fires'. The
+// shadows are drawn afresh every frame anyway, so the sun moving costs nothing more.
 //
-// ---- tuning: change these to taste
-// The sky's light (the hemisphere: from above, and from the ground) and the sun's, by day and in the depth of the night
-// (none: pitch black, but for fires and torches).
+// ---- tuning: change these to taste The sky's light (the hemisphere: from above, and from the ground) and the sun's,
+// by day and in the depth of the night (none: pitch black, but for fires and torches).
 const DAY = { sky: 0xfff1d6, ground: 0x4a3a28, sky_: 1.6, sun: 0xfff0d0, sun_: 2.4 }
 const NIGHT = { sky: 0x3a4670, ground: 0x0e0c14, sky_: 0, sun: 0x8296c8, sun_: 0 }
 // The warm light of a low sun (morning and evening), mixed into the sun's: most of it on the horizon.

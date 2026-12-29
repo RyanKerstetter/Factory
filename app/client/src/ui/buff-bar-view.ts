@@ -4,7 +4,7 @@ import { showIcon } from './icons.ts'
 
 // A picture that greys out as something runs down, winding clockwise from the top like a clock's hand: `done` of it
 // (0 to 1) grey, from 12 o'clock round (three quarters done: grey from 12 round to 9), the rest in colour. Used for
-// what the player ate that is still working on them (the buff bar) and for the potion slot's cooldown.
+// what the player ate that is still working on them (the buff bar) and for the food slot's cooldown.
 export type CooldownPicture = { root: HTMLElement; show(item: ItemId, done: number, filling?: boolean): void; hide(): void }
 
 export function cooldownPicture(className: string): CooldownPicture {

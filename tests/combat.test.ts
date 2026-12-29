@@ -12,6 +12,8 @@ import {
   KEY_SLOW,
   PLAYER_SPEED,
   STATION_RECIPES,
+  isFood,
+  isPotion,
   STATION_LAYOUT,
   stepPlayer,
   PLAYER_MAX_HEALTH,
@@ -137,6 +139,38 @@ test('a bow shoots the arrows in the ammo slot (if it shoots those), else the fi
   run(room, [client], bow.windup + 20 + poison.ticks + TPS)
   assert.equal(countOf(inventory, itemId('arrow')), 1, 'a plain arrow shot')
   assert.equal(second.hp, hit, 'and it does not poison')
+})
+
+test('a crossbow shoots poison bolts as well as bolts, and a poison bolt poisons what it hits; poison bolts are made at the oak workbench, and the poison potion at the alchemy table, which is not drunk', () => {
+  const potion = itemId('poison-potion')
+  const bolts = itemId('poison-bolt')
+  assert.ok(
+    STATION_RECIPES['alchemy-table'].some((recipe) => recipe.output === potion),
+    'the poison potion is made at the alchemy table',
+  )
+  assert.ok(
+    STATION_RECIPES['oak-workbench'].some((recipe) => recipe.output === bolts),
+    'poison bolts at the oak workbench',
+  )
+  assert.ok(!isPotion(potion) && !isFood(potion), 'the poison potion is not drunk')
+  const crossbow = WEAPONS.get('bronze-crossbow')!
+  assert.ok(crossbow.ammo?.includes(bolts), 'a crossbow shoots them')
+  const poison = getItem(bolts).ammo?.poison
+  assert.ok(poison && poison.perSecond > 0, 'a poison bolt poisons')
+  const { room, client } = arena('POISONBOLT', { 'bronze-crossbow': 1 })
+  client.player.inventory.slots[AMMO_SLOT] = { item: bolts, count: 2 }
+  assert.equal(ammoFor(crossbow, client.player.inventory), bolts)
+  // A cow standing still, with health enough to take the bolt and the poison.
+  const cow = room.mobs.animals.spawn(animalDef('cow'), center(5, 0).x, center(5, 0).y)
+  cow.stunnedUntil = Number.MAX_SAFE_INTEGER
+  cow.hp = cow.maxHp = 10 * (crossbow.damage + poison.perSecond * poison.ticks)
+  const hit = cow.hp - after(crossbow.damage, animalDef('cow').armor)
+  attack(client, 0, center(5, 0))
+  run(room, [client], crossbow.windup + 20)
+  assert.equal(countOf(client.player.inventory, bolts), 1, 'a poison bolt shot')
+  assert.ok(cow.hp <= hit, 'it hit')
+  run(room, [client], poison.ticks + TPS)
+  assert.ok(cow.hp < hit, `and poisoned: ${cow.hp} of ${hit} left after the hit`)
 })
 
 test('ammo.json is only for ammunition; a poison arrow says nothing of its poison, only its name', () => {
@@ -470,6 +504,66 @@ test('a bow drawn while the button is held shoots at once, harder and faster', (
   )
   run(room, [client], 10)
   assert.equal(target.hp, cow.hp - after(bow.charged!.damage, cow.armor))
+})
+
+test('a shot still being drawn is called off when its player is knocked out, and the arrow is theirs again', () => {
+  const { room, client } = arena('CALLOFF', { bow: 1, arrow: 5 })
+  assert.ok(WEAPONS.get('bow')!.windup > 3, 'a bow takes a while to draw')
+  attack(client, 0, { x: client.player.position.x + 5 * SUB, y: client.player.position.y })
+  run(room, [client], 2)
+  assert.equal(countOf(client.player.inventory, itemId('arrow')), 4, 'the arrow is on the string')
+  client.player.position = { x: client.player.position.x + 4 * SUB, y: client.player.position.y }
+  room.testing.hurtPlayer(client.player.id, 100_000, client.player.position)
+  assert.equal(countOf(client.player.inventory, itemId('arrow')), 5, 'and back in the quiver')
+  let flew = false
+  for (let i = 0; i < 2 * TPS; i++) {
+    run(room, [client], 1)
+    flew ||= room.combat.inChunks(client.player.page.chunks, room.tick).length > 0
+  }
+  assert.equal(flew, false, 'nothing is shot from where they wake')
+  assert.equal(countOf(client.inventory!, itemId('arrow')), 5, 'and their page knows')
+})
+
+test('an arrow on the string goes home with a player who leaves', () => {
+  const { room, client } = arena('LEAVEDRAW', { bow: 1, arrow: 5 })
+  attack(client, 0, { x: client.player.position.x + 5 * SUB, y: client.player.position.y })
+  run(room, [client], 2)
+  room.leave(client.player)
+  const back = new TestClient(room, 'Fighter')
+  assert.equal(countOf(back.player.inventory, itemId('arrow')), 5)
+})
+
+test('a deer dies to one thrown spear (any spear) or one charged arrow from a bow, but not to one plain arrow from it', () => {
+  // A deer put down just ahead of what the player let fly (one that has seen the player runs, and a deer outruns a
+  // spear), and whether the one blow killed it.
+  const kills = (code: string, weapon: string, charged: boolean): boolean => {
+    const { room, client } = arena(code, { [weapon]: 1, arrow: 1 })
+    if (charged) {
+      client.command({ k: 'charge', slot: 0 })
+      run(room, [client], weaponIn(client.player.inventory, 0).charged!.charge)
+    }
+    const from = client.player.position
+    client.command({ k: 'attack', slot: 0, x: from.x + 10 * SUB, y: from.y, ...(charged ? { charged: 1 as const } : {}) })
+    let flying: number[] | undefined
+    for (let tick = 0; tick < TPS && !flying; tick++) {
+      run(room, [client], 1)
+      flying = room.combat.inChunks(client.player.page.chunks, room.tick).find(([, , , , ended]) => ended === 0)
+    }
+    assert.ok(flying, `${weapon}: it flies`)
+    const deer = room.mobs.animals.spawn(animalDef('deer'), flying[2] + SUB, flying[3])
+    run(room, [client], TPS)
+    assert.ok(
+      client.results.every((result) => result.ok),
+      `${weapon}: ${client.results.map((result) => result.why ?? 'ok').join(', ')}`,
+    )
+    assert.ok(room.mobs.animals.get(deer.id) === undefined || room.mobs.animals.get(deer.id)!.hp < animalDef('deer').hp, `${weapon}: it was hit`)
+    return room.mobs.animals.get(deer.id) === undefined
+  }
+  const spears = [...WEAPONS.entries()].filter(([, weapon]) => weapon.charged?.kind === 'throw').map(([key]) => key)
+  assert.ok(spears.length > 0, 'there are spears to throw')
+  for (const spear of spears) assert.ok(kills(`THROW-${spear}`, spear, true), `one ${spear} thrown kills it`)
+  assert.ok(kills('DRAWN', 'bow', true), 'one charged arrow kills it')
+  assert.ok(!kills('LOOSED', 'bow', false), 'one plain arrow does not')
 })
 
 test('melee attacks step the player forward, a pushed input moves the same on the page and the server, and the server only lets a player push so far', () => {

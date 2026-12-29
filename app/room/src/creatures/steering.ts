@@ -1,7 +1,42 @@
-import { dungeonBlocks, floorDiv, moveBox, pushOut, SUB, tileMiddle, type IsSolid } from '@factory/shared'
+import {
+  BUILDINGS,
+  chunkOfTile,
+  dungeonBlocks,
+  floorDiv,
+  graveyardBoxes,
+  groundBlocks,
+  isInsideWorld,
+  moveBox,
+  pushOut,
+  SUB,
+  tileMiddle,
+  type FactoryWorld,
+  type IsSolid,
+  type Terrain,
+} from '@factory/shared'
 
-// Finding the way, for anything the server walks about (animals, monsters): whether the straight way to a point is
-// clear, a way round what is in it over the tiles near by, a step along either, and whether one can see a point.
+// Finding the way, for anything the server walks about (animals, monsters): what is in its way, whether the straight way
+// to a point is clear, a way round what is in it over the tiles near by, a step along either, and whether one can see a
+// point.
+
+// What of the ground itself stops anything that walks: the edge of the world, ground that has not been grown yet, water
+// and rock (the whole tile), and what of a graveyard stands on it (its boxes).
+export type Ground = { readonly terrain: Terrain; isGrown(chunk: number): boolean }
+export function groundInTheWay(ground: Ground, x: number, y: number): ReturnType<IsSolid> {
+  if (!isInsideWorld(x, y) || !ground.isGrown(chunkOfTile(x, y)) || groundBlocks(ground.terrain, x, y)) return true
+  return graveyardBoxes(ground.terrain, x, y) ?? false
+}
+
+// What a monster, or a pet that walks, cannot walk into: the ground's own, and anything that blocks animals (a gate or a
+// door even open). An animal has its own way with those: see Animals.blockedFor.
+export function blocksWalkers(ground: Ground & { readonly world: FactoryWorld }): IsSolid {
+  return (x, y) => {
+    const inTheWay = groundInTheWay(ground, x, y)
+    if (inTheWay !== false) return inTheWay
+    const entity = ground.world.entityAt(x, y)
+    return entity !== undefined && BUILDINGS[entity.kind].blocksAnimals
+  }
+}
 
 // How far (tiles, each way) a way round is looked for, and how often (ticks) one being followed is looked for again.
 export const PATH_REACH = 18

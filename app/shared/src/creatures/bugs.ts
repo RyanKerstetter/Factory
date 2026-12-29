@@ -103,14 +103,5 @@ export function digTableAt(terrain: Terrain, x: number, y: number): string | und
   return ground === 'sand' ? 'sand' : biomeSiteAt(terrain, x, y)?.biome.key
 }
 
-// A tile by its coordinates, as one number (for sets of tiles).
-const TILE_SPAN = 2 ** 21
-export function tileKey(x: number, y: number): number {
-  return (x + TILE_SPAN / 2) * TILE_SPAN + (y + TILE_SPAN / 2)
-}
-export function tileOfKey(key: number): { x: number; y: number } {
-  return { x: Math.floor(key / TILE_SPAN) - TILE_SPAN / 2, y: (key % TILE_SPAN) - TILE_SPAN / 2 }
-}
-
 // What a page is told of a bug near it: its kind (its item's key). Where it is goes in the state message.
 export type BugInfo = { id: number; kind: string }

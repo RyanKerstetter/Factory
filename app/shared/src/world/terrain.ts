@@ -1,9 +1,10 @@
+import type { BiomeKey } from '../core/biomes.ts'
 import { hashInts, valueNoise } from '../core/rng.ts'
 import { organicNoise } from '../core/noise.ts'
 import { DUNGEON_AIR, dungeonKindAt, type DungeonKind } from './dungeon.ts'
 import { WORLD_GEN } from './world-gen-data.ts'
 import { CHUNK_SIZE, SUB } from '../core/constants.ts'
-import { chunkId, type Box, tileMiddle } from '../core/geometry.ts'
+import { chunkId, type Box, tileKey, tileMiddle } from '../core/geometry.ts'
 import { TileFacts } from './tile-facts.ts'
 
 // The land: a chain of biomes, one per step of progression, each an island of its own (a rough, bumpy disc) in a sea
@@ -12,20 +13,18 @@ import { TileFacts } from './tile-facts.ts'
 // the sea between can never close (see `wanderAt`); the only way over is by raft. The shallow sea (the shelf) reaches
 // further out on the sides facing a neighbour and joins up across the gap (see `shelfWidthAt`), so it shows the way
 // over. Islands not next to each other in the chain keep well clear of each other. The first two (the forest, the
-// mountains) lie the way the seed picks; after them the chain curves round (the meadow, the desert: see `turn`).
-// A biome that `joins` the one before it is not over the sea from it but one land with it: placed so the two overlap
-// well (JOIN_OVERLAP_PERCENT), their coasts wandering freely there, so the noise shapes where they meet and where the
-// one gives way to the other (each tile is the biome it is deeper inside). The desert joins the meadow so. The meadow
-// and the desert are shrouded in fog (`fogged`): nobody sees them or sets foot on them
-// until they have eaten a truesight flesh (see `isFoggedAt`).
+// mountains) lie the way the seed picks; after them the chain curves round (the meadow, the desert: see `turn`). A
+// biome that `joins` the one before it is not over the sea from it but one land with it: placed so the two overlap well
+// (JOIN_OVERLAP_PERCENT), their coasts wandering freely there, so the noise shapes where they meet and where the one
+// gives way to the other (each tile is the biome it is deeper inside). The desert joins the meadow so. The meadow and
+// the desert are shrouded in fog (`fogged`): nobody sees them or sets foot on them until they have eaten a truesight
+// flesh (see `isFoggedAt`).
 //
 // It is all worked out from the world's seed and its TerrainSettings, the same on the server and on every page: the
 // sites are whole numbers, and each tile is tested with whole-number noise and Math.sqrt (which every JavaScript engine
 // rounds the same), so a tile is land or sea, and in one biome or another, everywhere alike.
 
 // ---- the biomes, in the order players move through them
-
-export type BiomeKey = 'forest' | 'mountain' | 'meadow' | 'desert'
 
 export type BiomeDef = {
   key: BiomeKey
@@ -587,22 +586,22 @@ export function campSites(terrain: Terrain): ReadonlyArray<{ x: number; y: numbe
   return landmarksOf(terrain).camps
 }
 
-// The pyramid's middle tile, and its doorway (the way in: the middle tile of its south side); undefined in a world with no
-// desert.
+// The pyramid's middle tile, and its doorway (the way in: the middle tile of its south side); undefined in a world with
+// no desert.
 export function pyramidSite(terrain: Terrain): { x: number; y: number } | undefined {
   return landmarksOf(terrain).pyramid
 }
+export function pyramidDoorway(terrain: Terrain): { x: number; y: number } | undefined {
+  const pyramid = landmarksOf(terrain).pyramid
+  return pyramid ? { x: pyramid.x, y: pyramid.y + PYRAMID_HALF } : undefined
+}
+
 // The tile a player leaving a dungeon's copy comes back out on: two tiles in front of (south of) its way in, the ice
 // crypt's mausoleum doorway or the pyramid's (in its clearing, kept clear: see CRYPT_GROUNDS), so they do not walk
 // straight back in.
 export function dungeonExit(terrain: Terrain, kind: DungeonKind = 'crypt'): { x: number; y: number } | undefined {
   const way = kind === 'pyramid' ? pyramidDoorway(terrain) : dungeonEntrance(terrain)
   return way ? tileMiddle(way.x, way.y + 2) : undefined
-}
-
-export function pyramidDoorway(terrain: Terrain): { x: number; y: number } | undefined {
-  const pyramid = landmarksOf(terrain).pyramid
-  return pyramid ? { x: pyramid.x, y: pyramid.y + PYRAMID_HALF } : undefined
 }
 
 // Round the pyramid in its clearing: two smaller pyramids in a line off behind it to the north-east (`w` tiles each way,
@@ -698,15 +697,13 @@ function pieceBox(piece: CryptPiece): { left: number; right: number; back: numbe
   if (piece.kind === 'coffin') return { left: -0.21, right: 0.21, back: -0.44, front: 0.42 }
   return piece.look === 0 ? { left: -0.49, right: 0.49, back: -0.04, front: 0.04 } : undefined
 }
-// What of the graveyards stands in anyone's way, by tile (`graveKey`): the boxes of the pieces in the way over it (units
+// What of the graveyards stands in anyone's way, by tile (`tileKey`): the boxes of the pieces in the way over it (units
 // from the tile's top left corner, as a Solid's are); and the tiles any piece lies on at all (nothing is built there).
 // Worked out once for a world, and the last world's kept to hand (everything that walks asks about every tile it goes
 // over: see `graveyardBoxes`).
 type Graveyards = { boxes: Map<number, Box[]>; taken: Set<number> }
 const graveyardsMade = new WeakMap<Terrain, Graveyards>()
 let lastGraveyards: { terrain: Terrain; graveyards: Graveyards } | undefined
-// A tile as one number (the world is well within 65,536 tiles each way).
-const graveKey = (x: number, y: number): number => (x + 65_536) * 131_072 + (y + 65_536)
 function graveyards(terrain: Terrain): Graveyards {
   if (lastGraveyards?.terrain === terrain) return lastGraveyards.graveyards
   let found = graveyardsMade.get(terrain)
@@ -717,7 +714,7 @@ function graveyards(terrain: Terrain): Graveyards {
       for (const piece of pieces) {
         const mx = at.x + 0.5 + piece.dx
         const my = at.y + 0.5 + piece.dy
-        made.taken.add(graveKey(Math.floor(mx), Math.floor(my)))
+        made.taken.add(tileKey(Math.floor(mx), Math.floor(my)))
         const box = pieceBox(piece)
         if (!box) continue
         // Turned a quarter (or three), its width runs along y and its length along x (as the page turns its model).
@@ -728,7 +725,7 @@ function graveyards(terrain: Terrain): Graveyards {
         const bottom = my + (turned ? box.right : box.front)
         for (let ty = Math.floor(top); ty < bottom; ty++) {
           for (let tx = Math.floor(left); tx < right; tx++) {
-            const key = graveKey(tx, ty)
+            const key = tileKey(tx, ty)
             const list = made.boxes.get(key) ?? []
             list.push([
               Math.round(Math.max(0, left - tx) * SUB),
@@ -761,7 +758,7 @@ function onMausoleum(terrain: Terrain, x: number, y: number): { doorway: boolean
 // the mausoleum stands on it (all of it but its doorway: nobody walks there); and the boxes of the graveyards' pieces in
 // the way on it, if any (a statue, a coffin, a railing still standing: see `graveyards`).
 export function onGraveyard(terrain: Terrain, x: number, y: number): boolean {
-  return onMausoleum(terrain, x, y) !== undefined || graveyards(terrain).taken.has(graveKey(x, y)) || graveyards(terrain).boxes.has(graveKey(x, y))
+  return onMausoleum(terrain, x, y) !== undefined || graveyards(terrain).taken.has(tileKey(x, y)) || graveyards(terrain).boxes.has(tileKey(x, y))
 }
 export function graveyardBlocks(terrain: Terrain, x: number, y: number): boolean {
   const mausoleum = onMausoleum(terrain, x, y)
@@ -772,9 +769,9 @@ export function graveyardBoxes(terrain: Terrain, x: number, y: number): readonly
   // this of every tile it goes over.)
   const box = terrain.reach
   if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom && GRAVES.at(terrain, x, y) === 0) return undefined
-  return graveyards(terrain).boxes.get(graveKey(x, y))
+  return graveyards(terrain).boxes.get(tileKey(x, y))
 }
-const GRAVES = new TileFacts<Terrain>((terrain, x, y) => (graveyards(terrain).boxes.has(graveKey(x, y)) ? 1 : 0))
+const GRAVES = new TileFacts<Terrain>((terrain, x, y) => (graveyards(terrain).boxes.has(tileKey(x, y)) ? 1 : 0))
 
 // Whether a tile is in the clearing round a camp or the way into the dungeon, where nothing grows.
 export function inLandmarkClearing(terrain: Terrain, x: number, y: number): boolean {
@@ -789,14 +786,13 @@ function findLandmarks(terrain: Terrain): Landmarks {
   if (!site) return { entrance: undefined, camps: [], pyramid }
   const goodSpot = (x: number, y: number, clear: number): boolean => biomeSiteAt(terrain, x, y) === site && !seaWithin(terrain, x, y, clear)
   // The way in: the nearest good tile to the point DUNGEON_SHARE of the way in, looking outwards a ring at a time.
-  let entrance: { x: number; y: number } | undefined
-  const aim = pointAtShare(terrain, site, DUNGEON_SHARE)
-  for (let ring = 0; ring <= 40 && !entrance; ring++) {
-    for (let dy = -ring; dy <= ring && !entrance; dy++) {
-      for (let dx = -ring; dx <= ring && !entrance; dx++) {
-        if (Math.max(Math.abs(dx), Math.abs(dy)) === ring && goodSpot(aim.x + dx, aim.y + dy, 7)) entrance = { x: aim.x + dx, y: aim.y + dy }
-      }
-    }
+  const entrance = nearestSpot(pointAtShare(terrain, site, DUNGEON_SHARE), (x, y) => goodSpot(x, y, 7))
+  const campOk = (x: number, y: number): boolean => {
+    if (biomeSiteAt(terrain, x, y) !== site) return false
+    const air = airTemperatureAt(terrain, x, y)
+    if (air > CAMP_WARMEST || air < CAMP_COLDEST) return false
+    if (entrance && Math.hypot(x - entrance.x, y - entrance.y) < CAMP_APART) return false
+    return goodSpot(x, y, 6)
   }
   // Every cell's spots that would do for a camp (CAMP_TRIES of them, in a seeded order): the first of them, and the
   // first where snow lies; and whether the cell's chance came up with its first spot one that does (as many camps are
@@ -813,11 +809,7 @@ function findLandmarks(terrain: Terrain): Landmarks {
       for (let i = 0; i < CAMP_TRIES && !(first && snowy); i++) {
         const x = gx * CAMP_CELL + 6 + (hashInts(terrain.seed, gx, gy, i === 0 ? 712 : 720 + i * 2) % (CAMP_CELL - 12))
         const y = gy * CAMP_CELL + 6 + (hashInts(terrain.seed, gx, gy, i === 0 ? 713 : 721 + i * 2) % (CAMP_CELL - 12))
-        if (biomeSiteAt(terrain, x, y) !== site) continue
-        const air = airTemperatureAt(terrain, x, y)
-        if (air > CAMP_WARMEST || air < CAMP_COLDEST) continue
-        if (entrance && Math.hypot(x - entrance.x, y - entrance.y) < CAMP_APART) continue
-        if (!goodSpot(x, y, 6)) continue
+        if (!campOk(x, y)) continue
         if (i === 0) counts = true
         first ??= { x, y }
         if (!snowy && snowOnTile(terrain, x, y)) snowy = { x, y }
@@ -825,13 +817,6 @@ function findLandmarks(terrain: Terrain): Landmarks {
       if (first)
         cellSpots.push({ first, snowy, picked: counts && hashInts(terrain.seed, gx, gy, 711) % 100 < CAMP_CHANCE, order: hashInts(terrain.seed, gx, gy, 714) })
     }
-  }
-  const campOk = (x: number, y: number): boolean => {
-    if (biomeSiteAt(terrain, x, y) !== site) return false
-    const air = airTemperatureAt(terrain, x, y)
-    if (air > CAMP_WARMEST || air < CAMP_COLDEST) return false
-    if (entrance && Math.hypot(x - entrance.x, y - entrance.y) < CAMP_APART) return false
-    return goodSpot(x, y, 6)
   }
   // Half of any added in the snow too, where frostgrass grows by them (as `halfInSnow` keeps the cells' camps).
   const snowyHalf = (kept: ReadonlyArray<{ x: number; y: number }>, want: number) => {
@@ -940,7 +925,7 @@ export function campInSnow(terrain: Terrain, camp: { x: number; y: number }): bo
 }
 
 // The pyramid's middle: the nearest tile to the point PYRAMID_SHARE of the way into the desert with desert all round it
-// out past its clearing and no sea near, looking outwards a ring at a time.
+// out past its clearing and no sea near.
 function findPyramid(terrain: Terrain): { x: number; y: number } | undefined {
   const site = terrain.sites.find((candidate) => candidate.biome.key === 'desert' && candidate.index > 0)
   if (!site) return undefined
@@ -950,7 +935,12 @@ function findPyramid(terrain: Terrain): { x: number; y: number } | undefined {
       for (let dx = -reach; dx <= reach; dx += reach) if (biomeSiteAt(terrain, x + dx, y + dy) !== site) return false
     return !seaWithin(terrain, x, y, reach + 4)
   }
-  const aim = pointAtShare(terrain, site, PYRAMID_SHARE)
+  return nearestSpot(pointAtShare(terrain, site, PYRAMID_SHARE), good)
+}
+
+// The nearest tile to `aim` that will do, looking outwards a ring at a time (a ring row by row); undefined with none
+// within 40 tiles.
+function nearestSpot(aim: { x: number; y: number }, good: (x: number, y: number) => boolean): { x: number; y: number } | undefined {
   for (let ring = 0; ring <= 40; ring++) {
     for (let dy = -ring; dy <= ring; dy++) {
       for (let dx = -ring; dx <= ring; dx++) {

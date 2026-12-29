@@ -54,7 +54,7 @@ test('every building that is hit has its hits in data/buildings.json, and they a
   assert.ok(HP_FROM_DATA.includes('waystone') && HP_FROM_DATA.includes('worker'))
 })
 
-test('a tool Craft put in a station goes back to the player when they leave it; one put in by hand stays; with no room it stays', () => {
+test('a tool Craft put in a station goes back to the player when they leave it, once it has stopped; one put in by hand stays; with no room it stays', () => {
   const planks = STATION_RECIPES.stump.find((recipe) => recipe.output === itemId('oak-plank'))!
   const toolSlot = STATION_LAYOUT.stump.tool!
   const toolIn = (made: GameRoom, id: number): number => {
@@ -80,6 +80,44 @@ test('a tool Craft put in a station goes back to the player when they leave it; 
     assert.equal(toolIn(made, stump.id), 0, 'gone from the stump')
     assert.equal(countOf(client.player.inventory, itemId('axe')), 1, 'back in their things')
     assert.deepEqual(differingChunks(made, client), [])
+  }
+
+  // Left while it is still at work: the axe stays in for it to go on, and comes back once it has stopped, wherever
+  // they are by then.
+  {
+    const log = planks.inputs[0][1]
+    const { room: made, client } = room('LENDAWAY', { stump: 1, axe: 1, 'oak-log': 3 * log })
+    const spot = tileOf(client)
+    const stump = place(made, client, 0, spot.x + 2, spot.y)
+    client.command({ k: 'open', id: stump.id })
+    client.command({ k: 'put', id: stump.id, item: itemId('oak-log'), max: 3 * log })
+    client.command({ k: 'work', id: stump.id, recipe: planks.number })
+    run(made, [client], 5)
+    client.command({ k: 'open', id: 0 })
+    client.player.position = { x: client.player.position.x + 30 * SUB, y: client.player.position.y }
+    run(made, [client], planks.ticks)
+    assert.equal(toolIn(made, stump.id), 1, 'still in the stump while it works')
+    run(made, [client], 3 * planks.ticks)
+    assert.equal(toolIn(made, stump.id), 0, 'gone from the stump once it stopped')
+    assert.equal(countOf(client.player.inventory, itemId('axe')), 1, 'back in their things')
+  }
+
+  // Leaving the game while it is at work: the axe stays in the stump, which goes on and finishes.
+  {
+    const log = planks.inputs[0][1]
+    const { room: made, client } = room('LEAVEWORK', { stump: 1, axe: 1, 'oak-log': 3 * log })
+    const watcher = new TestClient(made, 'Watcher')
+    const spot = tileOf(client)
+    const stump = place(made, client, 0, spot.x + 2, spot.y)
+    client.command({ k: 'open', id: stump.id })
+    client.command({ k: 'put', id: stump.id, item: itemId('oak-log'), max: 3 * log })
+    client.command({ k: 'work', id: stump.id, recipe: planks.number })
+    run(made, [client, watcher], 5)
+    made.leave(client.player)
+    run(made, [watcher], 4 * planks.ticks)
+    const left = made.world.entity(stump.id) as Entity & { inv: { slots: Array<{ item: number; count: number }> } }
+    assert.equal(toolIn(made, stump.id), 1, 'the axe stayed')
+    assert.equal(left.inv.slots[STATION_LAYOUT.stump.output].count, 3 * planks.count, 'and it made all three')
   }
 
   // Put in by hand: it stays.

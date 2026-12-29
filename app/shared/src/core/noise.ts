@@ -4,6 +4,11 @@ import { hashInts } from './rng.ts'
 // fractions; the same on the server and every page (it decides where the deep sea starts, which slows a raft). The
 // simulation's own noise is whole numbers only (see valueNoise in rng.ts).
 
+// From 0 to 1, starting and ending gently.
+export function smooth(t: number): number {
+  return t * t * (3 - 2 * t)
+}
+
 // Smooth noise, 0 to 1, without the grid in it: two layers of value noise, each on a grid turned a different way, so
 // where it is cut at a threshold (the snow line, the coast's wobble) the edge wanders freely instead of running along
 // the grid's lines. `scale` is about the size of its features, in tiles.
@@ -20,8 +25,8 @@ function smoothNoise(seed: number, x: number, y: number): number {
   const y0 = Math.floor(y)
   const fx = x - x0
   const fy = y - y0
-  const sx = fx * fx * (3 - 2 * fx)
-  const sy = fy * fy * (3 - 2 * fy)
+  const sx = smooth(fx)
+  const sy = smooth(fy)
   const at = (px: number, py: number): number => (hashInts(seed, px, py, 29) % 1000) / 1000
   const top = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * sx
   const bottom = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * sx

@@ -51,7 +51,7 @@ import {
   dropListOf,
   waterAt,
 } from '@factory/shared'
-import { differingChunks, run, TestClient } from './helpers.ts'
+import { assertDropped, differingChunks, needOf, run, TestClient } from './helpers.ts'
 
 const center = (x: number, y: number): { x: number; y: number } => ({ x: x * SUB + SUB / 2, y: y * SUB + SUB / 2 })
 
@@ -88,9 +88,9 @@ test('grass grows in clumps; pulled up by hand it sometimes gives a wheat seed, 
     client.player.position = center(tuft.x, tuft.y)
     client.command({ k: 'punch', id: tuft.id, slot: 5 })
     run(room, [client], PUNCH_COOLDOWN_TICKS)
+    client.gather()
   }
-  run(room, [client], 5)
-  assert.equal(countOf(client.player.inventory, itemId('straw')), 5)
+  assertDropped(client, DROP_TABLES.grass.cut, 'straw', 5)
   assert.deepEqual(differingChunks(room, client), [])
 })
 
@@ -213,14 +213,15 @@ test('a seed sown in farmland grows, and breaking it when grown gives the crop a
 })
 
 test('the chopping stump makes planks from logs with an axe, and keeps going while there are logs', () => {
-  const { room, client } = farm('STUMP', { stump: 1, axe: 1, 'oak-log': 3, acorn: 2 })
+  const planks = STATION_RECIPES.stump.find((recipe) => recipe.output === itemId('oak-plank'))!
+  const logs = 3 * needOf(planks, 'oak-log')
+  const { room, client } = farm('STUMP', { stump: 1, axe: 1, 'oak-log': logs, acorn: 2 })
   client.command({ k: 'place', x: 2, y: 2, slot: 0 })
   run(room, [client], 5)
   const stump = room.world.entityAt(2, 2)!
   assert.equal(stump.kind, 'stump')
-  const planks = STATION_RECIPES.stump.find((recipe) => recipe.output === itemId('oak-plank'))!
   client.command({ k: 'work', id: stump.id, recipe: planks.number })
-  client.command({ k: 'put', id: stump.id, item: itemId('oak-log'), max: 3 })
+  client.command({ k: 'put', id: stump.id, item: itemId('oak-log'), max: logs })
   client.command({ k: 'put', id: stump.id, item: itemId('acorn'), max: 2 })
   client.command({ k: 'work', id: stump.id, recipe: planks.number })
   run(room, [client], 5)
@@ -229,7 +230,7 @@ test('the chopping stump makes planks from logs with an axe, and keeps going whi
     ['noWork', 'ok', 'nothing', 'ok'],
   )
   assert.equal(countOf(client.player.inventory, itemId('axe')), 0, 'the axe went into its tool slot')
-  run(room, [client], 3 * 2 * TPS + 10)
+  run(room, [client], 3 * planks.ticks + 10)
   const done = room.world.entity(stump.id)
   assert.ok(done?.kind === 'stump')
   assert.deepEqual(
@@ -237,7 +238,7 @@ test('the chopping stump makes planks from logs with an axe, and keeps going whi
     [
       [itemId('axe'), 1],
       [0, 0],
-      [itemId('oak-plank'), 6],
+      [itemId('oak-plank'), 3 * planks.count],
       [0, 0],
       [0, 0],
       [0, 0],
@@ -247,7 +248,7 @@ test('the chopping stump makes planks from logs with an axe, and keeps going whi
   assert.deepEqual(differingChunks(room, client), [], 'the page worked them out the same')
   client.command({ k: 'take', id: stump.id, item: itemId('oak-plank'), max: 100 })
   run(room, [client], 5)
-  assert.equal(countOf(client.player.inventory, itemId('oak-plank')), 6)
+  assert.equal(countOf(client.player.inventory, itemId('oak-plank')), 3 * planks.count)
 })
 
 test('animals cannot walk through fences, nor through a gate while nobody is at it', () => {
@@ -514,27 +515,26 @@ test('what a player put down only comes down to the building hammer, not an axe'
   assert.equal(countOf(client.player.inventory, itemId('fence')), 1)
 })
 
-test('a stump only works while someone is at it, and makes rope from fiber with no tool', () => {
-  const { room, client } = farm('ATIT', { stump: 1, fiber: 9 })
+test('a stump goes on working with nobody at it, and makes rope from fiber with no tool', () => {
+  const rope = STATION_RECIPES.stump.find((recipe) => recipe.output === itemId('rope'))!
+  const fiber = rope.inputs.find(([match]) => match === itemId('fiber'))![1]
+  const { room, client } = farm('ATIT', { stump: 1, fiber: 3 * fiber })
   client.command({ k: 'place', x: 2, y: 2, slot: 0 })
   run(room, [client], 5)
   const stump = room.world.entityAt(2, 2)!
-  const rope = STATION_RECIPES.stump.find((recipe) => recipe.output === itemId('rope'))!
-  client.command({ k: 'put', id: stump.id, item: itemId('fiber'), max: 9 })
+  client.command({ k: 'put', id: stump.id, item: itemId('fiber'), max: 3 * fiber })
   client.command({ k: 'work', id: stump.id, recipe: rope.number })
-  run(room, [client], 2 * TPS + 10)
+  run(room, [client], rope.ticks + 10)
   const at = (): Entity => room.world.entity(stump.id)!
   assert.ok(at().kind === 'stump')
-  const outputOf = (): number => (at() as { inv: { slots: Array<{ count: number }> } }).inv.slots[2].count
-  assert.equal(outputOf(), 1, 'one rope while the player was at it')
-  // Walking off (closing it) stops it, keeping how far it had got.
+  const outputOf = (): number => (at() as { inv: { slots: Array<{ count: number }> } }).inv.slots[STATION_LAYOUT.stump.output].count
+  assert.equal(outputOf(), rope.count, 'one rope while the player was at it')
+  // Closing it and walking well off: it makes the rest all the same, and stops once it is out of fiber.
   client.command({ k: 'open', id: 0 })
-  run(room, [client], 3 * TPS)
-  assert.equal((at() as { active: number }).active, 0)
-  assert.equal(outputOf(), 1, 'nothing more while nobody was at it')
-  client.command({ k: 'work', id: stump.id, recipe: rope.number })
-  run(room, [client], 4 * TPS + 10)
-  assert.equal(outputOf(), 3, 'and it carries on when they come back')
+  client.player.position = center(40, 0)
+  run(room, [client], 2 * rope.ticks + 10)
+  assert.equal(outputOf(), 3 * rope.count, 'it made the other two with nobody there')
+  assert.equal((at() as { active: number }).active, 0, 'and stopped, out of fiber')
   assert.deepEqual(differingChunks(room, client), [])
 })
 
@@ -557,7 +557,7 @@ test('a right click opens or shuts a gate for good; a shut one opens by itself a
   assert.deepEqual(differingChunks(room, client), [])
 })
 
-test('an animal is tied to a fence (the fence right clicked, then it): held there, saved tied, and untied at the fence', () => {
+test('an animal is tied to a fence (the fence right clicked, then it): held there, saved tied, and untied at the fence, from however far off', () => {
   const { room, client } = farm('TIE', { rope: 1 }, { plants: false })
   const fence = createEntity(61_000, 'fence', 1, 0, 0, 0)
   room.world.addEntity(fence)
@@ -588,11 +588,14 @@ test('an animal is tied to a fence (the fence right clicked, then it): held ther
   // Saved tied.
   const loaded = GameRoom.fromSave(room.exportSave(0))
   assert.equal(loaded.mobs.animals.list().find((animal) => animal.id === cow.id)?.life.post, fence.id)
-  // Untied at the fence: the rope comes back.
+  // Untied at the fence, from well out of reach of it: the rope comes back.
+  const near = client.player.position
+  client.player.position = center(21, 0)
   client.command({ k: 'use', id: fence.id, slot: -1 })
   run(room, [client], 3)
-  assert.equal(cow.life.post, 0)
+  assert.equal(cow.life.post, 0, 'untied from afar')
   assert.equal(countOf(client.player.inventory, itemId('rope')), 1)
+  client.player.position = near
   // With a rope in the inventory (not on the animal), it is tied with that.
   client.command({ k: 'tie', fence: fence.id, animal: chicken.id })
   run(room, [client], 3)

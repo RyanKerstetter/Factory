@@ -9,7 +9,7 @@ Animals, pets and bees. Monsters are in [combat.md](combat.md). Each creature's 
 **Animals only run where something is going on**: near a player, or in a chunk with something built in it, so a farm keeps going while its players are away. Everywhere else they wait as they are, not getting hungry, growing up or wandering. An animal on a rope always runs.
 
 - **Chickens** lay eggs and are fed seed.
-- **Deer** are skittish. One runs from a player who comes close or hurts it, faster than a player runs, and its herd runs with it, steering along shores rather than into the water. Hunt them with a bow or sling. A deer on a rope drags you along.
+- **Deer** are skittish. One runs from a player who comes close or hurts it, faster than a player runs, and its herd runs with it, steering along shores rather than into the water. A deer killed sets the rest of its herd running too. Hunt them with a bow or sling: one thrown spear or one charged arrow kills a deer, but one plain arrow from the bow doesn't. A deer on a rope drags you along.
 - **Cows** wander the meadow. Their **bulls** defend the herd: hurt a cow and the grown bulls nearby charge you, butting until you're far enough away, then walk back.
 - **Wolves** are territorial and hunt in packs. Come close or hurt one and its pack goes for you, faster than you can run. They **never give up** while they can reach you: they only leave you alone for a while if they can't get at you (behind a fence or water). They circle you and dart in to bite. Hit one and it backs off before biting again. Packs keep away from each other.
 - **Scarabs** hunt in packs too. They chase and bite for a while, then curl up and **roll** at you in a straight line, through anyone in the way. Hit one and it stops rolling, but keeps coming.

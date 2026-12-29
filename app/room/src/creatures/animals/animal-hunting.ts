@@ -14,8 +14,8 @@ import type { AnimalContext, Herd } from './animal-context.ts'
 
 // A hunter that cannot get at its prey (behind a fence, over water) gives up: one that has not closed on them (come
 // CLOSER_BY nearer than it was, counting from where they got to if they got further away) and not bitten them for
-// UNREACHABLE_TICKS lets them be, and leaves them alone for
-// IGNORE_TICKS after (unless they hurt it), so a penned wolf goes back to eating and breeding.
+// UNREACHABLE_TICKS lets them be, and leaves them alone for IGNORE_TICKS after (unless they hurt it), so a penned wolf
+// goes back to eating and breeding.
 const UNREACHABLE_TICKS = 8 * TPS
 const IGNORE_TICKS = 30 * TPS
 const CLOSER_BY = SUB / 2
@@ -35,9 +35,7 @@ export class AnimalHunting {
   // ago), and calls its pack at once (see `rouse`).
   private readonly looking: LookRules<Animal, AnimalContext> = {
     keepAfter: (_context, animal, prey) => {
-      if (prey) return
-      animal.target = 0
-      this.herd.giveUp(animal)
+      if (!prey) this.herd.letBe(animal)
     },
     reach: (_context, animal) => animal.def.hunt?.aggroRadius,
     notices: (context, animal, player) => !this.ignores(animal, player.id, context.tick) && sightClear(animal, player.position),
@@ -92,15 +90,8 @@ export class AnimalHunting {
   forgetPlayer(playerId: number): void {
     for (const animal of this.herd.list()) {
       if (animal.target !== playerId) continue
-      if (animal.hunt.guarding) {
-        this.standDown(animal)
-        continue
-      }
-      animal.target = 0
-      animal.hunt.chase = undefined
-      animal.hunt.roll = undefined
-      animal.hunt.rollReadyAt = undefined
-      this.herd.giveUp(animal)
+      if (animal.hunt.guarding) this.standDown(animal)
+      else this.herd.letBe(animal)
     }
   }
 
@@ -138,9 +129,7 @@ export class AnimalHunting {
     } else if (distance > chase.from) chase.from = distance
     if (tick - chase.since < UNREACHABLE_TICKS) return false
     animal.hunt.ignoring = { player: animal.target, until: tick + IGNORE_TICKS }
-    animal.target = 0
-    animal.hunt.chase = undefined
-    this.herd.giveUp(animal)
+    this.herd.letBe(animal)
     return true
   }
 
@@ -149,15 +138,17 @@ export class AnimalHunting {
     const hunt = animal.def.hunt
     const target = context.players.find((player) => player.id === animal.target)
     if (!hunt || !target) {
-      animal.target = 0
-      animal.hunt.roll = undefined
-      animal.hunt.rollReadyAt = undefined
-      this.herd.giveUp(animal)
+      this.herd.letBe(animal)
       return
     }
     // Curled up to roll, or rolling: it carries on with that.
     if (animal.hunt.roll && hunt.roll) {
       this.rolling(context, animal, hunt, hunt.roll)
+      return
+    }
+    // Drawing back to bite, it goes through with it, whatever it would do next.
+    if (animal.windup) {
+      this.closeAndBite(context, animal, target, hunt, hunt.pace)
       return
     }
     // Chase, and bite when close enough; but not for ever at what it cannot get at (see UNREACHABLE_TICKS). A flanker
@@ -236,9 +227,9 @@ export class AnimalHunting {
     context.hurtPlayer(target.id, attack.damage, { x: animal.x, y: animal.y }, BITE_KNOCKBACK)
   }
 
-  // One of a herd with bulls (see `guard` in its file in data/mobs) hurt by a player: every grown bull of its kind within the
-  // guard's radius of it (it too, if it is one), not on a rope, goes for them (already angry, it goes fast again, from
-  // where it was first angered).
+  // One of a herd with bulls (see `guard` in its file in data/mobs) hurt by a player: every grown bull of its kind
+  // within the guard's radius of it (it too, if it is one), not on a rope, goes for them (already angry, it goes fast
+  // again, from where it was first angered).
   private callBulls(animal: Animal, by: number, tick: number): void {
     const guard = animal.def.guard
     if (!guard) return
@@ -256,13 +247,8 @@ export class AnimalHunting {
   // An angry bull calms down, and walks back to where it was when it was angered.
   private standDown(animal: Animal): void {
     const from = animal.hunt.guarding
-    animal.target = 0
-    animal.hunt.guarding = undefined
-    animal.windup = undefined
-    if (!from) {
-      this.herd.giveUp(animal)
-      return
-    }
+    this.herd.letBe(animal)
+    if (!from) return
     animal.life.goal = { k: 'walk', x: from.x, y: from.y, pace: 0.8 }
     const away = Math.hypot(from.x - animal.x, from.y - animal.y)
     animal.life.decideAt = this.herd.tick() + Math.ceil(away / Math.max(1, animal.def.speed * 0.8)) + TPS

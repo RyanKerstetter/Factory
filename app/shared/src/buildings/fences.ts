@@ -1,6 +1,6 @@
 import { GATE_OPEN_RADIUS, SUB } from '../core/constants.ts'
 import type { BuildingKind } from './kinds.ts'
-import type { Box } from '../core/geometry.ts'
+import { tileMiddle, type Box } from '../core/geometry.ts'
 
 // Fences and gates, and walls (wooden, stone and brick) and doors, which work alike. A fence joins up with the fences
 // and gates beside it (north, east, south, west), and what is solid of it is only its post and the rails out towards
@@ -26,11 +26,6 @@ export function isWallKind(kind: BuildingKind | undefined): kind is WallKind {
 
 export function joinsWalls(kind: BuildingKind | undefined): boolean {
   return isWallKind(kind) || kind === 'wood-door'
-}
-
-// What opens to let players through: a gate, or a wooden door.
-export function isGateKind(kind: BuildingKind | undefined): kind is 'gate' | 'wood-door' {
-  return kind === 'gate' || kind === 'wood-door'
 }
 
 // Which sides the fence or gate (or wall or door) on a tile joins, from what is on the tiles round it: fences and gates
@@ -111,7 +106,6 @@ export const GATE_SHUT = 2
 export function gateIsOpen(gate: { x: number; y: number; mode: number }, players: ReadonlyArray<{ x: number; y: number }>): boolean {
   if (gate.mode === GATE_OPEN) return true
   if (gate.mode === GATE_SHUT) return false
-  const x = gate.x * SUB + SUB / 2
-  const y = gate.y * SUB + SUB / 2
+  const { x, y } = tileMiddle(gate.x, gate.y)
   return players.some((player) => Math.hypot(player.x - x, player.y - y) <= GATE_OPEN_RADIUS)
 }

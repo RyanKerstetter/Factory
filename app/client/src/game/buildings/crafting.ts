@@ -4,13 +4,18 @@ import {
   altarRoomFor,
   altarHasCore,
   altarSurroundings,
+  CAMPFIRE_COOK,
+  CAMPFIRE_COOKED,
   canAfford,
   cloneInventory,
   countMatching,
   countTakeable,
-  getItem,
+  fireRecipes,
+  fitsIn,
   getRecipe,
+  isFireKind,
   isStation,
+  LOOM_INPUTS,
   LOOM_RECIPES,
   loomHas,
   loomState,
@@ -31,13 +36,16 @@ import {
   tankHolds,
   TICK_MS,
   type Entity,
+  type EntityOf,
   type FactoryWorld,
+  type FireKind,
   type Inventory,
   type Match,
+  type StationKind,
   type StateMessage,
 } from '@factory/shared'
 import type { SoundId } from '../../audio/sounds.ts'
-import type { PanelsView } from '../../ui/inventory-view.ts'
+import type { HandCraft } from '../../ui/hand-craft-view.ts'
 import type { BookEntry } from '../../ui/recipe-book.ts'
 import type { Game } from '../context.ts'
 
@@ -80,14 +88,11 @@ function craftSound(times: number): SoundId {
   return times === 1 ? 'craft/one' : Number.isFinite(times) ? 'craft/some' : 'craft/all'
 }
 
-// Making things: by hand (the recipes in the inventory), at a station (a stump, an oak workbench...), at a loom, and at
-// an altar; and machines' buttons. A craft that cannot be done only makes its sound.
-
 // What a station made before and still has in its output slot, if a recipe takes it (and does not make it): moved into
 // its input slots (onto that item there, or an empty one) as far as it fits, in `station` (a copy) here and by a `slot`
 // command, so making something new uses it without its being taken out first. Gives the move, if there is one.
 function reuseMade(
-  kind: Parameters<typeof oneKindEach>[0],
+  kind: StationKind,
   station: Inventory,
   recipe: { inputs: ReadonlyArray<readonly [Match, number]>; output: number },
 ): { to: number; count: number } | undefined {
@@ -104,14 +109,14 @@ function reuseMade(
   return { to, count }
 }
 
+// Making things: by hand (the recipes in the inventory), at a station (a stump, an oak workbench...), at a fire, at a
+// loom, and at an altar; and machines' buttons. A craft that cannot be done only makes its sound.
 export class Crafting {
-  // What the player is making by hand, as the state messages say: the recipe, how many are waiting, and how far along
-  // it is (`elapsed` ticks at `at`, going on a tick every TICK_MS while the inventory is open).
-  private making: { recipe: number; elapsed: number; queued: number; at: number } | undefined
-  // What the server was last told this player has open (see `tellOpen`): the station or pipe (0, neither), and whether
-  // it is their inventory with nothing else.
+  // What the player is making by hand, as the state messages say: the recipe, what waits (it included: [recipe, how
+  // many]), and how far along it is (`elapsed` ticks at `at`, going on a tick every TICK_MS).
+  private making: { recipe: number; elapsed: number; waiting: ReadonlyArray<readonly [number, number]>; at: number } | undefined
+  // What the server was last told this player has open (see `tellOpen`): the station or pipe (0, neither).
   private usingStation = 0
-  private handOpen = false
 
   constructor(private readonly game: Game) {}
 
@@ -121,39 +126,38 @@ export class Crafting {
   }
 
   // What a state message says is being made by hand (see StateMessage's `c`). State messages come unevenly, so a new
-  // one only moves it on if it is more than a few ticks out (a new item, or the inventory closed a while), and the bar
-  // goes on smoothly from one to the next.
+  // one only moves it on if it is more than a few ticks out (a new item), and the bar goes on smoothly from one to the
+  // next.
   heard(c: StateMessage['crafting'], now: number): void {
     if (!c) {
       this.making = undefined
       return
     }
-    const [recipe, elapsed, queued] = c
+    const [elapsed, waiting] = c
+    const recipe = waiting[0][0]
     const making = this.making
     if (making && making.recipe === recipe && Math.abs(this.elapsed(now) - elapsed) <= CRAFT_SLACK_TICKS) {
       making.elapsed = this.elapsed(now)
       making.at = now
-      making.queued = queued
-    } else this.making = { recipe, elapsed, queued, at: now }
+      making.waiting = waiting
+    } else this.making = { recipe, elapsed, waiting, at: now }
   }
 
-  // Tells the server what this player has open, when that changes: a work station works only while someone has it
-  // open, and a pipe's network is told of only to those who have it open (`id`, or 0); and whether it is their
-  // inventory with nothing else (`hand`), which hand crafting only goes on while.
-  tellOpen(id: number, hand: boolean): void {
-    if (id === this.usingStation && hand === this.handOpen) return
+  // Tells the server what this player has open (`id`, or 0), when that changes: a tool Craft lent a work station comes
+  // back once they have left it, and a pipe's network is told of only to those who have it open.
+  tellOpen(id: number): void {
+    if (id === this.usingStation) return
     // (Until the server has welcomed the page nothing is sent: it is told once it has.)
-    if (this.game.send({ k: 'open', id, ...(hand ? { hand: true as const } : {}) }) === undefined) return
+    if (this.game.send({ k: 'open', id }) === undefined) return
     this.usingStation = id
-    this.handOpen = hand
   }
 
-  // What is being made by hand, for the inventory's panel.
-  handView(): PanelsView['crafting'] {
-    if (!this.making) return undefined
-    const recipe = getRecipe(this.making.recipe)
-    if (!recipe) return undefined
-    return { name: getItem(recipe.output).name, fraction: this.handFraction(), queued: this.making.queued }
+  // What is being made by hand, and what waits, for the inventory's panel.
+  handView(): HandCraft[] {
+    return (this.making?.waiting ?? []).flatMap(([number, count]) => {
+      const recipe = getRecipe(number)
+      return recipe ? [{ recipe: number, output: recipe.output, count }] : []
+    })
   }
 
   // How far along it is (0 to 1), drawn every frame (see `setHandProgress`).
@@ -189,6 +193,14 @@ export class Crafting {
     for (let i = 0; i < count; i++) this.game.send({ k: 'craft', recipe: number })
   }
 
+  // Calls off a hand recipe that waits, `times` times (all of it, with Infinity).
+  cancelByHand(number: number, times: number): void {
+    const count = this.making?.waiting.find(([recipe]) => recipe === number)?.[1]
+    if (count === undefined) return
+    this.game.send({ k: 'cancelCraft', recipe: number, count: Math.min(times, count) })
+    this.game.sounds.play('move')
+  }
+
   // A machine's button: a fire's Light or Put out, a barrel's Seal or Unseal, by what it is now (one button each, its
   // id the same whichever it shows, so a fire going out by itself does not build its panel afresh and cancel a drag).
   // (A station's Craft is under each of its recipes: see `machineRecipe`.)
@@ -200,15 +212,16 @@ export class Crafting {
 
   // The Craft button under a station's recipe (the stump's or the oak workbench's, which work alike): what it takes for
   // `times` more (or as many as the player has, with Infinity) that is not in it already goes in from the player's
-  // inventory (what the station made before and still has in its output slot first, if this takes it: see
-  // `reuseMade`), and it starts; the
-  // tool it needs goes into its tool slot (the server swaps it in, and gives back any other tool there). It keeps going
-  // while what is in it is enough. (A loom's and an altar's work their own ways: see `pickWeave`, `startRitual`.)
+  // inventory (what the station made before and still has in its output slot first, if this takes it: see `reuseMade`),
+  // and it starts; the tool it needs goes into its tool slot (the server swaps it in, and gives back any other tool
+  // there). It keeps going while what is in it is enough. (A fire's, a loom's and an altar's work their own ways: see
+  // `loadFire`, `pickWeave`, `startRitual`.)
   machineRecipe(id: number, number: number, times: number): void {
     const { send, sounds } = this.game
     const machine = this.game.mirror.world.entity(id)
     if (machine?.kind === 'altar') return this.startRitual(machine, number)
     if (machine?.kind === 'loom') return this.pickWeave(machine, number, times)
+    if (machine && isFireKind(machine.kind)) return this.loadFire(machine as EntityOf<FireKind>, number, times)
     if (!machine || !isStation(machine)) return
     const recipe = STATION_RECIPES[machine.kind][number - 1]
     if (!recipe) return
@@ -224,7 +237,7 @@ export class Crafting {
     const reused = reuseMade(machine.kind, station, recipe)
     if (!stationHasRoom(machine.kind, station, recipe)) return this.failed()
     // What it takes that is not in it yet, each one kind only (see `oneKindEach`), goes in from the player.
-    const inputs = oneKindEach(machine.kind, station, player, recipe.inputs)
+    const inputs = oneKindEach(STATION_LAYOUT[machine.kind].inputs, station, player, recipe.inputs)
     const { ready, puts } = topUp(recipe.inputs, inputs, (match) => stationHas(machine.kind, station, match), player, times)
     if (puts.length === 0 && !ready) return this.failed()
     if (recipe.tool && !stationHasTool(machine.kind, station, recipe) && !player.slots.some((slot) => slot.count > 0 && fitsTool(recipe, slot.item))) {
@@ -234,6 +247,27 @@ export class Crafting {
     if (reused) send({ k: 'slot', from: { id, i: STATION_LAYOUT[machine.kind].output }, to: { id, i: reused.to }, count: reused.count })
     for (const [item, count] of puts) if (typeof item === 'number') send({ k: 'put', id, item, max: count })
     send({ k: 'work', id, recipe: number })
+  }
+
+  // The Craft button under a fire's recipe (a campfire's, an oven's, a kiln's): what it cooks goes into its cook slot
+  // from the player's inventory, enough for `times` more lots than are in it already (as many as the player has and the
+  // slot holds whole, with Infinity), as at a station; the fire cooks it once it is lit and hot enough. Not with
+  // something else in the cook slot, nor with what it cooked before still there and what this cooks not going onto it.
+  private loadFire(fire: EntityOf<FireKind>, number: number, times: number): void {
+    const recipe = fireRecipes(fire.kind).find((one) => one.index === number)
+    if (!recipe) return
+    const predicted = this.game.predicted()
+    const inv = predicted.buildings.get(fire.id) ?? fire.inv
+    const cook = inv.slots[CAMPFIRE_COOK]
+    if (cook.count > 0 && cook.item !== recipe.input) return this.failed()
+    if (!recipe.smoke && !fitsIn(inv, CAMPFIRE_COOKED, recipe.into, 1, recipe.intoData)) return this.failed()
+    const lot: ReadonlyArray<readonly [Match, number]> = [[recipe.input, recipe.need]]
+    const { puts } = topUp(lot, lot, () => cook.count, predicted.player, times)
+    const most = Math.floor(stackLimit(recipe.input, inv.stack) / recipe.need) * recipe.need
+    const count = Math.min(puts[0]?.[1] ?? 0, most - cook.count)
+    if (count <= 0) return this.failed()
+    this.game.sounds.play(craftSound(times))
+    this.game.send({ k: 'put', id: fire.id, item: recipe.input, max: count })
   }
 
   // The Craft button under a loom's recipe: what it takes for `times` more (or as many as the player has, with
@@ -247,7 +281,8 @@ export class Crafting {
     const inv = predicted.buildings.get(loom.id) ?? loom.inv
     const player = predicted.player
     if (loom.recipe !== number && loom.progress > 0 && loomState({ ...loom, inv }) === 'weaving') return this.failed()
-    const { ready, puts } = topUp(recipe.inputs, recipe.inputs, (match) => loomHas(inv, match), player, times)
+    const inputs = oneKindEach(LOOM_INPUTS, inv, player, recipe.inputs)
+    const { ready, puts } = topUp(recipe.inputs, inputs, (match) => loomHas(inv, match), player, times)
     if (puts.length === 0 && !ready && loom.recipe === number) return this.failed()
     this.game.sounds.play(puts.length > 0 ? craftSound(times) : 'craft/one')
     for (const [item, count] of puts) if (typeof item === 'number') this.game.send({ k: 'put', id: loom.id, item, max: count })
@@ -271,11 +306,10 @@ export class Crafting {
     this.game.send({ k: 'work', id: altar.id, recipe: number })
   }
 
-  // How many ticks along what is being made by hand is now, going on while the server has been told the inventory is
-  // open with nothing else.
+  // How many ticks along what is being made by hand is now.
   private elapsed(now: number): number {
     if (!this.making) return 0
-    return this.making.elapsed + (this.handOpen ? (now - this.making.at) / TICK_MS : 0)
+    return this.making.elapsed + (now - this.making.at) / TICK_MS
   }
 
   // A craft that cannot be done: its sound, and nothing more.

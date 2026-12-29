@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { ball, blob, box, cone, cylinder, glowing, group, lump, PALETTE, part, pivot, stick } from './parts.ts'
+import { ball, blob, box, cone, cylinder, glowing, group, lump, material, PALETTE, part, pivot, stick } from './parts.ts'
 import { bowStrands } from './people.ts'
 
 // Monsters: skeletons, the frost lich and its wisps, goblins, dust elementals, mummies and the golem (and the
@@ -368,17 +368,25 @@ export function mummy(): THREE.Group {
   return made
 }
 
-// The golem: a hulking giant of sandstone blocks, hunched under a hump of rubble, its small head sunk between boulder
-// shoulders capped with slabs, two amber eyes glowing under a heavy brow; in its chest, set in a dark socket, the glowing
-// amber core it drops, cracks of its light running out from it; carved bands across its hips and wrists; its long arms
-// (thick at the elbow, thicker at the forearm, cracked with light) hanging to great knuckled fists near the ground; and
-// short thick legs on broad feet. Forward is +x.
-// What moves is named, for its poses (see `poseGolem` in creature-poses.ts): all of it but its legs (`body`, to lean, crouch
-// and jolt); each arm from its shoulder (`arm-l`, `arm-r`: turned about z, swung forward and up overhead); its right
-// fist (`fist`, gone while it flies); and its right leg from the hip (`leg-r`, raised to stomp). Made GOLEM_SIZE
-// tiles tall, as the view takes it.
+// The golem: the pyramid's guardian (see `golem` below), upright, of carved sandstone blocks banded in lapis, the core
+// it drops set in its chest. Forward is +x. What moves is named, for its poses (see `poseGolem` in creature-poses.ts):
+// all of it but its legs (`body`, to lean, crouch and jolt); each arm from its shoulder (`arm-l`, `arm-r`: turned about
+// z to swing forward and up overhead, about x to spread out to its side); its right fist (`fist`, holding a boulder to
+// throw: `held-boulder`); its core (`core`, glowing bigger as its laser winds up and fires); and its right leg from the
+// hip (`leg-r`). Made GOLEM_SIZE tiles tall, as the view takes it.
 export const GOLEM_SIZE = 1
-const GOLEM = { stone: 0xb39668, stoneDark: 0x8a7149, stoneDeep: 0x5e4b30, glow: 0xffb040 }
+// The golem's sandstone, its carved bands (lapis dark), the glow of its eyes and the cracks of light from its core, and
+// its core (as the golem-core icon: an orange orb with a dark band and three lit windows).
+const GOLEM = {
+  stone: 0xc9a96e,
+  stoneDark: 0xa1834f,
+  stoneDeep: 0x6b5332,
+  band: 0x2a3550,
+  glow: 0xffb040,
+  core: 0xf1782a,
+  coreBand: 0x1a1424,
+  coreLight: 0xffc070,
+}
 // A boulder, a tile across (scaled to what it is): rough lumps of the golem's stone.
 export const BOULDER_SIZE = 0.9
 export function boulder(): THREE.Group {
@@ -389,83 +397,96 @@ export function boulder(): THREE.Group {
   )
 }
 
-// A fist: a great lump of stone, four knuckles across its front, a thumb on its inner side (`side`: which hand, +z
-// the right), and a carved band round the wrist.
+// A fist: a block of carved sandstone, four knuckles across its front, a thumb on its inner side (`side`: which hand,
+// +z the right), and a band round the wrist.
 function golemFist(side: number): THREE.Group {
   const made = group(
-    part(lump(), GOLEM.stone, [0, 0, 0], [0.25, 0.22, 0.24], [0.2, 0.4, 0.1]),
-    part(box(), GOLEM.stoneDark, [0.07, 0.02, 0], [0.1, 0.13, 0.21]),
-    part(box(), GOLEM.stoneDeep, [-0.01, 0.1, 0], [0.2, 0.04, 0.2]),
-    part(box(), GOLEM.stone, [0.03, -0.01, -side * 0.11], [0.08, 0.08, 0.06], [0, 0.3 * side, -0.4]),
+    part(box(), GOLEM.stone, [0, 0, 0], [0.22, 0.2, 0.2]),
+    part(box(), GOLEM.band, [-0.01, 0.105, 0], [0.19, 0.03, 0.19]),
+    part(box(), GOLEM.stoneDark, [0.04, -0.01, -side * 0.115], [0.09, 0.08, 0.05]),
   )
-  for (const dz of [-0.075, -0.025, 0.025, 0.075])
-    made.add(part(box(), dz === -0.025 || dz === 0.025 ? GOLEM.stone : GOLEM.stoneDark, [0.12, 0.03, dz], [0.05, 0.06, 0.045]))
+  for (const dz of [-0.07, -0.023, 0.023, 0.07]) made.add(part(box(), GOLEM.stoneDark, [0.115, 0.02, dz], [0.04, 0.06, 0.04]))
   return made
 }
+
+// The golem's core, set in its chest (named `core`, to blaze while it fires its laser: see poseGolem): an orange orb, a
+// dark band round its middle (a ring, open top and bottom, so the orb shows above and below it) with three windows of
+// light in its front.
+const CORE_BAND = new THREE.CylinderGeometry(0.09, 0.09, 0.026, 14, 1, true)
+function golemCore(): THREE.Group {
+  const orb = new THREE.Mesh(blob(), glowing(GOLEM.core))
+  orb.scale.setScalar(0.088)
+  const made = group(orb, new THREE.Mesh(CORE_BAND, material(GOLEM.coreBand)))
+  for (const turn of [-0.55, 0, 0.55]) {
+    const window = new THREE.Mesh(box(), glowing(GOLEM.coreLight))
+    window.position.set(Math.cos(turn) * 0.09, 0, Math.sin(turn) * 0.09)
+    window.rotation.y = -turn
+    window.scale.set(0.006, 0.014, 0.022)
+    made.add(window)
+  }
+  made.name = 'core'
+  return made
+}
+
+// The pyramid's guardian: upright, built of carved sandstone blocks banded in lapis, its core set in its chest; a
+// headdress falling either side of its face, a carved beard; long arms whose fists hang near the ground, and pillar
+// legs. (It faces +x; the right side is +z.)
 export function golem(): THREE.Group {
   const body = group(
-    // The hips, a carved band across them, and the belly over them.
-    part(box(), GOLEM.stoneDark, [0, 0.38, 0], [0.34, 0.13, 0.5]),
-    part(box(), GOLEM.stoneDeep, [0.172, 0.38, 0], [0.01, 0.03, 0.4]),
-    part(box(), GOLEM.stoneDeep, [0.172, 0.4, -0.12], [0.01, 0.06, 0.02]),
-    part(box(), GOLEM.stoneDeep, [0.172, 0.4, 0.12], [0.01, 0.06, 0.02]),
-    part(box(), GOLEM.stone, [0.03, 0.49, 0], [0.32, 0.14, 0.46], [0, 0.04, -0.06]),
-    // A hump of rubble on its back, so it stoops.
-    part(lump(), GOLEM.stoneDark, [-0.16, 0.76, -0.09], [0.2, 0.18, 0.22], [0.4, 0.2, 0.3]),
-    part(lump(), GOLEM.stone, [-0.17, 0.79, 0.1], [0.18, 0.16, 0.2], [1.1, 0.6, 0.2]),
-    part(lump(), GOLEM.stoneDeep, [-0.2, 0.66, 0], [0.16, 0.14, 0.18], [0.7, 1.3, 0.5]),
-    // Boulder shoulders, each capped with a slab, and the small head sunk low between them.
-    part(lump(), GOLEM.stone, [0, 0.8, -0.33], [0.27, 0.24, 0.26], [0.3, 0.2, 0]),
-    part(lump(), GOLEM.stone, [0, 0.8, 0.33], [0.27, 0.24, 0.26], [-0.3, 0.9, 0]),
-    part(lump(), GOLEM.stoneDark, [-0.01, 0.89, -0.35], [0.22, 0.09, 0.2], [0.25, 0.4, 0]),
-    part(lump(), GOLEM.stoneDark, [-0.01, 0.89, 0.35], [0.22, 0.09, 0.2], [-0.25, 1.1, 0]),
-    part(box(), GOLEM.stone, [0.13, 0.86, 0], [0.18, 0.16, 0.19]),
-    // A heavy brow, the eyes glowing in its shadow, and a jaw jutting under them.
-    part(box(), GOLEM.stoneDark, [0.215, 0.915, 0], [0.05, 0.04, 0.21], [0, 0, -0.2]),
-    part(box(), GOLEM.stoneDark, [0.2, 0.805, 0], [0.07, 0.05, 0.15]),
-    part(box(), GOLEM.stoneDeep, [0.236, 0.82, 0], [0.01, 0.012, 0.1]),
+    // The hips, and a kilt of carved slab hanging in front of them, banded along its top.
+    part(box(), GOLEM.stoneDark, [0, 0.41, 0], [0.3, 0.11, 0.44]),
+    part(box(), GOLEM.stone, [0.14, 0.36, 0], [0.04, 0.16, 0.3], [0, 0, -0.08]),
+    part(box(), GOLEM.band, [0.162, 0.435, 0], [0.012, 0.03, 0.31]),
+    // The torso: a great block, broader at the top, carved bands across it, slabs on its sides.
+    part(box(), GOLEM.stone, [0, 0.56, 0], [0.32, 0.18, 0.5]),
+    part(box(), GOLEM.stone, [0, 0.74, 0], [0.36, 0.2, 0.6]),
+    part(box(), GOLEM.band, [0, 0.655, 0], [0.33, 0.025, 0.52]),
+    part(box(), GOLEM.band, [0, 0.8, 0], [0.37, 0.028, 0.61]),
+    part(box(), GOLEM.stoneDark, [-0.05, 0.74, -0.31], [0.24, 0.16, 0.03]),
+    part(box(), GOLEM.stoneDark, [-0.05, 0.74, 0.31], [0.24, 0.16, 0.03]),
+    // The socket the core sits in, and cracks of its light running out from it across the chest.
+    part(box(), GOLEM.stoneDeep, [0.182, 0.73, 0], [0.01, 0.18, 0.18]),
+    part(box(), GOLEM.glow, [0.182, 0.8, 0.1], [0.006, 0.08, 0.016], [0.6, 0, 0]),
+    part(box(), GOLEM.glow, [0.182, 0.66, -0.11], [0.006, 0.08, 0.016], [0.7, 0, 0]),
+    part(box(), GOLEM.glow, [0.162, 0.6, 0.12], [0.006, 0.07, 0.016], [-0.9, 0, 0]),
+    // Shoulders: blocks capped with slabs.
+    part(box(), GOLEM.stone, [0, 0.84, -0.37], [0.22, 0.18, 0.2]),
+    part(box(), GOLEM.stone, [0, 0.84, 0.37], [0.22, 0.18, 0.2]),
+    part(box(), GOLEM.stoneDark, [0, 0.94, -0.38], [0.24, 0.04, 0.22]),
+    part(box(), GOLEM.stoneDark, [0, 0.94, 0.38], [0.24, 0.04, 0.22]),
+    // The neck and the head: a block, the headdress falling either side of the face and over the top of it, banded
+    // across the brow, and a carved beard under the chin.
+    part(box(), GOLEM.stoneDark, [0, 0.89, 0], [0.12, 0.06, 0.14]),
+    part(box(), GOLEM.stone, [0.02, 1.0, 0], [0.18, 0.18, 0.17]),
+    part(box(), GOLEM.stoneDark, [-0.01, 1.105, 0], [0.2, 0.035, 0.22]),
+    part(box(), GOLEM.stoneDark, [-0.01, 0.97, -0.115], [0.17, 0.22, 0.035], [0.22, 0, 0]),
+    part(box(), GOLEM.stoneDark, [-0.01, 0.97, 0.115], [0.17, 0.22, 0.035], [-0.22, 0, 0]),
+    part(box(), GOLEM.band, [0.112, 1.065, 0], [0.012, 0.03, 0.18]),
+    part(box(), GOLEM.stoneDeep, [0.112, 0.985, 0], [0.008, 0.01, 0.12]),
+    part(box(), GOLEM.stoneDark, [0.09, 0.88, 0], [0.05, 0.09, 0.05]),
   )
-  for (const z of [-0.05, 0.05]) {
+  for (const z of [-0.042, 0.042]) {
     const eye = new THREE.Mesh(box(), glowing(GOLEM.glow))
-    eye.position.set(0.223, 0.875, z)
-    eye.scale.set(0.01, 0.03, 0.05)
+    eye.position.set(0.114, 1.015, z)
+    eye.scale.set(0.008, 0.022, 0.035)
     body.add(eye)
   }
-  // The great block of its chest leaning forward (all of it about its middle, so what is on its front stays on it): a
-  // weathered slab on each side, and on its front the core in a dark socket, shining, cracks of its light running out
-  // from it.
-  const core = new THREE.Mesh(blob(), glowing(GOLEM.glow))
-  core.position.set(0.225, -0.02, 0)
-  core.scale.set(0.05, 0.08, 0.08)
-  const chest = group(
-    part(box(), GOLEM.stone, [0, 0, 0], [0.42, 0.32, 0.62]),
-    part(box(), GOLEM.stoneDark, [-0.03, 0.01, -0.3], [0.3, 0.2, 0.04]),
-    part(box(), GOLEM.stoneDark, [-0.03, 0.01, 0.3], [0.3, 0.2, 0.04]),
-    part(box(), GOLEM.stoneDark, [0.205, 0.13, 0], [0.02, 0.04, 0.5]),
-    part(cylinder(8), GOLEM.stoneDeep, [0.212, -0.02, 0], [0.14, 0.02, 0.14], [0, 0, Math.PI / 2]),
-    part(box(), GOLEM.glow, [0.212, 0.06, 0.06], [0.006, 0.11, 0.018], [0.55, 0, 0]),
-    part(box(), GOLEM.glow, [0.212, -0.1, -0.07], [0.006, 0.1, 0.018], [0.6, 0, 0]),
-    part(box(), GOLEM.glow, [0.212, -0.05, 0.12], [0.006, 0.08, 0.016], [-0.9, 0, 0]),
-    part(box(), GOLEM.glow, [0.212, 0.05, -0.11], [0.006, 0.07, 0.016], [-1.1, 0, 0]),
-    core,
-  )
-  chest.position.set(0.03, 0.65, 0)
-  chest.rotation.z = -0.14
-  body.add(chest)
-  // The arms, hanging from the shoulders, each a thick upper arm, a knob of an elbow, a thicker forearm cracked with
-  // light, and a fist near the ground.
+  const core = golemCore()
+  core.position.set(0.19, 0.73, 0)
+  body.add(core)
+  // The arms, from the shoulders: a long upper arm, a band at the elbow, a forearm, a band at the wrist, and a fist
+  // near the ground.
   const arm = (side: number, name: string): THREE.Group => {
-    const z = side * 0.37
+    const z = side * 0.4
     const made = pivot(
-      [0, 0.8, z],
-      part(box(), GOLEM.stone, [0.02, 0.65, z], [0.15, 0.24, 0.15], [0, 0, 0.1]),
-      part(lump(), GOLEM.stoneDark, [0.04, 0.52, z], [0.16, 0.12, 0.16], [0.5, 0.3, 0]),
-      part(box(), GOLEM.stone, [0.06, 0.4, z], [0.19, 0.2, 0.19], [0, 0.15 * side, 0.15]),
-      part(box(), GOLEM.stoneDark, [0.07, 0.43, z + side * 0.07], [0.15, 0.06, 0.06], [0, 0, 0.15]),
-      part(box(), GOLEM.glow, [0.06, 0.38, z + side * 0.097], [0.03, 0.1, 0.006], [0, 0, 0.7]),
+      [0, 0.84, z],
+      part(box(), GOLEM.stone, [0, 0.68, z], [0.14, 0.26, 0.14]),
+      part(box(), GOLEM.band, [0, 0.555, z], [0.15, 0.03, 0.15]),
+      part(box(), GOLEM.stoneDark, [0.01, 0.42, z], [0.16, 0.24, 0.16]),
+      part(box(), GOLEM.band, [0.01, 0.3, z], [0.17, 0.025, 0.17]),
     )
     const fist = golemFist(side)
-    fist.position.set(0.08, 0.24 - 0.8, 0)
+    fist.position.set(0.02, 0.18 - 0.84, 0)
     if (side > 0) {
       fist.name = 'fist'
       // A boulder held in the right fist, to throw (shown only while it throws: see poseGolem in creature-poses.ts).
@@ -482,17 +503,14 @@ export function golem(): THREE.Group {
   }
   body.add(arm(-1, 'arm-l'), arm(1, 'arm-r'))
   body.name = 'body'
-  // The legs: a thick thigh, a knee jutting forward, a shin, and a broad foot with two blunt toes; the right one from
-  // its hip, to be raised.
+  // The legs: pillars, a thigh block, a band at the knee, a shin block and a broad foot; the right one from its hip.
   const leg = (z: number): THREE.Object3D[] => [
-    part(box(), GOLEM.stoneDark, [0, 0.26, z], [0.21, 0.16, 0.2]),
-    part(lump(), GOLEM.stone, [0.07, 0.18, z], [0.12, 0.1, 0.13], [0.3, 0.5, 0]),
-    part(box(), GOLEM.stoneDark, [0, 0.11, z], [0.18, 0.14, 0.18]),
-    part(box(), GOLEM.stone, [0.04, 0.03, z], [0.28, 0.06, 0.25]),
-    part(box(), GOLEM.stoneDark, [0.19, 0.025, z - 0.06], [0.06, 0.05, 0.09]),
-    part(box(), GOLEM.stoneDark, [0.19, 0.025, z + 0.06], [0.06, 0.05, 0.09]),
+    part(box(), GOLEM.stoneDark, [0, 0.3, z], [0.17, 0.12, 0.17]),
+    part(box(), GOLEM.band, [0, 0.235, z], [0.18, 0.025, 0.18]),
+    part(box(), GOLEM.stone, [0, 0.15, z], [0.16, 0.16, 0.16]),
+    part(box(), GOLEM.stoneDark, [0.03, 0.035, z], [0.26, 0.07, 0.2]),
   ]
-  const right = pivot([0, 0.34, 0.14], ...leg(0.14))
+  const right = pivot([0, 0.36, 0.14], ...leg(0.14))
   right.name = 'leg-r'
   return group(body, ...leg(-0.14), right)
 }

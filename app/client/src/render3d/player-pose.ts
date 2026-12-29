@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { getItem, type ItemId } from '@factory/shared'
+import { getItem, smooth, type ItemId } from '@factory/shared'
 import { CAST_WIND, STRIKE_DOWN, type PlayerView } from './frame.ts'
 import * as models from './models.ts'
 import { Label } from './paint.ts'
@@ -62,10 +62,6 @@ function isBow(key: string): boolean {
   return key === 'bow' || key === 'bone-longbow'
 }
 
-// Poses a caveman's legs and body for `walk` (how far through its strides, radians) and `amount` (0 standing to 1
-// striding): each leg swings from the hip, its knee bending as the foot comes forward (and straight as it pushes off
-// behind); the body leans into it and twists against the legs. Gives how far to lower the whole model (tiles, 0 or
-// less), so the planted foot stays on the ground as the legs spread, with a little spring up as they pass.
 // Poses the arms for what the player is doing (see PlayerPose): at rest they swing as it walks (`stride`), held a
 // little forward with something in hand; attacking, they follow the attack's path.
 export function poseArms(object: THREE.Object3D, player: PlayerView, stride: number): void {
@@ -109,13 +105,12 @@ export function poseArms(object: THREE.Object3D, player: PlayerView, stride: num
   let crouch = 0
   let lean = 0
   const pose = player.pose
-  const ease = (t: number): number => t * t * (3 - 2 * t)
   if (pose) {
     grip = wielded && !sling ? SWING_GRIP : 0
     switch (pose.kind) {
       case 'swing': {
         // Drawn back across the right, then round to the left, arm out level, the weapon following through.
-        const t = ease(Math.min(1, pose.progress / 0.75))
+        const t = smooth(Math.min(1, pose.progress / 0.75))
         const half = Math.min(pose.arc, Math.PI * 1.6) / 2
         right.rotation.z = Math.PI / 2 - 0.1
         rightArm.rotation.y = -(half - 2 * half * t)
@@ -136,7 +131,7 @@ export function poseArms(object: THREE.Object3D, player: PlayerView, stride: num
       }
       case 'charge': {
         // Raised up and back over the shoulder, gathering; shaking once it is ready to let go.
-        const t = ease(Math.min(1, pose.progress / 0.4))
+        const t = smooth(Math.min(1, pose.progress / 0.4))
         const shake = pose.progress >= 1 ? 0.05 * Math.sin(performance.now() * 0.09) : 0
         right.rotation.z = Math.PI / 2 + (Math.PI / 2 - 0.35) * t + shake
         rightArm.rotation.y = 0.6 * t
@@ -145,7 +140,7 @@ export function poseArms(object: THREE.Object3D, player: PlayerView, stride: num
       case 'brace': {
         // Gathering for a dash: crouched low and leaning in, the weapon drawn back low at the side and levelled the
         // way it will go, the other hand out in front; trembling once it is ready.
-        const t = ease(Math.min(1, pose.progress / 0.4))
+        const t = smooth(Math.min(1, pose.progress / 0.4))
         const shake = pose.progress >= 1 ? 0.04 * Math.sin(performance.now() * 0.09) : 0
         right.rotation.z = 0.35 + 0.75 * t
         rightArm.position.x = -0.14 * t
@@ -165,13 +160,13 @@ export function poseArms(object: THREE.Object3D, player: PlayerView, stride: num
         lean = 0.55
         break
       case 'spin':
-        // Arm out to the side, level, as the whole player turns (see `spunFacing` in game/players.ts).
+        // Arm out to the side, level, as the whole player turns (see `spunFacing` in game/player/players.ts).
         right.rotation.z = Math.PI / 2 - 0.1
         rightArm.rotation.y = -1.1
         break
       case 'strike': {
         // Up overhead, then down hard in front, the head of it coming over (by STRIKE_DOWN of the swing).
-        const t = ease(Math.min(1, pose.progress / STRIKE_DOWN))
+        const t = smooth(Math.min(1, pose.progress / STRIKE_DOWN))
         right.rotation.z = Math.PI - 0.25 - (Math.PI / 2 + 0.15) * t
         grip = wielded ? 0.6 * (1 - t) + 0.2 : 0
         break
@@ -191,7 +186,7 @@ export function poseArms(object: THREE.Object3D, player: PlayerView, stride: num
         // swung back up over the shoulder (CAST_WIND of the way through) and whipped out in front again.
         const pull = Math.min(1, Math.max(0, pose.progress))
         const cast = pose.cast
-        const back = cast === undefined ? 0 : cast < CAST_WIND ? ease(cast / CAST_WIND) : 1 - ease((cast - CAST_WIND) / (1 - CAST_WIND))
+        const back = cast === undefined ? 0 : cast < CAST_WIND ? smooth(cast / CAST_WIND) : 1 - smooth((cast - CAST_WIND) / (1 - CAST_WIND))
         const arm = 1.15 - 0.65 * pull + 1.45 * back
         const rod = 1.95 + 0.75 * pull + 1.55 * back
         right.rotation.z = arm
@@ -208,7 +203,7 @@ export function poseArms(object: THREE.Object3D, player: PlayerView, stride: num
         // front, and it is dragged back in towards the player and on past them, the blade sweeping under and behind as
         // the arms draw back. `arm` is how far forward the arms are raised, `oar` which way the oar points from the
         // fist (0 straight down, a quarter turn straight out in front, less than 0 back behind).
-        const pull = ease(pose.progress)
+        const pull = smooth(pose.progress)
         const arm = 1.4 - 1.4 * pull
         const oar = 1.15 - 1.8 * pull
         right.rotation.z = arm
@@ -242,7 +237,7 @@ export function poseArms(object: THREE.Object3D, player: PlayerView, stride: num
       case 'aim': {
         // A crossbow raised level to the shoulder, the right hand on its stock and the left under it, out in front;
         // steady once it is ready.
-        const t = ease(Math.min(1, pose.progress / 0.35))
+        const t = smooth(Math.min(1, pose.progress / 0.35))
         right.rotation.z = (Math.PI / 2) * t + CARRY_ARM * (1 - t)
         left.rotation.z = right.rotation.z - 0.15
         leftArm.rotation.y = -0.45 * t
@@ -263,7 +258,7 @@ export function poseArms(object: THREE.Object3D, player: PlayerView, stride: num
         // Up in the air (the whole player is lifted: see `lift`), the weapon held high overhead in both hands, legs
         // tucked up under; at the end of it, brought down hard as they land.
         const t = pose.progress
-        const down = t < 0.7 ? 0 : ease((t - 0.7) / 0.3)
+        const down = t < 0.7 ? 0 : smooth((t - 0.7) / 0.3)
         right.rotation.z = Math.PI - 0.25 - (Math.PI / 2 + 0.15) * down
         left.rotation.z = right.rotation.z - 0.1
         leftArm.rotation.y = -0.35
@@ -300,6 +295,10 @@ export function poseArms(object: THREE.Object3D, player: PlayerView, stride: num
   }
 }
 
+// Poses a caveman's legs and body for `walk` (how far through its strides, radians) and `amount` (0 standing to 1
+// striding): each leg swings from the hip, its knee bending as the foot comes forward (and straight as it pushes off
+// behind); the body leans into it and twists against the legs. Gives how far to lower the whole model (tiles, 0 or
+// less), so the planted foot stays on the ground as the legs spread, with a little spring up as they pass.
 export function stride(object: THREE.Object3D, walk: number, amount: number): number {
   const swing = Math.sin(walk)
   const forward = Math.cos(walk)

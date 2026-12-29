@@ -19,6 +19,8 @@ type Old = {
   keys: Record<string, string[]>
   chunks: Array<{ entities: Array<{ id: number; kind: string; slots?: unknown[] }> }>
   players: Record<string, { inventory: Array<unknown[] | null> }>
+  pyramid?: unknown
+  dungeons?: unknown
 }
 type Held = Entity & { inv: { slots: Slot[] } }
 
@@ -28,7 +30,7 @@ const CHEST = 900_003
 
 // A world as this version saves it: an oak workbench part way through a recipe with planks in it, an alchemy table with
 // glass in it, a chest of rejuvenation potions and glass, and a player carrying an oak workbench, a rejuvenation potion
-// and glass.
+// and glass; and a pyramid left with a guard dead and a wall down.
 function world(): { save: WorldSave; recipe: number } {
   const room = new GameRoom('UPGRADE', 11, { wildAnimals: false, plants: false })
   const client = new TestClient(room, 'Keeper')
@@ -47,10 +49,12 @@ function world(): { save: WorldSave; recipe: number } {
   slots[0] = { item: itemId('oak-workbench'), count: 1 }
   slots[1] = { item: itemId('rejuvenation-potion'), count: 1 }
   slots[2] = { item: itemId('glass'), count: 1 }
-  return { save: JSON.parse(JSON.stringify(room.exportSave())) as WorldSave, recipe }
+  const save = JSON.parse(JSON.stringify(room.exportSave())) as WorldSave
+  return { save: { ...save, dungeons: { pyramid: { guards: [[1, 2]], walls: [[3, 4]] } } }, recipe }
 }
 
-// The same world as version `version` of the game (6 to 9) saved it, written by hand the way it wrote it: before 10 no
+// The same world as version `version` of the game (6 to 11) saved it, written by hand the way it wrote it: before 12 only how
+// the pyramid was left, on its own; before 11 not that either; before 10 no
 // disassembly table (nor its list of recipe keys); before 9 the oak workbench was the workbench; before 8 the
 // rejuvenation potion was the health potion; before 7 there was molten glass (the chest's and the player's glass was
 // that), and an alchemy table had a tool slot first.
@@ -64,6 +68,10 @@ function savedBy(now: WorldSave, version: number): Old {
     for (const player of Object.values(old.players)) for (const slot of player.inventory) if (slot && slot[0] === from) slot[0] = to
   }
   const entity = (id: number) => old.chunks.flatMap((chunk) => chunk.entities).find((one) => one.id === id)!
+  if (version < 12) {
+    if (version === 11) old.pyramid = now.dungeons!.pyramid
+    delete old.dungeons
+  }
   if (version < 10) delete old.keys['disassembly-table']
   if (version < 9) {
     rename('oak-workbench', 'workbench')
@@ -89,6 +97,7 @@ test(`a world saved by an older version of the game (back to ${OLDEST_UPGRADED})
     const checked = checkSave(savedBy(save, version))
     assert.ok(checked.ok, checked.ok ? '' : `version ${version}: ${checked.why}`)
     assert.equal(checked.save.version, SAVE_VERSION, `version ${version}`)
+    assert.deepEqual(checked.save.dungeons, version < 11 ? undefined : save.dungeons, `version ${version}: how the pyramid was left`)
     const room = GameRoom.fromSave(checked.save, { wildAnimals: false })
     const held = (id: number): string[] =>
       (room.world.entity(id) as Held).inv.slots.filter((slot) => slot.count > 0).map((slot) => `${getItem(slot.item).key} ${slot.count}`)

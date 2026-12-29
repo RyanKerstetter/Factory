@@ -1,8 +1,7 @@
 import type { Zoom } from '../camera.ts'
-import { isMovementAction, isTypingIn, type HeldKeys } from '../input.ts'
+import { isMovementAction, isTypingIn, wheelPixels, WheelNotches, type HeldKeys } from '../input.ts'
 import { HOTBAR_ACTIONS } from '../settings.ts'
 import type { InventoryPanels } from '../ui/inventory-view.ts'
-import type { MapView } from '../ui/map-view.ts'
 import type { PetMenu } from '../ui/pet-menu-view.ts'
 import type { Attacks } from './combat/attacks.ts'
 import type { Game } from './context.ts'
@@ -12,16 +11,12 @@ import type { Pets } from './creatures/pets.ts'
 import type { Reeling } from './player/reeling.ts'
 import type { Use } from './player/use.ts'
 
-// A notch of the mouse wheel, in pixels (about what browsers call one): a hotbar slot.
-const WHEEL_NOTCH = 100
-
 export type ControlParts = {
   keys: HeldKeys
   zoom: Zoom
   attacks: Attacks
   use: Use
   pageUi: PageUi
-  map: MapView
   panels: InventoryPanels
   debug: DebugInfo
   pets: Pets
@@ -41,8 +36,7 @@ export class Controls {
   private placing = false
   private rightHeld = false
   private lastDragTile: { x: number; y: number } | undefined
-  // A trackpad's small turns of the wheel, added up, in hotbar slots (see `onWheel`).
-  private wheelSlots = 0
+  private readonly wheel = new WheelNotches()
 
   constructor(
     private readonly game: Game,
@@ -167,47 +161,30 @@ export class Controls {
   }
 
   // The wheel picks the hotbar slot, a slot a notch (down for the next, wrapping round; from bare hands, from the slot
-  // held before); with Alt held it zooms. A trackpad's many small turns are added up, a slot for each notch's worth.
+  // held before); with Alt held it zooms.
   private readonly onWheel = (event: WheelEvent): void => {
     event.preventDefault()
-    // Lines or pages (some mice, some browsers) as pixels, a notch being about 100.
-    const scale = event.deltaMode === 1 ? 33 : event.deltaMode === 2 ? 800 : 1
     if (event.altKey) {
-      this.parts.zoom.wheel(event.deltaY * scale)
+      this.parts.zoom.wheel(wheelPixels(event))
       return
     }
-    const pixels = event.deltaY * scale
-    if (pixels === 0) return
-    let steps: number
-    if (Math.abs(pixels) >= WHEEL_NOTCH / 2) {
-      // A mouse wheel's notch (however many pixels the browser calls it): one slot.
-      steps = Math.sign(pixels)
-      this.wheelSlots = 0
-    } else {
-      // A trackpad's small turns, added up (starting again when it turns the other way).
-      if (Math.sign(pixels) !== Math.sign(this.wheelSlots)) this.wheelSlots = 0
-      this.wheelSlots += pixels / WHEEL_NOTCH
-      steps = Math.trunc(this.wheelSlots)
-      this.wheelSlots -= steps
-      if (steps === 0) return
-    }
-    this.game.selection.scroll(steps)
+    const slots = this.wheel.turn(event)
+    if (slots !== 0) this.game.selection.scroll(slots)
   }
 
   private readonly onContextMenu = (event: Event): void => event.preventDefault()
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     const { open, pause, selection, settings } = this.game
-    const { debug, keys, map, pageUi, use } = this.parts
+    const { debug, keys, pageUi, use } = this.parts
     if (isTypingIn(event.target)) return
     // Alt (held to zoom) is the game's: the browser does not take it to its menu.
     if (event.key === 'Alt') event.preventDefault()
-    // Escape goes back: out of the pause menu, the map, or what is open; with nothing open, into the pause menu.
+    // Escape goes back: out of the pause menu, or what is open; with nothing open, into the pause menu.
     if (event.code === 'Escape') {
       event.preventDefault()
       if (this.parts.petMenu.isOpen) this.parts.petMenu.close()
       else if (pause.isOpen) pause.back()
-      else if (map.isOpen) map.close()
       else if (open.anything) open.close()
       else {
         this.letGo()
@@ -233,13 +210,16 @@ export class Controls {
     if (slot >= 0) this.hotbarKey(slot)
     else if (action === 'hand') selection.toggleHand()
     else if (action === 'inventory') {
-      if (open.anything) open.close()
+      // (Over the map or the quests, the inventory takes their place; anything else open is closed.)
+      if (open.anything && !open.map && !open.quests) open.close()
       else open.show({ k: 'inventory' })
     } else if (action === 'eat') use.drink()
     else if (action === 'rotate') selection.rotate()
     else if (action === 'players') pageUi.showingPlayers = true
-    else if (action === 'map') map.toggle()
-    else if (action === 'debug') debug.on = !debug.on
+    else if (action === 'map' || action === 'quests') {
+      if (open[action]) open.close()
+      else open.show({ k: action })
+    } else if (action === 'debug') debug.on = !debug.on
   }
 
   private readonly onKeyUp = (event: KeyboardEvent): void => {

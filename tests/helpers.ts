@@ -1,9 +1,15 @@
+import assert from 'node:assert/strict'
 import { GameRoom, type PlayerTransport, type ServerPlayer } from '@factory/room'
 import { FactoryMirror, type CommandResult } from '../app/client/src/net/factory-mirror.ts'
 import {
+  countOf,
   decodeFrame,
   encodeFrame,
+  getItem,
   isDesertSandAt,
+  itemId,
+  ITEMS,
+  matches,
   PICKUP_DELAY_TICKS,
   SUB,
   onPyramid,
@@ -14,10 +20,12 @@ import {
   type AnimalInfo,
   type MobInfo,
   type Command,
+  type DropList,
   type Inventory,
   type LogMessage,
   type PipeNetInfo,
   type StateMessage,
+  type StationRecipe,
   type RequestMessage,
   type WorldEvent,
 } from '@factory/shared'
@@ -41,6 +49,33 @@ export function desertTile(room: GameRoom): { x: number; y: number } {
   throw new Error('no open desert sand')
 }
 
+// Checks that the player holds as many of an item as a list in drops.json gives, `times` over.
+export function assertDropped(client: TestClient, list: DropList, key: string, times = 1): void {
+  const entries = list.filter((entry) => entry.item === itemId(key))
+  assert.ok(entries.length > 0, `${key} is on the list`)
+  const least = entries.reduce((sum, entry) => sum + (entry.chance === 100 ? entry.min : 0), 0) * times
+  const most = entries.reduce((sum, entry) => sum + entry.max, 0) * times
+  const have = countOf(client.player.inventory, itemId(key))
+  assert.ok(have >= least && have <= most, `${have} ${key}, not ${least} to ${most}`)
+}
+
+// How many of an item one go of a station's recipe takes.
+export function needOf(recipe: StationRecipe, key: string): number {
+  const input = recipe.inputs.find(([match]) => matches(match, itemId(key)))
+  assert.ok(input, `it takes ${key}`)
+  return input[1]
+}
+
+// All that a station's recipe takes, `times` over, by the items' keys (the first there is of any with a tag).
+export function ingredientsOf(recipe: StationRecipe, times = 1): Record<string, number> {
+  return Object.fromEntries(recipe.inputs.map(([match, need]) => [getItem(ITEMS.find((item) => matches(match, item.id))!.id).key, need * times]))
+}
+
+// Puts things from the player's inventory in a building.
+export function putIn(client: TestClient, id: number, things: Record<string, number>): void {
+  for (const [key, max] of Object.entries(things)) client.command({ k: 'put', id, item: itemId(key), max })
+}
+
 // A pretend network: messages wait in a queue until `deliver`, may be dropped, and come out shuffled.
 export type Wire = { loss?: number; shuffle?: boolean; random?: () => number }
 
@@ -54,6 +89,8 @@ export class TestClient {
   // Who sits in which seat, and the seat this player sits in, in the last state message (see `seats` in protocol.ts).
   seats: StateMessage['seats']
   sittingIn: StateMessage['sittingIn']
+  // What this player is making by hand, in the last state message.
+  crafting: StateMessage['crafting']
   inventory: Inventory | undefined
   // The tiles the server has said were dug up with a spade (true) or put back (false), in order.
   readonly dug: Array<[number, number, boolean]> = []
@@ -124,7 +161,8 @@ export class TestClient {
     })
     this.requests = new ReliableSender((message) => this.outbox.push(message as RequestMessage), { resendMs: 0 })
     const transport: PlayerTransport = {
-      // (Through the bytes a page is sent over the network, so every test sends what it sends that way: see wire-codec.ts.)
+      // (Through the bytes a page is sent over the network, so every test sends what it sends that way: see
+      // wire-codec.ts.)
       sendLog: (message) => this.inbox.push(decodeFrame(encodeFrame({ k: 'log', message })).message as LogMessage),
       sendState: (message) => {
         const sent = decodeFrame(encodeFrame({ k: 'state', message })).message as StateMessage
@@ -132,6 +170,7 @@ export class TestClient {
         this.fishing = sent.fishing
         this.seats = sent.seats
         this.sittingIn = sent.sittingIn
+        this.crafting = sent.crafting
       },
     }
     this.player = room.join(name, transport)

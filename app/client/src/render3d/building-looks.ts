@@ -23,8 +23,8 @@ import * as models from './models.ts'
 type Look<V extends BuildingView = BuildingView> = {
   key?: (building: V) => string | number | boolean
   make: (building: V) => THREE.Object3D
-  // What it is like to hit: stone (it knocks like a rock), soft (green or loose: it rustles), or else wood; and the colour
-  // it sparks (by what it is made of, if not given). See `hitLook`.
+  // What it is like to hit: stone (it knocks like a rock), soft (green or loose: it rustles), or else wood; and the
+  // colour it sparks (by what it is made of, if not given). See `hitLook`.
   hit?: 'stone' | 'soft'
   sparks?: number
   // Something to lie on (a bed): how high on its model a sleeper lies, in tiles. Something to sit on (a seat: see
@@ -85,9 +85,9 @@ const STRAW_DARK: Rgb = [0x9a, 0x6a, 0x22]
 const POND: Rgb = [0x3a, 0x74, 0xb0]
 // Anything else a player put down (a chest, the stations, a barrel...): a block of wood.
 const BUILT: Glyph = { rows: ['dddd', 'dwwd', 'dwwd', 'dddd'], colors: { d: WOOD_DARK, w: WOOD } }
-// Not drawn: grass (it would cover the forest), flint, the dungeon's door and the pyramid's walls.
 
-// How a kind shows on the map: its picture, or none (see Look's `glyph`).
+// How a kind shows on the map: its picture, or none (see Look's `glyph`: grass, which would cover the forest, flint, the
+// dungeon's door and the pyramid's walls).
 export function mapGlyph(kind: BuildingKind): Glyph | undefined {
   const glyph = lookOf(kind).glyph
   return glyph === 'none' ? undefined : (glyph ?? BUILT)
@@ -98,7 +98,7 @@ function pipedReach(kind: string): number {
   return isBuildingKind(kind) ? (lookOf(kind).pipedReach ?? 0) : 0
 }
 
-// How a hit on a kind of building looks and sounds (see game/attack-feedback.ts): what it is made of, and its sparks.
+// How a hit on a kind of building looks and sounds (see game/combat/attack-feedback.ts): what it is made of, and its sparks.
 export function hitLook(kind: BuildingKind): { material: 'stone' | 'soft' | 'wood'; sparks: number } {
   const look = lookOf(kind)
   const material = look.hit ?? 'wood'

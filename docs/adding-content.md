@@ -20,15 +20,42 @@ Everything worth tuning lives in `data/`. Each file is checked when the game sta
 - **`buildings.json`**: how many hits each plant, rock and building takes. Every hittable kind must be listed, and nothing else.
 - **`drops.json`**: what plants, rocks and camps drop. A drop can name a `biome`, so it only comes from what stood in that biome (pulled grass on the meadow gives flax seeds this way).
 - **`bees.json`**, **`bugs.json`** and **`fishing.json`**: the bees' colonies; the spade and the bugs; the rods and the fish.
+- **`quests.json`**: the quests, by area (see A quest below).
 - **`world-gen.json`** and **`camps.json`**: how much grows where, the rivers, the camps, the pyramid and the dungeon entrance; and what keeps each kind of camp.
 
 Saves store items by key, so the order of `items.json` is free to change. Changing `world-gen.json` or a camp's rocks changes the untouched ground of old worlds.
+
+## Tuning numbers: the balance tool
+
+`npm run balance` opens a page of its own (apart from the game, and never part of its build) for trying combat numbers before putting them in the files. It reads `weapons.json`, `ammo.json`, `armor.json`, `armor-sets.json`, `accessories.json`, `food.json`, `items.json` and every file in `mobs/` as they are on disk, and picks up a file edited by hand (or added) when it changes. A file that is not JSON, saved halfway through a change, is named on the page with where it goes wrong.
+
+- **The grid** has a row for every weapon attack (plain and charged, and each kind of ammo a weapon shoots) and a column for every animal and monster, with its picture drawn from its model in the game. Each cell says how many of that attack kill that creature, and what each hit does after its armour.
+- **The duel** opens on a click on a cell. Your card is on the left: your weapons (as many as you like), armour, accessories and what is working on you (any effect a food or potion gives, and truesight), each picked by clicking it. The creature's card is on the right. Between them, your attacks on it above and its attacks on you below, each with its damage before and after the set bonus and the armour, and how many hits it takes. Armour can be swapped to a whole set (or to none) in one click, and the bonus of the set worn whole shows under your effects; it counts here and in the grid.
+- **Every number** shown there can be edited where it is, and everything updates as you type. Edits are kept in the browser until reset; Escape puts one back as the file has it. A number a file leaves out (a set's heal on hit, an accessory's regen, a weapon's charge time) shows greyed as what the game takes without it, and typing one adds it to the file, at the end of the object it goes in.
+- **Export** lists each file with edits, to copy or download. Only the edited numbers differ from the file, so its layout is kept.
+
+It works the numbers out by the game's own rules (damage less armour, never below 1; poison through armour, landing twice a second; one effect of each kind at a time; a charged attack charged through the cooldown of the one before, so it comes as often as the game lets it), which `tests/balance-rules.test.ts` checks against the game. Walking, aiming, dodging and knockback are left out: hits come one after another at the attack's pace. One rule is the code's rather than the data's: the frost lich's blizzard goes through armour, which the tool knows by name.
+
+Code: `app/balance/src/` (`rules.ts` the rules, `json-numbers.ts` the edits that keep a file's layout, `edits.ts`, the views), `bench/browser/balance.mjs`.
 
 ## An item, a recipe or a crop
 
 - **An item:** add it anywhere in `items.json`. Its key is how recipes, saves and the code refer to it. An item with `places` is put down as that building with a left click. Until it has a picture, a stand-in is drawn.
 - **A recipe:** add it to its station in `stations.json`, or to its machine in `machines.json`.
 - **A crop:** add it to `crops.json`, give its seed a `crop`, and give it a model for each growth stage (`render3d/models/plants.ts`).
+
+## A quest
+
+Add it to its area's `quests` in `quests.json`, under a key no other quest has, in any area (the quests a player has done are kept by key):
+
+- `name`, and `icon`: the item whose picture it has in the tree;
+- `at`: its place in the tree, `[across, down]`, in steps from one quest to the next (halves work);
+- `after`: the keys of the quests in its area that lead to it, each drawn as a line (leave it out for one to start with);
+- `collect` or `make` (or both): what it asks for, each item's key (or a tag, such as `#cooked meat`, for any item with it) and how many. The two are counted the same way, as what the player has on them, and differ only in the word shown. Each is ticked off on its own once the player has that many, so ask for no more than they will hold at one time: things that are used up as they are made may never add up.
+
+An area has a `name`, an `icon`, its `quests`, and `last`: the key of its last quest. The areas are listed in the order they open, each once the `last` quest of the one before it is done.
+
+Code: `app/shared/src/player/quests.ts`.
 
 ## An animal or a monster
 
@@ -75,7 +102,7 @@ Code: `CreatureInfos`, `CREATURE_KINDS` and `SIGHTINGS` in `protocol.ts`, `Creat
 
 - **A number added** to a building's record loads from older saves as 0 (or full hits for `hp`); a list or slots added load empty.
 - **A number that names data** (an item, a liquid, a crop, a recipe) also goes in the record's `refs`, so saves can remap it by key.
-- **Any other change** to what a save holds raises `SAVE_VERSION`, and existing worlds are converted once with a script, never by compatibility code.
+- **Any other change** to what a save holds raises `SAVE_VERSION` and gets an upgrade, its own file in the room's `save/upgrades/`, which brings an older world up to date as it is read. Apart from the upgrades there is no compatibility code.
 
 Changing only how a building is sent to pages never touches saves.
 
@@ -91,7 +118,7 @@ Each picture can have a high resolution one too, at the same path under `res/hig
 
 A UI pack (see Graphics settings in playing.md) is a folder under `res/ui/`, listed in the game by the folder's name. Its pieces are known by their file names, wherever they are in the folder:
 
-- `panel-top-left.png` to `panel-bottom-right.png`: the frame, as nine pieces (`top`, `middle` and `bottom` rows of `left`, `middle` and `right`). The corners are drawn whole, the edges repeat along each side, and the middle repeats inside.
+- `panel-top-left.png` to `panel-bottom-right.png`: the frame, as nine pieces (`top`, `middle` and `bottom` rows of `left`, `middle` and `right`). The corners are drawn whole, the edges repeat along each side, and the middle repeats inside. The left edge's band is also the bar between the quests' areas and their tree.
 - `inventory-slot.png`: a slot. Its rim is what is left round a pixel art icon, so the inside holds one icon. `inventory-slot-hovered.png`, the same size, is the slot under the mouse, and the recipe picked in a crafting book.
 - `inventory-slot-<which>.png` (and `inventory-slot-<which>-hovered.png`), the same size as the slot: a special slot's own square, with what goes in it drawn in, shown while it is empty in place of the faint mark (or the trash's bin). `<which>` is `helmet`, `chest` or `boots` (the armour, on the Gear panel and an armour stand), `ammo`, `food`, `pet`, `accessory` or `trash`.
 - `healthbar-left.png`, `healthbar-middle.png`, `healthbar-right.png`: the health bar's two ends, drawn whole, and its middle, which repeats along it.

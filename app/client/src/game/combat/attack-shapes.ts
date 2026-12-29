@@ -57,10 +57,9 @@ function travelMs(weapon: Weapon): number {
 
 // The pose of an attack `elapsed` milliseconds after it started: a shot is drawn back (the bow) or whirled once round
 // (the sling) through its windup and then let go; a swing sweeps, a jab or thrust goes straight out, an oar is pulled
-// back in from out where it is aimed, a strike comes down
-// from overhead, a staff is raised through its windup and then let go at the cast. Charged: a spin turns the player
-// round and round, arm out; a slam or big strike comes down slower; a dash is a thrust held out; a throw, a drawn shot
-// or a staff's blast is let go.
+// back in from out where it is aimed, a strike comes down from overhead, a staff is raised through its windup and then
+// let go at the cast. Charged: a spin turns the player round and round, arm out; a slam or big strike comes down
+// slower; a dash is a thrust held out; a throw, a drawn shot or a staff's blast is let go.
 export function attackPose(weapon: Weapon, elapsed: number, charged = false): PlayerPose {
   const kind = charged ? weapon.charged?.kind : undefined
   if (kind) {

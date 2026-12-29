@@ -35,7 +35,7 @@ import {
   tileKey,
   TPS,
 } from '@factory/shared'
-import { differingChunks, run, TestClient } from './helpers.ts'
+import { assertDropped, differingChunks, run, TestClient } from './helpers.ts'
 
 const center = (x: number, y: number): { x: number; y: number } => ({ x: x * SUB + SUB / 2, y: y * SUB + SUB / 2 })
 
@@ -146,10 +146,12 @@ test('punching a tree only knocks sticks loose, one every STICK_EVERY punches, w
     run(room, [client], PUNCH_COOLDOWN_TICKS)
   }
   client.gather()
-  assert.equal(countOf(client.player.inventory, itemId('stick')), wanted - 1, 'one short of the last stick')
+  assertDropped(client, DROP_TABLES.tree.branch, 'stick', wanted - 1)
+  const short = countOf(client.player.inventory, itemId('stick'))
   client.command({ k: 'punch', id: tree.id, slot: 0 })
   client.gather()
-  assert.equal(countOf(client.player.inventory, itemId('stick')), wanted)
+  assertDropped(client, DROP_TABLES.tree.branch, 'stick', wanted)
+  assert.ok(countOf(client.player.inventory, itemId('stick')) > short, 'one punch more, and the last comes loose')
   assert.ok(
     client.results.every((result) => result.ok),
     'no punch was turned down',
@@ -168,10 +170,7 @@ test('an axe chops a tree down, dropping its logs, acorns and a stick', () => {
   client.player.inventory.slots[1] = { item: itemId('axe'), count: 1 }
   assert.equal(punchDown(room, client, tree.id, 1), Math.ceil(BUILDINGS.tree.maxHp / WEAPONS.get('axe')!.harvest))
   client.gather()
-  const inventory = client.player.inventory
-  assert.equal(countOf(inventory, itemId('stick')), 1)
-  assert.ok(countOf(inventory, itemId('oak-log')) >= 2 && countOf(inventory, itemId('oak-log')) <= 4)
-  assert.ok(countOf(inventory, itemId('acorn')) >= 1 && countOf(inventory, itemId('acorn')) <= 2)
+  for (const key of ['oak-log', 'acorn', 'stick']) assertDropped(client, DROP_TABLES.tree.felled, key)
   assert.equal(client.mirror.world.entity(tree.id), undefined, 'the page saw it fall')
   assert.deepEqual(differingChunks(room, client), [])
 })
@@ -184,10 +183,7 @@ test('a bush drops its fiber and its berries when it is gone, nothing before; an
   const bush = besidePlant(room, client, 'bush')
   assert.equal(punchDown(room, client, bush.id), max)
   client.gather()
-  const fiber = countOf(client.player.inventory, itemId('fiber'))
-  const { min, max: most } = DROP_TABLES.bush.broken.find((drop) => drop.item === itemId('fiber'))!
-  assert.ok(fiber >= min && fiber <= most, `${fiber} fiber`)
-  assert.ok(countOf(client.player.inventory, itemId('berries')) >= 2)
+  for (const key of ['fiber', 'berries']) assertDropped(client, DROP_TABLES.bush.broken, key)
   const other = besidePlant(room, client, 'bush', [bush.id])
   client.player.inventory.slots[1] = { item: itemId('axe'), count: 1 }
   assert.equal(punchDown(room, client, other.id, 1), Math.ceil(max / WEAPONS.get('axe')!.harvest))
@@ -208,10 +204,7 @@ test('a rock cannot be broken by hand; a pickaxe breaks it into stone and flint'
   assert.equal(hpOf(room.world.entity(rock.id)!), BUILDINGS.rock.maxHp)
   client.player.inventory.slots[1] = { item: itemId('pickaxe'), count: 1 }
   assert.equal(punchDown(room, client, rock.id, 1), Math.ceil(BUILDINGS.rock.maxHp / WEAPONS.get('pickaxe')!.harvest))
-  const stone = countOf(client.player.inventory, itemId('stone'))
-  const flint = countOf(client.player.inventory, itemId('flint'))
-  assert.ok(stone >= 2 && stone <= 4, `${stone} stone`)
-  assert.ok(flint >= 1 && flint <= 2, `${flint} flint`)
+  for (const key of ['stone', 'flint']) assertDropped(client, DROP_TABLES.rock.broken, key)
   assert.equal(client.mirror.world.entity(rock.id), undefined)
   assert.deepEqual(differingChunks(room, client), [])
 })
@@ -241,7 +234,7 @@ test('rocks lie in groups', () => {
   assert.ok(together / rocks > 0.8, `${together} of ${rocks} rocks have a neighbour`)
 })
 
-test('a stick, fiber and flint craft a tool, only while the inventory is open; tools do not stack; a recipe without its inputs is turned down', () => {
+test('a stick, fiber and flint craft a tool, with the inventory open or shut; tools do not stack; a recipe without its inputs is turned down', () => {
   const room = new GameRoom('CRAFT', 11)
   const client = new TestClient(room, 'Smith')
   run(room, [client], 5)
@@ -251,37 +244,78 @@ test('a stick, fiber and flint craft a tool, only while the inventory is open; t
   axe.inputs.forEach(([item, count], slot) => (inventory.slots[slot] = { item, count: count * 2 + 1 }))
   client.command({ k: 'craft', recipe: axe.number })
   client.command({ k: 'craft', recipe: axe.number })
-  // With the inventory shut, nothing is made.
-  run(room, [client], axe.ticks * 2)
-  assert.equal(countOf(client.player.inventory, itemId('axe')), 0, 'not made with the inventory shut')
-  client.command({ k: 'open', id: 0, hand: true })
   run(room, [client], 5)
-  // Made by hand, each takes the recipe's time, one after the other.
+  // Made by hand, each takes the recipe's time, one after the other: the inventory shut, as it is here, as well.
   assert.equal(countOf(client.player.inventory, itemId('axe')), 0, 'not made yet')
   run(room, [client], axe.ticks + 2)
-  assert.equal(countOf(client.player.inventory, itemId('axe')), 1, 'the first is made after its time')
+  assert.equal(countOf(client.player.inventory, itemId('axe')), axe.count, 'the first is made after its time, with the inventory shut')
   run(room, [client], axe.ticks)
   const after = client.player.inventory
-  assert.equal(countOf(after, itemId('axe')), 2)
-  assert.equal(after.slots.filter((slot) => slot.item === itemId('axe')).length, 2, 'each axe has a slot of its own')
+  assert.equal(countOf(after, itemId('axe')), 2 * axe.count)
+  assert.equal(after.slots.filter((slot) => slot.item === itemId('axe')).length, 2 * axe.count, 'each axe has a slot of its own')
   for (const [item] of axe.inputs) assert.equal(countOf(after, item), 1)
   after.slots[0] = { item: 0, count: 0 }
   client.command({ k: 'craft', recipe: axe.number })
   run(room, [client], 5)
   assert.deepEqual(
     client.results.map((result) => result.why ?? 'ok'),
-    ['ok', 'ok', 'ok', 'lacking'],
+    ['ok', 'ok', 'lacking'],
   )
-  // Closing the inventory calls off what is being made.
+  // Opening the inventory and closing it again calls nothing off: what is being made is made all the same.
   axe.inputs.forEach(([item, count], slot) => (after.slots[slot] = { item, count: count * 3 }))
+  client.command({ k: 'open', id: 0 })
   client.command({ k: 'craft', recipe: axe.number })
   client.command({ k: 'craft', recipe: axe.number })
   run(room, [client], 5)
   client.command({ k: 'open', id: 0 })
-  client.command({ k: 'open', id: 0, hand: true })
   run(room, [client], axe.ticks * 3)
-  assert.equal(countOf(after, itemId('axe')), 2, 'none made after the inventory was closed')
-  assert.equal(countOf(client.inventory!, itemId('axe')), 2, 'the page was told')
+  assert.equal(countOf(after, itemId('axe')), 4 * axe.count, 'both made after the inventory was closed')
+  assert.equal(countOf(client.inventory!, itemId('axe')), 4 * axe.count, 'the page was told')
+})
+
+test('what waits to be made by hand can be called off: the last asked for first, nothing taken for it, and what was not called off is made', () => {
+  const room = new GameRoom('CRAFT', 11)
+  const client = new TestClient(room, 'Smith')
+  run(room, [client], 5)
+  const { inventory, crafting } = client.player
+  const [axe, knife] = ['axe', 'knife'].map((key) => RECIPES.find((recipe) => recipe.output === itemId(key))!)
+  let slot = 0
+  for (const recipe of [axe, knife]) for (const [item, count] of recipe.inputs) inventory.slots[slot++] = { item, count: count * 5 }
+  const before = structuredClone(inventory.slots)
+  const ask = (...recipes: Array<typeof axe>): void => {
+    for (const recipe of recipes) client.command({ k: 'craft', recipe: recipe.number })
+    run(room, [client], 5)
+  }
+  const cancel = (recipe: typeof axe, count: number): void => {
+    client.command({ k: 'cancelCraft', recipe: recipe.number, count })
+    run(room, [client], 5)
+  }
+  const told = (): unknown => client.crafting?.[1]
+  ask(axe, knife, axe, axe)
+  assert.deepEqual(told(), [[axe.number, 3], [knife.number, 1]], 'the page is told what waits, by recipe, the one being made first') // prettier-ignore
+  let along = crafting.ticks
+  cancel(axe, 2)
+  assert.deepEqual(crafting.queue, [axe.number, knife.number], 'the last two are called off')
+  assert.ok(crafting.ticks > along, 'the one being made goes on')
+  along = crafting.ticks
+  cancel(axe, 1)
+  assert.deepEqual(crafting.queue, [knife.number])
+  assert.ok(crafting.ticks < along, 'the one being made called off, the next starts from nothing')
+  // Called off when there is none left (it was made meanwhile), or more than there are.
+  cancel(axe, 1)
+  cancel(knife, 100)
+  assert.deepEqual(crafting.queue, [])
+  assert.equal(told(), undefined)
+  assert.ok(
+    client.results.every((result) => result.ok),
+    'none of it turned down',
+  )
+  run(room, [client], axe.ticks + knife.ticks)
+  assert.deepEqual(inventory.slots, before, 'nothing made, and nothing taken')
+  ask(knife, axe)
+  cancel(axe, 1)
+  run(room, [client], (axe.ticks + knife.ticks) * 2)
+  assert.deepEqual([countOf(inventory, itemId('knife')), countOf(inventory, itemId('axe'))], [knife.count, 0], 'only what was not called off is made')
 })
 
 test('flint lies in the ground from the start, the same from the same seed, and a hit knocks it loose', () => {

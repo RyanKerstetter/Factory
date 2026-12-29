@@ -5,11 +5,11 @@
 //
 // A new sound is a recipe in RECIPES (its name is its key there) and a volume in SOUND_VOLUME.
 
-import { biomeAt, dungeonKindAt, isSeaAt, snowOnTile, WARP_LIGHT_LEVELS, WARP_SECONDS, warpLightAt, type Terrain } from '@factory/shared'
+import { biomeAt, dungeonKindAt, isSandAt, snowOnTile, WARP_LIGHT_LEVELS, WARP_SECONDS, warpLightAt, type Terrain } from '@factory/shared'
 
 // What the ground underfoot sounds like: grass in the forest and on the meadow, sand on the beaches and all over the
-// desert, rock in the mountains and snow where it lies, the ice crypt's frozen flagstones, and the pyramid's sandstone. A new surface needs a footstep recipe in FOOTSTEPS (or only its files)
-// and a place in `surfaceAt`.
+// desert, rock in the mountains and snow where it lies, the ice crypt's frozen flagstones, and the pyramid's sandstone.
+// A new surface needs a footstep recipe in FOOTSTEPS (or only its files) and a place in `surfaceAt`.
 export type Surface = 'grass' | 'sand' | 'stone' | 'snow' | 'ice' | 'wood'
 
 // Every sound, by name (see RECIPES).
@@ -21,17 +21,10 @@ export function surfaceAt(terrain: Terrain | undefined, x: number, y: number): S
   if (dungeon) return dungeon === 'crypt' ? 'ice' : 'stone'
   if (!terrain) return 'grass'
   const biome = biomeAt(terrain, x, y)
-  // Snow exactly where the ground is drawn white (a whole tile at a time: see isSnowAt), so what you hear is what you see.
+  // Snow exactly where the ground is drawn white (a whole tile at a time: see isSnowAt), so what you hear is what you
+  // see.
   if (biome?.key === 'mountain') return snowOnTile(terrain, x, y) ? 'snow' : 'stone'
-  if (biome?.ground === 'sand') return 'sand'
-  for (const [dx, dy] of [
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-  ])
-    if (isSeaAt(terrain, x + dx, y + dy)) return 'sand'
-  return 'grass'
+  return isSandAt(terrain, x, y) ? 'sand' : 'grass'
 }
 
 export function footstep(surface: Surface): SoundId {
@@ -623,6 +616,10 @@ export class Sounds {
     const channel = this.channels.get(from?.other ? 'others' : channelOf(id))
     // A context still starting up plays what it is given as soon as it is running. Nothing is made while muted.
     if (!context || !channel || !this.noise || context.state === 'closed' || this.levels.muted) return
+    // How far off it is, and how loud that leaves it: nothing at all is made for one too far off to hear.
+    const dx = from ? from.x - this.listener.x : 0
+    const near = from ? 1 - Math.hypot(dx, from.y - this.listener.y) / HEAR_RADIUS : 1
+    if (near <= 0.02) return
     // This sound's own volume (SOUND_VOLUME), let go of once it has had time to play out.
     const own = context.createGain()
     own.gain.value = SOUND_VOLUME[id]
@@ -630,10 +627,6 @@ export class Sounds {
     setTimeout(() => own.disconnect(), 4_000)
     let out: AudioNode = own
     if (from) {
-      const dx = from.x - this.listener.x
-      const distance = Math.hypot(dx, from.y - this.listener.y)
-      const near = 1 - distance / HEAR_RADIUS
-      if (near <= 0.02) return
       const gain = context.createGain()
       gain.gain.value = near * near
       const pan = context.createStereoPanner()

@@ -27,7 +27,8 @@ export type AnimalContext = {
 
 // What the parts of what an animal does (herd-life.ts, animal-hunting.ts, animal-ropes.ts) have of the rest of them:
 // every animal (by ID, and in ID order), the animals' random numbers, the tick being run, what an animal cannot walk
-// into, walking somewhere (straight, or round what is in the way), giving up what it is doing, and a new one.
+// into, walking somewhere (straight, or round what is in the way), giving up what it is doing, leaving off whoever it is
+// after, and a new one.
 export type Herd = {
   get(id: number): Animal | undefined
   list(): Animal[]
@@ -38,5 +39,6 @@ export type Herd = {
   moveToward(context: AnimalContext, animal: Animal, x: number, y: number, pace: number, near: number): boolean
   pursue(context: AnimalContext, animal: Animal, x: number, y: number, pace: number, near: number): boolean
   giveUp(animal: Animal): void
+  letBe(animal: Animal): void
   spawn(def: AnimalDef, x: number, y: number, options: { sex?: Sex; stats?: number[]; baby?: boolean }): Animal
 }

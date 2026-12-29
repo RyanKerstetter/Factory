@@ -2,7 +2,8 @@ import * as THREE from 'three'
 import { warpLightAt } from '@factory/shared'
 import type { WarpFlashView, WarpView } from './frame.ts'
 import { WAYSTONE_LIGHTS } from './models.ts'
-import { Pool, showObject } from './reuse.ts'
+import { glowPool, type Glow } from './glow.ts'
+import type { Pool } from './reuse.ts'
 
 // Travelling by waystone, drawn (see waystones.ts):
 // - while it charges, the marks on the stone's face light up one at a time from the bottom (each flaring as it does,
@@ -15,16 +16,10 @@ const BLUE = 0x8fd6ff
 const PALE = 0xeaf6ff
 const DEEP = 0x3a7bd5
 
-function glowMaterial(color: number): THREE.MeshBasicMaterial {
-  return new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false })
-}
-
 const SQUARE = new THREE.PlaneGeometry(1, 1)
 const SPARK = new THREE.IcosahedronGeometry(1, 1)
 const RING = new THREE.RingGeometry(0.9, 1, 48).rotateX(-Math.PI / 2)
 const COLUMN = new THREE.CylinderGeometry(1, 1, 1, 16, 1, true)
-
-type Glow = { mesh: THREE.Mesh; material: THREE.MeshBasicMaterial }
 
 export class WaystoneEffects {
   readonly group = new THREE.Group()
@@ -35,20 +30,10 @@ export class WaystoneEffects {
   private readonly at = new THREE.Vector3()
 
   constructor() {
-    const glow = (geometry: THREE.BufferGeometry, order: number) => (): Glow => {
-      const material = glowMaterial(BLUE)
-      if (geometry === COLUMN) material.side = THREE.DoubleSide
-      const mesh = new THREE.Mesh(geometry, material)
-      mesh.renderOrder = order
-      mesh.frustumCulled = false
-      this.group.add(mesh)
-      return { mesh, material }
-    }
-    const show = (made: Glow, shown: boolean): void => showObject(made.mesh, shown)
-    this.lights = new Pool(glow(SQUARE, 9), show)
-    this.sparks = new Pool(glow(SPARK, 9), show)
-    this.rings = new Pool(glow(RING, 7), show)
-    this.columns = new Pool(glow(COLUMN, 8), show)
+    this.lights = glowPool(this.group, SQUARE, BLUE, 9)
+    this.sparks = glowPool(this.group, SPARK, BLUE, 9)
+    this.rings = glowPool(this.group, RING, BLUE, 7)
+    this.columns = glowPool(this.group, COLUMN, BLUE, 8, THREE.DoubleSide)
   }
 
   update(warps: readonly WarpView[], flashes: readonly WarpFlashView[], now: number): void {

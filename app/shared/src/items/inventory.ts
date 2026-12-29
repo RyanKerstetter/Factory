@@ -1,9 +1,10 @@
 import { ACCESSORY_SLOT, ACCESSORY_SLOTS, AMMO_SLOT, ARMOR_SLOT, PET_SLOT, PLAYER_SLOTS, FOOD_SLOT, STACK_SIZE, TRASH_SLOT } from '../core/constants.ts'
 import { copyValue } from '../core/info-change.ts'
 import { sameData, sameKind, type ItemData } from './item-data.ts'
-import { ARMOR_SLOTS, getItem, stackLimit, type ArmorSlot } from './items.ts'
+import { ARMOR_SLOTS, getItem, stackLimit, type ArmorSlot, type ItemDef } from './items.ts'
 import { isPet } from '../creatures/pet-kinds.ts'
 import { NO_ITEM, type ItemId } from '../core/item-id.ts'
+import type { Refusal } from '../core/refusals.ts'
 
 // An inventory is a row of slots, each holding up to a stack of one kind of item. Every change is made the same
 // way on every machine (the same slots in the same order), since a chest's inventory is part of the simulation.
@@ -66,7 +67,7 @@ export function fitsSlot(slot: Slot, item: ItemId): boolean {
 }
 
 // Whether an item goes into a slot by itself (picked up, crafted, taken from a chest): a plain slot, the ammunition
-// slot for ammunition, or the potion slot for more of what it already holds; never an armour slot.
+// slot for ammunition, or the food slot for more of what it already holds; never an armour slot.
 function fillsBySelf(slot: Slot, item: ItemId): boolean {
   return slot.only === undefined || (slot.only === 'ammo' && isAmmo(item)) || (slot.only === 'food' && slot.count > 0 && slot.item === item)
 }
@@ -89,6 +90,16 @@ export function isPotion(item: ItemId): boolean {
 // (heals, or hurts). What works for a while (a soup, a potion, a poisonous mushroom: its `effect`) is eaten whenever.
 export function foodCoolsDown(item: ItemId): boolean {
   return isFood(item) && getItem(item).effect === undefined
+}
+
+// Why someone with `health` (of `most`) cannot eat a food now, if they cannot: it would knock them out, it only heals and
+// they are not hurt, or the food cooldown it waits for is not over (`ready`: whether it is). The server's word, and the
+// page's guess.
+export function whyNotEat(food: ItemDef, health: number, most: number, ready: boolean): Refusal | undefined {
+  if (food.hurts !== undefined && health <= food.hurts) return 'wouldKill'
+  if (!foodCoolsDown(food.id)) return undefined
+  if (food.heals && !food.hurts && health >= most) return 'fullHealth'
+  return ready ? undefined : 'eatTooSoon'
 }
 
 // Whether an item goes in the food slot (eaten from there with F): any food but a potion.
@@ -133,9 +144,9 @@ export function damageAfterArmor(damage: number, defense: number): number {
   return Math.max(1, Math.round(damage) - defense)
 }
 
-// A player's inventory: `from` (one sent) made PLAYER_SLOTS long, with its ammunition, armour and potion slots marked;
-// or an empty one. (What is in a marked slot that does not belong there, put there before its item changed, stays
-// where it is: it cannot be put back in, only taken out.)
+// A player's inventory: `from` (one sent) made PLAYER_SLOTS long, with its special slots (ammunition, armour, food...)
+// marked; or an empty one. (What is in a marked slot that does not belong there, put there before its item changed,
+// stays where it is: it cannot be put back in, only taken out.)
 export function playerInventory(from?: Inventory): Inventory {
   const made = createInventory(PLAYER_SLOTS, from?.stack)
   from?.slots.slice(0, PLAYER_SLOTS).forEach((slot, i) => setSlot(made.slots[i], slot.item, slot.count, slot.data))

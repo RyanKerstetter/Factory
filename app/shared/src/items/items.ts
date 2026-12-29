@@ -6,7 +6,7 @@ import itemsData from '../../../../data/items.json' with { type: 'json' }
 import { crucibleSetup, type CrucibleSetup } from '../crafting/crucible-setup.ts'
 import { machineEntry, machineFail } from '../crafting/machine-data.ts'
 import { METAL_PALETTES } from './metals.ts'
-import { failIn, fieldsOf, numberField, onlyFields, secondsField, textField, wholeField, type Fail, type Fields } from '../core/data-check.ts'
+import { failIn, fieldsOf, flagField, numberField, onlyFields, secondsField, textField, wholeField, type Fail, type Fields } from '../core/data-check.ts'
 import { isBuildingKind, type BuildingKind } from '../buildings/kinds.ts'
 import type { ItemId } from '../core/item-id.ts'
 
@@ -20,7 +20,7 @@ export type ItemDef = {
   // The colour of its stand-in picture, until it has one (see the client's ui/icons.ts).
   color: number
   // What sort of thing it is (plants' items come from punching plants; minerals from rocks and the ground; tools are
-  // crafted), which the item spawner groups them by.
+  // crafted), which the cheat panel groups them by.
   category: ItemCategory
   // What it becomes when placed on the ground with a left click, if anything: an acorn is planted as a sapling.
   places?: BuildingKind
@@ -93,9 +93,8 @@ export type ToolKind = (typeof TOOL_KINDS)[number]
 // What each item is lives in data/items.json; the numbers to tune live beside others of their kind, by item key:
 // data/food.json (how much a food heals; what a fire cooks is in data/machines.json, "fire"), data/armor.json (its
 // slot, insulation and defense), data/accessories.json (what an accessory does while worn) and data/ammo.json (what
-// ammunition does to what it hits). (Weapons are
-// data/weapons.json, read in weapons.ts.) They are put onto their items before the items are read, so each is checked
-// as part of its item.
+// ammunition does to what it hits). (Weapons are data/weapons.json, read in weapons.ts.) They are put onto their items
+// before the items are read, so each is checked as part of its item.
 const ITEM_FIELDS = ['key', 'name', 'category', 'color', 'places', 'tool', 'tier', 'stack', 'tags', 'crop', 'icon', 'metal', 'fuel', 'bucket']
 const STAT_FILES = [
   { file: 'food.json', data: foodData as Record<string, unknown>, fields: ['heals', 'regen', 'armor', 'poison', 'seconds', 'hurts', 'truesight', 'maxHealth'] },
@@ -204,7 +203,7 @@ function parseItems(data: unknown): ItemDef[] {
       ...(food?.heals !== undefined ? { heals: wholeField(food, 'heals', fail, 1) } : {}),
       ...(food ? effectOf(food, fail) : {}),
       ...(food?.hurts !== undefined ? { hurts: wholeField(food, 'hurts', fail, 1) } : {}),
-      ...(food?.truesight === true ? { truesight: true } : {}),
+      ...(food && flagField(food, 'truesight', fail, false) ? { truesight: true } : {}),
       ...(food?.maxHealth !== undefined
         ? {
             maxHealth:

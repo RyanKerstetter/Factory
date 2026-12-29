@@ -52,8 +52,8 @@ export type StreamEvent =
   | { k: 'effects'; list: Array<[EffectKind, number, number, number]> }
   // Whether the player is flying, and how fast (percent of walking speed; 0: not flying). Sent when it changes.
   | { k: 'fly'; percent: number }
-  // The player's fight with a fish came to an end: the fish landed (`item`, now in their things, or at their feet), or the
-  // line snapped.
+  // The player's fight with a fish came to an end: the fish landed (`item`, now in their things, or at their feet), or
+  // the line snapped.
   | { k: 'fished'; outcome: 'caught' | 'snapped'; item?: number }
   // What a player holds (an item ID, 0 for nothing) and wears (head, body, feet: item IDs, 0 for none), for drawing
   // them: sent to everyone when it changes, and of everyone to a player who joins.
@@ -80,8 +80,8 @@ export type StreamEvent =
   // Tiles dug up with a spade (`on`), or put back as they were: every one dug on joining, then each as it changes (see
   // bugs.ts). Only how the ground looks.
   | { k: 'dug'; tiles: Array<[number, number]>; on: boolean }
-  // The network of the pipe `id` (which the player has open: see `use`), as it is now (see PipeNetInfo): only shown,
-  // sent every PIPE_INFO_EVERY ticks while it changes. Networks are the server's alone (see pipes.ts).
+  // The network of the pipe `id` (which the player has open: see the `open` command), as it is now (see PipeNetInfo):
+  // only shown, sent every PIPE_INFO_EVERY ticks while it changes. Networks are the server's alone (see pipes.ts).
   | { k: 'net'; id: number; net: PipeNetInfo }
   // Before phase A of `tick`: what a command did to a chunk this page simulates.
   | { k: 'world'; tick: number; event: WorldEvent }
@@ -93,8 +93,8 @@ export type StreamEvent =
   | { k: 'pinv'; tick: number; inv: number[]; data?: InventoryData }
   // Phase B of `tick`: what happened on a link that this page simulates only one end of.
   | { k: 'link'; tick: number; result: LinkResult }
-  // Phase B of `tick`, after the links: a bucket of liquid `f` (its number in LIQUIDS) piped into (`d` 1) or out of
-  // (`d` -1) building `id`, which this page simulates, by a pipes' network (see `pipeFlow` in tanks.ts).
+  // Phase B of `tick`, after the links: a bucket of `liquid` (its number in LIQUIDS) piped into (`delta` 1) or out of
+  // (`delta` -1) building `id`, which this page simulates, by a pipes' network (see `pipeFlow` in tanks.ts).
   | { k: 'pipe'; tick: number; id: number; liquid: number; delta: number }
   // After `tick`: a chunk's hash, to check the page's copy against.
   | { k: 'hash'; tick: number; chunk: number; hash: number }
@@ -242,9 +242,9 @@ export type StateMessage = {
   sittingIn?: [number, number]
   // Just stood up from a seat, how many more ticks the player is held still after input `lastInput` (see RISE_TICKS).
   rising?: number
-  // While the player is making something by hand, what ([recipe ID, ticks spent on it so far (it only goes on while
-  // their inventory is open), how many are waiting, it included]).
-  crafting?: [number, number, number]
+  // While the player is making something by hand: the ticks spent on it so far, and what waits to be made, it included,
+  // by recipe, the one being made first ([recipe ID, how many times over]).
+  crafting?: [number, Array<[number, number]>]
   // While a rope is pulling the player along, how fast (units a tick, [x, y]: see `ropeStep`), for the page to play its
   // inputs on from.
   rope?: [number, number]

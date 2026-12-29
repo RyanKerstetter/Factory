@@ -13,7 +13,9 @@ import {
   dungeonTile,
   pyramidSite,
   getItem,
+  smooth,
   type BuildingKind,
+  type CryptPiece,
   type Direction,
   type ItemId,
   type Terrain,
@@ -42,9 +44,10 @@ import { Puffs } from './puffs.ts'
 import { RitualEffects } from './ritual-effects.ts'
 import { Snowfall } from './snowfall.ts'
 import { WaystoneEffects } from './waystone-effects.ts'
+import { LaserBeams } from './laser-beams.ts'
 import { GroundPaint, Label } from './paint.ts'
 import { KeptById, Pool, showObject } from './reuse.ts'
-import { ghostMaterial, INVALID } from './tints.ts'
+import { ghostOf, INVALID } from './tints.ts'
 import {
   animalModel,
   animalScale,
@@ -91,6 +94,8 @@ const ANGRY_RING = 0xff4a3a
 // How big an item on the ground is, in tiles, and how it hops out of the ground and bobs.
 const DROP_SIZE = 0.42
 const LANDING_TICKS = 8
+// The most items on the ground drawn with a shadow under them.
+const MAX_DROP_SHADOWS = 256
 const HOP = 0.3
 const BOB = 0.035
 const BOB_SPEED = 0.004
@@ -120,8 +125,13 @@ export class WorldScene {
   private readonly pets = new THREE.Group()
   private readonly bugs = new THREE.Group()
   private readonly paint = new GroundPaint()
+  // The marks lying under whatever stands on them (see GroundMark).
+  private readonly paintUnder = new GroundPaint(true)
   private readonly rituals = new RitualEffects()
   private readonly puffs = new Puffs()
+  // The golem's laser, and where each golem drawn this frame has its core (see updateMonsters).
+  private readonly laserBeams = new LaserBeams()
+  private readonly cores = new Map<number, THREE.Vector3>()
   // The snow falling in the cold (see snowfall.ts).
   private readonly snowfall = new Snowfall()
   private readonly waystoneEffects = new WaystoneEffects()
@@ -243,7 +253,7 @@ export class WorldScene {
     this.dropShadows = new THREE.InstancedMesh(
       new THREE.CircleGeometry(0.5, 12).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.25, depthWrite: false }),
-      256,
+      MAX_DROP_SHADOWS,
     )
     this.dropShadows.frustumCulled = false
     this.spikes = new THREE.InstancedMesh(
@@ -256,6 +266,7 @@ export class WorldScene {
     scene.add(
       this.ground.view,
       this.paint.mesh,
+      this.paintUnder.mesh,
       this.buildings,
       this.animals,
       this.monsters,
@@ -280,6 +291,7 @@ export class WorldScene {
       this.rituals.group,
       this.waystoneEffects.group,
       this.puffs.points,
+      this.laserBeams.group,
       this.snowfall.points,
       this.fog.view,
     )
@@ -302,8 +314,7 @@ export class WorldScene {
     ;(this.fishingLines.material as THREE.LineBasicMaterial).color.setHex(FISHING_LINE).multiply(here ? light(here.x, here.y) : WHITE)
     this.ground.update(frame.terrain, bounds, !frame.fogLifted, frame.dug)
     this.snowfall.update(frame.terrain, bounds, frame.now, frame.hallAir)
-    const you = frame.players.find((player) => player.local)
-    this.fog.update(frame.terrain, bounds, !frame.fogLifted, you, camera)
+    this.fog.update(frame.terrain, bounds, !frame.fogLifted, here, camera)
     this.updateLandmarks(frame.terrain, frame.fogLifted)
     this.showLandmarks(bounds)
     this.updateBuildings(frame)
@@ -311,6 +322,7 @@ export class WorldScene {
     this.waystoneEffects.update(frame.warps, frame.warpFlashes, frame.now)
     this.updateAnimals(frame.animals, frame.now, pxPerTile)
     this.updateMonsters(frame.monsters, frame.now, pxPerTile)
+    this.laserBeams.update(frame.attacks.beams, (id) => this.cores.get(id), frame.now)
     this.updatePets(frame.pets, frame.now)
     this.updateBugs(frame.bugs)
     this.angryMarks.finish()
@@ -322,11 +334,13 @@ export class WorldScene {
     this.updateGhosts(frame.overlay)
     this.updateRafts(frame)
     this.paint.clear()
+    this.paintUnder.clear()
     this.paintOverlay(frame.overlay, pxPerTile)
     this.updateHoverLabel(frame.overlay, pxPerTile)
     this.paintAttacks(frame, pxPerTile)
     if (frame.debug) this.paintDebug(frame, pxPerTile)
     this.paint.finish()
+    this.paintUnder.finish()
     this.updateEffects(frame, camera, pxPerTile)
   }
 
@@ -348,26 +362,22 @@ export class WorldScene {
       baked.position.set(at.x, 0, at.y)
       this.landmarkList.push({ object: baked, x, y })
     }
+    const placeGraves = (pieces: readonly CryptPiece[], at: { x: number; y: number }): void => {
+      for (const piece of pieces) {
+        const made =
+          piece.kind === 'statue' ? models.cryptStatue(piece.look) : piece.kind === 'coffin' ? models.coffin(piece.open) : models.brokenRailing(piece.look)
+        made.rotation.y = (-piece.turn * Math.PI) / 2
+        place(made, at.x + piece.dx, at.y + piece.dy)
+      }
+    }
     // The way into the ice crypt: a mausoleum, and round it what is left of a graveyard (see CRYPT_GROUNDS).
     const entrance = dungeonEntrance(terrain)
     if (entrance) {
       place(models.mausoleum(), entrance.x, entrance.y)
-      for (const piece of CRYPT_GROUNDS) {
-        const made =
-          piece.kind === 'statue' ? models.cryptStatue(piece.look) : piece.kind === 'coffin' ? models.coffin(piece.open) : models.brokenRailing(piece.look)
-        made.rotation.y = (-piece.turn * Math.PI) / 2
-        place(made, entrance.x + piece.dx, entrance.y + piece.dy)
-      }
+      placeGraves(CRYPT_GROUNDS, entrance)
     }
     // The coffins and broken railings round the skeletons' camps (see CAMP_GROUNDS).
-    for (const camp of campSites(terrain)) {
-      for (const piece of CAMP_GROUNDS) {
-        const made =
-          piece.kind === 'statue' ? models.cryptStatue(piece.look) : piece.kind === 'coffin' ? models.coffin(piece.open) : models.brokenRailing(piece.look)
-        made.rotation.y = (-piece.turn * Math.PI) / 2
-        place(made, camp.x + piece.dx, camp.y + piece.dy)
-      }
-    }
+    for (const camp of campSites(terrain)) placeGraves(CAMP_GROUNDS, camp)
     const pyramid = pyramidSite(terrain)
     if (pyramid && fogLifted) {
       place(models.pyramid(), pyramid.x, pyramid.y)
@@ -495,6 +505,7 @@ export class WorldScene {
   }
 
   private updateMonsters(monsters: readonly MonsterView[], now: number, pxPerTile: number): void {
+    this.cores.clear()
     for (const monster of monsters) {
       const kept = this.keptMonsters.keep(monster.id, monster.kind, () =>
         keptCreature(
@@ -506,6 +517,8 @@ export class WorldScene {
       // A wisp floats, and so do bees, their wings a blur.
       placeCreature(kept, monster, scale, now, FLOATS.has(monster.kind))
       poseMonster(kept, monster, scale, now)
+      const core = monster.kind === 'golem' ? kept.object.getObjectByName('core') : undefined
+      if (core) this.cores.set(monster.id, core.getWorldPosition(new THREE.Vector3()))
       if (monster.angry) this.markAngry(monster, 1.35 * scale, now, pxPerTile)
       if (monster.health !== undefined) this.creatureBars.push({ x: monster.x, y: monster.y, height: 1.15 * scale, fraction: monster.health })
     }
@@ -626,8 +639,8 @@ export class WorldScene {
 
   // Each fishing line: from the tip of the rod (as the player holding it is posed) to its float on the water: a bobber,
   // or the fish on it: facing the way it is running (and between runs the way it last ran; at first, away from the
-  // player). Being cast, the bobber is at the rod's tip as it is swung back, then
-  // flies in an arc to where it lands (see CAST_WIND).
+  // player). Being cast, the bobber is at the rod's tip as it is swung back, then flies in an arc to where it lands
+  // (see CAST_WIND).
   private updateFishing(anglers: ReadonlyArray<{ player: PlayerView; object: THREE.Object3D }>): void {
     const line = this.fishingLines.geometry.getAttribute('position') as THREE.BufferAttribute
     const tip = new THREE.Vector3()
@@ -705,7 +718,7 @@ export class WorldScene {
       const size = DROP_SIZE * (0.5 + landing * 0.5)
       sprite.scale.set(size, size, 1)
       sprite.position.set(drop.x, size / 2 + 0.04 + hop + bob, drop.y)
-      if (shadows < this.dropShadows.count) {
+      if (shadows < MAX_DROP_SHADOWS) {
         matrix.makeScale(size * 0.8, 1, size * 0.5).setPosition(drop.x, 0.02, drop.y)
         this.dropShadows.setMatrixAt(shadows++, matrix)
       }
@@ -727,9 +740,9 @@ export class WorldScene {
       // (A twister stands on the ground, whirling.)
       const height = kind === 'twister' ? 0 : shot.fall !== undefined ? 4.5 * (1 - shot.fall * shot.fall) : shot.lift !== undefined ? 0.5 + shot.lift : 0.7
       object.position.set(shot.x, height, shot.y)
-      object.rotation.y = kind === 'twister' ? (performance.now() * 0.015) % (Math.PI * 2) : -shot.angle
+      object.rotation.y = kind === 'twister' ? (frame.now * 0.015) % (Math.PI * 2) : -shot.angle
       // A boulder tumbles end over end as it flies.
-      if (kind === 'boulder') object.rotation.z = -(performance.now() * 0.012) % (Math.PI * 2)
+      if (kind === 'boulder') object.rotation.z = -(frame.now * 0.012) % (Math.PI * 2)
     }
     this.keptShots.sweep()
   }
@@ -747,12 +760,7 @@ export class WorldScene {
       let kept = this.keptGhosts[i]
       if (!kept || kept.key !== key) {
         if (kept) this.ghosts.remove(kept.object)
-        const object = buildingModel(drawn)
-        object.traverse((part) => {
-          if (!(part instanceof THREE.Mesh)) return
-          part.material = ghostMaterial(part.material as THREE.MeshStandardMaterial, view.valid, opacity)
-          part.castShadow = false
-        })
+        const object = ghostOf(buildingModel(drawn), view.valid, opacity)
         kept = { object, key }
         this.keptGhosts[i] = kept
         this.ghosts.add(object)
@@ -792,12 +800,7 @@ export class WorldScene {
     }
     if (!wanted) return
     if (!this.raftGhost) {
-      const object = models.raft()
-      object.traverse((part) => {
-        if (!(part instanceof THREE.Mesh)) return
-        part.material = ghostMaterial(part.material as THREE.MeshStandardMaterial, wanted.valid, 0.55)
-        part.castShadow = false
-      })
+      const object = ghostOf(models.raft(), wanted.valid, 0.55)
       this.raftGhost = { object, valid: wanted.valid }
       this.ghosts.add(object)
     }
@@ -836,9 +839,10 @@ export class WorldScene {
   private paintAttacks(frame: WorldFrame, pxPerTile: number): void {
     const width = 2 / pxPerTile
     for (const mark of frame.attacks.marks) {
+      const paint = mark.under ? this.paintUnder : this.paint
       for (const polygon of mark.polygons) {
-        this.paint.fill(polygon, mark.color, mark.fill)
-        this.paint.stroke(polygon, mark.color, mark.stroke, width)
+        paint.fill(polygon, mark.color, mark.fill)
+        paint.stroke(polygon, mark.color, mark.stroke, width)
       }
     }
   }
@@ -926,10 +930,10 @@ export class WorldScene {
 
 // ---- which model (see building-looks.ts)
 
-// A building's model taken away: its baked parts let go of (see bake.ts), and the picture of its own of what floats
-// over it, if any.
 const WHITE = new THREE.Color(1, 1, 1)
 
+// A building's model taken away: its baked parts let go of (see bake.ts), and the picture of its own of what floats
+// over it, if any.
 function forgetModel(object: THREE.Object3D): void {
   const floating = object.getObjectByName('floating')
   if (floating instanceof THREE.Mesh && floating.userData.ownMaterial) (floating.material as THREE.Material).dispose()
@@ -943,9 +947,12 @@ function turnOf(kind: BuildingKind, dir: Direction): number {
   return BUILDINGS[kind].rotatable ? (-dir * Math.PI) / 2 : 0
 }
 
-function projectileKind(item: number): 'arrow' | 'bolt' | 'spear' | 'stone' | 'shard' | 'icicle' | 'ice-spear' | 'hex' | 'twister' | 'boulder' | 'rock' {
+function projectileKind(
+  item: number,
+): 'arrow' | 'bolt' | 'spear' | 'stone' | 'shard' | 'icicle' | 'ice-spear' | 'hex' | 'twister' | 'boulder' | 'rock' | 'gravel' {
   const key = getItem(item as ItemId).key
   if (key === 'twister') return 'twister'
+  if (key === 'gravel') return 'gravel'
   if (key === 'boulder') return 'boulder'
   if (key === 'falling-rock') return 'rock'
   // (A staff's: the ice spear coming down, and the icicle it shoots, drawn as a shard.)
@@ -1003,7 +1010,7 @@ function swishGeometry(swish: Swish, positions: Float32Array, colors: Float32Arr
   if (swish.shape === 'arc') {
     // How far round the sweep has come (eased as the arm is), and a tail behind it.
     const sweep = Math.min(1, swish.progress / 0.75)
-    const eased = sweep * sweep * (3 - 2 * sweep)
+    const eased = smooth(sweep)
     const start = swish.angle + swish.arc / 2
     const edge = start - swish.arc * eased
     const steps = ARC_STEPS

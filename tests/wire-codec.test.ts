@@ -45,7 +45,13 @@ test('a state message with every field comes back as it was sent, whole numbers 
     rafts: [[11, 600, 700, -3141, 0, 42]],
     aboard: [[1, 11]],
     standingOn: [11, -30, 45],
-    crafting: [3, 17, 2],
+    crafting: [
+      17,
+      [
+        [3, 2],
+        [5, 1],
+      ],
+    ],
     rope: [0.123, -4.567],
   }
   assert.deepEqual(state(message), message)
