@@ -2,7 +2,7 @@
 // has the Gear panel first: the armour in a row, four accessory slots (real slots) under it, and the ammunition, food,
 // pet and trash slots in a row under those; the inventory panel beside it has none of them, and there is no picture (no
 // canvas in the panels), and over an empty one of them the tooltip is only its name; a click on ammunition, food or an
-// accessory in the inventory puts it in its slot. Then a chest is right clicked open: Gear, the inventory, then the
+// accessory in the inventory puts it in its slot, and on other ammunition swaps it with what is loaded. Then a chest is right clicked open: Gear, the inventory, then the
 // chest at the right; the chest's Sort and Top up on its left (nearest the inventory), Store all and Take all on its
 // right. Screenshots are kept.
 import { check, openChrome, servePage, wait } from './browser.mjs'
@@ -76,6 +76,10 @@ await check('gear', async ({ expect, keep }) => {
   }
   await wait(500)
   expect((await held(ammo)) === before.arrows && (await held(12)) === '', `the arrows into the ammo slot (${await held(ammo)})`)
+  const bolts = await held(16)
+  await clickSlot(16)
+  await wait(500)
+  expect((await held(ammo)) === bolts && (await held(16)) === before.arrows, `a click on poison bolts swaps them with the arrows loaded (${await held(ammo)})`)
   expect((await held(food)) === before.bread && (await held(13)) === '', `the bread into the food slot (${await held(food)})`)
   expect((await held(accessory)) === before.band && (await held(14)) === '', `the band into an accessory slot (${await held(accessory)})`)
   expect((await held(pet)) === before.wolf && (await held(15)) === '', `the golem, its slot taken, into the hotbar (the wolf still out: ${await held(pet)})`)

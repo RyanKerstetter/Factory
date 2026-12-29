@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { ball, blob, box, cone, cylinder, glowing, group, lump, material, PALETTE, part, pivot, stick } from './parts.ts'
+import { ball, blob, box, cone, cylinder, glowing, group, lump, material, PALETTE, part, pivot, stick, roundBall } from './parts.ts'
 import { bowStrands } from './people.ts'
 
 // Monsters: skeletons, the frost lich and its wisps, goblins, dust elementals, mummies and the golem (and the
@@ -409,13 +409,14 @@ function golemFist(side: number): THREE.Group {
   return made
 }
 
-// The golem's core, set in its chest (named `core`, to blaze while it fires its laser: see poseGolem): an orange orb, a
+// The golem's core, set in the hollow of its chest (named `core`, to blaze while it fires its laser: see poseGolem): an orange orb, a
 // dark band round its middle (a ring, open top and bottom, so the orb shows above and below it) with three windows of
 // light in its front.
 const CORE_BAND = new THREE.CylinderGeometry(0.09, 0.09, 0.026, 14, 1, true)
 function golemCore(): THREE.Group {
-  const orb = new THREE.Mesh(blob(), glowing(GOLEM.core))
-  orb.scale.setScalar(0.088)
+  // (As wide as its band, near enough, so the band lies on it. A ball is a tile across.)
+  const orb = new THREE.Mesh(roundBall(), glowing(GOLEM.core))
+  orb.scale.setScalar(0.176)
   const made = group(orb, new THREE.Mesh(CORE_BAND, material(GOLEM.coreBand)))
   for (const turn of [-0.55, 0, 0.55]) {
     const window = new THREE.Mesh(box(), glowing(GOLEM.coreLight))
@@ -439,13 +440,22 @@ export function golem(): THREE.Group {
     part(box(), GOLEM.band, [0.162, 0.435, 0], [0.012, 0.03, 0.31]),
     // The torso: a great block, broader at the top, carved bands across it, slabs on its sides.
     part(box(), GOLEM.stone, [0, 0.56, 0], [0.32, 0.18, 0.5]),
-    part(box(), GOLEM.stone, [0, 0.74, 0], [0.36, 0.2, 0.6]),
+    // (Its upper half is built round a hollow in the chest, open to the front, where the core sits.)
+    part(box(), GOLEM.stone, [-0.065, 0.74, 0], [0.23, 0.2, 0.6]),
+    part(box(), GOLEM.stone, [0.115, 0.74, -0.1925], [0.13, 0.2, 0.215]),
+    part(box(), GOLEM.stone, [0.115, 0.74, 0.1925], [0.13, 0.2, 0.215]),
+    part(box(), GOLEM.stone, [0.115, 0.8125, 0], [0.13, 0.055, 0.17]),
+    part(box(), GOLEM.stone, [0.115, 0.655, 0], [0.13, 0.03, 0.17]),
     part(box(), GOLEM.band, [0, 0.655, 0], [0.33, 0.025, 0.52]),
     part(box(), GOLEM.band, [0, 0.8, 0], [0.37, 0.028, 0.61]),
     part(box(), GOLEM.stoneDark, [-0.05, 0.74, -0.31], [0.24, 0.16, 0.03]),
     part(box(), GOLEM.stoneDark, [-0.05, 0.74, 0.31], [0.24, 0.16, 0.03]),
-    // The socket the core sits in, and cracks of its light running out from it across the chest.
-    part(box(), GOLEM.stoneDeep, [0.182, 0.73, 0], [0.01, 0.18, 0.18]),
+    // The hollow's dark lining (its back, floor and sides), and cracks of the core's light running out from it across
+    // the chest.
+    part(box(), GOLEM.stoneDeep, [0.052, 0.7275, 0], [0.006, 0.115, 0.17]),
+    part(box(), GOLEM.stoneDeep, [0.113, 0.671, 0], [0.125, 0.006, 0.17]),
+    part(box(), GOLEM.stoneDeep, [0.113, 0.7275, -0.084], [0.125, 0.115, 0.006]),
+    part(box(), GOLEM.stoneDeep, [0.113, 0.7275, 0.084], [0.125, 0.115, 0.006]),
     part(box(), GOLEM.glow, [0.182, 0.8, 0.1], [0.006, 0.08, 0.016], [0.6, 0, 0]),
     part(box(), GOLEM.glow, [0.182, 0.66, -0.11], [0.006, 0.08, 0.016], [0.7, 0, 0]),
     part(box(), GOLEM.glow, [0.162, 0.6, 0.12], [0.006, 0.07, 0.016], [-0.9, 0, 0]),
@@ -472,8 +482,11 @@ export function golem(): THREE.Group {
     body.add(eye)
   }
   const core = golemCore()
-  core.position.set(0.19, 0.73, 0)
-  body.add(core)
+  // (Inside the hollow: its front no further out than the chest's.)
+  const socket = pivot([0.118, 0.7275, 0])
+  socket.scale.setScalar(0.66)
+  socket.add(core)
+  body.add(socket)
   // The arms, from the shoulders: a long upper arm, a band at the elbow, a forearm, a band at the wrist, and a fist
   // near the ground.
   const arm = (side: number, name: string): THREE.Group => {

@@ -32,6 +32,10 @@ const MONSTER_STRIKE_MS = 260
 const SPLIT_FADE_MS = 1400
 // How quickly the golem turns as drawn (the time it takes to close most of the way): it is too heavy to snap round.
 const GOLEM_TURNS_MS = 90
+// Aiming its laser it follows closer and closer, down to this by the time it fires; and how long what is left between
+// the line it aimed along and where the beam starts takes to close, once it has.
+const GOLEM_LOCKS_MS = 20
+const BEAM_SETTLES_MS = 45
 // Its laser as drawn: how long the beam takes to swell to its full width and to die away at the end of its turn.
 const BEAM_SWELLS_MS = 110
 const BEAM_DIES_MS = 220
@@ -47,7 +51,7 @@ export class Monsters {
   // The ground split by a golem's stomp (tiles): since when, when its earthquake comes, and how its cracks run.
   private readonly splits: Array<{ x: number; y: number; reach: number; at: number; quakeAt: number; seed: number }> = []
   // Which way each golem is drawn facing (see `golemTurned`), and when that was worked out.
-  private readonly turned = new Map<number, { angle: number; at: number }>()
+  private readonly turned = new Map<number, { angle: number; at: number; off?: number }>()
   // When dust was last kicked up behind a monster dashing.
   private lastDustAt = 0
 
@@ -353,24 +357,29 @@ export class Monsters {
   }
 
   // Which way a golem's laser is drawn pointing, and the golem facing. Aiming, it has its sights on the player to begin
-  // with and draws back to where the beam will start (its `lead` off them) as it is about to fire, following them
-  // smoothly; firing, it is just where it hurts.
+  // with and draws back to where the beam will start (its `lead` off them, on the side it will turn from) as it is about
+  // to fire, following them smoothly, and closer the nearer that is, so the beam starts where the line is. Firing, it
+  // is where it hurts (but for its first moment, closing what little was left between the two).
   private laserAim(id: number, act: Exclude<MonsterAct, { k: 'cast' }>, progress: number, now: number): number {
     if (act.k === 'lasing') {
       const angle = laserAngle(act, Math.min(laserTicks(), progress * act.ticks))
-      this.turned.set(id, { angle, at: now })
-      return angle
+      const was = this.turned.get(id)
+      const off = was?.off ?? (was && now - was.at < 500 ? Math.atan2(Math.sin(was.angle - angle), Math.cos(was.angle - angle)) : 0)
+      const drawn = angle + off * Math.exp((-progress * act.ticks * TICK_MS) / BEAM_SETTLES_MS)
+      this.turned.set(id, { angle: drawn, at: now, off })
+      return drawn
     }
-    return this.golemTurned(id, act.angle + GOLEM_ATTACKS.laser.lead * (1 - smooth(progress)), now)
+    const wanted = act.angle + (act.way ?? 1) * GOLEM_ATTACKS.laser.lead * (1 - smooth(progress))
+    return this.golemTurned(id, wanted, now, GOLEM_TURNS_MS + (GOLEM_LOCKS_MS - GOLEM_TURNS_MS) * progress)
   }
 
-  // A golem turning to face `wanted`, a little further each frame: which way it is drawn facing now.
-  private golemTurned(id: number, wanted: number, now: number): number {
+  // A golem turning to face `wanted`, a little further each frame (`over`: see GOLEM_TURNS_MS): which way it is drawn facing now.
+  private golemTurned(id: number, wanted: number, now: number, over = GOLEM_TURNS_MS): number {
     const was = this.turned.get(id)
     // (Begun afresh if it was last drawn a while ago.)
     const from = was && now - was.at < 500 ? was.angle : wanted
     const off = Math.atan2(Math.sin(wanted - from), Math.cos(wanted - from))
-    const angle = from + off * (1 - Math.exp(-(now - (was?.at ?? now)) / GOLEM_TURNS_MS))
+    const angle = from + off * (1 - Math.exp(-(now - (was?.at ?? now)) / over))
     this.turned.set(id, { angle, at: now })
     return angle
   }

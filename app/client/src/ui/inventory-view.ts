@@ -368,8 +368,9 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
     else if (!building && isFilled(slot)) quickMove(index, slot, max)
   }
   // Moves a stack of what goes in a special slot (ammunition, food but potions, a pet, an accessory) into the first of
-  // those slots that takes it and can take it now: empty, or holding the same with room (as much as fits). Gives
-  // whether it went.
+  // those slots that takes it and can take it now: empty, or holding the same with room (as much as fits). Ammunition
+  // of another kind loaded changes places with it (the whole stack), so a click is enough to change what is shot.
+  // Gives whether it went.
   const fillSpecial = (index: number, slot: Slot, max: number): boolean => {
     if (!isFilled(slot) || slot.data !== undefined) return false
     const player = current?.player ?? []
@@ -378,8 +379,9 @@ export function createInventoryPanels(container: HTMLElement, handlers: PanelHan
       const there = player[target]
       if (!there || !fitsSlot({ item: NO_ITEM, count: 0, only }, slot.item)) continue
       const room = there.count === 0 ? limit : there.item === slot.item && there.data === undefined ? limit - there.count : 0
-      if (room <= 0) continue
-      handlers.slot({ id: 0, i: index }, { id: 0, i: target }, Math.min(max, slot.count, room))
+      const swaps = only === 'ammo' && there.count > 0 && there.item !== slot.item
+      if (room <= 0 && !swaps) continue
+      handlers.slot({ id: 0, i: index }, { id: 0, i: target }, swaps ? slot.count : Math.min(max, slot.count, room))
       return true
     }
     return false

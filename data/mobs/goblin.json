@@ -10,7 +10,7 @@
   "aggroRadius": 6,
   "leash": 30,
   "attack": {
-    "kind": "melee", "reach": 0.4, "windup": 0.12, "damage": 38, "cooldown": 0.9, "knockback": 0.5,
+    "kind": "melee", "reach": 0.4, "windup": 0.12, "damage": 40, "cooldown": 0.9, "knockback": 0.5,
     "throw": { "range": 7, "windup": 0.45, "lead": 0.15, "speed": 12, "damage": 42, "cooldown": 1.5, "chance": 0.3, "item": "wood-spear" }
   },
   "drops": [{ "item": "goblin-meat", "min": 1, "max": 1 }]

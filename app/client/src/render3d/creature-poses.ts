@@ -88,7 +88,7 @@ const GOLEM_ARM_REST = 0.2
 const GOLEM_LEG_UP = 1.15
 // How far its arms spread out to its sides as its laser fires (radians), and how much bigger its core glows then.
 const GOLEM_LASER_SPREAD = 0.9
-const GOLEM_CORE_BLAZE = 0.9
+const GOLEM_CORE_BLAZE = 0.06
 // How far a mummy's arms turn up from straight out (radians): raised for a slam, and brought down past level.
 const MUMMY_ARMS_UP = 2.2
 const MUMMY_ARMS_DOWN = -0.6
@@ -188,7 +188,7 @@ function poseMummyArms(object: THREE.Object3D, act: MonsterView['act']): void {
 //   quake: the leg stamped down, slumped into it, then trembling as the ground splits, and up again;
 // - launch: a boulder in its right fist, drawn back, the body turned with it, trembling; launched: the arm thrust
 //   straight out as it throws, then drawn back again with another boulder for the next;
-// - laser: leaning back, its arms spreading out to its sides, its core glowing bigger and bigger (GOLEM_CORE_BLAZE);
+// - laser: leaning back, its arms spreading out to its sides, its core swelling a little (GOLEM_CORE_BLAZE);
 //   lasing: leaning into it, arms out, its core blazing and flickering as the beam fires (it faces the beam: see monsters.ts);
 // - rockfall: both fists raised overhead, shaking; smash: both brought down in front, leaning into it.
 // Otherwise standing, its arms hanging a little forward (GOLEM_ARM_REST).
@@ -275,7 +275,7 @@ function poseGolem(object: THREE.Object3D, act: MonsterView['act'], now: number)
       body.rotation.z = 0.15 * t
       left.rotation.x = GOLEM_LASER_SPREAD * t
       right.rotation.x = -GOLEM_LASER_SPREAD * t
-      core?.scale.setScalar(1 + GOLEM_CORE_BLAZE * t + shake(0.6))
+      core?.scale.setScalar(1 + GOLEM_CORE_BLAZE * t + 0.4 * shake(0.6))
       return 0
     }
     case 'lasing': {
@@ -285,7 +285,7 @@ function poseGolem(object: THREE.Object3D, act: MonsterView['act'], now: number)
       body.position.y = -0.03 * into
       left.rotation.x = GOLEM_LASER_SPREAD
       right.rotation.x = -GOLEM_LASER_SPREAD
-      core?.scale.setScalar(1 + GOLEM_CORE_BLAZE + 0.12 * Math.sin(now * 0.05))
+      core?.scale.setScalar(1 + GOLEM_CORE_BLAZE + 0.02 * Math.sin(now * 0.05))
       return 0
     }
     case 'rockfall': {

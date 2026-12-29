@@ -30,6 +30,7 @@ export type GolemAttacks = {
   firstAttack: number
   cooldown: number
   gravel: {
+    chance: number
     windup: number
     between: number
     behind: number
@@ -42,6 +43,7 @@ export type GolemAttacks = {
     item: ItemId
   }
   stomp: {
+    chance: number
     windup: number
     radius: number
     damage: number
@@ -49,6 +51,7 @@ export type GolemAttacks = {
     quake: { after: number; radius: number; damage: number; knockback: number }
   }
   launch: {
+    chance: number
     windup: number
     count: number
     others: number
@@ -61,7 +64,18 @@ export type GolemAttacks = {
     damage: number
     item: ItemId
   }
-  laser: { windup: number; lead: number; outrun: number; turn: number; ease: number; length: number; width: number; damage: number }
+  laser: {
+    chance: number
+    windup: number
+    lead: number
+    clockwise: number
+    outrun: number
+    turn: number
+    ease: number
+    length: number
+    width: number
+    damage: number
+  }
   rockfall: {
     first: number
     every: number
@@ -132,10 +146,12 @@ export type LichSpells = {
 // next). The golem's (see golem.ts): scooping gravel, a foot raised to stomp, the ground splitting round it after the
 // stomp until the earthquake comes (`quake`), its fist to launch, its laser winding up (`angle` where the beam will
 // start) or a rockfall; standing without its fist while a boulder flies (`launched`); firing its laser (`lasing`:
-// `angle` where the beam started; see `laserAngle`).
+// `angle` where the beam started; see `laserAngle`), `way` the way it turns or will (1 clockwise as the screen shows it, -1
+// the other).
 export type GolemActKind = 'gravel' | 'stomp' | 'quake' | 'launch' | 'launched' | 'laser' | 'lasing' | 'rockfall'
+export type LaserWay = 1 | -1
 export type MonsterAct =
-  | { k: 'swing' | 'charge' | 'dash' | 'aim' | 'jab' | 'throw' | 'slam' | GolemActKind; angle: number; ticks: number; at: number }
+  | { k: 'swing' | 'charge' | 'dash' | 'aim' | 'jab' | 'throw' | 'slam' | GolemActKind; angle: number; ticks: number; at: number; way?: LaserWay }
   | { k: 'cast'; spell: LichSpell; ticks: number; at: number }
 
 // A boss never budges (see the room's bodies.ts): the page counts it as this many times heavier than a player.

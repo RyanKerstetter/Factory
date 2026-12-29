@@ -445,13 +445,31 @@ test('close in the golem throws gravel or stomps, further off it throws boulders
   assert.deepEqual([...far].sort(), ['laser', 'launch'])
 })
 
-// A fight whose golem begins with an attack of a kind, a player `tiles` east of it (trying seeds until one does).
-function opening(kind: string, tiles: number): ReturnType<typeof golemFight> & { began: number; players: Player[] } {
+test('which of its two attacks close in, and which of its two further off, the golem picks as often as their chances say', () => {
+  const fights = 600
+  for (const [tiles, first, second] of [
+    [(GOLEM_ATTACKS.closeRange / SUB) * 0.5, 'gravel', 'stomp'],
+    [FAR, 'launch', 'laser'],
+  ] as const) {
+    let firsts = 0
+    for (let seed = 1; seed <= fights; seed++) {
+      const { golem, step } = golemFight(seed, tiles)
+      untilAttack(step, golem, [eastOf(golem, tiles)], 0)
+      if (golem.fight.act!.k === first) firsts++
+    }
+    const share = GOLEM_ATTACKS[first].chance / (GOLEM_ATTACKS[first].chance + GOLEM_ATTACKS[second].chance)
+    assert.ok(Math.abs(firsts / fights - share) < 0.08, `${first} ${firsts} of ${fights} times, against ${second}`)
+  }
+})
+
+// A fight whose golem begins with an attack of a kind (a laser turning `way`), a player `tiles` east of it (trying seeds
+// until one does).
+function opening(kind: string, tiles: number, way?: 1 | -1): ReturnType<typeof golemFight> & { began: number; players: Player[] } {
   for (let seed = 1; seed < 100; seed++) {
     const made = golemFight(seed, tiles)
     const players = [eastOf(made.golem, tiles)]
     const began = untilAttack(made.step, made.golem, players, 0)
-    if (made.golem.fight.act?.k === kind) return { ...made, began, players }
+    if (made.golem.fight.act?.k === kind && (way === undefined || made.golem.fight.act.way === way)) return { ...made, began, players }
   }
   throw new Error(`no seed opens with ${kind}`)
 }
@@ -672,7 +690,7 @@ const round = (golem: Monster, tiles: number, angle: number, id = 1): Player => 
 })
 
 test("the golem's laser: it starts a little counter-clockwise of the player and turns clockwise through its turn, speeding up and slowing to a stop; standing still, a player is hit once as it passes", () => {
-  const fight = opening('laser', FAR)
+  const fight = opening('laser', FAR, 1)
   const { golem, step, hurt, players } = fight
   const bearing = Math.atan2(players[0].position.y - golem.y, players[0].position.x - golem.x)
   assert.ok(Math.abs(golem.fight.act!.angle - (bearing - LASER.lead)) < 1e-6, 'it starts counter-clockwise of the player by its lead')
@@ -704,6 +722,34 @@ test("the golem's laser: it starts a little counter-clockwise of the player and 
   assert.equal(golem.fight.act, undefined, 'done after its turn')
 })
 
+test('the laser turns either way, as often as its chance says, and the other way is the same the other way round', () => {
+  let clockwise = 0
+  let lasers = 0
+  for (let seed = 1; seed <= 900; seed++) {
+    const { golem, step } = golemFight(seed, FAR)
+    untilAttack(step, golem, [eastOf(golem, FAR)], 0)
+    if (golem.fight.act!.k !== 'laser') continue
+    lasers++
+    if (golem.fight.act!.way === 1) clockwise++
+  }
+  assert.ok(lasers > 100 && Math.abs(clockwise / lasers - LASER.clockwise / 100) < 0.1, `${clockwise} of ${lasers} clockwise`)
+
+  const fight = opening('laser', FAR, -1)
+  const { golem, step, hurt, players } = fight
+  const bearing = Math.atan2(players[0].position.y - golem.y, players[0].position.x - golem.x)
+  const { act, at } = fireLaser(fight)
+  assert.ok(Math.abs(act.angle - (bearing + LASER.lead)) < 1e-6, 'it starts clockwise of the player')
+  assert.ok(Math.abs(laserAngle(act, act.until - act.at) - (act.angle - LASER.turn)) < 1e-9, 'and turns counter-clockwise')
+  const passed = { ...round(golem, FAR, act.angle - LASER.turn * 0.7, 2) }
+  const spared = { ...round(golem, FAR, act.angle + LASER.turn * 0.3, 3) }
+  for (let tick = at + 1; tick <= act.until; tick++) step(tick, [...players, passed, spared])
+  assert.deepEqual(
+    hurt.map((blow) => blow.id),
+    [1, 2],
+    'the player, then one further round, once each; nobody the way it came from',
+  )
+})
+
 test('close enough, a player can keep ahead of the laser running round; further than its outrun, at full speed, they cannot', () => {
   const inside = LASER.outrun / SUB - 1
   const outside = LASER.outrun / SUB + 1.5
@@ -713,7 +759,7 @@ test('close enough, a player can keep ahead of the laser running round; further 
     [inside, (): number => laserSpin(), false],
     [outside, (): number => PLAYER_SPEED / (outside * SUB), true],
   ] as const) {
-    const fight = opening('laser', FAR)
+    const fight = opening('laser', FAR, 1)
     const { golem, step, hurt } = fight
     const { act, at } = fireLaser(fight)
     // From where it starts, its lead clockwise of the beam, running clockwise round it.
@@ -727,9 +773,12 @@ test('close enough, a player can keep ahead of the laser running round; further 
 })
 
 test('the laser hurts every player it passes, each once, however close to the golem they stand, and nobody beyond its turn', () => {
-  const fight = opening('laser', FAR)
+  const fight = opening('laser', FAR, 1)
   const { golem, step, hurt } = fight
   const { act, at } = fireLaser(fight)
+  // (Back in the middle of the hall, so nobody it should reach stands beyond a wall.)
+  const hall = dungeonTile(dungeonSlotsOf('pyramid')[0], PYRAMID_LAYOUT.boss)
+  Object.assign(golem, center(hall.x, hall.y))
   const reach = (golem.def.halfSize + PLAYER_HALF_SIZE) / SUB
   const players = [
     round(golem, FAR, act.angle + LASER.turn * 0.4, 1),
@@ -742,7 +791,7 @@ test('the laser hurts every player it passes, each once, however close to the go
 })
 
 test("the laser runs out to the hall's walls and no further: from one corner it reaches the far one, and not past the wall", () => {
-  const fight = opening('laser', FAR)
+  const fight = opening('laser', FAR, 1)
   const { golem, step, hurt } = fight
   const { act, at } = fireLaser(fight)
   // The golem near the hall's north-west corner (it stands still as it fires), one player in the far corner, and one

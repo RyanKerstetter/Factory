@@ -2,10 +2,10 @@
   "leather-armor": { "slot": "body", "insulation": 1, "defense": 5 },
   "leather-boots": { "slot": "feet", "insulation": 1, "defense": 3 },
   "wolf-helmet": { "slot": "head", "insulation": 1, "defense": 7 },
-  "bone-helmet": { "slot": "head", "insulation": 1, "defense": 7 },
-  "bone-chestplate": { "slot": "body", "insulation": 1, "defense": 10 },
-  "bone-greaves": { "slot": "feet", "insulation": 1, "defense": 8 },
+  "bone-helmet": { "slot": "head", "insulation": 1, "defense": 6 },
+  "bone-chestplate": { "slot": "body", "insulation": 1, "defense": 9 },
+  "bone-greaves": { "slot": "feet", "insulation": 1, "defense": 7 },
   "bronze-helmet": { "slot": "head", "insulation": 1, "defense": 8 },
   "bronze-plate-armor": { "slot": "body", "insulation": 1, "defense": 11 },
-  "bronze-boots": { "slot": "feet", "insulation": 1, "defense": 6 }
+  "bronze-boots": { "slot": "feet", "insulation": 1, "defense": 9 }
 }

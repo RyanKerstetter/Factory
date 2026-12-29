@@ -73,7 +73,8 @@ import type { GolemAttacks, LichSpells, MeleeSlam, MonsterAttack, SpearThrow } f
 //     those it called last are dead and it has cast `afterCasts` times since.
 // - "golem" (the pyramid's boss: see the room's golem.ts). Once the fight is on it walks after the player it is set
 //   on, and attacks (the first `firstAttack` seconds in, then `cooldown` seconds after each attack is done): if they
-//   are within `closeRange` tiles, gravel or a stomp (at random), else a launch or the laser. Each winds up first (its
+//   are within `closeRange` tiles, gravel or a stomp, else a launch or the laser: which of the two is picked by their `chance` (in percent; each is
+//   picked that share of the time, against the two added up). Each winds up first (its
 //   own pose), and nothing stops it once it has started. Distances in tiles, times in seconds, angles in degrees:
 //   - `gravel` (close): it scoops up gravel for `windup`, then flings `count` bits of it (`item`, `width` across) in a
 //     fan `arc` wide, at `speed` for up to `range`, for `damage` (a player is hurt once however many reach them). The
@@ -87,12 +88,13 @@ import type { GolemAttacks, LichSpells, MeleeSlam, MonsterAttack, SpearThrow } f
 //     `between` apart, each at `speed` for up to `range`, for `damage`: each aimed straight at the player as it is
 //     thrown, then off by up to `miss` degrees either way, at random. Nothing on the ground shows where. Then `others`
 //     more at each other player in the fight, `pause` after the last at the one before.
-//   - `laser` (far): its core glows for `windup`, a thin line of light showing where the beam will start, `lead`
-//     counter-clockwise of the player (as the screen shows it), following them. Then the beam fires from its core,
-//     `length` long and `width` across, and turns clockwise `turn` round, the golem standing still, hurting each
-//     player it passes over for `damage`, once a pass. It turns as fast as a player running round `outrun` from the
-//     golem goes round (see `laserSpin`): within that a player can keep ahead of it, further out not, unless they first
-//     come closer. It takes `ease` to get up to that speed as it fires, and as long to slow to a stop at the end.
+//   - `laser` (far): its core glows for `windup`, a thin line of light showing where the beam will start, `lead` to one
+//     side of the player, following them. Then the beam fires from its core, `length` long and `width` across, and turns
+//     towards them and on past, `turn` round, the golem standing still, hurting each player it passes over for `damage`,
+//     once a pass: clockwise (as the screen shows it) `clockwise` percent of the time, picked at random as it begins, and
+//     the other way the rest. It turns as fast as a player running round `outrun` from the golem goes round (see
+//     `laserSpin`): within that a player can keep ahead of it, further out not, unless they first come closer. It takes
+//     `ease` to get up to that speed as it fires, and as long to slow to a stop at the end.
 //   - `rockfall`: the first `first` into the fight, then `every` after it, and each time `faster` sooner than the last
 //     time, but never sooner than `fastest`; it raises both fists for `windup` and pounds the ground, and rocks
 //     (`item`) fall from the ceiling in `waves` waves (`min` to `max`, at random), `between` apart: in each, one where each player stands and
@@ -228,18 +230,19 @@ const partOf =
 
 function golemOf(a: Fields, fail: Fail): GolemAttacks {
   const part = partOf(a, fail)
-  const gravel = part('gravel', ['windup', 'between', 'behind', 'count', 'arc', 'speed', 'range', 'width', 'damage', 'item'])
-  const stomp = part('stomp', ['windup', 'radius', 'damage', 'knockback', 'quake'])
+  const gravel = part('gravel', ['chance', 'windup', 'between', 'behind', 'count', 'arc', 'speed', 'range', 'width', 'damage', 'item'])
+  const stomp = part('stomp', ['chance', 'windup', 'radius', 'damage', 'knockback', 'quake'])
   const quake = fieldsOf(stomp.quake, '"attack.stomp.quake"', fail)
   onlyFields(quake, ['after', 'radius', 'damage', 'knockback'], fail, '"attack.stomp.quake": ')
-  const launch = part('launch', ['windup', 'count', 'others', 'between', 'pause', 'miss', 'speed', 'range', 'width', 'damage', 'item'])
-  const laser = part('laser', ['windup', 'lead', 'outrun', 'turn', 'ease', 'length', 'width', 'damage'])
+  const launch = part('launch', ['chance', 'windup', 'count', 'others', 'between', 'pause', 'miss', 'speed', 'range', 'width', 'damage', 'item'])
+  const laser = part('laser', ['chance', 'windup', 'lead', 'clockwise', 'outrun', 'turn', 'ease', 'length', 'width', 'damage'])
   const rockfall = part('rockfall', ['first', 'every', 'faster', 'fastest', 'windup', 'waves', 'between', 'rocks', 'warning', 'radius', 'damage', 'item'])
   return {
     closeRange: tilesField(a, 'closeRange', fail),
     firstAttack: ticksField(a, 'firstAttack', fail),
     cooldown: ticksField(a, 'cooldown', fail),
     gravel: {
+      chance: numberField(gravel, 'chance', fail),
       windup: ticksField(gravel, 'windup', fail),
       between: ticksField(gravel, 'between', fail),
       behind: ticksField(gravel, 'behind', fail, 0),
@@ -252,6 +255,7 @@ function golemOf(a: Fields, fail: Fail): GolemAttacks {
       item: itemFromKey(gravel.item, fail),
     },
     stomp: {
+      chance: numberField(stomp, 'chance', fail),
       windup: ticksField(stomp, 'windup', fail),
       radius: tilesField(stomp, 'radius', fail),
       damage: numberField(stomp, 'damage', fail, 1),
@@ -264,6 +268,7 @@ function golemOf(a: Fields, fail: Fail): GolemAttacks {
       },
     },
     launch: {
+      chance: numberField(launch, 'chance', fail),
       windup: ticksField(launch, 'windup', fail),
       count: wholeField(launch, 'count', fail, 1, 1),
       others: wholeField(launch, 'others', fail, 0),
@@ -277,8 +282,10 @@ function golemOf(a: Fields, fail: Fail): GolemAttacks {
       item: itemFromKey(launch.item, fail),
     },
     laser: {
+      chance: numberField(laser, 'chance', fail),
       windup: ticksField(laser, 'windup', fail),
       lead: degreesField(laser, 'lead', fail),
+      clockwise: numberField(laser, 'clockwise', fail),
       outrun: (() => {
         const outrun = tilesField(laser, 'outrun', fail)
         return outrun > 0 ? outrun : fail('"attack.laser.outrun" must be above 0')

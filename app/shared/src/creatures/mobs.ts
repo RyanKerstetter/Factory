@@ -20,7 +20,7 @@ import { ITEMS, itemFromKey, type EffectKind } from '../items/items.ts'
 import { HUNGER_MAX, type Guard, type Hunt, type Roll, type Sex, type StatDef, type Temper } from './animals.ts'
 import { attackOf } from './mob-attacks.ts'
 import { MOB_FILES } from './mob-files.ts'
-import type { GolemAttacks, LichSpells, MonsterAct, MonsterAttack } from './monsters.ts'
+import type { GolemAttacks, LaserWay, LichSpells, MonsterAct, MonsterAttack } from './monsters.ts'
 import { type ItemId } from '../core/item-id.ts'
 
 // The mobs: every creature the server runs but the pets and the bugs, each in its own file in data/mobs (its kind is
@@ -285,17 +285,22 @@ function laserEase(): number {
   return Math.min(GOLEM_ATTACKS.laser.ease, GOLEM_ATTACKS.laser.turn / laserSpin())
 }
 
-// Where the golem's laser points `elapsed` ticks after it fired (its act's `angle` is where it started): turned
-// clockwise as the screen shows it (the world's y runs down the screen, so clockwise is the angle growing).
-export function laserAngle(act: { angle: number }, elapsed: number): number {
+// Where the golem's laser points `elapsed` ticks after it fired (its act's `angle` is where it started, and
+// `way` the way it turns: 1 clockwise as the screen shows it, where the world's y runs down, so the angle grows).
+export function laserAngle(act: { angle: number; way?: LaserWay }, elapsed: number): number {
+  return act.angle + (act.way ?? 1) * laserTurned(elapsed)
+}
+
+// How far round it has turned by then.
+function laserTurned(elapsed: number): number {
   const { turn } = GOLEM_ATTACKS.laser
   const spin = laserSpin()
   const ease = laserEase()
   const left = laserTicks() - elapsed
-  if (left <= 0) return act.angle + turn
-  if (elapsed < ease) return act.angle + (spin * elapsed ** 2) / (2 * ease)
-  if (left < ease) return act.angle + turn - (spin * left ** 2) / (2 * ease)
-  return act.angle + spin * (elapsed - ease / 2)
+  if (left <= 0) return turn
+  if (elapsed < ease) return (spin * elapsed ** 2) / (2 * ease)
+  if (left < ease) return turn - (spin * left ** 2) / (2 * ease)
+  return spin * (elapsed - ease / 2)
 }
 
 // How far (units) the golem's laser reaches from (x, y) along `angle`: out to the first tile `blocked` says is solid (a

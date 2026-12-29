@@ -1,4 +1,4 @@
-import { statIndex, TPS, type AnimalDef, type GolemActKind, type MobDef, type MonsterAct, type MonsterDef, type Sex } from '@factory/shared'
+import { statIndex, TPS, type AnimalDef, type GolemActKind, type LaserWay, type MobDef, type MonsterAct, type MonsterDef, type Sex } from '@factory/shared'
 import type { Windup } from './hunting.ts'
 import type { Path } from './steering.ts'
 
@@ -182,7 +182,7 @@ export type FightState = {
   calmUntil: number
   // When it can charge again, and what it is doing: winding up a swing or a charge, dashing (and whom
   // it has hit on the way), recovering, or aiming (`at` when it started, `until` when it is done, `angle` which way); or
-  // the golem's attacks (see golem.ts).
+  // the golem's attacks (see golem.ts: `way` which way its laser turns).
   chargeReadyAt?: number
   // A goblin's next attack, picked when it is ready (see `chance` in its `throw`), kept until it has done it.
   next?: 'jab' | 'throw'
@@ -192,6 +192,7 @@ export type FightState = {
     until: number
     angle: number
     hit?: Set<number>
+    way?: LaserWay
   }
   // When a mummy can next slam (see `slam` in its attack).
   slamReadyAt?: number

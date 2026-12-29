@@ -16,7 +16,7 @@ import {
 // The gear check's world (see gear.mjs): a chest at (2, 2) beside the spawn, with what the first area's last quest asks
 // for in it (for the quests check: see quests.mjs), at noon; the player wearing a wolf helmet,
 // leather armour and leather boots, holding an axe (hotbar slot 0), with a wolf in the pet slot, and in their
-// inventory arrows, bread, a gnarled band and a straw golem (slots 12 to 15; their page told of it all).
+// inventory arrows, bread, a gnarled band, a straw golem and poison bolts (slots 12 to 16; their page told of it all).
 
 export const CHEST = 61_000
 
@@ -44,5 +44,6 @@ export function after(room: GameRoom, player: ServerPlayer): void {
   setSlot(slots[13], itemId('bread'), 3)
   setSlot(slots[14], itemId('gnarled-band'), 1)
   setSlot(slots[15], itemId('straw-golem'), 1)
+  setSlot(slots[16], itemId('poison-bolt'), 7)
   player.page.outbox.push({ k: 'pinv', tick: room.tick, inv: inventoryToWire(player.inventory) })
 }

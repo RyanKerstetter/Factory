@@ -52,12 +52,12 @@
     { "basic": "cast", "damage": 32, "range": 12, "speed": 20, "projectile": "icicle-shot", "windup": 0.4, "cooldown": 0.6, "knockback": 0.3, "swing": 0.28 }
   ], "charged": { "kind": "blast", "projectile": "ice-spear", "damage": 48, "range": 10, "radius": 1.2, "delay": 0.3, "charge": 0.8, "windup": 0, "cooldown": 1, "knockback": 0.3, "swing": 0.28 } },
   "bronze-sword": { "harvest": 4, "comboWindow": 0.4, "attacks": [
-    { "basic": "swing", "damage": 48, "range": 1.1, "arc": 120, "windup": 0, "lunge": 0.3, "lungeHit": 1, "endLag": 0.2, "chain": 0.4, "cooldown": 0.8, "knockback": 0.6, "swing": 0.28 }
+    { "basic": "swing", "damage": 48, "range": 1.2, "arc": 120, "windup": 0, "lunge": 0.3, "lungeHit": 1, "endLag": 0.2, "chain": 0.4, "cooldown": 0.7, "knockback": 0.6, "swing": 0.28 }
   ], "charged": { "kind": "rush", "damage": 60, "range": 4, "radius": 1.6, "charge": 0.8, "windup": 0, "cooldown": 1, "knockback": 0.45, "swing": 0.28 } },
   "bronze-crossbow": { "harvest": 4, "ammo": ["bolt", "poison-bolt"], "attacks": [
-    { "basic": "shot", "damage": 40, "range": 20, "speed": 30, "windup": 0.3, "cooldown": 0.7, "knockback": 0.3, "swing": 0.28 }
+    { "basic": "shot", "damage": 44, "range": 20, "speed": 30, "windup": 0.3, "cooldown": 0.7, "knockback": 0.3, "swing": 0.28 }
   ], "charged": { "kind": "shot", "damage": 65, "range": 24, "speed": 40, "pierce": true, "charge": 1, "windup": 0, "cooldown": 0.7, "knockback": 0.3, "swing": 0.28 } },
   "bronze-hammer": { "harvest": 5, "attacks": [
-    { "basic": "strike", "damage": 54, "range": 1.2, "radius": 1.1, "windup": 0, "lunge": 0.4, "lungeHit": 1, "endLag": 0.15, "cooldown": 0.9, "knockback": 0.7, "swing": 0.28 }
+    { "basic": "strike", "damage": 54, "range": 1.1, "radius": 1.0, "windup": 0, "lunge": 0.4, "lungeHit": 1, "endLag": 0.15, "cooldown": 0.9, "knockback": 0.7, "swing": 0.28 }
   ], "charged": { "kind": "leap", "damage": 68, "range": 4, "radius": 1.8, "air": 0.5, "charge": 1.1, "windup": 0, "cooldown": 1.2, "knockback": 1.6, "swing": 0.42 } }
 }

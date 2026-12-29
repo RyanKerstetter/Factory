@@ -186,6 +186,7 @@ export class Monsters {
       angle: Math.round(act.angle * 100) / 100,
       ticks: act.until - act.at,
       at: act.at,
+      ...(act.way ? { way: act.way } : {}),
     }
   }
 

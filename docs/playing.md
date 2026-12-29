@@ -30,7 +30,7 @@ The inventory is 27 slots, with the 9-slot hotbar under them. The **Gear** panel
 
 - the three armour slots (head, body, feet) in a row;
 - a row of four **accessory** slots, each taking an accessory, which works only while it is worn there (see Accessories below);
-- along the bottom, the **ammo** slot (arrows and sling stones, used first), the **food** slot (eaten from with F; any food but a potion), the **pet** slot (the pet in it is out, at your side) and the **trash**.
+- along the bottom, the **ammo** slot (arrows, bolts and sling stones, used first; clicking another kind in your inventory swaps it in), the **food** slot (eaten from with F; any food but a potion), the **pet** slot (the pet in it is out, at your side) and the **trash**.
 
 The trash holds one stack. Put a different item in and the old stack is gone for good; put in more of the same than fits and the oldest goes.
 

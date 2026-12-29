@@ -3,13 +3,14 @@
 // files: a smoke page (/smoke.html: a game started at once) and a scenario's hooks into the singleplayer worker are
 // added by a Vite plugin to the page as this Vite serves it, and nowhere else.
 import { spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer as createSocketServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-export const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+// (By its true spelling: on Windows it may have been started as `c:`, which Vite's file watching does not take for `C:`.)
+export const repo = realpathSync.native(resolve(dirname(fileURLToPath(import.meta.url)), '../..'))
 // Where the screenshots go (outside the project).
 export const shots = join(tmpdir(), 'factory-browser')
 export const wait = (ms) => new Promise((done) => setTimeout(done, ms))

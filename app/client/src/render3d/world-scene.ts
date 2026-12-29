@@ -963,7 +963,7 @@ function projectileKind(
   if (key === 'ice-shard') return 'shard'
   if (key === 'icicle') return 'icicle'
   if (key === 'arrow' || key === 'poison-arrow') return 'arrow'
-  if (key === 'bolt') return 'bolt'
+  if (key === 'bolt' || key === 'poison-bolt') return 'bolt'
   return 'stone'
 }
 

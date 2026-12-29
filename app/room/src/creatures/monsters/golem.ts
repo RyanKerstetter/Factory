@@ -11,6 +11,7 @@ import {
   Rng,
   SUB,
   type IsSolid,
+  type LaserWay,
   type PlayerPosition,
 } from '@factory/shared'
 import type { Combat } from '../../combat/combat.ts'
@@ -20,7 +21,8 @@ import { pursue } from '../steering.ts'
 
 // The golem's fight, once it has started (see dungeons.ts for its hall in the pyramid, the door and the line across the
 // hall's mouth). The golem walks after the player it is set on, and when it is ready attacks: close in (within
-// `closeRange`), gravel or a stomp; further off, a launch or the laser (each picked at random, a half of the time).
+// `closeRange`), gravel or a stomp; further off, a launch or the laser (which of the two at random, by
+// their `chance`).
 // Each winds up first, in its own pose (the pages draw it from what it is doing, see MonsterAct: only the laser's
 // line and the ground splitting after a stomp show where), and nothing stops it once it has started:
 // - gravel: it scoops some up, then flings it in a fan at where the player was a moment before (`behind`), each bit a
@@ -32,8 +34,8 @@ import { pursue } from '../steering.ts'
 // - a launch: a boulder drawn back, then thrown at the player, and another, and another (`count`, `between` apart),
 //   each aimed straight at them as it is thrown and then off by up to `miss` either way, at random; then `others` more
 //   at each other player in the fight, after a `pause`;
-// - the laser: its core glows, aimed `lead` counter-clockwise of the player (as the screen shows it) and following
-//   them, then a beam fires from it and turns clockwise `turn` round, speeding up as it starts and slowing as it
+// - the laser: its core glows, aimed `lead` to one side of the player (either, at random) and following them, then a
+//   beam fires from it and turns towards them and on past, `turn` round, speeding up as it starts and slowing as it
 //   ends, the golem standing still, hurting each player it passes over, once a pass. At its fastest it turns as fast as a player running round `outrun` from it goes round (`laserSpin`), so
 //   closer than that they can keep ahead of it, and further out it catches them.
 // And now and then (`rockfall`) it pounds the ground with both fists, and rocks fall from the ceiling in waves all over
@@ -133,19 +135,21 @@ export class GolemFight {
     const prey = target.position
     const angle = Math.atan2(prey.y - golem.y, prey.x - golem.x)
     const close = Math.hypot(prey.x - golem.x, prey.y - golem.y) <= ATTACKS.closeRange
-    const either = this.rng.next() < 0.5
-    if (close && either) {
+    const [first, second] = close ? [GRAVEL, STOMP] : [LAUNCH, LASER]
+    const isFirst = this.rng.next() * (first.chance + second.chance) < first.chance
+    if (close && isFirst) {
       const near = players.filter(({ position }) => Math.hypot(position.x - golem.x, position.y - golem.y) <= golem.def.halfSize + GRAVEL.range)
       this.throwsAt = [target.id, ...near.map(({ id }) => id).filter((id) => id !== target.id)]
       golem.fight.act = { k: 'gravel', at: tick, until: tick + GRAVEL.windup, angle }
     } else if (close) {
       golem.fight.act = { k: 'stomp', at: tick, until: tick + STOMP.windup, angle }
-    } else if (either) {
+    } else if (isFirst) {
       const others = players.filter(({ id }) => id !== target.id)
       this.throwsAt = [...times(LAUNCH.count, target.id), ...others.flatMap(({ id }) => times(LAUNCH.others, id))]
       golem.fight.act = { k: 'launch', at: tick, until: tick + LAUNCH.windup, angle }
     } else {
-      golem.fight.act = { k: 'laser', at: tick, until: tick + LASER.windup, angle: angle - LASER.lead }
+      const way = this.rng.next() * 100 < LASER.clockwise ? 1 : -1
+      golem.fight.act = { k: 'laser', at: tick, until: tick + LASER.windup, angle: angle - way * LASER.lead, way }
     }
   }
 
@@ -184,11 +188,11 @@ export class GolemFight {
         if (!this.nextThrow(players)) return this.done(context, golem)
         return this.throwBoulder(context, golem, players)
       case 'laser':
-        // Aimed its lead counter-clockwise of the player, following them, until it fires.
-        if (target) act.angle = Math.atan2(target.position.y - golem.y, target.position.x - golem.x) - LASER.lead
+        // Aimed its lead short of the player, the way it will turn, following them, until it fires.
+        if (target) act.angle = Math.atan2(target.position.y - golem.y, target.position.x - golem.x) - (act.way ?? 1) * LASER.lead
         if (tick < act.until) return
         this.lasered.clear()
-        golem.fight.act = { k: 'lasing', at: tick, until: tick + Math.max(1, Math.ceil(laserTicks())), angle: act.angle }
+        golem.fight.act = { k: 'lasing', at: tick, until: tick + Math.max(1, Math.ceil(laserTicks())), angle: act.angle, way: act.way }
         return
       case 'lasing':
         this.burn(context, golem, act, players)
@@ -268,7 +272,7 @@ export class GolemFight {
   // A tick of the laser firing: everyone it passes over (between where the beam was last tick and where it is now, or
   // within its width of it now), out to the hall's walls (see `laserReach`), is hurt, once a pass. Right beside the
   // golem is no shelter; behind a wall is.
-  private burn(context: GolemContext, golem: Monster, act: { angle: number; at: number }, players: Players): void {
+  private burn(context: GolemContext, golem: Monster, act: { angle: number; at: number; way?: LaserWay }, players: Players): void {
     const elapsed = context.tick - act.at
     if (elapsed <= 0) return
     const now = laserAngle(act, elapsed)
@@ -281,9 +285,10 @@ export class GolemFight {
       const dy = player.position.y - golem.y
       const away = Math.hypot(dx, dy)
       if (away > LASER.length + PLAYER_HALF_SIZE) continue
-      // Swept over since last tick: its bearing between the beam's two angles (going clockwise).
-      const turned = (((Math.atan2(dy, dx) - before) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)
-      const swept = turned <= now - before
+      // Swept over since last tick: its bearing between the beam's two angles (going the way it turns).
+      const way = act.way ?? 1
+      const turned = (((way * (Math.atan2(dy, dx) - before)) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)
+      const swept = turned <= way * (now - before)
       // Or within the beam's width of it now, in front of the golem.
       const along = dx * cos + dy * sin
       const side = Math.abs(-dx * sin + dy * cos)

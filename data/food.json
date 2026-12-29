@@ -11,7 +11,7 @@
   "mushroom": { "heals": 5 },
   "rejuvenation-potion": { "regen": 2, "seconds": 180 },
   "mummy-bandages": { "heals": 20 },
-  "defense-potion": { "armor": 8, "seconds": 300 },
+  "defense-potion": { "armor": 8, "seconds": 180 },
   "poisonous-mushroom": { "poison": 2, "seconds": 10 },
   "truesight-flesh": { "hurts": 99, "truesight": true, "maxHealth": 25 }
 }
