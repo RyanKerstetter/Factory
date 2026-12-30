@@ -1,5 +1,6 @@
 import { Animals } from './creatures/animals.ts'
 import { Attacks } from './combat/attacks.ts'
+import { BoatViews } from './player/boat-views.ts'
 import { BuildingViews } from './buildings/building-views.ts'
 import { Bugs } from './creatures/bugs.ts'
 import type { Game } from './context.ts'
@@ -14,6 +15,7 @@ import { Monsters } from './creatures/monsters.ts'
 import { Pets } from './creatures/pets.ts'
 import { PlayerViews } from './player/players.ts'
 import { Reeling } from './player/reeling.ts'
+import { Rigging } from './player/rigging.ts'
 import { Shots } from './combat/shots.ts'
 import { Traps } from './combat/traps.ts'
 import { Use } from './player/use.ts'
@@ -32,6 +34,7 @@ export type GameParts = {
   readonly shots: Shots
   readonly traps: Traps
   readonly travel: Travel
+  readonly boatViews: BoatViews
   readonly buildingViews: BuildingViews
   readonly playerViews: PlayerViews
   readonly footsteps: Footsteps
@@ -41,6 +44,7 @@ export type GameParts = {
   readonly lunchbox: Lunchbox
   readonly bugs: Bugs
   readonly reeling: Reeling
+  readonly rigging: Rigging
   readonly fishingSounds: FishingSounds
 }
 
@@ -51,6 +55,7 @@ export function makeParts(game: Game, stage: HTMLElement): GameParts {
   const animals = new Animals(game, effects)
   const monsters = new Monsters(game, effects)
   const reeling = new Reeling(game)
+  const boatViews = new BoatViews(game)
   return {
     effects,
     attacks,
@@ -61,6 +66,7 @@ export function makeParts(game: Game, stage: HTMLElement): GameParts {
     shots: new Shots(game.sounds, effects),
     traps: new Traps(game.sounds),
     travel: new Travel(game),
+    boatViews,
     buildingViews: new BuildingViews(game, effects),
     playerViews: new PlayerViews(game, attacks, reeling),
     footsteps: new Footsteps(game),
@@ -70,6 +76,7 @@ export function makeParts(game: Game, stage: HTMLElement): GameParts {
     lunchbox: new Lunchbox(game),
     bugs: new Bugs(game),
     reeling,
+    rigging: new Rigging(game, boatViews),
     fishingSounds: new FishingSounds(game),
   }
 }

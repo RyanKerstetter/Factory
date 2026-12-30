@@ -1056,6 +1056,46 @@ kbd {
   opacity: 0;
 }
 
+/* The quests just done, at the top right (under the FPS counter's place). */
+.quest-feed {
+  position: absolute;
+  top: 2.6rem;
+  right: 0.75rem;
+  display: grid;
+  justify-items: end;
+  gap: 0.4rem;
+  pointer-events: none;
+}
+
+.quest-done {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 0.9rem 0.5rem 0.6rem;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  background: var(--panel);
+  color: var(--text);
+  font-weight: 700;
+  transition: opacity 0.6s;
+}
+
+.quest-done.is-fading {
+  opacity: 0;
+}
+
+.quest-done-icon {
+  width: 32px;
+  height: 32px;
+}
+
+.quest-done-label {
+  color: var(--muted);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 /* Who is playing, held open with Tab. */
 .player-list {
   position: absolute;
@@ -2760,6 +2800,7 @@ select.field-input {
 }
 
 .ui-pack .toast,
+.ui-pack .quest-done,
 .ui-pack .notice-line,
 .ui-pack .pickup-line {
   border-top: 2px solid var(--stone);

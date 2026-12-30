@@ -17,7 +17,13 @@ import {
   countOf,
   cropIsGrown,
   createEntity,
+  colonyOf,
+  CROPS,
+  entityFromState,
   floorDiv,
+  getCrop,
+  growthNeeded,
+  withColony,
   JOIN_OVERLAP_PERCENT,
   GOBLIN_CLEARING,
   goblinCampSites,
@@ -47,7 +53,10 @@ import {
   waterAt,
   WORLD_SIZE_KEYS,
   WORLD_SIZES,
+  type BeeBoxEntity,
   type BiomeSite,
+  type Colony,
+  type PlotEntity,
   type CampfireEntity,
   type Entity,
   type HiveEntity,
@@ -74,13 +83,23 @@ function give(client: TestClient, items: Record<string, number>): void {
   Object.entries(items).forEach(([key, count], slot) => (client.player.inventory.slots[slot] = { item: itemId(key), count }))
 }
 
-function hive(id: number, x: number, y: number, set: Partial<HiveEntity> = {}, kind: 'hive' | 'beebox' = 'beebox'): HiveEntity {
-  return Object.assign(createEntity(id, kind, x, y, 0, 0) as HiveEntity, set)
+// A wild hive, empty but for what `set` says.
+function hive(id: number, x: number, y: number, set: Partial<HiveEntity> = {}): HiveEntity {
+  return Object.assign(createEntity(id, 'hive', x, y, 0, 0) as HiveEntity, { queen: 0, bees: 0, ...set })
 }
 
 function hiveIn(room: GameRoom, id: number): HiveEntity | undefined {
   const entity = room.world.entity(id)
-  return entity?.kind === 'hive' || entity?.kind === 'beebox' ? entity : undefined
+  return entity?.kind === 'hive' ? entity : undefined
+}
+
+// A bee box with a colony in it, and what one in a world has in it.
+function beeBox(id: number, x: number, y: number, colony: Partial<Colony> = {}): BeeBoxEntity {
+  return entityFromState(withColony(createEntity(id, 'beebox', x, y, 0, 0) as BeeBoxEntity, colony)) as BeeBoxEntity
+}
+
+function colonyIn(room: GameRoom, id: number): Colony {
+  return colonyOf(room.world.entity(id) as BeeBoxEntity)
 }
 
 // Tiles of a biome, in an order, from its middle out.
@@ -145,7 +164,7 @@ test('the meadow and the desert curve round from the first two islands, each by 
           `${size} ${seed}: ${a.biome.key} and ${b.biome.key} well apart`,
         )
       }
-      // Next to each other: sea between, a short way over the shallows (a raft's crossing).
+      // Next to each other: sea between, a short way over the shallows (a boat's crossing).
       for (const [a, b] of [[mountain, meadow]] as const) {
         const sea = new Set<string>()
         const steps = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) * 2)
@@ -190,7 +209,7 @@ test("the meadow grows grass, sunflowers and beehives (no rocks), with rivers ru
     }
   }
   const of = (key: string): Entity[] => kinds.get(key) ?? []
-  // The metal by each kind of camp, as data/camps.json has it.
+  // The metal by each kind of camp, as data/world/camps.json has it.
   const goblinRock = CAMPS['goblin-camp'].rocks.kind
   const tombRock = CAMPS.tomb.rocks.kind
   for (const key of [
@@ -588,7 +607,7 @@ test('angry bees calm down in the smoke of a fire cooking leaves (a tile from it
   smoky.inv.slots[CAMPFIRE_FUEL] = { item: itemId('oak-log'), count: 5 }
   smoky.inv.slots[CAMPFIRE_COOK] = { item: itemId('leaves'), count: 20 }
   room.world.addEntity(smoky)
-  room.world.addEntity(hive(900_042, 7, 4, { queen: 1, bees: 3, honey: 2 }, 'hive'))
+  room.world.addEntity(hive(900_042, 7, 4, { queen: 1, bees: 3, honey: 2 }))
   client.player.position = tileMiddle(7, 2)
   run(room, [client], 2)
   assert.ok(isSmoking(room.world.entity(smoky.id) as CampfireEntity), 'smoking')
@@ -610,8 +629,8 @@ test('with every worker killed the queen leaves, and moves into the nearest hive
   const { room, client } = bare('SWARM', [
     hive(900_050, 4, 0, { queen: 1, bees: 2 }),
     hive(900_051, 4, 10),
-    hive(900_052, -6, 0, { queen: 1, bees: 4, hp: 1 }, 'hive'),
-    hive(900_053, -8, 6),
+    hive(900_052, -6, 0, { queen: 1, bees: 4, hp: 1 }),
+    beeBox(900_053, -8, 6),
   ])
   give(client, { axe: 1 })
   client.player.health = 100_000
@@ -633,9 +652,76 @@ test('with every worker killed the queen leaves, and moves into the nearest hive
   assert.equal(room.bees.list().filter((bee) => !bee.bee.queen && bee.target === client.player.id).length, 4)
   // Out of their reach, they calm down and follow her into the nearest empty hive (the bee box).
   client.player.position = tileMiddle(-6, -40)
-  for (let i = 0; i < 60 * TPS && hiveIn(room, 900_053)!.bees < 4; i++) run(room, [client], 1)
-  assert.deepEqual([hiveIn(room, 900_053)!.queen, hiveIn(room, 900_053)!.bees], [1, 4], 'the swarm moved in')
+  for (let i = 0; i < 60 * TPS && colonyIn(room, 900_053).workers < 4; i++) run(room, [client], 1)
+  assert.deepEqual([colonyIn(room, 900_053).queen, colonyIn(room, 900_053).workers], [true, 4], 'the swarm moved in')
   assert.equal(room.bees.list().length, 0)
+})
+
+test('a bee box with a queen and a worker in it raises workers from the sunflowers near it, using each up; full of workers, or with no queen, honeycomb; with no worker or no sunflower, nothing', () => {
+  const flowers = (first: number, x: number, y: number, count: number): Entity[] =>
+    Array.from({ length: count }, (_, i) => createEntity(first + i, 'sunflower', x + (i % 5), y + Math.floor(i / 5), 0, 0))
+  const full = BEES.boxWorkers
+  const { room, client } = bare('BEEBOX', [
+    beeBox(900_060, 4, 0, { queen: true, workers: 1 }),
+    beeBox(900_061, 30, 0, { queen: false, workers: 2 }),
+    beeBox(900_062, 4, 30, { queen: true, workers: full }),
+    beeBox(900_063, 30, 30, { queen: true, workers: 0 }),
+    beeBox(900_064, -30, 0, { queen: true, workers: 3 }),
+    ...flowers(900_100, 3, 2, 5),
+    ...flowers(900_110, 29, 2, 5),
+    ...flowers(900_120, 3, 32, 5),
+    ...flowers(900_130, 29, 32, 5),
+  ])
+  const left = (first: number): number => Array.from({ length: 5 }, (_, i) => room.world.entity(first + i)).filter(Boolean).length
+  for (let i = 0; i < 20 && left(900_100) + left(900_110) + left(900_120) > 0; i++) run(room, [client], BEES.forageEvery / 2)
+  run(room, [client], 10 * TPS)
+  assert.deepEqual(colonyIn(room, 900_060), { queen: true, workers: 6, honey: 0 }, 'a worker for each flower')
+  assert.deepEqual(colonyIn(room, 900_061), { queen: false, workers: 2, honey: 5 }, 'with no queen, a honeycomb for each')
+  assert.deepEqual(colonyIn(room, 900_062), { queen: true, workers: full, honey: 5 }, 'and full of workers')
+  assert.deepEqual([colonyIn(room, 900_063), left(900_130)], [{ queen: true, workers: 0, honey: 0 }, 5], 'nothing with no worker')
+  assert.deepEqual(colonyIn(room, 900_064), { queen: true, workers: 3, honey: 0 }, 'nor with no sunflower')
+  assert.equal(left(900_100) + left(900_110) + left(900_120), 0, 'each flower used up')
+  assert.deepEqual(differingChunks(room, client), [])
+})
+
+test('a bee box takes bees by hand, one queen and so many workers, and gives them and its honeycomb back; hit, its bees do not mind; one flying as it is taken out is gone from the air; the building hammer gives it all back', () => {
+  const box = beeBox(900_070, 2, 0, { queen: false, workers: 0, honey: 3 })
+  const plot = Object.assign(createEntity(900_071, 'plot', 4, 1, 0, 0) as PlotEntity, { crop: CROPS.findIndex((crop) => crop.key === 'sunflower') + 1 })
+  plot.growth = growthNeeded(getCrop(plot.crop)!.growTicks)
+  const { room, client } = bare('KEEPER', [box, plot])
+  give(client, { bee: BEES.boxWorkers + 2, 'queen-bee': 2, honeycomb: 1, 'building-hammer': 1 })
+  const count = (key: string): number => countOf(client.player.inventory, itemId(key))
+  for (const key of ['bee', 'queen-bee', 'honeycomb']) client.command({ k: 'put', id: box.id, item: itemId(key), max: 100 })
+  run(room, [client], 3)
+  assert.deepEqual(colonyIn(room, box.id), { queen: true, workers: BEES.boxWorkers, honey: 3 })
+  assert.deepEqual([count('bee'), count('queen-bee'), count('honeycomb')], [2, 1, 1], 'no more than fit, and no honeycomb')
+  client.command({ k: 'take', id: box.id, item: itemId('honeycomb'), max: 2 })
+  client.command({ k: 'punch', id: box.id, slot: 6 })
+  run(room, [client], 3)
+  assert.deepEqual([count('honeycomb'), colonyIn(room, box.id).honey], [3, 1])
+  assert.equal(client.results.at(-1)?.ok, false, 'a punch does nothing')
+  // One goes to the crop, which starts over once it is done there.
+  for (let i = 0; i < 2 * BEES.forageEvery && room.bees.list().length === 0; i++) run(room, [client], 1)
+  assert.equal(room.bees.list().length, 1, 'one at the flower, which no other goes to')
+  assert.equal(room.bees.list()[0].target, 0, 'and not after anybody')
+  for (let i = 0; i < 20 * TPS && (room.world.entity(plot.id) as PlotEntity).growth > 0; i++) run(room, [client], 1)
+  assert.deepEqual([(room.world.entity(plot.id) as PlotEntity).growth, (room.world.entity(plot.id) as PlotEntity).crop], [0, plot.crop], 'the crop grows again')
+  // Every worker taken out while one is still flying home: it is in their hands, not in the air.
+  assert.equal(room.bees.list().length, 1)
+  client.command({ k: 'take', id: box.id, item: itemId('bee'), max: 100 })
+  run(room, [client], 3)
+  assert.equal(count('bee'), BEES.boxWorkers + 2)
+  assert.equal(room.bees.list().length, 0)
+  assert.equal(colonyIn(room, box.id).queen, true, 'the queen stays')
+  for (let i = 0; i < 10 && room.world.entity(box.id); i++) {
+    client.command({ k: 'hammer', x: box.x, y: box.y, slot: 3 })
+    run(room, [client], 30)
+  }
+  assert.equal(room.world.entity(box.id), undefined)
+  client.gather()
+  assert.deepEqual([count('beebox'), count('queen-bee'), count('honeycomb')], [1, 2, 4])
+  assert.equal(room.bees.list().length, 0, 'and no queen in the air')
+  assert.deepEqual(differingChunks(room, client), [])
 })
 
 test('scarabs live in packs in the desert, go for a player who comes near all together, bite, and after a while roll at them in a line after a short windup; fed cactus from a feed trough, they are bred', () => {
@@ -667,18 +753,18 @@ test('scarabs live in packs in the desert, go for a player who comes near all to
     pack.every((scarab) => scarab.target === client.player.id),
     'the pack goes for them together',
   )
-  // They chase and bite first (the pages told of each bite); then, after a while, one curls up where it is, and rolls
+  // They chase and bump into them first; then, after a while, one curls up where it is, and rolls
   // the way it faced as it started, straight through the player and on past them, hurting them once.
   const roller = pack[0]
   const bitten = client.player.health
   let bites = 0
   for (let i = 0; i < roll.chaseMax + 5 * TPS && roller.hunt.roll?.k !== 'curl'; i++) {
     client.player.position = { ...at }
-    const was = pack.map((scarab) => room.mobs.animals.info(scarab).struck)
+    const was = pack.map((scarab) => scarab.struckAt)
     run(room, [client], 1)
-    bites += pack.filter((scarab, k) => room.mobs.animals.info(scarab).struck !== was[k]).length
+    bites += pack.filter((scarab, k) => scarab.struckAt !== was[k]).length
   }
-  assert.ok(bitten - client.player.health >= def.hunt!.damage && bites > 0, 'bitten before any roll (and the pages are told)')
+  assert.ok(bitten - client.player.health >= def.hunt!.damage && bites > 0, 'bitten before any roll')
   assert.equal(room.mobs.animals.info(roller).act?.k, 'curl', 'it curls up first (and the pages are told)')
   for (const other of pack.slice(1)) room.mobs.animals.remove(other.id)
   const start = { x: roller.x, y: roller.y }
@@ -827,45 +913,39 @@ test('a mummy now and then raises its arms and slams the ground in front of it, 
   assert.ok(struck !== undefined && arena.tick - struck <= 1, 'the pages are told')
 })
 
-test('a goblin runs up and hits a player close in, quickly, or throws its spear (keeping its own), a throw its chance of the time', () => {
+test('a goblin runs into a player close in, or throws its spear (keeping its own), a throw its chance of the time', () => {
   const attack = monsterDef('goblin').fight.attack
   assert.ok(attack.kind === 'melee' && attack.throw)
   const thrown = attack.throw
-  assert.ok(attack.windup <= Math.round(0.2 * TPS), 'a quick blow, with little to warn of it')
   const { room: arena, client: visitor } = bare('GOBLIN')
   const at = visitor.player.position
   visitor.player.health = 1_000_000
   const goblin = arena.mobs.monsters.spawn(monsterDef('goblin'), at.x + SUB, at.y)
   arena.mobs.monsters.provoke(goblin.id, visitor.player.id, arena.tick)
-  // Close by, over many attacks: jabs and throws, near enough its chance of throws.
-  let jabs = 0
+  // Close by, over many attacks: bumps and throws, near enough its chance of throws.
+  let bumps = 0
   let throws = 0
-  let jabHurt = 0
+  let bumpHurt = 0
   let last: number | undefined
   for (let i = 0; i < 240 * TPS; i++) {
     visitor.player.position = { ...at }
     const before = visitor.player.health
+    const struck = goblin.struckAt
     run(arena, [visitor], 1)
-    // (A blow's windup, or a throw drawn back.)
-    const began = goblin.windup?.at ?? goblin.fight.act?.at
+    const bumped = goblin.struckAt !== struck
+    if (bumped) bumps++
+    const began = goblin.fight.act?.at
     if (began !== undefined && began !== last) {
       last = began
-      if (goblin.windup) jabs++
-      else if (goblin.fight.act?.k === 'throw') throws++
+      if (goblin.fight.act?.k === 'throw') throws++
     }
-    if (
-      before > visitor.player.health &&
-      goblin.fight.act === undefined &&
-      goblin.windup === undefined &&
-      arena.combat.inChunks(visitor.player.page.chunks, arena.tick).length === 0
-    )
-      jabHurt = Math.max(jabHurt, before - visitor.player.health)
+    if (bumped) bumpHurt = Math.max(bumpHurt, before - visitor.player.health)
   }
-  assert.ok(jabs > 0 && throws > 0, `both: ${jabs} jabs, ${throws} throws`)
-  const share = throws / (jabs + throws)
-  assert.ok(Math.abs(share - thrown.chance) < 0.12, `a throw ${thrown.chance} of the time (${throws} of ${jabs + throws})`)
-  assert.ok(jabHurt > 0 && jabHurt <= attack.damage, 'a blow hurts, once, for its damage')
-  // Further off, out of reach of a blow, one picking a throw throws from there.
+  assert.ok(bumps > 0 && throws > 0, `both: ${bumps} bumps, ${throws} throws`)
+  const share = throws / (bumps + throws)
+  assert.ok(Math.abs(share - thrown.chance) < 0.12, `a throw ${thrown.chance} of the time (${throws} of ${bumps + throws})`)
+  assert.ok(bumpHurt > 0 && bumpHurt <= attack.damage, 'bumping into them hurts, once, for its damage')
+  // Further off, one picking a throw throws from there.
   const thrower = arena.mobs.monsters.spawn(monsterDef('goblin'), at.x + 5 * SUB, at.y + 3 * SUB)
   arena.mobs.monsters.remove(goblin.id)
   let threw = false
@@ -879,34 +959,6 @@ test('a goblin runs up and hits a player close in, quickly, or throws its spear 
     threw = arena.combat.inChunks(visitor.player.page.chunks, arena.tick).some(([, item]) => item === thrown.item)
   }
   assert.ok(threw, 'a spear thrown')
-})
-
-test('a goblin closes right in to hit, as a mummy does (no stab, no lunge): a hit while it winds up stops the blow', () => {
-  const def = monsterDef('goblin')
-  const attack = def.fight.attack
-  assert.ok(attack.kind === 'melee')
-  const { room: arena, client: visitor } = bare('GOBBLOW')
-  visitor.player.health = 100_000
-  const at = visitor.player.position
-  const goblin = arena.mobs.monsters.spawn(def, at.x + 4 * SUB, at.y)
-  arena.mobs.monsters.provoke(goblin.id, visitor.player.id, arena.tick)
-  // It runs up (picking a blow each time, here).
-  for (let i = 0; i < 5 * TPS && !goblin.windup; i++) {
-    goblin.fight.next = 'jab'
-    visitor.player.position = { ...at }
-    run(arena, [visitor], 1)
-  }
-  assert.ok(goblin.windup, 'winding up a blow')
-  assert.ok(Math.hypot(goblin.x - at.x, goblin.y - at.y) <= def.halfSize + PLAYER_HALF_SIZE + attack.reach + 1, 'from right beside them')
-  // Hit as it winds up: stopped, and no blow comes.
-  const before = visitor.player.health
-  arena.mobs.monsters.damage(goblin.id, 1, { x: goblin.x + SUB, y: goblin.y }, arena.tick, { knockback: SUB, stun: TPS }, visitor.player.id)
-  assert.equal(goblin.windup, undefined, 'stopped')
-  for (let i = 0; i < attack.windup + 2; i++) {
-    visitor.player.position = { ...at }
-    run(arena, [visitor], 1)
-  }
-  assert.equal(visitor.player.health, before, 'no blow')
 })
 
 test('creatures of a kind heaped together push each other apart a little (by their unclump)', () => {

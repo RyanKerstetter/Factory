@@ -5,7 +5,7 @@ import type { BuildingKind } from './kinds.ts'
 // Liquids in buildings. Every liquid a building keeps is in a tank (its `tanks`, in its record in sim/entity.ts: see
 // `tanksOf`; what a tank is, Tank in machines.ts), and everything that moves liquid in or out goes through these: the
 // pipes (the room's pipes.ts, as `pipeTakes`, `pipeGives` and, on every page alike, `pipeFlow`), a bucket in the hand
-// (poured in or drawn out with a right click: `pourInto`, `drawFrom`), and the panels and models that show what is in
+// (poured in or drawn out with a left click: `pourInto`, `drawFrom`), and the panels and models that show what is in
 // them. A building that is sealed (a barrel) has every tank shut to buckets; pipes still fill and drain it.
 
 // Whether a bucket can be used on a kind of building at all (poured into it, or drawn from it).

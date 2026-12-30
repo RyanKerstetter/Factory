@@ -18,7 +18,6 @@ import { LightTracker } from './player/light-tracker.ts'
 import { overlayView } from './player/overlay.ts'
 import type { PageUi } from './page-ui.ts'
 import type { GameParts } from './parts.ts'
-import { ropeEnd } from './creatures/ropes.ts'
 
 // How often the page's own elements are brought up to date, and the debug text.
 const UI_MS = 100
@@ -49,8 +48,9 @@ export type FramePage = {
 // copy of the world moved on as far as it can be; what every part of the game would draw, gathered and handed to the 3D
 // view; and the page's elements brought up to date. It sets the tick the others are drawn at (`remoteTick`: see Game).
 export function frameLoop(game: Game, parts: GameParts, page: FramePage): () => void {
-  const { connection, hud, local, mirror, open, pause, pointer, prediction, raftTracks, remotes, session, sounds, view } = game
-  const { animals, attacks, bugs, buildingViews, crafting, effects, footsteps, monsters, pets, playerViews, shots, traps, travel, use } = parts
+  const { connection, hud, local, mirror, open, pause, pointer, prediction, remotes, session, sounds, view } = game
+  const { animals, attacks, boatViews, bugs, buildingViews, crafting, effects, footsteps, monsters, pets, playerViews, rigging, shots, traps, travel, use } =
+    parts
   const { timer, debug, controls, keys, zoom, frost, snow, panels, pageUi, debugOverlay, serverTickNow } = page
 
   let lastFrameAt = performance.now()
@@ -138,7 +138,7 @@ export function frameLoop(game: Game, parts: GameParts, page: FramePage): () => 
     // Holding the left button charges the weapon's charged attack, or attacks again as the cooldown allows.
     attacks.update(now, controls.leftDown && !pause.isOpen)
 
-    // The camera follows the player, drawn between its last two ticks (aboard a raft, on it as it is drawn now), and
+    // The camera follows the player, drawn between its last two ticks (aboard a boat, on it as it is drawn now), and
     // eased onto where the server last put it right (see `LocalPlayer.smoothing`).
     local.follow()
     const t = localClock / TICK_MS
@@ -150,7 +150,7 @@ export function frameLoop(game: Game, parts: GameParts, page: FramePage): () => 
     footsteps.othersAt(remoteTick)
     // (Thrown about while the screen shakes: see Effects.quake.)
     const quake = effects.quakeOffset(now)
-    view.look({ x: playerX / SUB + quake.x, y: playerY / SUB + quake.y }, zoom.ease(performance.now()))
+    view.look({ x: playerX / SUB + quake.x, y: playerY / SUB + quake.y }, zoom.ease(performance.now(), boatViews.sailing))
 
     const rituals = buildingViews.rituals(alpha)
     const buildings = buildingViews.buildings(remoteTick, rituals)
@@ -172,6 +172,7 @@ export function frameLoop(game: Game, parts: GameParts, page: FramePage): () => 
         skyLightLevel(),
       )
     }
+    rigging.frame()
     const players = playerViews.views(playerX, playerY, remoteTick, now)
     // The pets; and each player petting theirs, so posed.
     const petList = pets.views(remoteTick, now)
@@ -192,11 +193,9 @@ export function frameLoop(game: Game, parts: GameParts, page: FramePage): () => 
       bugs: bugs.views(remoteTick),
       dug: bugs.dugTilesView,
       traps: traps.views(now),
-      rafts: raftTracks.posesAt(remoteTick).map(({ id, pose }) => {
-        const on = raftTracks.ropes.get(id)
-        const rope = on ? ropeEnd(game, on.leader, on.post, remoteTick) : undefined
-        return { id, x: pose.x / SUB, y: pose.y / SUB, angle: pose.angle, ...(rope ? { rope } : {}) }
-      }),
+      boats: boatViews.views(),
+      wind: boatViews.wind(),
+      sailing: boatViews.sailing,
       attacks: attackView(now, playerX / SUB, playerY / SUB, remoteTick),
       overlay: overlayView(game, attacks, use, buildings),
       rituals,

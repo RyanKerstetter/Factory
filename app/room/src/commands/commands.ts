@@ -20,7 +20,7 @@ import {
   entityToState,
   bucketFor,
   liquidIn,
-  waterAt,
+  openWaterAt,
   isSeaAt,
   isInDungeons,
   STATION_LAYOUT,
@@ -30,7 +30,8 @@ import {
   inventoryTotals,
   isBeltLike,
   isHittable,
-  isRaftItem,
+  boatAt,
+  boatOf,
   isFloorKind,
   floorDiv,
   isWithinReach,
@@ -406,17 +407,18 @@ export function runCommand(context: CommandContext, command: WorldCommand): Comm
     case 'use':
       return byRule(context, 'use', command.id, command.slot)
     case 'place': {
-      // A raft goes on water, its middle at the point asked for (else the tile's middle), if it fits there, on the
-      // player's rope.
+      // A boat goes on water, its middle at the point asked for (else the tile's middle) and turned as asked, if it fits
+      // there, on the player's rope.
       const holding = player.inventory.slots[command.slot]
-      if (holding && holding.count > 0 && isRaftItem(holding.item)) {
+      const boat = holding && holding.count > 0 ? boatOf(holding.item) : undefined
+      if (boat) {
         const at = command.at ?? tileMiddle(command.x, command.y)
         if (!isWithinReach(player.position, floorDiv(at.x, SUB), floorDiv(at.y, SUB))) return { ok: false, why: 'reach' }
-        if (!context.rafts.place(at.x, at.y)) return { ok: false, why: 'raftWater' }
+        if (!context.boats.place(boatAt(boat, at.x, at.y, command.dir))) return { ok: false, why: 'boatWater' }
         takeFromSlot(player.inventory, command.slot, 1)
         return { ok: true }
       }
-      const check = checkPlace(world, player.position, player.inventory, command.slot, command.x, command.y, context.terrain)
+      const check = checkPlace(world, player.position, player.inventory, command.slot, command.x, command.y, context.terrain, context.boats.poses())
       if (!check.ok) return check
       const held = player.inventory.slots[command.slot]
       if ('sow' in check) {
@@ -444,17 +446,21 @@ export function runCommand(context: CommandContext, command: WorldCommand): Comm
       return { ok: true }
     case 'interact':
       return context.animals.interact(context, command.animal, command.slot)
-    case 'raftRope':
-      return context.rafts.rope(command.raft, command.slot)
+    case 'milk':
+      return context.animals.milk(context, command.animal, command.slot)
+    case 'boatRope':
+      return context.boats.rope(command.boat, command.slot)
+    case 'sail':
+      return context.boats.sail(command.boat, command.part, command.to / 1000)
     case 'tie': {
-      // A fence holds one animal or raft on a rope (see `fencePost`): tied from the fence (untied at it: see
+      // A fence holds one animal or boat on a rope (see `fencePost`): tied from the fence (untied at it: see
       // building-rules.ts).
       const fence = world.entity(command.fence)
       if (!fence || fence.kind !== 'fence') return { ok: false, why: 'missing' }
       if (!isWithinReach(player.position, fence.x, fence.y)) return { ok: false, why: 'reach' }
-      if (context.animals.tiedTo(fence.id) || context.rafts.tiedTo(fence.id)) return { ok: false, why: 'postTaken' }
+      if (context.animals.tiedTo(fence.id) || context.boats.tiedTo(fence.id)) return { ok: false, why: 'postTaken' }
       if (command.animal !== undefined) return context.animals.tie(context, command.animal, fence)
-      if (command.raft !== undefined) return context.rafts.tie(command.raft, fence)
+      if (command.boat !== undefined) return context.boats.tie(command.boat, fence)
       return { ok: false, why: 'nothing' }
     }
   }
@@ -483,7 +489,7 @@ export function handCraft(player: CommandContext['player']): 'lacking' | 'full' 
   return undefined
 }
 
-// Using what is in a slot on a tile (a right click with it):
+// Using what is in a slot on a tile (a left click with a bucket, a right click with compost):
 // - on a building with a tank (see tanks.ts: a barrel, the alchemy table, a boiler, a well): a full bucket is poured
 //   into it, where it takes that liquid and has room; an empty one is filled from it, with what it holds;
 // - a bucket of water waters a plot;
@@ -530,12 +536,13 @@ function apply(context: CommandContext, x: number, y: number, slot: number): Com
   // A building with a rule of its own for a bucket poured on it (farmland: see building-rules.ts).
   if (target && poursOn(target.kind)) return byRule(context, 'pour', target.id, slot)
   // An empty bucket fills at a pond with fresh water, and at the sea with salt water.
-  if (!target && item.bucket === 'empty' && waterAt(context.terrain, x, y)) {
+  const water = openWaterAt(context.world, context.terrain, x, y)
+  if (!target && item.bucket === 'empty' && water) {
     swap(isSeaAt(context.terrain, x, y) ? 'salt-water-bucket' : 'water-bucket')
     return { ok: true }
   }
   // A bucket of anything is emptied out on bare ground.
-  if (!target && item.bucket && item.bucket !== 'empty' && !waterAt(context.terrain, x, y)) {
+  if (!target && item.bucket && item.bucket !== 'empty' && !water) {
     emptied()
     return { ok: true }
   }

@@ -1,15 +1,15 @@
-import { SUB, type PlayerPosition } from '@factory/shared'
+import type { PlayerPosition } from '@factory/shared'
 import { nearestPlayer } from './creatures.ts'
 
 // Hunting players, as every creature that hunts them does it: the hostile animals (wolves and scarabs: see
-// animal-hunting.ts), the monsters (skeletons, goblins, mummies: see monsters.ts) and the bees (whose stings are blows
-// like the rest: see bees.ts). Each kind has its own rules for whom it goes for, whom it calls onto them, when it gives
+// animal-hunting.ts), the monsters (skeletons, goblins, mummies: see monsters.ts) and the bees (see
+// bees.ts). Each kind has its own rules for whom it goes for, whom it calls onto them, when it gives
 // them up and how it fights; what they all do is here:
 // - looking round (every WATCH_EVERY ticks, see creatures.ts): after someone, it keeps after them or gives them up;
 //   after nobody, it goes for the nearest player it notices (`lookRound`, by its kind's LookRules);
 // - going for someone (or hurt by them), it calls others onto them (`callOthers`): a pack, each one called calling the
 //   rest in turn, or only those that hear the first;
-// - it strikes with a plain walk-up blow, wound up and then going through (`stepBlow`).
+// - it hurts them by bumping into them (`bumps`).
 
 // A creature that hunts players: whom it is after (0: nobody).
 export type Hunter = { id: number; x: number; y: number; target: number }
@@ -62,43 +62,11 @@ export function callOthers<H>(caller: H, others: () => Iterable<H>, joins: (othe
   }
 }
 
-// A plain walk-up blow (a mummy's blow, a bee's sting, a wolf's or a scarab's bite) is begun once its target is in
-// reach, and goes through at the end of its windup even if they have got out of reach since (only a hit during the
-// windup stops it): it lands on them if they are within this much more than its reach (units), so not on one who
-// has been taken far off meanwhile (gone into a dungeon, knocked out and back at their bed).
-export const BLOW_GOES_THROUGH = 3 * SUB
-// A plain walk-up blow's windup: when it began and ends, and the way it faces (for the pages to draw it).
-export type Windup = { at: number; until: number; angle: number }
-// What makes plain walk-up blows: when it can begin the next, and the windup it is in, if it is.
-export type Blows = { readyAt: number; windup?: Windup }
-
-// A tick of a plain walk-up blow (a wolf's or a scarab's bite, a bee's sting, a mummy's or a goblin's blow), at a
-// target `distance` away, which it reaches within `reach` (`inReach`: whether it is, as its walking judges it, a
-// unit's rounding either way). Ready (its `cooldown` after the last) and in reach, it begins its
-// `windup` (`begin`; with none, it `land`s at once). Its windup over, it `land`s on them if they are still within its
-// reach and BLOW_GOES_THROUGH (stepping out of reach does not save them: only a hit during the windup does, which calls
-// it off, see each kind's `damage`), else it `miss`es; either way it is ready again `cooldown` after. Otherwise
-// nothing. Whether it keeps after them while it winds up is the caller's to say.
-export function stepBlow(
-  blows: Blows,
-  tick: number,
-  attack: { windup: number; cooldown: number },
-  inReach: boolean,
-  distance: number,
-  reach: number,
-  angle: number,
-): 'begin' | 'land' | 'miss' | undefined {
-  if (blows.windup) {
-    if (tick < blows.windup.until) return undefined
-    blows.windup = undefined
-    blows.readyAt = tick + attack.cooldown
-    return distance <= reach + BLOW_GOES_THROUGH ? 'land' : 'miss'
-  }
-  if (!inReach || tick < blows.readyAt) return undefined
-  if (attack.windup > 0) {
-    blows.windup = { at: tick, until: tick + attack.windup, angle }
-    return 'begin'
-  }
-  blows.readyAt = tick + attack.cooldown
-  return 'land'
+// Bumping into a player is what hurts them (a mummy, a goblin, a bee, a wolf, a scarab, an angry bull), with nothing to
+// see before it: whether a hunter does so on a tick, `touching` them (within BUMP_GAP of them) and its `cooldown`
+// after the last time over.
+export function bumps(hunter: { readyAt: number }, tick: number, cooldown: number, touching: boolean): boolean {
+  if (!touching || tick < hunter.readyAt) return false
+  hunter.readyAt = tick + cooldown
+  return true
 }

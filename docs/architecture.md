@@ -24,7 +24,7 @@ Each package's code sits in topic folders, and in the shared package and the roo
   - items: items, inventories, tools, building kind and pet names, the crucible's setup and the machines' data entries (filed in `crafting/`);
   - content: what buildings, recipes, machines, crops, plants and creatures are;
   - sim: the simulation of chunks, buildings, links and items on the ground;
-  - rules: the world and the rules that work on it (terrain, world generation, the cold, light, pipes, weapons, movement, rafts, fishing, bugs);
+  - rules: the world and the rules that work on it (terrain, world generation, the cold, light, pipes, weapons, movement, boats, sailing, fishing, bugs);
   - net: the protocol, the commands and the wire codec;
   - and the package's index on top.
 - **The room**, bottom to top: what every creature shares (bodies, steering, hunting, effects, drops); its parts (the players' pieces, combat, buildings, the world's growth, saving, the command context); the creatures (animals, monsters, pets, bees, bugs, the dungeons); the commands; and the room itself (`game-room/`).

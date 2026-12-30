@@ -1,9 +1,9 @@
-import cropsData from '../../../../data/crops.json' with { type: 'json' }
+import cropsData from '../../../../data/world/crops.json' with { type: 'json' }
 import { failIn, fieldsOf, flagField, numberField, onlyFields, textField, wholeField } from '../core/data-check.ts'
 import { getItem, itemFromKey } from '../items/items.ts'
 import { type ItemId } from '../core/item-id.ts'
 
-// What grows in farmland, from data/crops.json. A seed is planted in a plot with a right click (an item names its
+// What grows in farmland, from data/world/crops.json. A seed is planted in a plot with a right click (an item names its
 // crop with `crop`); the crop grows a step on each of the plot's random ticks (about 11 seconds each, on average), and
 // is grown after `growTicks` of them. Breaking a grown crop gives `produceMin` to `produceMax` of its produce and
 // `seedsMin` to `seedsMax` seeds; breaking one that is still growing gives its seed back. One with `snow` (frostgrass)
@@ -26,9 +26,9 @@ export type CropDef = {
 export const CROPS: readonly CropDef[] = parseCrops(cropsData)
 
 function parseCrops(data: unknown): CropDef[] {
-  if (!Array.isArray(data)) throw new Error('data/crops.json must be a list of crops.')
+  if (!Array.isArray(data)) throw new Error('data/world/crops.json must be a list of crops.')
   return data.map((entry: unknown, index): CropDef => {
-    const fail = failIn(`data/crops.json, crop ${index + 1}`)
+    const fail = failIn(`data/world/crops.json, crop ${index + 1}`)
     const raw = fieldsOf(entry, 'it', fail)
     onlyFields(raw, ['key', 'name', 'seed', 'growTicks', 'produce', 'produceMin', 'produceMax', 'seedsMin', 'seedsMax', 'snow'], fail)
     const crop: CropDef = {

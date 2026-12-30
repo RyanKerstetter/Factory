@@ -1,13 +1,13 @@
 // The map and quests check (npm run browser:quests): in the gear scenario's world (see gear-scenario.ts: the player
-// holds a makeshift axe, and there is a chest beside them). The map (M) is a square, filled to its frame, with nothing
-// painted where it is unexplored; at every interface size it is clear of the hotbar and the health bar, is dragged as far
-// as the mouse goes, and at every zoom has a pixel for each of the screen's, none blended at the edge of what is explored.
-// Only one of the map, the quests, the inventory and a chest is open at a time, the world shaded behind it. The quests
-// (L): the axe's is done; they open at the one done last, which, clicked, opens its panel, which its X closes; dragging
-// looks around, begun on a quest too, without opening it; a double click brings the tree back; Escape closes it. Of the
-// areas beside them, past a bar like the card's frame, only the first is to be picked, until its last quest is done: then
-// the quests open at the next, and either can be. The pause menu is over all of the hotbar, its numbers too. Screenshots
-// are kept.
+// holds a makeshift axe, and there is a chest beside them). The quest that makes done is told of at the top right. The
+// map (M) is a square, filled to its frame, with nothing painted where it is unexplored; at every interface size it is
+// clear of the hotbar and the health bar, is dragged as far as the mouse goes, and at every zoom has a pixel for each
+// of the screen's, none blended at the edge of what is explored. Only one of the map, the quests, the inventory and a
+// chest is open at a time, the world shaded behind it. The quests (L): the axe's is done; they open at the one done
+// last, which, clicked, opens its panel, which its X closes; dragging looks around, begun on a quest too, without
+// opening it; a double click brings the tree back; Escape closes it. Of the areas beside them, past a bar like the
+// card's frame, only the first is to be picked, until its last quest is done: then the quests open at the next, and
+// either can be. The pause menu is over all of the hotbar, its numbers too. Screenshots are kept.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { check, openChrome, repo, servePage, wait } from './browser.mjs'
@@ -19,6 +19,17 @@ await check('quests', async ({ expect, keep }) => {
   expect(await chrome.until("document.getElementById('status')?.textContent === 'started'"), 'the game started')
   expect(await chrome.until("document.documentElement.classList.contains('ui-pack-panel')"), 'in a UI pack')
   await wait(2500)
+
+  // ---- the quest done (the axe's), told at the top right
+  const told = await chrome.evaluate(`(() => {
+    const card = document.querySelector('.quest-done')
+    if (!card) return null
+    const at = card.getBoundingClientRect(), picture = card.querySelector('.quest-done-icon').getBoundingClientRect()
+    return { text: card.textContent, right: innerWidth - at.right, top: at.top, picture: picture.width }
+  })()`)
+  expect(told?.text.startsWith('Quest complete') && told.picture > 0, `a quest done is told of: ${told?.text}`)
+  expect(told?.right < 40 && told.top < 120, 'at the top right')
+  console.log('screenshot:', await chrome.screenshot('quest-done.png'))
 
   // ---- the map
   const mapNow = () =>
@@ -167,7 +178,7 @@ await check('quests', async ({ expect, keep }) => {
     expect(clear >= 0, `the quests are clear of the health bar, the interface at ${scale * 100}% (by ${clear} px)`)
   }
   const tree = await questsNow()
-  const areas = Object.values(JSON.parse(readFileSync(join(repo, 'data/quests.json'), 'utf8')))
+  const areas = ['lich', 'golem'].map((area) => JSON.parse(readFileSync(join(repo, `data/quests/${area}.json`), 'utf8')))
   const quests = Object.values(areas[0].quests)
   const nodeOf = (quest) => tree.nodes.find((node) => node.tip === quest.name)
   const axe = nodeOf(quests.find((quest) => quest.make?.axe))

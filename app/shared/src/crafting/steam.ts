@@ -13,9 +13,9 @@ import { type ItemId } from '../core/item-id.ts'
 
 // ---- the boiler
 
-// From data/machines.json ("boiler"): it holds up to `water` buckets of water and `steam` buckets of steam, and while
-// it is at least `heat` hot (from a fire beside it, as a barrel gets its heat: a bronze heater), it boils a bucket of its
-// water into a bucket of steam every `seconds`.
+// From data/buildings/machines.json ("boiler"): it holds up to `water` buckets of water and `steam` buckets of steam,
+// and while it is at least `heat` hot (from a fire beside it, as a barrel gets its heat: a bronze heater), it boils a
+// bucket of its water into a bucket of steam every `seconds`.
 export type BoilerSetup = { heat: number; ticks: number; water: number; steam: number }
 export const BOILER: BoilerSetup = (() => {
   const fail = machineFail('boiler')
@@ -61,7 +61,7 @@ export const LOOM_INPUTS: readonly number[] = [0, 1, 2, 3]
 export const LOOM_OUTPUT = 4
 export const LOOM_SLOTS = 5
 
-// What a loom makes, from data/machines.json ("loom": `steam`, how many buckets of steam it holds; `steamSeconds`, how
+// What a loom makes, from data/recipes/loom.json (`steam`, how many buckets of steam it holds; `steamSeconds`, how
 // long it weaves on a bucket; and its `recipes`): each takes its `inputs` (items, or "#tag" for any item with the tag)
 // and makes `count` of `output` in `seconds`. A loom weaving uses steam at a steady rate, a bucket at the start of each
 // `steamSeconds` it weaves, so a recipe uses a bucket for each `steamSeconds` it takes, or part of it (its `steam`,

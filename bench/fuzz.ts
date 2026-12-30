@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs'
 import { GameRoom } from '@factory/room'
 import {
   animalDef,
+  boatOf,
   BUILDINGS,
   chunkOfTile,
   chunksAround,
@@ -23,6 +24,7 @@ import {
   PET_MODES,
   PLAYER_SLOTS,
   Rng,
+  SAIL_PARTS,
   setSlot,
   SUB,
   TELEPORT_PLACES,
@@ -48,7 +50,7 @@ import { differingChunks, run, TestClient } from '../tests/helpers.ts'
 // `--creatures` puts herds of every animal and the camps' monsters round the players as it starts, so the hunting,
 // herding and fighting are all gone through; `--seed-data`, things that carry something in each player's things
 // (crucibles holding metal, a lunchbox of food); `--shore`, both players stay by the sea instead of the spawn, always
-// with a rod and bait, so they fish; `--dump`, the end state as JSON, to compare two runs by; `--stats`, what the
+// with a rod and bait, so they fish, and boats, piers, a rope and an oar, and are put aboard a boat now and then; `--dump`, the end state as JSON, to compare two runs by; `--stats`, what the
 // creatures did, counted tick by tick from outside (see `watchCreatures`): a change that changes how they are run
 // (where the hash cannot stay the same) is checked by these coming out about the same over a few seeds.
 
@@ -62,9 +64,9 @@ const rng = new Rng(seed * 7919 + 13)
 const pick = <T>(list: readonly T[]): T => list[rng.nextInt(list.length)]
 const int = (lo: number, hi: number): number => lo + rng.nextInt(hi - lo + 1)
 
-const USEFUL = `chest campfire barrel drying-rack oak-workbench stump oven kiln carpenters-bench pottery-station anvil alchemy-table
+const USEFUL = `chest campfire barrel drying-rack oak-workbench palm-workbench stump oven kiln carpenters-bench pottery-station anvil alchemy-table
 altar pedestal waystone well bronze-boiler bronze-heater mechanical-loom copper-pipe ingot-mold feed-trough farmland beebox
-armor-stand torch fence gate wood-wall wood-door wood-floor stone-floor sleeping-bag bed straw-mat raft target-dummy
+armor-stand torch fence gate wood-wall wood-door wood-floor stone-floor sleeping-bag bed straw-mat raft sailboat pier target-dummy
 unfired-brick acorn berries wheat-seed sunflower-seed coconut cactus grass-seed mushroom
 axe pickaxe knife hammer building-hammer bronze-spade wrench bucket water-bucket honey-bucket crucible lunchbox rope bug-net
 bronze-axe bronze-pickaxe bow arrow sling sling-stone wood-spear bronze-crossbow bolt bronze-hammer bronze-sword oar
@@ -75,7 +77,7 @@ leather-armor bronze-helmet pet-wolf earthworm bee queen-bee fishing-rod`
   .filter(Boolean)
 for (const key of USEFUL) itemId(key)
 const PLACEABLE =
-  'chest campfire barrel drying-rack oak-workbench stump oven kiln carpenters-bench pottery-station anvil alchemy-table altar pedestal waystone well bronze-boiler bronze-heater mechanical-loom copper-pipe ingot-mold farmland beebox fence gate wood-door sleeping-bag target-dummy unfired-brick'.split(
+  'chest campfire barrel drying-rack oak-workbench palm-workbench stump oven kiln carpenters-bench pottery-station anvil alchemy-table altar pedestal waystone well bronze-boiler bronze-heater mechanical-loom copper-pipe ingot-mold farmland beebox fence gate wood-door sleeping-bag target-dummy unfired-brick pier'.split(
     ' ',
   )
 
@@ -131,7 +133,7 @@ function toTheShore(client: Client): void {
   if (shore) client.player.position = { ...shore }
 }
 function giveTackle(client: Client): void {
-  for (const item of [itemId('fishing-rod'), itemId('earthworm')])
+  for (const item of ['fishing-rod', 'earthworm', 'raft', 'sailboat', 'pier', 'rope', 'oar'].map(itemId))
     if (!client.player.inventory.slots.some((slot) => slot.count > 0 && slot.item === item)) client.command({ k: 'give', item, count: 5 })
 }
 if (shore) clients.forEach(toTheShore)
@@ -190,10 +192,10 @@ function command(client: Client): unknown {
     ],
     [8, () => ({ k: 'place', x: tile.x, y: tile.y, slot: slotWhere(client, places), dir: int(0, 3) })],
     [
-      1,
+      shore ? 4 : 1,
       () => {
-        const at = { x: p.x + int(-6 * SUB, 6 * SUB), y: p.y + int(-6 * SUB, 6 * SUB) }
-        return { k: 'place', x: tileOfUnits(at.x), y: tileOfUnits(at.y), slot: slotWhere(client, has('raft')), at }
+        const at = { x: p.x + int(shore ? SUB : -6 * SUB, 6 * SUB), y: p.y + int(-6 * SUB, 6 * SUB) }
+        return { k: 'place', x: tileOfUnits(at.x), y: tileOfUnits(at.y), slot: slotWhere(client, (item) => boatOf(item) !== undefined), at, dir: int(0, 3) }
       },
     ],
     [
@@ -231,8 +233,10 @@ function command(client: Client): unknown {
       5,
       () => ({
         k: 'work',
-        id: nearOf(client, (entity) => ['stump', 'oak-workbench', 'carpenter', 'pottery', 'anvil', 'alchemy-table', 'altar', 'loom'].includes(entity.kind)),
-        recipe: int(1, 31),
+        id: nearOf(client, (entity) =>
+          ['stump', 'oak-workbench', 'palm-workbench', 'carpenter', 'pottery', 'anvil', 'alchemy-table', 'altar', 'loom'].includes(entity.kind),
+        ),
+        recipe: int(1, 60),
       }),
     ],
     [3, () => ({ k: 'open', id: nearOf(client, (entity) => 'inv' in entity || entity.kind === 'pipe') })],
@@ -346,7 +350,7 @@ function command(client: Client): unknown {
       () => {
         const close = room.mobs.animals.list().filter((animal) => Math.hypot(animal.x - p.x, animal.y - p.y) < 10 * SUB)
         return {
-          k: 'interact',
+          k: pick(['interact', 'milk'] as const),
           animal: close.length ? pick(close).id : int(1, 300),
           slot: slotWhere(client, (item) => has('rope')(item) || getItem(item).bucket === 'empty'),
         }
@@ -355,19 +359,20 @@ function command(client: Client): unknown {
     [
       2,
       () => {
-        const rafts = room.rafts.list()
-        return { k: 'raftRope', raft: rafts.length ? pick(rafts).id : 1, slot: slotWhere(client, has('rope')) }
+        const boats = room.boats.list()
+        return { k: 'boatRope', boat: boats.length ? pick(boats).id : 1, slot: slotWhere(client, has('rope')) }
       },
     ],
+    [4, () => ({ k: 'sail', boat: client.player.aboard?.boat ?? int(1, 5), part: pick(SAIL_PARTS), to: int(-1500, 1500) })],
     [
       2,
       () => {
-        const rafts = room.rafts.list()
+        const boats = room.boats.list()
         const animals = room.mobs.animals.list()
         return {
           k: 'tie',
           fence: nearOf(client, (entity) => entity.kind === 'fence'),
-          ...(rng.nextInt(2) && animals.length ? { animal: pick(animals).id } : { raft: rafts.length ? pick(rafts).id : 1 }),
+          ...(rng.nextInt(2) && animals.length ? { animal: pick(animals).id } : { boat: boats.length ? pick(boats).id : 1 }),
         }
       },
     ],
@@ -474,6 +479,8 @@ for (let t = 0; t < ticks; t++) {
       else client.command({ k: 'respawn', at: 'spawn' })
     }
     if (shore && t % 50 === 25) giveTackle(client)
+    const boats = room.boats.list()
+    if (shore && t % 150 === 75 && boats.length > 0) client.player.aboard = { boat: pick(boats).id, x: 0, y: 0 }
     for (let n = rng.nextInt(3); n > 0; n--) {
       const made = command(client)
       const parsed = CommandSchema.safeParse(made)

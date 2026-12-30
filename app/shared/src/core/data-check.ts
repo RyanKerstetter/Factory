@@ -3,7 +3,8 @@ import { SUB, TPS } from './constants.ts'
 // Reading the game's data files (data/*.json): small checks shared by every reader, each of which says plainly what is
 // wrong and where (the file and the entry), so a typo stops the game at start-up instead of in the middle of a game.
 //
-// A reader makes a `Fail` for the entry it is reading (`failIn('data/crops.json, crop 3')`), and passes it to these.
+// A reader makes a `Fail` for the entry it is reading (`failIn('data/world/crops.json, crop 3')`), and passes it to
+// these.
 
 export type Fail = (problem: string) => never
 export type Fields = Readonly<Record<string, unknown>>

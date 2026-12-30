@@ -117,7 +117,7 @@ export function pourOut(crucible: Thing): { crucible: Thing; ingot: ItemId } | u
 
 // ---- melting, in the kiln
 
-// From data/machines.json, "crucible": how hot the kiln has to be (`heat`) and how long it takes at that heat
+// From data/recipes/crucible.json: how hot the kiln has to be (`heat`) and how long it takes at that heat
 // (`seconds`) to melt what is in a crucible.
 export type Melting = { heat: number; ticks: number }
 export const MELTING: Melting = (() => {
@@ -159,8 +159,8 @@ export function meltRecipe(crucible: Thing): FireRecipe | undefined {
 
 // ---- the ingot mold
 
-// From data/machines.json, "casting": how long the metal poured into a mold takes to harden (`hardenSeconds`). The mold
-// is the item that puts one down (`"places": "mold"` in items.json).
+// From data/buildings/machines.json, "casting": how long the metal poured into a mold takes to harden
+// (`hardenSeconds`). The mold is the item that puts one down (`"places": "mold"` in items.json).
 export type Casting = { mold: ItemId; hardenTicks: number }
 export const CASTING: Casting = (() => {
   const fail = machineFail('casting')

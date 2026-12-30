@@ -4,12 +4,16 @@ export type OldSave = {
   version: number
   // Each list of keys the save names things by, by its name (see DataKeys).
   keys: Record<string, string[]>
-  chunks: Array<{ entities: Array<{ kind: string; slots?: unknown[] }> }>
+  chunks: Array<{ entities: Array<{ kind: string; slots?: unknown[]; numbers?: Record<string, number> }> }>
   // Each player's things, slot by slot: [item key, how many, what it carries], or null.
   players: Record<string, { inventory: Array<unknown[] | null> }>
   // How the pyramid was left (version 11), and each dungeon (from 12).
   pyramid?: unknown
   dungeons?: { pyramid?: unknown }
+  // The rafts (each its ID, where it is, and what it is tied to), and, from 13, the boats, each with its kind after its
+  // ID.
+  rafts?: number[][]
+  boats?: Array<Array<number | string>>
 }
 
 // An item's key renamed wherever a save names it by key: in each of its lists of keys (a recipe's key is what it makes,

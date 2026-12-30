@@ -1,10 +1,12 @@
 import {
-  boardingRaft,
+  BOAT_KINDS,
+  boardingBoat,
   fencePost,
-  fromRaft,
+  fromBoat,
   isFoggedAt,
   isSeatKind,
   LEAD_BREAK,
+  floatsAt,
   overlapsSolid,
   stepAboard,
   stepPlayer,
@@ -13,7 +15,7 @@ import {
   SUB,
   tileMiddle,
   tileOfUnits,
-  waterAt,
+  type BoatState,
   type FactoryWorld,
   type IsSolid,
   type PlayerPosition,
@@ -21,26 +23,26 @@ import {
   type StateMessage,
   type Terrain,
 } from '@factory/shared'
-import type { Rafts } from './rafts.ts'
+import type { Boats } from './boats.ts'
 import type { ServerPlayer } from './server-player.ts'
 
 // How players move on the server, as their pages move them: walking (slowed in bushes, kept out of anything solid, and
-// out of the fog over the far islands until they have truesight), flying, aboard rafts, which they walk about, step
-// between, and lead on ropes, and sitting in a seat until they get up (see seats.ts).
+// out of the fog over the far islands until they have truesight), flying, aboard boats, which they walk about, step
+// between and lead on ropes, and sitting in a seat until they get up (see seats.ts).
 
-// How near a player a raft is told to their page, in units.
-const RAFTS_SENT_WITHIN = 48 * SUB
+// How near a player a boat is told to their page, in units.
+const BOATS_SENT_WITHIN = 48 * SUB
 
 export class PlayerMoves {
-  // Whether a tile is water a raft floats on (the sea, a pond).
-  readonly isWater = (x: number, y: number): boolean => waterAt(this.terrain, x, y)
+  // Whether a tile is water a boat floats on (the sea, a pond; not under a pier).
+  readonly floats = (x: number, y: number): boolean => floatsAt(this.world, this.terrain, x, y)
   // What a player without truesight cannot walk into besides: the far islands, under their fog (see `isFoggedAt`).
   private readonly fogged: IsSolid = (x, y) => (isFoggedAt(this.terrain, x, y) ? true : this.solid(x, y))
 
   // `solid`: what players cannot walk into; `slow`: what slows them down (bushes); `world`: where the seats are.
   constructor(
     private readonly terrain: Terrain,
-    private readonly rafts: Rafts,
+    private readonly boats: Boats,
     private readonly solid: IsSolid,
     private readonly slow: ReturnType<typeof slowIn>,
     private readonly world: FactoryWorld,
@@ -64,8 +66,8 @@ export class PlayerMoves {
     return (point) => solid(tileOfUnits(point.x), tileOfUnits(point.y)) === false && !overlapsSolid(point, solid)
   }
 
-  // A tick of a player's keys: sitting, they stay on the seat until a key stands them up; aboard a raft, they walk
-  // about its deck, or step across onto another raft, or off it onto land; on land, they step aboard a raft they walk
+  // A tick of a player's keys: sitting, they stay on the seat until a key stands them up; aboard a boat, they walk
+  // about its deck, or step across onto another boat, or off it onto land; on land, they step aboard a boat they walk
   // onto, or else walk as usual.
   move(player: ServerPlayer, keys: number, speed: number): void {
     // Flying: over and through everything, at its own speed.
@@ -96,68 +98,88 @@ export class PlayerMoves {
     }
     player.seat = undefined
     const aboard = player.aboard
-    const raft = aboard ? this.rafts.get(aboard.raft) : undefined
-    if (aboard && raft) {
-      const others = this.rafts.poses().filter((other) => other.id !== raft.id)
-      const next = stepAboard(aboard, keys, raft, this.canLandFor(player), speed, others)
+    const boat = aboard ? this.boats.get(aboard.boat) : undefined
+    if (aboard && boat) {
+      const others = this.boats.poses().filter((other) => other.id !== boat.id)
+      const next = stepAboard(aboard, keys, boat, this.canLandFor(player), speed, others)
       if ('off' in next) {
         player.aboard = undefined
         player.position = next.off
       } else if ('board' in next) {
         player.aboard = next.board
-        player.position = fromRaft(this.rafts.get(next.board.raft)!, next.board)
+        player.position = fromBoat(this.boats.get(next.board.boat)!, next.board)
       } else {
-        player.aboard = { raft: raft.id, x: next.x, y: next.y }
-        player.position = fromRaft(raft, next)
+        player.aboard = { boat: boat.id, x: next.x, y: next.y }
+        player.position = fromBoat(boat, next)
       }
       return
     }
     player.aboard = undefined
-    const boarding = boardingRaft(player.position, keys, this.rafts.poses(), speed)
+    const boarding = boardingBoat(player.position, keys, this.boats.poses(), speed)
     if (boarding) {
       player.aboard = boarding
-      player.position = fromRaft(this.rafts.get(boarding.raft)!, boarding)
+      player.position = fromBoat(this.boats.get(boarding.boat)!, boarding)
       return
     }
     player.position = stepPlayer(player.position, keys, this.solidFor(player), this.slow, speed)
   }
 
-  // Each raft on a rope is pulled towards the player leading it or the fence it is tied to (see Rafts.tow). A rope
+  // The boats with someone aboard (see Boats.step).
+  manned(players: readonly ServerPlayer[]): Set<number> {
+    return new Set(players.flatMap((player) => (player.aboard ? [player.aboard.boat] : [])))
+  }
+
+  // Each boat on a rope is pulled towards the player leading it or the fence it is tied to (see Boats.tow). A rope
   // pulled past LEAD_BREAK snaps and falls by whoever held it (`dropRope`); one tied to a fence that is gone falls in
   // the water.
-  towRafts(world: FactoryWorld, players: ReadonlyMap<number, ServerPlayer>, dropRope: (at: PlayerPosition, raft: number) => void): void {
-    for (const raft of this.rafts.list()) {
-      if (raft.leader === 0 && raft.post === 0) continue
-      const holder = raft.leader !== 0 ? players.get(raft.leader) : undefined
-      const fence = raft.post !== 0 ? world.entity(raft.post) : undefined
+  towBoats(world: FactoryWorld, players: ReadonlyMap<number, ServerPlayer>, dropRope: (at: PlayerPosition, boat: number) => void): void {
+    for (const boat of this.boats.list()) {
+      if (boat.leader === 0 && boat.post === 0) continue
+      const holder = boat.leader !== 0 ? players.get(boat.leader) : undefined
+      const fence = boat.post !== 0 ? world.entity(boat.post) : undefined
       const anchor = holder ? holder.position : fence?.kind === 'fence' ? fencePost(fence) : undefined
-      if (!anchor || Math.hypot(anchor.x - raft.x, anchor.y - raft.y) > LEAD_BREAK) {
-        raft.leader = 0
-        raft.post = 0
-        if (anchor) dropRope(anchor, raft.id)
+      if (!anchor || Math.hypot(anchor.x - boat.x, anchor.y - boat.y) > LEAD_BREAK) {
+        boat.leader = 0
+        boat.post = 0
+        if (anchor) dropRope(anchor, boat.id)
         continue
       }
-      this.rafts.tow(raft, anchor, this.isWater, `${raft.leader}:${raft.post}`)
+      this.boats.tow(boat, anchor, this.floats, `${boat.leader}:${boat.post}`)
     }
   }
 
-  // Puts everyone aboard a raft where the raft has them now.
+  // Puts everyone aboard a boat where the boat has them now.
   carryAboard(players: readonly ServerPlayer[]): void {
     for (const player of players) {
       if (!player.aboard) continue
-      const raft = this.rafts.get(player.aboard.raft)
-      if (raft) player.position = fromRaft(raft, player.aboard)
+      const boat = this.boats.get(player.aboard.boat)
+      if (boat) player.position = fromBoat(boat, player.aboard)
       else player.aboard = undefined
     }
   }
 
-  // The rafts near a player, for their state message (see StateMessage's `r`).
-  raftsNear(player: ServerPlayer): Partial<Pick<StateMessage, 'rafts'>> {
-    const near: Array<[number, number, number, number, number, number]> = []
-    for (const raft of this.rafts.list()) {
-      if (Math.hypot(raft.x - player.position.x, raft.y - player.position.y) > RAFTS_SENT_WITHIN) continue
-      near.push([raft.id, Math.round(raft.x), Math.round(raft.y), Math.round(raft.angle * 1000), raft.leader, raft.post])
+  // Every boat, for the map (see StateMessage's `fleet`).
+  fleet(): NonNullable<StateMessage['fleet']> {
+    return this.boats.list().map((boat) => [boat.id, BOAT_KINDS.indexOf(boat.kind), Math.round(boat.x), Math.round(boat.y)])
+  }
+
+  // The boats near a player, for their state message (see StateMessage's `r`).
+  boatsNear(player: ServerPlayer): Partial<Pick<StateMessage, 'boats'>> {
+    const near: BoatState[] = []
+    for (const boat of this.boats.list()) {
+      if (Math.hypot(boat.x - player.position.x, boat.y - player.position.y) > BOATS_SENT_WITHIN) continue
+      const { sailing } = boat
+      near.push([
+        boat.id,
+        BOAT_KINDS.indexOf(boat.kind),
+        Math.round(boat.x),
+        Math.round(boat.y),
+        Math.round(boat.angle * 1000),
+        boat.leader,
+        boat.post,
+        ...(sailing ? ([Math.round(sailing.set * 1000), Math.round(sailing.boom * 1000), Math.round(sailing.rudder * 1000)] as const) : ([] as const)),
+      ])
     }
-    return near.length > 0 ? { rafts: near } : {}
+    return near.length > 0 ? { boats: near } : {}
   }
 }

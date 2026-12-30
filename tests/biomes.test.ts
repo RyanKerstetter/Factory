@@ -424,7 +424,7 @@ test('a wolf hurt from afar calls its pack; they never give up the player, howev
 // How long animals take to notice a player.
 const WATCH_TICKS = 8
 
-test('whether a tile is on the shelf is the same however it is worked out (the ground, the map and the rafts all agree)', () => {
+test('whether a tile is on the shelf is the same however it is worked out (the ground, the map and the boats all agree)', () => {
   const terrain = terrainOf(7, { radius: 70 })
   const [a, b] = terrain.sites
   // A stretch of coast facing the other island, and some open sea off the far side.

@@ -167,7 +167,7 @@ export class Crafting {
     return Math.min(1, this.elapsed(performance.now()) / Math.ceil(recipe.ticks / PLAYER_CRAFT_SPEED))
   }
 
-  // The hand recipes (the "player" station in stations.json), grouped by category.
+  // The hand recipes (data/recipes/player.json), grouped by category.
   book(player: Inventory): BookEntry[] {
     const categories = [...new Set(RECIPES.map((recipe) => recipe.category))]
     return [...RECIPES]

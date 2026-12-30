@@ -1,10 +1,10 @@
 import { failIn, fieldsOf, onlyFields, wholeField } from '../core/data-check.ts'
 import type { ItemId } from '../core/item-id.ts'
 
-// The crucible, from data/machines.json ("crucible"). What a crucible holds is what its item carries (see
+// The crucible, from data/recipes/crucible.json. What a crucible holds is what its item carries (see
 // item-data.ts), so it keeps it wherever it goes; the rules (what melts, and casting) are in crucible.ts.
 
-// From data/machines.json, "crucible": the empty crucible (`item`, which must not stack: each holds its own); how many
+// From data/recipes/crucible.json: the empty crucible (`item`, which must not stack: each holds its own); how many
 // ingots' worth it holds (`slots`); what melts in it (`metals`: each metal by the ingot it casts into, and the items
 // that melt into it: chunks and ingots, and what the anvil makes of them, rods, plates and gears; an alloy's own items
 // too, which melt back into it by themselves); how many ingots' worth each is (`worth`: 1 if not given; a plate is two
@@ -23,7 +23,7 @@ export type CrucibleSetup = {
 type CrucibleItem = { readonly id: ItemId; readonly key: string; readonly stack?: number }
 
 export function crucibleSetup(items: readonly CrucibleItem[], data: unknown): CrucibleSetup {
-  const fail = failIn('data/machines.json, crucible')
+  const fail = failIn('data/recipes/crucible.json')
   const raw = fieldsOf(data, 'it', fail)
   onlyFields(raw, ['item', 'slots', 'metals', 'worth', 'alloys', 'heat', 'seconds'], fail)
   const byKey = new Map(items.map((item) => [item.key, item]))

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import buildingsData from '../data/buildings.json' with { type: 'json' }
+import buildingsData from '../data/buildings/buildings.json' with { type: 'json' }
 import { GameRoom } from '@factory/room'
 import {
   ALTAR_CORE,
@@ -47,14 +47,14 @@ function place(made: GameRoom, client: TestClient, slot: number, x: number, y: n
   return placed
 }
 
-test('every building that is hit has its hits in data/buildings.json, and they are what the game uses', () => {
+test('every building that is hit has its hits in data/buildings/buildings.json, and they are what the game uses', () => {
   const data = buildingsData as Record<string, { hp: number }>
   assert.deepEqual(new Set(Object.keys(data)), new Set(HP_FROM_DATA))
   for (const kind of HP_FROM_DATA) assert.equal(BUILDINGS[kind].maxHp, data[kind].hp, kind)
   assert.ok(HP_FROM_DATA.includes('waystone') && HP_FROM_DATA.includes('worker'))
 })
 
-test('a tool Craft put in a station goes back to the player when they leave it, once it has stopped; one put in by hand stays; with no room it stays', () => {
+test('a tool Craft put in a station goes back to the player when they leave it, if it has stopped; left while it works, or put in by hand, it stays; with no room it stays', () => {
   const planks = STATION_RECIPES.stump.find((recipe) => recipe.output === itemId('oak-plank'))!
   const toolSlot = STATION_LAYOUT.stump.tool!
   const toolIn = (made: GameRoom, id: number): number => {
@@ -82,8 +82,7 @@ test('a tool Craft put in a station goes back to the player when they leave it, 
     assert.deepEqual(differingChunks(made, client), [])
   }
 
-  // Left while it is still at work: the axe stays in for it to go on, and comes back once it has stopped, wherever
-  // they are by then.
+  // Left while it is still at work: the axe stays in for it to go on, and is still there once it has stopped.
   {
     const log = planks.inputs[0][1]
     const { room: made, client } = room('LENDAWAY', { stump: 1, axe: 1, 'oak-log': 3 * log })
@@ -98,8 +97,8 @@ test('a tool Craft put in a station goes back to the player when they leave it, 
     run(made, [client], planks.ticks)
     assert.equal(toolIn(made, stump.id), 1, 'still in the stump while it works')
     run(made, [client], 3 * planks.ticks)
-    assert.equal(toolIn(made, stump.id), 0, 'gone from the stump once it stopped')
-    assert.equal(countOf(client.player.inventory, itemId('axe')), 1, 'back in their things')
+    assert.equal(toolIn(made, stump.id), 1, 'and once it has stopped')
+    assert.equal(countOf(client.player.inventory, itemId('axe')), 0, 'not back in their things')
   }
 
   // Leaving the game while it is at work: the axe stays in the stump, which goes on and finishes.
@@ -247,7 +246,7 @@ function altarWith(
 
 test('an altar performs a ritual from what is on the pedestals round it, and a worker skeleton can be put down', (t) => {
   const ritual = plainRitual(1)
-  if (!ritual) return t.skip('every ritual in data/machines.json takes a liquid')
+  if (!ritual) return t.skip('every ritual in data/recipes/altar.json takes a liquid')
   const { recipe } = ritual
   const {
     room: made,
@@ -306,7 +305,7 @@ test('the oak workbench makes a waystone; a named waystone sends a player to ano
 test('an altar does its ritual again while the pedestals hold what it takes, stacking what it makes; with something else on it, it will not start', (t) => {
   const lots = 3
   const ritual = plainRitual(lots)
-  if (!ritual) return t.skip('no ritual in data/machines.json takes nothing liquid and makes what stacks')
+  if (!ritual) return t.skip('no ritual in data/recipes/altar.json takes nothing liquid and makes what stacks')
   const { recipe } = ritual
   // Something that is not what it makes, to put on the altar.
   const other = recipe.output === itemId('stick') ? 'stone' : 'stick'
@@ -341,7 +340,7 @@ test("a ritual that takes a lich core takes it from the altar's own slot (not th
   const recipe = ALTAR_RECIPES.filter((one) => one.onAltar && one.liquids.length === 0 && ritualStacks(one, 1).length <= PEDESTAL_SPOTS.length).sort(
     (a, b) => ritualStacks(a, 1).length - ritualStacks(b, 1).length,
   )[0]
-  if (!recipe) return t.skip('no ritual in data/machines.json takes something on the altar and nothing liquid')
+  if (!recipe) return t.skip('no ritual in data/recipes/altar.json takes something on the altar and nothing liquid')
   const core = recipe.onAltar!
   const { room: made, client, altar } = altarWith('CORE', ritualStacks(recipe, 1), { [getKey(core.item)]: core.count })
   // Without it on the altar: it will not start (a core on a pedestal does not count).
@@ -366,7 +365,7 @@ test('taking what a ritual takes from the altar itself back out in the middle of
   const recipe = ALTAR_RECIPES.filter((one) => one.onAltar && one.liquids.length === 0 && ritualStacks(one, 1).length <= PEDESTAL_SPOTS.length).sort(
     (a, b) => ritualStacks(a, 1).length - ritualStacks(b, 1).length,
   )[0]
-  if (!recipe) return t.skip('no ritual in data/machines.json takes something on the altar and nothing liquid')
+  if (!recipe) return t.skip('no ritual in data/recipes/altar.json takes something on the altar and nothing liquid')
   const core = recipe.onAltar!
   const stacks = ritualStacks(recipe, 1)
   const { room: made, client, altar } = altarWith('STOP', stacks, { [getKey(core.item)]: core.count })

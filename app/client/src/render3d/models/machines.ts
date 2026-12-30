@@ -1157,32 +1157,34 @@ export function machine(color: number): THREE.Group {
   return group(part(box(), color, [0, 0.3, 0], [0.9, 0.6, 0.9]))
 }
 
-// A bee box, after its icon (icons/buildings/beebox.png): a round hive of coiled straw, golden, each coil a band round
-// it, wider in the middle and drawing in to a knob on top, with dark holes for the bees in its face (towards the
-// camera): one up near the top and two either side lower down.
-const BEE_BOX = { middle: 0.36, radius: 0.33, coils: 8 }
+// A beekeeper's box: two painted wooden boxes, one on the other, with a hand hold cut in each side, under a flat metal
+// lid that overhangs them, on a floor that sticks out in front as a board for the bees to land on, below the slot they
+// go in by; it stands on two rails, off the ground.
+const BEE_BOX_LOOK = { paint: 0xeadfc2, paintDark: 0xd6c8a4, lid: 0x8e979c, lidDark: 0x6d757a, slot: 0x1f150d }
 export function beeBox(): THREE.Group {
-  const { middle, radius, coils } = BEE_BOX
+  const { paint, paintDark, lid, lidDark, slot } = BEE_BOX_LOOK
   const made = group()
-  // How far out its round reaches at a height.
-  const across = (y: number): number => radius * Math.sqrt(Math.max(0, 1 - ((y - middle) / (middle + 0.02)) ** 2))
-  const step = (middle * 2) / coils
-  for (let i = 0; i < coils; i++) {
-    const y = step * (i + 0.5)
-    const r = Math.max(0.06, across(y))
-    made.add(part(cylinder(12), i % 2 ? 0xc98a32 : 0xe8b04a, [0, y, 0], [r * 2, step * 1.02, r * 2]))
-    // The coil's rounded edge, a little proud of the band under it.
-    made.add(part(cylinder(12), i % 2 ? 0xa86e24 : 0xd59a3a, [0, y - step * 0.42, 0], [r * 2 + 0.02, step * 0.16, r * 2 + 0.02]))
-  }
-  made.add(part(ball(), 0xf0c860, [0, middle * 2 + 0.01, 0], [0.12, 0.08, 0.12]))
-  // The holes, on its face.
-  for (const [x, y] of [
-    [0, middle * 1.55],
-    [-0.17, middle * 0.95],
-    [0.17, middle * 0.95],
+  for (const x of [-0.21, 0.21]) made.add(part(box(), PALETTE.bark, [x, 0.05, 0], [0.08, 0.1, 0.56]))
+  made.add(part(box(), PALETTE.wood, [0, 0.12, 0.05], [0.58, 0.04, 0.66]))
+  // The boxes, the lower one deeper, each with its battens down the corners and its hand holds.
+  for (const [bottom, tall] of [
+    [0.14, 0.27],
+    [0.42, 0.19],
   ] as const) {
-    const out = Math.sqrt(Math.max(0, across(y) ** 2 - x * x))
-    made.add(part(cylinder(8), 0x1a0e06, [x, y, out - 0.005], [0.1, 0.02, 0.1], [Math.PI / 2, 0, 0]))
+    const middle = bottom + tall / 2
+    made.add(part(box(), paint, [0, middle, 0], [0.54, tall, 0.54]))
+    made.add(part(box(), paintDark, [0, bottom + 0.008, 0], [0.555, 0.016, 0.555]))
+    for (const x of [-0.26, 0.26]) for (const z of [-0.26, 0.26]) made.add(part(box(), paintDark, [x, middle, z], [0.04, tall, 0.04]))
+    const grip = middle + tall * 0.18
+    for (const side of [-1, 1]) {
+      made.add(part(box(), slot, [side * 0.271, grip, 0], [0.004, 0.035, 0.16]))
+      made.add(part(box(), slot, [0, grip, side * 0.271], [0.16, 0.035, 0.004]))
+    }
   }
+  // The way in, along the foot of the front.
+  made.add(part(box(), slot, [0, 0.165, 0.272], [0.34, 0.03, 0.006]))
+  // The lid, its edge turned down over the top box.
+  made.add(part(box(), lidDark, [0, 0.62, 0], [0.62, 0.05, 0.62]))
+  made.add(part(box(), lid, [0, 0.65, 0], [0.62, 0.02, 0.62]))
   return made
 }

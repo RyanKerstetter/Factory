@@ -1,4 +1,4 @@
-import { ARMOR_SLOT, HURT_GRACE_TICKS, isBedKind, isSeatKind, seatFacing, smooth, SUB, TICK_MS, toRaft } from '@factory/shared'
+import { ARMOR_SLOT, HURT_GRACE_TICKS, isBedKind, isSeatKind, seatFacing, smooth, SUB, TICK_MS, toBoat, type Aboard, type BoatPose } from '@factory/shared'
 import { bedTopOf, seatTopOf } from '../../render3d/building-looks.ts'
 import type { PlayerPose, PlayerView } from '../../render3d/frame.ts'
 import type { Attacks } from '../combat/attacks.ts'
@@ -10,6 +10,9 @@ import type { Reeling } from './reeling.ts'
 const BLINK_MS = 70
 // How long a line is seen being cast (ms: see CAST_WIND).
 const CAST_MS = 650
+// How far a player aboard a boat has to be from where they were on it to have walked there (units): where they are and
+// where the boat is are each in whole units, so standing still they are drawn a unit or two about.
+const STIRRED = 3
 // Lying down in a bed: how much of the time getting down takes, and getting up again (each); how far from the bed's
 // middle (tiles) a player still lies in it (one moved off it stands). (How high one lies on each kind is its look's
 // `bedTop`: see render3d/building-looks.ts.)
@@ -21,13 +24,18 @@ function spunFacing(facing: number, pose: PlayerPose | undefined): number {
   return pose?.kind === 'spin' ? facing + pose.progress * pose.turns * Math.PI * 2 : facing
 }
 
+// Where a player stands on a boat, in tiles.
+function onDeck({ boat, x, y }: Aboard): PlayerView['deck'] {
+  return { boat, x: x / SUB, y: y / SUB }
+}
+
 // The players as drawn: this one and the others, which way each faces, what each holds and wears, their arms making
 // an attack, and a flash of red when one is hurt.
 export class PlayerViews {
   // Which way each other player faces, kept while they stand still.
   private readonly facing = new Map<number, number>()
-  // Where each other player aboard a raft was on it when last drawn (to tell which way they walk on it).
-  private readonly onRaft = new Map<number, { raft: number; x: number; y: number }>()
+  // Where each player aboard a boat stands on it (see `standing`).
+  private readonly onBoat = new Map<number, Aboard>()
   // When each player was last hurt by another, by ID, to flash them red.
   private readonly hitAt = new Map<number, number>()
   // What each other player holds and wears (see the `gear` event).
@@ -90,6 +98,16 @@ export class PlayerViews {
     return { facing: seatFacing('dir' in seat ? seat.dir : 0), height: seatTopOf(seat.kind) }
   }
 
+  // Where a player at `at` (units) aboard a boat stands on it: where they last did, unless they have walked.
+  private standing(id: number, boat: number, pose: BoatPose, at: { x: number; y: number }): Aboard {
+    const was = this.onBoat.get(id)
+    const on = toBoat(pose, at)
+    if (was?.boat === boat && Math.hypot(on.x - was.x, on.y - was.y) <= STIRRED) return was
+    const now = { boat, ...on }
+    this.onBoat.set(id, now)
+    return now
+  }
+
   // What another player holds and wears now.
   dress({ id, held, armor }: { id: number; held: number; armor: number[] }): void {
     this.gear.set(id, { held, armor })
@@ -97,7 +115,7 @@ export class PlayerViews {
 
   // This player at x, y (units), once placed, and the others as drawn at `remoteTick`.
   views(x: number, y: number, remoteTick: number, now: number): PlayerView[] {
-    const { local, mirror, raftTracks, remotes, session } = this.game
+    const { local, mirror, boatTracks, remotes, session } = this.game
     const list: PlayerView[] = []
     if (session.placed) {
       const inventory = this.game.predictedInventory()
@@ -115,6 +133,9 @@ export class PlayerViews {
           return worn && worn.count > 0 ? worn.item : 0
         }),
       }
+      const under = local.aboard && boatTracks.poseAt(local.aboard.boat, remoteTick)
+      if (local.aboard && under) me.deck = onDeck(this.standing(mirror.playerId, local.aboard.boat, under, { x, y }))
+      else this.onBoat.delete(mirror.playerId)
       // Its arms, making an attack (and up in the air, leaping).
       const pose = this.attacks.poseOf(mirror.playerId, now)
       if (pose) {
@@ -134,29 +155,30 @@ export class PlayerViews {
       }
       list.push(me)
     }
-    const present = new Set<number>()
+    const present = new Set<number>([mirror.playerId])
     for (const remote of remotes.positionsAt(remoteTick)) {
       present.add(remote.id)
       if (this.game.inFog(remote.x / SUB, remote.y / SUB)) continue
-      // Facing the way it is going, or the way it last went; aboard a raft, the way it last walked on the raft, turning
-      // as the raft turns.
-      const raft = raftTracks.riders.get(remote.id)
-      const raftPose = raft !== undefined ? raftTracks.poseAt(raft, remoteTick) : undefined
+      // Facing the way it is going, or the way it last went; aboard a boat, the way it last walked on the boat, turning
+      // as the boat turns.
+      const boat = boatTracks.riders.get(remote.id)
+      const boatPose = boat !== undefined ? boatTracks.poseAt(boat, remoteTick) : undefined
       let facing: number
-      if (raftPose) {
-        const on = toRaft(raftPose, remote)
-        const was = this.onRaft.get(remote.id)
-        if (was && was.raft === raft && Math.hypot(on.x - was.x, on.y - was.y) > 1) this.facing.set(remote.id, Math.atan2(on.y - was.y, on.x - was.x))
-        if (!was || was.raft !== raft) this.facing.set(remote.id, (this.facing.get(remote.id) ?? Math.PI / 2) - raftPose.angle)
-        this.onRaft.set(remote.id, { raft: raft!, ...on })
-        facing = (this.facing.get(remote.id) ?? Math.PI / 2) + raftPose.angle
+      let deck: PlayerView['deck']
+      if (boat !== undefined && boatPose) {
+        const was = this.onBoat.get(remote.id)
+        const on = this.standing(remote.id, boat, boatPose, remote)
+        deck = onDeck(on)
+        if (was?.boat !== boat) this.facing.set(remote.id, (this.facing.get(remote.id) ?? Math.PI / 2) - boatPose.angle)
+        else if (on !== was) this.facing.set(remote.id, Math.atan2(on.y - was.y, on.x - was.x))
+        facing = (this.facing.get(remote.id) ?? Math.PI / 2) + boatPose.angle
       } else {
-        const was = this.onRaft.get(remote.id)
+        const was = this.onBoat.get(remote.id)
         if (was) {
-          // Just stepped off: facing the same way in the world as on the raft.
-          const left = raftTracks.poseAt(was.raft, remoteTick)
+          // Just stepped off: facing the same way in the world as on the boat.
+          const left = boatTracks.poseAt(was.boat, remoteTick)
           this.facing.set(remote.id, (this.facing.get(remote.id) ?? Math.PI / 2) + (left?.angle ?? 0))
-          this.onRaft.delete(remote.id)
+          this.onBoat.delete(remote.id)
         }
         if (remote.dx !== 0 || remote.dy !== 0) this.facing.set(remote.id, Math.atan2(remote.dy, remote.dx))
         facing = this.facing.get(remote.id) ?? Math.PI / 2
@@ -179,6 +201,7 @@ export class PlayerViews {
         y: remote.y / SUB,
         facing: spunFacing(facing, pose),
         local: false,
+        ...(deck ? { deck } : {}),
         ...(hurt ? { hurt } : {}),
         ...(this.blinking(remote.id, now) ? { blink: true } : {}),
         ...(theirs ? { held: theirs.held, armor: theirs.armor } : {}),
@@ -189,7 +212,7 @@ export class PlayerViews {
       })
     }
     for (const id of this.facing.keys()) if (!present.has(id)) this.facing.delete(id)
-    for (const id of this.onRaft.keys()) if (!present.has(id)) this.onRaft.delete(id)
+    for (const id of this.onBoat.keys()) if (!present.has(id)) this.onBoat.delete(id)
     // Fishing: facing their line, the rod held out over the water, pulled back and bent the more its tension, and turned
     // to the side it is pulled to (this player's own as they pull it, not a round trip later); a line just heard of,
     // seen being cast.

@@ -32,13 +32,13 @@ function diggable(room: GameRoom, client: TestClient): { x: number; y: number } 
 
 const recipe = (station: keyof typeof STATION_RECIPES, output: string) => STATION_RECIPES[station].find((one) => one.output === itemId(output))
 
-test('thread, sheets and fishing line at the loom; the spade, reel, hook and rod at the anvil; the bug net at the oak workbench', () => {
+test('thread, sheets and fishing line at the loom; the spade, reel and hook at the anvil; the rod and the bug net at the palm workbench', () => {
   const loom = (output: string) => LOOM_RECIPES.find((one) => one.output === itemId(output))
   assert.ok(loom('thread'))
   assert.ok(loom('sheet'))
   assert.ok(loom('fishing-line'))
-  for (const key of ['bronze-spade', 'bronze-reel', 'bronze-hook', 'fishing-rod']) assert.ok(recipe('anvil', key), key)
-  assert.ok(recipe('oak-workbench', 'bug-net'))
+  for (const key of ['bronze-spade', 'bronze-reel', 'bronze-hook']) assert.ok(recipe('anvil', key), key)
+  for (const key of ['fishing-rod', 'bug-net']) assert.ok(recipe('palm-workbench', key), key)
   assert.equal(getItem(itemId('bronze-spade')).tool, 'spade')
   assert.ok(WEAPONS.get('bug-net')?.catches)
   const net = WEAPONS.get('bug-net')!

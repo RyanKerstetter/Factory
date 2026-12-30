@@ -14,17 +14,17 @@ import {
   type PetInfo,
   type PetMode,
   type PlayerPosition,
-  fromRaft,
-  RAFT_DECK,
-  type RaftPose,
+  fromBoat,
+  HULLS,
+  type BoatPose,
 } from '@factory/shared'
 import type { Dropped } from '../combat/drops.ts'
 import { CreatureSet, type Creature } from './creatures.ts'
 import { pursue, type Path } from './steering.ts'
 
-// Pets (see data/pets.json and the shared pets.ts): the one in a player's pet slot is out, at their side, as long as it
-// is there. Like the animals and monsters, pets are the server's alone: pages are sent where each is with the players'
-// positions, and what each is (PetInfo) whenever that changes.
+// Pets (see data/creatures/pets.json and the shared pets.ts): the one in a player's pet slot is out, at their side, as
+// long as it is there. Like the animals and monsters, pets are the server's alone: pages are sent where each is with
+// the players' positions, and what each is (PetInfo) whenever that changes.
 //
 // A pet keeps near its owner: within its `wander` of them it is left be; once it is further off (its owner having
 // walked on), it comes back towards them, walking round what is in its way (or flying straight over it), until it is
@@ -61,8 +61,8 @@ const BACK_TICKS = Math.round(1.5 * TPS)
 // they walk PETTED_REACH further off than that.
 const PETTING_GAP = Math.round(SUB / 5)
 const PETTED_REACH = SUB
-// Riding a raft, how far to the side of its owner (units, across the deck) it sits.
-const RAFT_SEAT = Math.round(SUB * 0.45)
+// Riding a boat, how far to the side of its owner (units, across the deck) it sits.
+const BOAT_SEAT = Math.round(SUB * 0.45)
 // Coming back to its owner, never slower than this much of a player's speed (so it gets there).
 const SLOWEST = 0.25
 
@@ -95,9 +95,9 @@ export type PetContext = {
   hurt: (id: number, damage: number, from: PlayerPosition, knockback: number, owner: number) => void
   // Poison on a creature, for a pet's owner (see CreatureSet.afflict).
   poison: (id: number, perSecond: number, ticks: number, owner: number) => void
-  // The raft a player is aboard (where it is now, and where on it they stand: units from its middle, along its own
+  // The boat a player is aboard (where it is now, and where on it they stand: units from its middle, along its own
   // axes), if they are aboard one.
-  aboard?: (player: number) => { raft: number; pose: RaftPose; at: { x: number; y: number } } | undefined
+  aboard?: (player: number) => { boat: number; pose: BoatPose; at: { x: number; y: number } } | undefined
 }
 
 export type Pet = Creature & {
@@ -107,8 +107,8 @@ export type Pet = Creature & {
   mode: PetMode
   // When it can hit again.
   readyAt: number
-  // Riding a raft with its owner: which, and where on its deck it sits (units from its middle, along its own axes).
-  riding?: { raft: number; x: number; y: number }
+  // Riding a boat with its owner: which, and where on its deck it sits (units from its middle, along its own axes).
+  riding?: { boat: number; x: number; y: number }
   target?: number
   act?: { k: PetActKind; at: number; until: number; angle: number }
   // A stalker's: waiting off, darting in, or backing off, until when.
@@ -238,16 +238,20 @@ export class Pets extends CreatureSet<Pet> {
   private stepPet(context: PetContext, pet: Pet, owner: PlayerPosition): void {
     const { tick } = context
     if (pet.act && tick >= pet.act.until) pet.act = undefined
-    // Its owner aboard a raft: it rides with them, sitting on the deck beside where they stood as they came aboard (and
+    // Its owner aboard a boat: it rides with them, sitting on the deck beside where they stood as they came aboard (and
     // fighting nothing meanwhile); they step off, and it jumps off to them.
     const ride = context.aboard?.(pet.owner)
     if (ride) {
-      if (pet.riding?.raft !== ride.raft) {
-        const most = RAFT_DECK - pet.def.halfSize
+      if (pet.riding?.boat !== ride.boat) {
+        const { deck } = HULLS[ride.pose.kind]
         const side = ride.at.x > 0 ? -1 : 1
-        pet.riding = { raft: ride.raft, x: Math.max(-most, Math.min(most, ride.at.x + side * RAFT_SEAT)), y: Math.max(-most, Math.min(most, ride.at.y)) }
+        const onDeck = (at: number, edge: number): number => {
+          const most = Math.max(0, edge - pet.def.halfSize)
+          return Math.max(-most, Math.min(most, at))
+        }
+        pet.riding = { boat: ride.boat, x: onDeck(ride.at.x + side * BOAT_SEAT, deck.x), y: onDeck(ride.at.y, deck.y) }
       }
-      const on = fromRaft(ride.pose, pet.riding)
+      const on = fromBoat(ride.pose, pet.riding)
       pet.x = on.x
       pet.y = on.y
       pet.vx = 0

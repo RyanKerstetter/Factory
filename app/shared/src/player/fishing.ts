@@ -1,6 +1,6 @@
-import fishingData from '../../../../data/fishing.json' with { type: 'json' }
+import fishingData from '../../../../data/world/fishing.json' with { type: 'json' }
 import { bugOfItem } from '../creatures/bugs.ts'
-import { coastAround, isShelf } from '../world/coast.ts'
+import { isDeepSeaAt } from '../world/coast.ts'
 import { SUB, TPS } from '../core/constants.ts'
 import { degreesField, failIn, fieldsOf, flagField, numberField, onlyFields, secondsField, tilesField, type Fail, type Fields } from '../core/data-check.ts'
 import { itemFromKey } from '../items/items.ts'
@@ -9,27 +9,27 @@ import { waterAt } from '../world/world-gen.ts'
 import { tileOfUnits, type PlayerPosition } from '../core/geometry.ts'
 import { type ItemId } from '../core/item-id.ts'
 
-// Fishing, from data/fishing.json (the room runs it: see its fishing.ts). Holding a rod, a click casts the line toward
-// the mouse, the rod's `castDistance` tiles, into the water there, from no further than `shoreReach` tiles from the
-// water along the way: a bug for bait is needed, and the best one carried is used up (its `bait` in data/bugs.json).
-// Clicked again before a fish bites, the bobber is reeled all the way back in, at the rod's `reelSpeed` (tiles a
-// second), and nothing bites it on the way. After a while (`biteSeconds`, sooner with better bait: `bait.faster` for
-// each level over 1) a fish bites: one of the fish of that water (the shallow sea on the shelf, the deep sea off it, or
-// a river), each by its `chance`, a `better` one's chance more with better bait (`bait.better` for each level over 1).
-// The fish then swims in bursts: every so often (`waitSeconds` after the last), it swims off for `burstSeconds` with a
-// strength picked at random (`strength`, tiles a second each second), within `cone` degrees of the way the line was
-// cast, away from the player; the water slows it (`friction`, the share of its speed lost a second). The player cannot
-// move while fishing: holding the mouse button pulls the fish toward them, turned to one side as far as they drag the
-// mouse that way (the pull's `side`, -1 to 1: fully to their left or right as they face the fish), always with the
-// rod's `pull` (tiles a second each second, less on a heavier fish: its `mass`); pulled against a run, the more
-// straight against it the more, it pulls up to the rod's `counter` more again (0.4: 40% more) for no more strain, so
-// mirroring the fish's moves pays. Pulling strains the line (the rod's `tensionPerSecond`), and it eases off when not
-// (`easePerSecond`); both the pull and the strain are more, the faster the fish swims against the pull (once more for
-// every `against` tiles a second). At the rod's `snapTension` the line snaps, and so it does once the fish is further
-// than its `lineLength` tiles; brought within `landReach` tiles of the player, the fish is landed. A fish never goes
-// onto land: it is stopped at the water's edge, and slides along it (so `landReach` has to be more than `shoreReach`,
-// for a fish pulled to the edge to be landed from wherever a player can cast). A better rod is another entry in `rods`
-// (by its item's key) with better numbers.
+// Fishing, from data/world/fishing.json (the room runs it: see its fishing.ts). Holding a rod, a click casts the line
+// toward the mouse, the rod's `castDistance` tiles, into the water there, from no further than `shoreReach` tiles from
+// the water along the way: a bug for bait is needed, and the best one carried is used up (its `bait` in
+// data/creatures/bugs.json). Clicked again before a fish bites, the bobber is reeled all the way back in, at the rod's
+// `reelSpeed` (tiles a second), and nothing bites it on the way. After a while (`biteSeconds`, sooner with better bait:
+// `bait.faster` for each level over 1) a fish bites: one of the fish of that water (the shallow sea on the shelf, the
+// deep sea off it, or a river), each by its `chance`, a `better` one's chance more with better bait (`bait.better` for
+// each level over 1). The fish then swims in bursts: every so often (`waitSeconds` after the last), it swims off for
+// `burstSeconds` with a strength picked at random (`strength`, tiles a second each second), within `cone` degrees of
+// the way the line was cast, away from the player; the water slows it (`friction`, the share of its speed lost a
+// second). The player cannot move while fishing: holding the mouse button pulls the fish toward them, turned to one
+// side as far as they drag the mouse that way (the pull's `side`, -1 to 1: fully to their left or right as they face
+// the fish), always with the rod's `pull` (tiles a second each second, less on a heavier fish: its `mass`); pulled
+// against a run, the more straight against it the more, it pulls up to the rod's `counter` more again (0.4: 40% more)
+// for no more strain, so mirroring the fish's moves pays. Pulling strains the line (the rod's `tensionPerSecond`), and
+// it eases off when not (`easePerSecond`); both the pull and the strain are more, the faster the fish swims against the
+// pull (once more for every `against` tiles a second). At the rod's `snapTension` the line snaps, and so it does once
+// the fish is further than its `lineLength` tiles; brought within `landReach` tiles of the player, the fish is landed.
+// A fish never goes onto land: it is stopped at the water's edge, and slides along it (so `landReach` has to be more
+// than `shoreReach`, for a fish pulled to the edge to be landed from wherever a player can cast). A better rod is
+// another entry in `rods` (by its item's key) with better numbers.
 
 export type FishingWater = 'shallow' | 'deep' | 'river'
 const WATERS: readonly FishingWater[] = ['shallow', 'deep', 'river']
@@ -83,7 +83,7 @@ export type FishingData = {
 export const FISHING: Readonly<FishingData> = parseFishing(fishingData)
 
 function parseFishing(data: unknown): FishingData {
-  const fail = failIn('data/fishing.json')
+  const fail = failIn('data/world/fishing.json')
   const raw = fieldsOf(data, 'it', fail)
   onlyFields(raw, ['friction', 'cone', 'landReach', 'shoreReach', 'against', 'biteSeconds', 'bait', 'rods', 'fish'], fail)
   const friction = numberField(raw, 'friction', fail)
@@ -95,7 +95,7 @@ function parseFishing(data: unknown): FishingData {
   onlyFields(bait, ['faster', 'better'], fail, '"bait": ')
   const rods = new Map<ItemId, RodDef>()
   for (const [key, entry] of Object.entries(fieldsOf(raw.rods, '"rods"', fail))) {
-    const rodFail = failIn(`data/fishing.json, rods, ${key}`)
+    const rodFail = failIn(`data/world/fishing.json, rods, ${key}`)
     const fields = fieldsOf(entry, 'it', rodFail)
     onlyFields(fields, ['castDistance', 'lineLength', 'snapTension', 'pull', 'tensionPerSecond', 'easePerSecond', 'reelSpeed', 'counter'], rodFail)
     const rod: RodDef = {
@@ -113,7 +113,7 @@ function parseFishing(data: unknown): FishingData {
     rods.set(rod.item, rod)
   }
   const fish = Object.entries(fieldsOf(raw.fish, '"fish"', fail)).map(([key, entry]): FishDef => {
-    const fishFail = failIn(`data/fishing.json, fish, ${key}`)
+    const fishFail = failIn(`data/world/fishing.json, fish, ${key}`)
     const fields = fieldsOf(entry, 'it', fishFail)
     onlyFields(fields, ['water', 'chance', 'better', 'strength', 'burstSeconds', 'waitSeconds', 'mass'], fishFail)
     const water = fields.water as FishingWater
@@ -173,7 +173,7 @@ export function baitOf(item: ItemId): number | undefined {
 export function fishingWaterAt(terrain: Terrain, x: number, y: number): FishingWater | undefined {
   if (!waterAt(terrain, x, y)) return undefined
   if (biomeSiteAt(terrain, x, y)) return 'river'
-  return isShelf(terrain, coastAround(terrain, x, y, 1, 1), x, y) ? 'shallow' : 'deep'
+  return isDeepSeaAt(terrain, x, y) ? 'deep' : 'shallow'
 }
 
 // Whether there is water within `reach` (units) of a point (units) the way `angle` points (radians): a cast from

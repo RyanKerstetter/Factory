@@ -1,14 +1,14 @@
-import campsData from '../../../../data/camps.json' with { type: 'json' }
+import campsData from '../../../../data/world/camps.json' with { type: 'json' }
 import { CAMP_KINDS, type CampKind } from '../buildings/buildings.ts'
 import { TPS } from '../core/constants.ts'
 import { failIn, fieldsOf, numberField, onlyFields, rangeFields, wholeField, type Fail } from '../core/data-check.ts'
 import { MONSTERS } from '../creatures/mobs.ts'
 import { CAMP_ROCK_SPOTS } from './world-gen-data.ts'
 
-// What keeps each kind of camp, from data/camps.json (where to tweak it), by what keeps the camp: a skeletons' statue
-// ("skeleton-camp"), a goblins' lean-to ("goblin-camp"), a mummies' tomb ("tomb"). (Where camps grow is in
-// data/world-gen.json.)
-// - `monsters`: what keeps it: `min` to `max` of each `kind` of monster (see data/mobs), how many picked for
+// What keeps each kind of camp, from data/world/camps.json (where to tweak it), by what keeps the camp: a skeletons'
+// statue ("skeleton-camp"), a goblins' lean-to ("goblin-camp"), a mummies' tomb ("tomb"). (Where camps grow is in
+// data/world/world-gen.json.)
+// - `monsters`: what keeps it: `min` to `max` of each `kind` of monster (see data/creatures/mobs), how many picked for
 //   each camp by the seed and where it is. The first kind's stand round the camp, and the others' between them, spread
 //   evenly.
 // - `respawnSeconds`: how long after one is killed it comes back (so long as what keeps the camp stands, and only while
@@ -36,11 +36,11 @@ const CAMP_ROCK_KINDS: readonly CampRock[] = ['rock', 'tin-rock', 'copper-rock']
 export const CAMPS: Readonly<Record<CampKind, CampDef>> = parseCamps(campsData)
 
 function parseCamps(data: unknown): Record<CampKind, CampDef> {
-  const raw = fieldsOf(data, 'it', failIn('data/camps.json'))
-  onlyFields(raw, CAMP_KINDS, failIn('data/camps.json'))
+  const raw = fieldsOf(data, 'it', failIn('data/world/camps.json'))
+  onlyFields(raw, CAMP_KINDS, failIn('data/world/camps.json'))
   const camps = {} as Record<CampKind, CampDef>
   for (const kind of CAMP_KINDS) {
-    const fail: Fail = failIn(`data/camps.json, ${kind}`)
+    const fail: Fail = failIn(`data/world/camps.json, ${kind}`)
     const camp = fieldsOf(raw[kind], 'it', fail)
     onlyFields(camp, ['respawnSeconds', 'patrolRadius', 'rocks', 'frostgrass', 'monsters'], fail)
     if (!Array.isArray(camp.monsters) || camp.monsters.length === 0) fail('"monsters" must be a list of what keeps it')

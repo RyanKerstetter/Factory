@@ -1,0 +1,7 @@
+{
+  "input": "unfired-brick",
+  "output": "brick",
+  "seconds": 180,
+  "most": 12,
+  "heat": 600
+}

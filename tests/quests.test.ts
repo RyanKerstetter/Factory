@@ -35,7 +35,7 @@ function having(goals: readonly QuestGoal[], short = 0): Inventory {
 }
 
 // Two areas as the file has them, with `change` made to the first's second quest, and `area` to the second area.
-const file = (change: Record<string, unknown>, area: Record<string, unknown> = {}): unknown => ({
+const file = (change: Record<string, unknown>, area: Record<string, unknown> = {}): Record<string, unknown> => ({
   near: {
     name: 'Near',
     icon: 'stick',
@@ -97,7 +97,7 @@ test("every quest can be come to, and each area's last quest ends it: nothing fo
 test('a quest is done once each of its goals has been met, at one time or another, and not with one short', () => {
   const several = QUESTS.find(({ goals }) => goals.length > 1)!
   stored.clear()
-  const log = new QuestLog()
+  const log = new QuestLog(() => {})
   assert.equal(log.update('one', having(several.goals, 1)).has(several.key), false, 'one short of each')
   several.goals.forEach((goal, index) => {
     const done = log.update('one', having([goal]))
@@ -106,46 +106,61 @@ test('a quest is done once each of its goals has been met, at one time or anothe
   })
   // The goals met are kept as the quests are.
   stored.clear()
-  new QuestLog().update('one', having([several.goals[0]]))
-  assert.equal(new QuestLog().update('one', having(several.goals.slice(1))).has(several.key), true)
+  new QuestLog(() => {}).update('one', having([several.goals[0]]))
+  assert.equal(new QuestLog(() => {}).update('one', having(several.goals.slice(1))).has(several.key), true)
 })
 
 test('a quest done stays done once its things are gone, in that world alone, and the next time the page opens', () => {
   stored.clear()
-  const log = new QuestLog()
+  const log = new QuestLog(() => {})
   assert.equal(log.update('one', playerInventory()).has(quest.key), false)
   assert.equal(log.update('one', having(quest.goals)).has(quest.key), true)
   assert.equal(log.update('one', playerInventory()).has(quest.key), true)
-  assert.equal(new QuestLog().update('one', playerInventory()).has(quest.key), true, 'kept')
+  assert.equal(new QuestLog(() => {}).update('one', playerInventory()).has(quest.key), true, 'kept')
   assert.equal(log.update('two', playerInventory()).has(quest.key), false, 'another world')
+})
+
+test('a quest is told of once, as it is done: not again after, nor when the page next opens', () => {
+  stored.clear()
+  const told: string[] = []
+  const log = new QuestLog(({ key }) => told.push(key))
+  log.update('one', playerInventory())
+  assert.equal(told.length, 0)
+  log.update('one', having(quest.goals))
+  assert.equal(told.filter((key) => key === quest.key).length, 1)
+  const before = told.length
+  log.update('one', playerInventory())
+  log.update('one', having(quest.goals))
+  new QuestLog(({ key }) => told.push(key)).update('one', having(quest.goals))
+  assert.equal(told.length, before)
 })
 
 test('what is kept but cannot be read starts afresh', () => {
   stored.clear()
-  new QuestLog().update('one', having(quest.goals))
+  new QuestLog(() => {}).update('one', having(quest.goals))
   for (const key of stored.keys())
     for (const text of ['{', '7', 'null']) {
       stored.set(key, text)
-      assert.equal(new QuestLog().update('one', playerInventory()).size, 0, text)
+      assert.equal(new QuestLog(() => {}).update('one', playerInventory()).size, 0, text)
     }
 })
 
-test('a mistake in data/quests.json is refused, naming the quest or the area', () => {
+test('a mistake in a file of data/quests is refused, naming the file and the quest', () => {
   const read = (...changes: Parameters<typeof file>) => parseQuestAreas(file(...changes))
   assert.equal(read({}).length, 2)
-  assert.throws(() => read({ after: ['frist'] }), /quests\.json, second: .*no quest "frist"/)
-  assert.throws(() => read({ after: ['third'] }), /quests\.json, second: .*no quest "third" in its area/)
-  assert.throws(() => read({ make: { stik: 1 } }), /quests\.json, second: .*no item "stik"/)
-  assert.throws(() => read({ make: { '#stik': 1 } }), /quests\.json, second: .*tag "stik"/)
-  assert.throws(() => read({ make: { stick: 0 } }), /quests\.json, second: "stick" must be a whole number/)
-  assert.throws(() => read({ make: undefined }), /quests\.json, second: .*"collect" or "make"/)
-  assert.throws(() => read({ at: [0] }), /quests\.json, second: "at" must be/)
-  assert.throws(() => read({ at: [0, 0] }), /quests\.json, second: .*same place as "first"/)
-  assert.throws(() => read({ hwo: 'Typo.' }), /quests\.json, second: "hwo" is not a field/)
-  assert.throws(() => read({}, { last: 'first' }), /quests\.json, far: "last": it has no quest "first"/)
+  assert.throws(() => read({ after: ['frist'] }), /quests\/near\.json, second: .*no quest "frist"/)
+  assert.throws(() => read({ after: ['third'] }), /quests\/near\.json, second: .*no quest "third" in its area/)
+  assert.throws(() => read({ make: { stik: 1 } }), /quests\/near\.json, second: .*no item "stik"/)
+  assert.throws(() => read({ make: { '#stik': 1 } }), /quests\/near\.json, second: .*tag "stik"/)
+  assert.throws(() => read({ make: { stick: 0 } }), /quests\/near\.json, second: "stick" must be a whole number/)
+  assert.throws(() => read({ make: undefined }), /quests\/near\.json, second: .*"collect" or "make"/)
+  assert.throws(() => read({ at: [0] }), /quests\/near\.json, second: "at" must be/)
+  assert.throws(() => read({ at: [0, 0] }), /quests\/near\.json, second: .*same place as "first"/)
+  assert.throws(() => read({ hwo: 'Typo.' }), /quests\/near\.json, second: "hwo" is not a field/)
+  assert.throws(() => read({}, { last: 'first' }), /quests\/far\.json: "last": it has no quest "first"/)
   assert.throws(
     () => read({}, { quests: { first: { name: 'First', icon: 'stick', at: [0, 0], collect: { stick: 1 } } }, last: 'first' }),
-    /quests\.json, far: another area/,
+    /quests\/far\.json: another area/,
   )
-  assert.throws(() => read({}, { boss: 'golem' }), /quests\.json, far: "boss" is not a field/)
+  assert.throws(() => read({}, { boss: 'golem' }), /quests\/far\.json: "boss" is not a field/)
 })

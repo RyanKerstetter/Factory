@@ -22,10 +22,10 @@ import {
   type Terrain,
 } from '@factory/shared'
 
-// Fishing (see app/shared/src/player/fishing.ts for how it plays, and data/fishing.json for its numbers), run here alone:
-// each player's line, from the cast to the fish landed or the line snapped or reeled in. The player is rooted while
-// fishing (see the room's movement step), and pulls by holding the mouse button (the `reel` command, sent as it
-// changes: the side pulled to, or let go). Everyone near is sent each line (the state message's `fishing`).
+// Fishing (see app/shared/src/player/fishing.ts for how it plays, and data/world/fishing.json for its numbers), run
+// here alone: each player's line, from the cast to the fish landed or the line snapped or reeled in. The player is
+// rooted while fishing (see the room's movement step), and pulls by holding the mouse button (the `reel` command, sent
+// as it changes: the side pulled to, or let go). Everyone near is sent each line (the state message's `fishing`).
 
 // A player's line out: the rod and the slot it is in, the bait it was cast with (how good, and the item: given back if
 // the line is reeled in before a fish bites), the water it landed in, where the bobber is (units) and the way it was
@@ -66,8 +66,16 @@ export class Fishing {
   // A click with a rod (in slot `slot`, aimed at a point, units): with a line out and no fish on it, the bobber is reeled
   // all the way back in (see `step`; with a fish on, the line is let go: the page pulls with a press instead); else the
   // line is cast, the rod's cast distance toward the point, into the water there, from near enough the water
-  // (`shoreReach`), with the best bait the player carries (used up). Gives why not, if it was not.
-  cast(angler: Angler, slot: number, aim: PlayerPosition, terrain: Terrain, tick: number): Refusal | undefined {
+  // (`shoreReach`), with the best bait the player carries (used up). (`covered`: whether a tile of water has a pier over
+  // it.) Gives why not, if it was not.
+  cast(
+    angler: Angler,
+    slot: number,
+    aim: PlayerPosition,
+    terrain: Terrain,
+    tick: number,
+    covered: (x: number, y: number) => boolean = () => false,
+  ): Refusal | undefined {
     if (angler.fishing) {
       if (angler.fishing.fight) this.stop(angler)
       else angler.fishing.reeling = true
@@ -93,7 +101,7 @@ export class Fishing {
     const x = Math.round(px + Math.cos(angle) * rod.castDistance)
     const y = Math.round(py + Math.sin(angle) * rod.castDistance)
     const water = fishingWaterAt(terrain, tileOfUnits(x), tileOfUnits(y))
-    if (!water) return 'castOnLand'
+    if (!water || covered(tileOfUnits(x), tileOfUnits(y))) return 'castOnLand'
     if (!waterAhead(terrain, angler.position, angle, FISHING.shoreReach)) return 'castFar'
     takeFromSlot(angler.inventory, baitSlot, 1)
     angler.fishing = { rod, slot, bait, baitItem, water, x, y, angle, biteAt: tick + biteTicks(bait, this.rng.next()) }

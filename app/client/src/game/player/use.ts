@@ -1,4 +1,5 @@
 import {
+  boatOf,
   BUILDINGS,
   isHammered,
   BUGS,
@@ -20,12 +21,12 @@ import {
   isMolten,
   lunchOf,
   isPotion,
-  isRaftItem,
   isWithinReach,
   itemId,
+  mobDef,
   nearWaystone,
   NO_ITEM,
-  onRaft,
+  onBoat,
   playerMaxHealth,
   FOOD_COOLDOWN_TICKS,
   foodCoolsDown,
@@ -33,21 +34,23 @@ import {
   pourOut,
   RACK_OUTPUT,
   rackRecipe,
-  raftAt,
-  raftFits,
+  boatAt,
+  boatFits,
   REFUSALS,
   roomFor,
   SUB,
   takesBuckets,
   TICK_MS,
   toolIn,
-  waterAt,
+  floatsAt,
+  openWaterAt,
   whyNotEat,
   type Direction,
   type Entity,
   type Inventory,
   type ItemId,
-  type RaftPose,
+  type BoatKind,
+  type BoatPose,
   type Refusal,
   type Slot,
 } from '@factory/shared'
@@ -62,11 +65,12 @@ function sideUnder(point: { x: number; y: number }, x: number, y: number): Direc
 }
 
 // Using things: the right button, which uses what is under the mouse, whatever is held (opening a chest or a station,
-// leading an animal or a raft, tying one to a fence, pouring metal, filling a bucket); putting down what is held, with
-// the left button (a building, an acorn or berries planted, a seed in farmland, a raft on the water); and eating: food
+// leading an animal or a boat, tying one to a fence, pouring metal); putting down what is held, with the left button (a
+// building, an acorn or berries planted, a seed in farmland, a boat on the water), or filling or pouring out a bucket
+// with it; and eating: food
 // from the food slot (F), or the food or potion held (the attack button).
 export class Use {
-  // Tying something to a fence: the fence right clicked first, kept until the next right click (on an animal or a raft
+  // Tying something to a fence: the fence right clicked first, kept until the next right click (on an animal or a boat
   // to tie it to the fence, or anywhere else to give up).
   private tyingTo: number | undefined
   // When the player can eat again (page time), and the food they ate last (shown over the food slot as the cooldown
@@ -86,19 +90,19 @@ export class Use {
   click(tile: { x: number; y: number }, ctrl: boolean): void {
     const { hud, mirror, send } = this.game
     const animal = this.game.pointer.animal
-    const raft = animal === undefined ? this.raftUnderPointer() : undefined
+    const boat = animal === undefined ? this.boatUnderPointer() : undefined
     if (this.tyingTo !== undefined) {
       const fence = this.tyingTo
       this.tyingTo = undefined
       if (animal !== undefined) send({ k: 'tie', fence, animal })
-      else if (raft !== undefined) send({ k: 'tie', fence, raft })
-      else if (mirror.world.entityAt(tile.x, tile.y)?.id !== fence) hud.toast('Nothing tied: right click an animal or a raft after the fence.')
+      else if (boat !== undefined) send({ k: 'tie', fence, boat })
+      else if (mirror.world.entityAt(tile.x, tile.y)?.id !== fence) hud.toast('Nothing tied: right click an animal or a boat after the fence.')
       return
     }
     if (ctrl && animal === undefined && this.quickUse(tile.x, tile.y)) return
-    // An animal: a rope put on it (or taken off), or it is milked.
+    // An animal: a rope put on it (or taken off).
     if (animal !== undefined) send({ k: 'interact', animal, slot: this.game.selection.slot })
-    else if (raft === undefined || !this.raftClicked(raft)) this.useAt(tile.x, tile.y, false)
+    else if (boat === undefined || !this.boatClicked(boat)) this.useAt(tile.x, tile.y, false)
   }
 
   // The right button held down and dragged onto another tile: what is held is hung or stacked there too, if it is
@@ -117,31 +121,34 @@ export class Use {
   }
 
   // Whether the picked slot holds something the left button puts down (a building, a plant, a seed for farmland, a
-  // raft) rather than attacking with it.
+  // boat) rather than attacking with it.
   holdsPutDown(): boolean {
     const held = this.game.predictedInventory().slots[this.game.selection.slot]
     const item = held && held.count > 0 ? getItem(held.item) : undefined
-    return item !== undefined && (item.places !== undefined || item.crop !== undefined || isRaftItem(item.id))
+    return item !== undefined && (item.places !== undefined || item.crop !== undefined || boatOf(item.id) !== undefined)
   }
 
   // The left button pressed over a tile holding something put down (see `holdsPutDown`), or held and dragged onto
-  // another (`quiet`): it goes down there (an acorn is planted, a seed goes in farmland; a raft goes on the water,
+  // another (`quiet`): it goes down there (an acorn is planted, a seed goes in farmland; a boat goes on the water,
   // where the mouse is, its middle there). A click says why not; a drag passes quietly over where it cannot, and over
   // an animal under the mouse.
   putDown(tile: { x: number; y: number }, quiet: boolean): void {
-    const { hud, local, mirror, pointer, prediction, send, sounds, view } = this.game
+    const { hud, pointer, prediction, send, sounds, view } = this.game
     const { x, y } = tile
     if (!this.game.session.welcomed || this.game.inFog(x, y) || this.game.pointer.animal !== undefined) return
     const slot = this.game.selection.slot
     const inventory = this.game.predictedInventory()
     const held = inventory.slots[slot]
     if (!held || held.count === 0) return
-    // A raft goes down on the water, on the player's rope.
-    if (isRaftItem(held.item)) {
+    // A boat goes down on the water, on the player's rope.
+    const boat = boatOf(held.item)
+    if (boat) {
       if (quiet) return
-      const spot = pointer.at ? this.raftSpot(view.pick(pointer.at)) : { why: 'raftWater' as const }
+      const spot = pointer.at ? this.boatSpot(boat, view.pick(pointer.at)) : { why: 'boatWater' as const }
       if ('why' in spot) return void hud.toast(REFUSALS[spot.why], 'error')
-      send({ k: 'place', x: floorDiv(spot.pose.x, SUB), y: floorDiv(spot.pose.y, SUB), slot, at: { x: spot.pose.x, y: spot.pose.y } })
+      const { x: atX, y: atY } = spot.pose
+      const dir = this.game.selection.boatFacing
+      send({ k: 'place', x: floorDiv(atX, SUB), y: floorDiv(atY, SUB), slot, at: { x: atX, y: atY }, ...(dir ? { dir } : {}) })
       sounds.play('plant')
       return
     }
@@ -150,7 +157,7 @@ export class Use {
       return
     }
     if (prediction.occupies(x, y)) return
-    const check = checkPlace(mirror.world, local.position, inventory, slot, x, y, mirror.terrain)
+    const check = this.checkPut(inventory, x, y)
     if (!check.ok) {
       if (!quiet) hud.toast(REFUSALS[check.why], 'error')
       return
@@ -162,15 +169,22 @@ export class Use {
     sounds.play('plant')
   }
 
-  // Where a raft put down at a point (in tiles: the mouse's) goes (its middle there), as the page sees it, or why it
-  // cannot: out of reach, or not all on open water clear of the other rafts.
-  raftSpot(point: { x: number; y: number }): { pose: RaftPose } | { why: Refusal } {
-    const { local, mirror, raftTracks } = this.game
+  // Whether what the picked slot holds can be put down on a tile, as the page sees it (see checkPlace).
+  checkPut(inventory: Inventory, x: number, y: number): ReturnType<typeof checkPlace> {
+    const { boatTracks, local, mirror, remoteTick, selection } = this.game
+    const boats = boatTracks.posesAt(remoteTick).map((boat) => boat.pose)
+    return checkPlace(mirror.world, local.position, inventory, selection.slot, x, y, mirror.terrain, boats)
+  }
+
+  // Where a boat put down at a point (in tiles: the mouse's) goes (its middle there), as the page sees it, or why it
+  // cannot: out of reach, or not all on open water clear of the other boats.
+  boatSpot(kind: BoatKind, point: { x: number; y: number }): { pose: BoatPose } | { why: Refusal } {
+    const { local, mirror, boatTracks } = this.game
     if (!isWithinReach(local.position, Math.floor(point.x), Math.floor(point.y))) return { why: 'reach' }
     const terrain = mirror.terrain
-    const others = raftTracks.posesAt(this.game.remoteTick).map((raft) => raft.pose)
-    const pose = raftAt(point.x * SUB, point.y * SUB)
-    return terrain && raftFits(pose, (tx, ty) => waterAt(terrain, tx, ty), others) ? { pose } : { why: 'raftWater' }
+    const others = boatTracks.posesAt(this.game.remoteTick).map((boat) => boat.pose)
+    const pose = boatAt(kind, point.x * SUB, point.y * SUB, this.game.selection.boatFacing)
+    return terrain && boatFits(pose, (px, py) => floatsAt(mirror.world, terrain, px, py), others) ? { pose } : { why: 'boatWater' }
   }
 
   // F: eats the food in the food slot.
@@ -194,8 +208,8 @@ export class Use {
   }
 
   // The attack button pressed holding a spade (the tile under the mouse dug up, or put back: see bugs.ts), the building
-  // hammer (a swing at what was built there), or a bug or a bee (let go where the mouse is). Gives whether what is held
-  // is one of those (it does not attack then).
+  // hammer (a swing at what was built there), a bug or a bee (let go where the mouse is), or a bucket (filled or poured
+  // out where it can be: see `useBucket`). Gives whether it was used so (it does not attack then).
   useHeld(tile: { x: number; y: number }): boolean {
     const slot = this.game.selection.slot
     const inventory = this.game.predictedInventory()
@@ -217,7 +231,28 @@ export class Use {
       this.cast(slot)
       return true
     }
-    return false
+    const { bucket } = getItem(held.item)
+    return bucket !== undefined && this.useBucket(tile, slot, bucket === 'empty')
+  }
+
+  // A bucket used on what is under the mouse: poured into or filled from a building with a tank (see tanks.ts: a
+  // barrel, the alchemy table, a boiler, a well), filled at a pond (fresh water) or the sea (salt water) or from a cow,
+  // poured on farmland, or emptied out on bare ground. The server says why not, if it cannot be. Gives whether there
+  // was anything there for it (else it is swung, as anything held is).
+  private useBucket({ x, y }: { x: number; y: number }, slot: number, empty: boolean): boolean {
+    const { mirror, mobTracks, pointer, send } = this.game
+    if (!this.game.session.welcomed || this.game.inFog(x, y)) return false
+    if (pointer.animal !== undefined) {
+      const info = mobTracks.info.get(pointer.animal)
+      if (!empty || !info || mobDef(info.kind).life?.milk === undefined) return false
+      send({ k: 'milk', animal: pointer.animal, slot })
+      return true
+    }
+    const there = mirror.world.entityAt(x, y)
+    const water = mirror.terrain !== undefined && openWaterAt(mirror.world, mirror.terrain, x, y)
+    if (there ? !takesBuckets(there.kind) && (empty || there.kind !== 'plot') : empty !== water) return false
+    send({ k: 'apply', x, y, slot })
+    return true
   }
 
   // Whether a tile is one the spade held can dig (or put back) now: in its reach, grass or sand with nothing on it.
@@ -361,7 +396,7 @@ export class Use {
   }
 
   // A right click on a tile: uses what is there (opens a building with an inventory, works one that takes a right
-  // click, fills or pours a bucket), or opens the lunchbox or crucible held. A drag over tiles (`quiet`) goes on only
+  // click), or opens the lunchbox or crucible held. A drag over tiles (`quiet`) goes on only
   // hanging or stacking what is held (see `useOn`), skipping quietly where it cannot; a click says why not.
   private useAt(x: number, y: number, quiet: boolean): void {
     const { hud, local, mirror, open, pointer, send, sounds, view } = this.game
@@ -372,21 +407,9 @@ export class Use {
     // building-rules.ts). What is checked here is only to say why not at once, and to pass quietly over what a drag
     // cannot go on.
     if (there && BUILDINGS[there.kind].use) return this.useOn(there, quiet)
-    // A bucket or compost is used on what it is pointed at: a pond, a barrel, farmland.
-    const using = this.game.predictedInventory().slots[slot]
-    const tool = using && using.count > 0 ? getItem(using.item) : undefined
-    // A bucket is poured into or filled from a building with a tank (see tanks.ts: a barrel, the alchemy table, a
-    // boiler, a well), fills at a pond (fresh water) or the sea (salt water), waters a plot, or is emptied out on bare
-    // ground.
-    const dumps = tool?.bucket !== undefined && tool.bucket !== 'empty' && !there
     // Compost composts a plot (see the room's building-rules.ts).
-    const composts = tool?.key === 'compost' && there?.kind === 'plot'
-    if (
-      tool &&
-      (composts ||
-        (tool.bucket &&
-          (takesBuckets(there?.kind) || there?.kind === 'plot' || (!there && mirror.terrain !== undefined && waterAt(mirror.terrain, x, y)) || dumps)))
-    ) {
+    const using = this.game.predictedInventory().slots[slot]
+    if (there?.kind === 'plot' && using && using.count > 0 && getItem(using.item).key === 'compost') {
       if (!quiet) send({ k: 'apply', x, y, slot })
       return
     }
@@ -448,13 +471,13 @@ export class Use {
       case 'wood-door':
         if (!quiet) use()
         return
-      // A fence: untie what is tied to it, or start tying something to it (an animal or a raft, right clicked next).
+      // A fence: untie what is tied to it, or start tying something to it (an animal or a boat, right clicked next).
       case 'fence':
         if (quiet) return
         this.tyingTo = undefined
         if (tiedFences(this.game).has(there.id)) return use()
         this.tyingTo = there.id
-        this.game.hud.toast('Now right click an animal or a raft to tie it to this fence.')
+        this.game.hud.toast('Now right click an animal or a boat to tie it to this fence.')
         return
       // A bed (a sleeping bag, a straw mat, a bed): sleep in it, to wake up here next time you are knocked out.
       case 'bed':
@@ -503,23 +526,25 @@ export class Use {
     return true
   }
 
-  // The raft under the mouse, as it is drawn, if there is one.
-  private raftUnderPointer(): number | undefined {
-    const { pointer, raftTracks, view } = this.game
+  // The boat under the mouse, as it is drawn, if there is one.
+  private boatUnderPointer(): number | undefined {
+    const { pointer, boatTracks, view } = this.game
     if (!pointer.at) return undefined
     const at = view.pick(pointer.at)
     const point = { x: Math.round(at.x * SUB), y: Math.round(at.y * SUB) }
-    return raftTracks.posesAt(this.game.remoteTick).find(({ pose }) => onRaft(pose, point))?.id
+    return boatTracks.posesAt(this.game.remoteTick).find(({ pose }) => onBoat(pose, point))?.id
   }
 
-  // A right click on a raft holding a rope puts it on the raft's post, to pull the raft along (and one on yours takes
-  // it off again). False if it does neither, so the click does what it would on the water.
-  private raftClicked(id: number): boolean {
+  // A right click on a boat holding a rope puts it on the boat's post, to pull the boat along (and one on yours takes
+  // it off again). False if it does neither, so the click does what it would on the water. (What is worked by hand on a
+  // sailboat comes first: see rigging.ts.)
+  private boatClicked(id: number): boolean {
     const slot = this.game.selection.slot
     const held = this.game.predictedInventory().slots[slot]
     const holdsRope = held !== undefined && held.count > 0 && getItem(held.item).key === 'rope'
-    if (!holdsRope && this.game.raftTracks.ropes.get(id)?.leader !== this.game.mirror.playerId) return false
-    this.game.send({ k: 'raftRope', raft: id, slot })
+    const { boatTracks, mirror } = this.game
+    if (!holdsRope && boatTracks.ropes.get(id)?.leader !== mirror.playerId) return false
+    this.game.send({ k: 'boatRope', boat: id, slot })
     return true
   }
 

@@ -1,0 +1,18 @@
+{
+  "speed": 2,
+  "includes": ["player"],
+  "recipes": [
+    { "category": "Tools", "inputs": { "oak-plank": 5 }, "output": "oar", "count": 1, "seconds": 4 },
+    { "category": "Tools", "inputs": { "stick": 5, "rope": 1, "stone": 5 }, "output": "building-hammer", "count": 1, "seconds": 4 },
+    { "category": "Materials", "tool": "axe", "inputs": { "oak-log": 1 }, "output": "oak-plank", "count": 2, "seconds": 2 },
+    { "category": "Weapons", "tool": "knife", "inputs": { "oak-log": 1 }, "output": "wood-spear", "count": 1, "seconds": 3 },
+    { "category": "Tools", "tool": "knife", "inputs": { "oak-log": 1 }, "output": "wood-bowl", "count": 1, "seconds": 3 },
+    { "category": "Weapons", "inputs": { "oak-log": 2 }, "output": "club", "count": 1, "seconds": 3 },
+    { "category": "Buildings", "inputs": { "oak-plank": 20, "stone": 10 }, "output": "oak-workbench", "count": 1, "seconds": 5 },
+    { "category": "Buildings", "inputs": { "oak-log": 3, "stone": 5 }, "output": "campfire", "count": 1, "seconds": 3 },
+    { "category": "Buildings", "inputs": { "oak-log": 20, "rope": 10 }, "output": "raft", "count": 1, "seconds": 8 },
+    { "category": "Buildings", "inputs": { "oak-plank": 6, "rope": 2 }, "output": "barrel", "count": 1, "seconds": 5 },
+    { "category": "Buildings", "inputs": { "oak-plank": 10 }, "output": "carpenters-bench", "count": 1, "seconds": 4 },
+    { "category": "Pets", "inputs": { "essence": 5, "straw": 20 }, "output": "straw-golem", "count": 1, "seconds": 5 }
+  ]
+}

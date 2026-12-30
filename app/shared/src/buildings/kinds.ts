@@ -4,7 +4,7 @@
 // gates, the stations and machines, farmland, feed troughs, beds (sleeping bags, straw mats, beds), bee boxes, wooden,
 // stone and brick walls, wooden doors and floors, stacks of bricks, copper pipes, armour stands); and the dungeon's ice
 // door; and what keeps each camp (the skeletons' statue, the goblins' lean-to, the mummies' tomb: see `isCampKind` in
-// buildings.ts). Each takes one tile, but for a wooden floor, which lies under whatever stands on its tile (see
+// buildings.ts). Each takes one tile, but for a floor or a pier, which lies under whatever stands on its tile (see
 // `isFloorKind`).
 // The names are listed here, below the buildings' definitions (BUILDINGS in buildings.ts), so that what only needs the
 // names (an item's `places`) does not depend on them.
@@ -24,6 +24,7 @@ export const BUILDING_KINDS = [
   'plot',
   'feeder',
   'oak-workbench',
+  'palm-workbench',
   'campfire',
   'oven',
   'barrel',
@@ -55,6 +56,7 @@ export const BUILDING_KINDS = [
   'wood-door',
   'wood-floor',
   'stone-floor',
+  'pier',
   'carpenter',
   'pottery',
   'kiln',

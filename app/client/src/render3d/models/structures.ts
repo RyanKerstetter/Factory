@@ -1,8 +1,8 @@
 import * as THREE from 'three'
-import { hashInts } from '@factory/shared'
-import { box, cylinder, geometry, group, PALETTE, part, SANDSTONE, vary } from './parts.ts'
+import { hashInts, PIER_WIDTH, pierCovers } from '@factory/shared'
+import { box, cylinder, geometry, group, PALETTE, PALM_WOOD, part, SANDSTONE, vary } from './parts.ts'
 
-// What is put down to build with: fences, gates, walls, doors, floors, and the raft.
+// What is put down to build with: fences, gates, walls, doors, floors and piers.
 
 // A fence: a post, with rails to each side it joins (`mask`: north 1, east 2, south 4, west 8); with something tied
 // to it (`tied`), a rope wound round the post near its top, its end hanging down.
@@ -742,6 +742,71 @@ export function stoneFloor(x: number, y: number, mask = 0, path = false): THREE.
   })
 }
 
+// A pier, after its icon (icons/buildings/building/pier.png): a deck of palm boards at the ground's level, on posts down
+// into the water. It is narrower than its tile, and reaches out to the piers and the land beside it (`mask`: see `pierMask`
+// in the shared piers.ts), so a row of them is a jetty, and a block of
+// them one wide deck. Its boards run on unbroken from one to the next; every edge has a beam along it, and each open side
+// a post under its middle, and one at each corner where two of them meet, with a ring of foam where it goes into the
+// water.
+export function pier(x: number, y: number, mask = 0): THREE.Group {
+  const made = new THREE.Group()
+  const half = PIER_WIDTH / 2
+  const open = (side: number): boolean => (mask & side) === 0
+  // The tile in nine: its middle, a piece out to each side, and one at each corner.
+  const cuts = [-0.5, -half, half, 0.5]
+  const covered = (column: number, row: number): boolean => {
+    if (column < 0 || column > 2 || row < 0 || row > 2) return true
+    return pierCovers(mask, column - 1, row - 1)
+  }
+  const beam = 0.07
+  const drop = 0.075
+  for (let row = 0; row < 3; row++) {
+    for (let column = 0; column < 3; column++) {
+      if (!covered(column, row)) continue
+      const [west, east, north, south] = [cuts[column], cuts[column + 1], cuts[row], cuts[row + 1]]
+      lay(made, x, y, { west, east, north, south }, PIER_DECK)
+      const rail = (px: number, pz: number, long: number, wide: number): void =>
+        void made.add(part(box(), PALM_WOOD.rail, [px, FLOOR_TOP - drop / 2 + 0.004, pz], [long, drop, wide]))
+      if (!covered(column, row - 1)) rail((west + east) / 2, north + beam / 2, east - west, beam)
+      if (!covered(column, row + 1)) rail((west + east) / 2, south - beam / 2, east - west, beam)
+      if (!covered(column - 1, row)) rail(west + beam / 2, (north + south) / 2, beam, south - north)
+      if (!covered(column + 1, row)) rail(east - beam / 2, (north + south) / 2, beam, south - north)
+    }
+  }
+  const post = (px: number, pz: number): void => {
+    made.add(part(cylinder(7), PALM_WOOD.leg, [px, -0.13, pz], [0.13, 0.3, 0.13]))
+    made.add(part(cylinder(9), 0xd3e6f2, [px, PIER_WATER + 0.004, pz], [0.21, 0.006, 0.21]))
+  }
+  for (const [side, dx, dz] of [
+    [1, 0, -1],
+    [2, 1, 0],
+    [4, 0, 1],
+    [8, -1, 0],
+  ] as const) {
+    if (!open(side)) continue
+    post(dx * (half - 0.05), dz * (half - 0.05))
+  }
+  for (const [a, b, px, pz] of [
+    [1, 2, 1, -1],
+    [2, 4, 1, 1],
+    [4, 8, -1, 1],
+    [8, 1, -1, -1],
+  ] as const)
+    if (open(a) && open(b)) post(px * (half - 0.05), pz * (half - 0.05))
+  return made
+}
+const PIER_WATER = -0.14
+const PIER_DECK: Deck = {
+  row: 0.2,
+  length: 1.6,
+  jitter: 0.25,
+  gap: 0.014,
+  under: PALM_WOOD.seam,
+  color: (row, piece) => new THREE.Color(PALM_WOOD.plank).multiplyScalar(0.9 + vary(piece, row, 5) * 0.16).getHex(),
+  top: () => FLOOR_TOP,
+  nails: true,
+}
+
 // The ice door that seals the frost lich's hall: a slab of blue ice filling the doorway, frosted, with dark bars of
 // iron frozen into it.
 export function iceDoor(): THREE.Group {
@@ -759,39 +824,3 @@ export function sandstoneDoor(): THREE.Group {
   made.add(part(cylinder(10), SANDSTONE.deep, [0, 0.55, 0], [0.3, 0.58, 0.3], [Math.PI / 2, 0, 0]))
   return made
 }
-
-// ---- rafts
-
-// A raft (see rafts.ts), 1.5 tiles a side, its middle at the model's, floating with its deck just over the ground's
-// level (so whoever stands on it stands as on land) and its logs half under the water: seven logs side by side along
-// x, each a little different in length and shade, lashed together with rope at both ends over two beams across under
-// them.
-export function raft(): THREE.Group {
-  const made = group()
-  const logs = 7
-  const size = 1.5
-  const thick = size / logs
-  const shades = [PALETTE.bark, 0x7a5636, PALETTE.barkDark, 0x6f4d2f, PALETTE.bark, 0x80593a, 0x5e4128]
-  for (let i = 0; i < logs; i++) {
-    const z = -size / 2 + thick * (i + 0.5)
-    const long = size - ((i * 5) % 3) * 0.03
-    const log = part(cylinder(7), shades[i], [(((i * 3) % 3) - 1) * 0.012, 0.02 - thick / 2, z], [thick * 0.98, long, thick * 0.98], [0, 0, Math.PI / 2])
-    log.rotation.x = i * 0.7
-    made.add(log)
-    // The cut ends, paler.
-    for (const end of [-1, 1])
-      made.add(part(cylinder(7), PALETTE.woodLight, [end * (long / 2 + 0.002), 0.02 - thick / 2, z], [thick * 0.8, 0.006, thick * 0.8], [0, 0, Math.PI / 2]))
-  }
-  for (const x of [-0.55, 0.55]) {
-    made.add(part(box(), PALETTE.barkDark, [x, -0.17, 0], [0.12, 0.08, size * 0.96]))
-    made.add(part(box(), PALETTE.rope, [x, 0.025, 0], [0.06, 0.02, size * 1.01]))
-    for (let i = 0; i < logs; i++) made.add(part(box(), PALETTE.rope, [x, 0.02 - thick / 2, -size / 2 + thick * (i + 0.5)], [0.065, thick * 1.04, 0.025]))
-  }
-  // A short stick standing up from its middle, for a rope (RAFT_POST_HEIGHT tall), with a groove cut round its top.
-  made.add(part(cylinder(6), PALETTE.wood, [0, 0.03 + RAFT_POST_HEIGHT / 2, 0], [0.07, RAFT_POST_HEIGHT, 0.07]))
-  made.add(part(cylinder(6), PALETTE.barkDark, [0, RAFT_POST_HEIGHT - 0.04, 0], [0.075, 0.025, 0.075]))
-  return made
-}
-
-// How tall the post in a raft's middle is (tiles): where a rope on it is tied.
-export const RAFT_POST_HEIGHT = 0.42

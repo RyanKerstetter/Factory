@@ -8,7 +8,7 @@ import { rememberMaterials, tint, type Tint } from './tints.ts'
 
 // The animals', monsters' and pets' models as they are drawn: each kind's model made and baked once and copied for
 // each one (see bakeMoving), set where it is and turned the way it goes, sized, and posed for what it is doing (its
-// gait, a bite, a roll, a skeleton's swing, the golem's stomp...), from the CreatureView each frame hands it.
+// gait, a roll, a skeleton's swing, the golem's stomp...), from the CreatureView each frame hands it.
 
 // A baby is drawn this much the size of a grown one; a player turns this much of the way to its new facing each frame.
 export const BABY_SCALE = 0.6
@@ -21,7 +21,7 @@ const STAFF_HIGH = 0.6
 const STAFF_LEVELLED_LIFT = 0.15
 const STAFF_LEVEL = 1.75
 
-// How the models' natural sizes (in tiles) compare with the animals' sizes in their files in data/mobs.
+// How the models' natural sizes (in tiles) compare with the animals' sizes in their files in data/creatures/mobs.
 const ANIMAL_MODEL_SIZE: Readonly<Record<string, number>> = { cow: 1, chicken: 0.55, deer: 1, wolf: 0.9, scarab: 0.75 }
 // The same for the monsters' models.
 export const MONSTER_MODEL_SIZE: Readonly<Record<string, number>> = {
@@ -92,13 +92,6 @@ const GOLEM_CORE_BLAZE = 0.06
 // How far a mummy's arms turn up from straight out (radians): raised for a slam, and brought down past level.
 const MUMMY_ARMS_UP = 2.2
 const MUMMY_ARMS_DOWN = -0.6
-// A mummy's plain blow: how far its arms flick up before they chop down (radians). And how far it, or a goblin, lurches
-// into its blow (model units).
-const MUMMY_SWIPE_UP = 0.6
-const BLOW_LURCH = 0.16
-// A hunter's bite (a wolf, a scarab): how far it lunges forward (model units) and dips its head into it (radians).
-const BITE_LUNGE = 0.22
-const BITE_DIP = 0.22
 // How fast a rolling scarab tumbles over (radians a millisecond).
 const ROLL_SPIN = 0.03
 
@@ -158,22 +151,12 @@ function poseSkeleton(body: THREE.Object3D, arm: THREE.Object3D, fury: THREE.Obj
 }
 
 // A mummy's arms: raised up over its head as it winds up a slam (`slam`), then brought down hard in front of it, a
-// little past level, and back (`smash`); for a plain blow, flicked up a little and chopped down, and back (`swipe`);
-// else held straight out in front.
+// little past level, and back (`smash`); else held straight out in front.
 function poseMummyArms(object: THREE.Object3D, act: MonsterView['act']): void {
   const p = Math.min(1, Math.max(0, act?.progress ?? 0))
   let lift = 0
   if (act?.k === 'slam') lift = MUMMY_ARMS_UP * (1 - (1 - p) ** 3)
-  // Drawing back for a plain blow: its arms raised a little, ready to swipe.
-  if (act?.k === 'jab') lift = MUMMY_SWIPE_UP * (1 - (1 - p) ** 2)
   if (act?.k === 'smash') lift = p < 0.3 ? MUMMY_ARMS_UP + (MUMMY_ARMS_DOWN - MUMMY_ARMS_UP) * (p / 0.3) : MUMMY_ARMS_DOWN * (1 - (p - 0.3) / 0.7)
-  if (act?.k === 'swipe')
-    lift =
-      p < 0.2
-        ? MUMMY_SWIPE_UP * (p / 0.2)
-        : p < 0.45
-          ? MUMMY_SWIPE_UP + (MUMMY_ARMS_DOWN - MUMMY_SWIPE_UP) * ((p - 0.2) / 0.25)
-          : MUMMY_ARMS_DOWN * (1 - (p - 0.45) / 0.55)
   for (const name of ['arm-l', 'arm-r']) {
     const arm = object.getObjectByName(name)
     if (arm) arm.rotation.z = lift
@@ -304,7 +287,7 @@ function poseGolem(object: THREE.Object3D, act: MonsterView['act'], now: number)
 }
 
 // A goblin's spear arm (see `goblin` in models/monsters.ts), from where it rests (the spear levelled low, forward):
-// drawn back a little to jab, then thrust out; or raised up and back to throw, then flung forward.
+// raised up and back to throw, then flung forward.
 function poseSpearArm(arm: THREE.Object3D, act: MonsterView['act']): void {
   const rest = (arm.userData.rest ??= { x: arm.position.x, y: arm.position.y }) as { x: number; y: number }
   arm.position.set(rest.x, rest.y, arm.position.z)
@@ -312,9 +295,6 @@ function poseSpearArm(arm: THREE.Object3D, act: MonsterView['act']): void {
   if (!act) return
   const p = Math.min(1, Math.max(0, act.progress))
   switch (act.k) {
-    case 'jab':
-      arm.position.x = rest.x - 0.08 * smooth(p)
-      break
     case 'throw': {
       const t = smooth(p)
       arm.position.set(rest.x - 0.12 * t, rest.y + 0.16 * t, arm.position.z)
@@ -325,14 +305,6 @@ function poseSpearArm(arm: THREE.Object3D, act: MonsterView['act']): void {
       arm.position.set(rest.x - 0.12 + 0.32 * smooth(p), rest.y + 0.16 * (1 - p), arm.position.z)
       arm.rotation.z = 0.55 * (1 - p) - 0.2 * Math.sin(Math.PI * p)
       break
-    // A goblin's blow landing: the spear swung across in front of it, from one side to the other.
-    case 'swipe': {
-      const t = smooth(Math.min(1, p * 1.6))
-      arm.position.x = rest.x + 0.12 * Math.sin(Math.PI * Math.min(1, p * 1.6))
-      arm.rotation.y = 0.9 - 1.8 * t
-      arm.rotation.z = 0.25 * Math.sin(Math.PI * Math.min(1, p * 1.6))
-      break
-    }
   }
 }
 
@@ -534,25 +506,6 @@ function gaitCrawler(kept: KeptCreature, crawler: CreatureLook, scale: number, n
   }
 }
 
-// A hunter biting (a wolf, a scarab): it lunges forward and back, dipping its head down into the bite as it goes; and
-// before that, drawing back for it (its windup), its head raised.
-function poseBite(kept: KeptCreature, animal: AnimalView, scale: number): void {
-  const object = kept.object
-  if (animal.act?.k === 'windup' && animal.dying === undefined) {
-    const back = Math.min(1, animal.act.progress * 1.5)
-    moveForward(kept, -BITE_LUNGE * 0.5 * scale * back)
-    object.rotation.z = BITE_DIP * 0.6 * back
-    return
-  }
-  if (animal.bite === undefined || animal.dying !== undefined) {
-    object.rotation.z = 0
-    return
-  }
-  const lunge = Math.sin(Math.PI * Math.min(1, animal.bite))
-  moveForward(kept, BITE_LUNGE * scale * lunge)
-  object.rotation.z = -BITE_DIP * lunge
-}
-
 // A scarab curling up to roll: its legs drawn in, rearing back and shaking; rolling, its legs in out of sight and its
 // body tumbling over and over the way it goes, lifted (ROLL_LIFT) so it does not go through the ground; else as it is.
 function poseRoller(kept: KeptCreature, roller: AnimalView, now: number): void {
@@ -582,19 +535,17 @@ export function animalScale(animal: AnimalView): number {
   return (animal.size / (ANIMAL_MODEL_SIZE[animal.kind] ?? 1)) * (animal.baby ? BABY_SCALE : 1) * (animal.male ? (MALE_SCALE[animal.kind] ?? 1) : 1)
 }
 
-// An animal posed for how it goes and what it is doing: a deer's legs at a walk or a run, a crawler's many legs, a
-// scarab curled up or rolling, and a bite.
+// An animal posed for how it goes and what it is doing: a deer's legs at a walk or a run, a crawler's many legs, and a
+// scarab curled up or rolling.
 export function poseAnimal(kept: KeptCreature, animal: AnimalView, scale: number, now: number): void {
   if (animal.kind === 'deer') gaitDeer(kept, animal, scale, now)
   const legs = CRAWLERS[animal.kind]
   if (legs !== undefined) gaitCrawler(kept, animal, scale, now, legs)
   if (animal.kind === 'scarab') poseRoller(kept, animal, now)
-  poseBite(kept, animal, scale)
 }
 
-// A monster posed for what it is doing (its model's named parts moved: see models/monsters.ts), `scale` times its
-// model's size.
-export function poseMonster(kept: KeptCreature, monster: MonsterView, scale: number, now: number): void {
+// A monster posed for what it is doing (its model's named parts moved: see models/monsters.ts).
+export function poseMonster(kept: KeptCreature, monster: MonsterView, now: number): void {
   // A dust elemental whirls, faster as it gathers a twister.
   const swirl = kept.object.getObjectByName('swirl')
   if (swirl) swirl.rotation.y = (now * (monster.act?.k === 'aim' ? 0.03 : 0.012)) % (Math.PI * 2)
@@ -616,8 +567,6 @@ export function poseMonster(kept: KeptCreature, monster: MonsterView, scale: num
   const spearArm = object.getObjectByName('spear-arm')
   if (spearArm) poseSpearArm(spearArm, act)
   if (monster.kind === 'mummy') poseMummyArms(object, act)
-  // A goblin's or a mummy's blow: a lurch forward into it.
-  if ((spearArm || monster.kind === 'mummy') && act?.k === 'swipe') moveForward(kept, Math.sin(Math.PI * Math.min(1, act.progress)) * BLOW_LURCH * scale)
   // The golem: posed for its attack.
   if (monster.kind === 'golem') object.position.y += poseGolem(object, act, now)
   const staff = object.getObjectByName('staff')

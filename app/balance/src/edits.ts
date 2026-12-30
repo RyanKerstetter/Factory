@@ -1,11 +1,11 @@
 import { canAddNumber, numberSpans, withNumbers } from './json-numbers.ts'
 import type { Data } from './rules.ts'
 
-// The numbers changed in the balance tool: for each data file (by its path, "data/mobs/goblin.json"), what each number
-// edited has been set to (by its path in the file: see json-numbers.ts). A number set back to what the file has is not
-// an edit. A number the file leaves out can be set too where the object it goes in is (see `canAdd`), and set to what
-// the game takes without it is not an edit. They are kept in the browser (`storage`) between visits; one whose number
-// is no longer in its file (edited by hand meanwhile), or is now what the file has, is dropped, for good.
+// The numbers changed in the balance tool: for each data file (by its path, "data/creatures/mobs/goblin.json"), what
+// each number edited has been set to (by its path in the file: see json-numbers.ts). A number set back to what the file
+// has is not an edit. A number the file leaves out can be set too where the object it goes in is (see `canAdd`), and
+// set to what the game takes without it is not an edit. They are kept in the browser (`storage`) between visits; one
+// whose number is no longer in its file (edited by hand meanwhile), or is now what the file has, is dropped, for good.
 
 // Where the edits are kept.
 const STORAGE_KEY = 'balance-edits'
@@ -94,18 +94,18 @@ export class Edits {
     }
     const mobs: Record<string, Record<string, unknown>> = {}
     for (const file of Object.keys(this.files).sort()) {
-      const mob = /^data\/mobs\/(.+)\.json$/.exec(file)
+      const mob = /^data\/creatures\/mobs\/(.+)\.json$/.exec(file)
       if (mob) mobs[mob[1]] = parsed(file, {}) as Record<string, unknown>
     }
     this.parsed = {
-      weapons: parsed('data/weapons.json', {}) as Data['weapons'],
-      items: parsed('data/items.json', []) as Data['items'],
-      ammo: parsed('data/ammo.json', {}) as Data['ammo'],
+      weapons: parsed('data/items/weapons.json', {}) as Data['weapons'],
+      items: parsed('data/items/items.json', []) as Data['items'],
+      ammo: parsed('data/items/ammo.json', {}) as Data['ammo'],
       mobs,
-      armor: parsed('data/armor.json', {}) as Data['armor'],
-      sets: parsed('data/armor-sets.json', {}) as Data['sets'],
-      accessories: parsed('data/accessories.json', {}) as Data['accessories'],
-      food: parsed('data/food.json', {}) as Data['food'],
+      armor: parsed('data/items/armor.json', {}) as Data['armor'],
+      sets: parsed('data/items/armor-sets.json', {}) as Data['sets'],
+      accessories: parsed('data/items/accessories.json', {}) as Data['accessories'],
+      food: parsed('data/items/food.json', {}) as Data['food'],
     }
     return this.parsed
   }

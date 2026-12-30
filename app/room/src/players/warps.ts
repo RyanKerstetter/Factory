@@ -4,13 +4,11 @@ import {
   sameValue,
   SUB,
   tileMiddle,
-  waterAt,
   WARP_SLIP,
   WARP_TICKS,
   type FactoryWorld,
   type IsSolid,
   type PlayerPosition,
-  type Terrain,
   type WaystoneInfo,
 } from '@factory/shared'
 import { tellAll, type ServerPlayer } from './server-player.ts'
@@ -26,7 +24,6 @@ export class Warps {
   // `solid`: what players cannot walk into (nobody arrives on it).
   constructor(
     private readonly world: FactoryWorld,
-    private readonly terrain: Terrain,
     private readonly solid: IsSolid,
   ) {}
 
@@ -93,7 +90,7 @@ export class Warps {
   // on land; else in front of it, whatever is there.
   private arrivalSpot(x: number, y: number): PlayerPosition {
     for (const [dx, dy] of ARRIVAL_SPOTS) {
-      if (this.solid(x + dx, y + dy) === false && !waterAt(this.terrain, x + dx, y + dy)) return tileMiddle(x + dx, y + dy)
+      if (this.solid(x + dx, y + dy) === false) return tileMiddle(x + dx, y + dy)
     }
     return tileMiddle(x, y + 1)
   }

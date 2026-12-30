@@ -24,7 +24,7 @@ export type TeleportPlace = (typeof TELEPORT_PLACES)[number]
 // The layouts, drawn by hand (edit them to change the dungeons). From the stairs at the bottom, the way goes through
 // every room in turn, then through the door to the boss's rooms. Each room's guards stand in it, and the rooms are far
 // enough apart that no guard notices a player in another room (a monster notices within its `aggroRadius`, see
-// its file in data/mobs; tests/dungeon.test.ts checks it).
+// its file in data/creatures/mobs; tests/dungeon.test.ts checks it).
 //
 //   '#' rock                     '.' floor 'S' where a player arrives   'E' the stairs out the guards, by the layout's
 //   own letters (see `guards` in PLANS): in the crypt 'k' a skeleton and 'a' a skeleton archer; in the pyramid 'm' a

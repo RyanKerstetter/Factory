@@ -1,0 +1,33 @@
+{
+  "speed": 1,
+  "tool": "hammer",
+  "recipes": [
+    { "category": "Tools", "tool": false, "inputs": { "bronze-ingot": 2, "stick": 5, "linen": 1 }, "output": "hammer", "count": 1, "seconds": 5 },
+    { "category": "Materials", "inputs": { "tin-ingot": 1 }, "output": "tin-rod", "count": 1, "seconds": 2 },
+    { "category": "Materials", "inputs": { "copper-ingot": 1 }, "output": "copper-rod", "count": 1, "seconds": 2 },
+    { "category": "Materials", "inputs": { "bronze-ingot": 1 }, "output": "bronze-rod", "count": 1, "seconds": 2 },
+    { "category": "Materials", "inputs": { "tin-ingot": 2 }, "output": "tin-plate", "count": 1, "seconds": 3 },
+    { "category": "Materials", "inputs": { "copper-ingot": 2 }, "output": "copper-plate", "count": 1, "seconds": 3 },
+    { "category": "Materials", "inputs": { "bronze-ingot": 2 }, "output": "bronze-plate", "count": 1, "seconds": 3 },
+    { "category": "Materials", "inputs": { "tin-plate": 1, "tin-rod": 2 }, "output": "tin-gear", "count": 1, "seconds": 3 },
+    { "category": "Materials", "inputs": { "copper-plate": 1, "copper-rod": 2 }, "output": "copper-gear", "count": 1, "seconds": 3 },
+    { "category": "Materials", "inputs": { "bronze-plate": 1, "bronze-rod": 2 }, "output": "bronze-gear", "count": 1, "seconds": 3 },
+    { "category": "Materials", "inputs": { "tin-ingot": 1 }, "output": "tin-nail", "count": 4, "seconds": 2 },
+    { "category": "Materials", "inputs": { "copper-ingot": 1 }, "output": "copper-nail", "count": 4, "seconds": 2 },
+    { "category": "Materials", "inputs": { "bronze-ingot": 1 }, "output": "bronze-nail", "count": 4, "seconds": 2 },
+    { "category": "Buildings", "inputs": { "copper-plate": 1 }, "output": "copper-pipe", "count": 3, "seconds": 2 },
+    { "category": "Tools", "inputs": { "bronze-gear": 1, "bronze-ingot": 1 }, "output": "wrench", "count": 1, "seconds": 4 },
+    { "category": "Tools", "inputs": { "bronze-ingot": 3, "stick": 2, "linen": 2 }, "output": "bronze-axe", "count": 1, "seconds": 6 },
+    { "category": "Tools", "inputs": { "bronze-ingot": 3, "stick": 2, "linen": 2 }, "output": "bronze-pickaxe", "count": 1, "seconds": 6 },
+    { "category": "Weapons", "inputs": { "bronze-plate": 1, "bronze-ingot": 2, "stick": 2, "linen": 1 }, "output": "bronze-sword", "count": 1, "seconds": 6 },
+    { "category": "Weapons", "inputs": { "bronze-rod": 2, "bronze-gear": 1, "palm-plank": 3 }, "output": "bronze-crossbow", "count": 1, "seconds": 6 },
+    { "category": "Ammo", "inputs": { "bronze-ingot": 1, "stick": 1, "feather": 1 }, "output": "bolt", "count": 10, "seconds": 2 },
+    { "category": "Weapons", "inputs": { "stick": 2, "bronze-plate": 2, "linen": 1 }, "output": "bronze-hammer", "count": 1, "seconds": 6 },
+    { "category": "Armor", "inputs": { "bronze-plate": 3, "leather": 2, "sheet": 1, "tempered-scarab-shell": 4 }, "output": "bronze-helmet", "count": 1, "seconds": 6 },
+    { "category": "Armor", "inputs": { "bronze-plate": 5, "leather": 3, "sheet": 2, "tempered-scarab-shell": 5 }, "output": "bronze-plate-armor", "count": 1, "seconds": 8 },
+    { "category": "Armor", "inputs": { "bronze-plate": 2, "leather": 2, "sheet": 1, "tempered-scarab-shell": 3 }, "output": "bronze-boots", "count": 1, "seconds": 5 },
+    { "category": "Tools", "inputs": { "bronze-ingot": 3, "stick": 2, "linen": 2 }, "output": "bronze-spade", "count": 1, "seconds": 6 },
+    { "category": "Fishing", "inputs": { "bronze-gear": 1, "bronze-plate": 1 }, "output": "bronze-reel", "count": 1, "seconds": 4 },
+    { "category": "Fishing", "inputs": { "bronze-rod": 1 }, "output": "bronze-hook", "count": 1, "seconds": 2 }
+  ]
+}

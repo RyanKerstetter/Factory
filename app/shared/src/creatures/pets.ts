@@ -1,12 +1,12 @@
-import petsData from '../../../../data/pets.json' with { type: 'json' }
+import petsData from '../../../../data/creatures/pets.json' with { type: 'json' }
 import { SUB } from '../core/constants.ts'
 import { failIn, fieldsOf, flagField, numberField, onlyFields, secondsField, speedField, ticksField, tilesField, type Fail } from '../core/data-check.ts'
 import { getItem, itemByKey } from '../items/items.ts'
 import { NO_ITEM, type ItemId } from '../core/item-id.ts'
 
-// Pets, from data/pets.json (where to tweak them), each by the key of the item that is the pet: put in the player's pet
-// slot (see PET_SLOT), the pet is out, at their side; taken out, it is gone. A pet follows its owner about, and fights
-// for them (see the room's pets.ts): it never takes any harm.
+// Pets, from data/creatures/pets.json (where to tweak them), each by the key of the item that is the pet: put in the
+// player's pet slot (see PET_SLOT), the pet is out, at their side; taken out, it is gone. A pet follows its owner
+// about, and fights for them (see the room's pets.ts): it never takes any harm.
 //
 // - `flies`: whether it flies (over and through everything) or walks (round what is in its way, like a monster);
 // - `speed`: how fast it goes (tiles a second), and `size` how big it is drawn (tiles, its height about);
@@ -101,10 +101,10 @@ const PET_FIELDS = [
 export const PETS: ReadonlyMap<string, PetDef> = parsePets(petsData)
 
 function parsePets(data: unknown): Map<string, PetDef> {
-  const all = fieldsOf(data, 'data/pets.json', failIn('data/pets.json'))
+  const all = fieldsOf(data, 'data/creatures/pets.json', failIn('data/creatures/pets.json'))
   const pets = new Map<string, PetDef>()
   for (const [kind, entry] of Object.entries(all)) {
-    const fail: Fail = failIn(`data/pets.json, ${kind}`)
+    const fail: Fail = failIn(`data/creatures/pets.json, ${kind}`)
     const raw = fieldsOf(entry, 'it', fail)
     onlyFields(raw, PET_FIELDS, fail)
     const item = itemByKey(kind)

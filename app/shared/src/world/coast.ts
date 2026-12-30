@@ -1,9 +1,11 @@
 import { inDungeonDark } from './dungeon.ts'
+import { CHUNK_SIZE } from '../core/constants.ts'
 import { organicNoise } from '../core/noise.ts'
-import { biomeSiteAt, SHELF_MOST, shelfWidthAt, type Terrain } from './terrain.ts'
+import { biomeSiteAt, isSeaAt, SHELF_MOST, shelfWidthAt, type Terrain } from './terrain.ts'
+import { TileFacts } from './tile-facts.ts'
 
 // The coast: how far each sea tile is from land, and so whether it is on the shallow shelf or out in the deep sea. One
-// working-out, used by everything that cares (the ground's picture, the map, and how fast a raft goes), so they always
+// working-out, used by everything that cares (the ground's picture, the map, and how fast a boat goes), so they always
 // agree to the tile.
 //
 // A sea tile is on the shelf when it is no further from land (a chamfer distance: 1 a step across, 1.4 a step
@@ -52,6 +54,18 @@ export function isShelf(terrain: Terrain, coast: Coast, x: number, y: number): b
   if (width === Infinity) return true
   return coast.distance[i] <= width + (organicNoise(terrain.seed + 5, x, y, 8) - 0.5) * 2 * SHELF_WOBBLE
 }
+
+// Whether a tile is out in the deep sea, off the shelf, exactly where the sea is drawn dark. Kept (see TileFacts) near
+// the islands; further out it is all deep.
+export function isDeepSeaAt(terrain: Terrain, x: number, y: number): boolean {
+  const { left, right, top, bottom } = terrain.reach
+  if (x < left - COAST_REACH || x > right + COAST_REACH || y < top - COAST_REACH || y > bottom + COAST_REACH) return isSeaAt(terrain, x, y)
+  return DEEP.at(terrain, x, y) === 1
+}
+const DEEP = new TileFacts<Terrain>(undefined, (terrain, left, top) => {
+  const coast = coastAround(terrain, left, top, CHUNK_SIZE, CHUNK_SIZE)
+  return (x, y) => (isSeaAt(terrain, x, y) && !isShelf(terrain, coast, x, y) ? 1 : 0)
+})
 
 // How far each tile is from land (0 on land), in tiles, out to `reach` (further is reach + 1): two passes of a chamfer
 // (1 a step across, 1.4 diagonally).

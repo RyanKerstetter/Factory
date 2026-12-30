@@ -1,4 +1,4 @@
-import { BUILDINGS, checkPlace, getItem, hpOf, isHittable, isRaftItem, isWithinReach, SUB, toolIn, type Entity } from '@factory/shared'
+import { BUILDINGS, getItem, hpOf, isHittable, boatOf, isWithinReach, SUB, toolIn, type Entity } from '@factory/shared'
 import type { BuildingView, GhostView, OverlayView } from '../../render3d/frame.ts'
 import type { Attacks } from '../combat/attacks.ts'
 import type { Game } from '../context.ts'
@@ -14,7 +14,7 @@ function punchable(game: Game, x: number, y: number): Entity | undefined {
 // what a punch there would hit; a ghost of what the left button would put down there (red where it cannot go); bars
 // on what is being broken a bit at a time; what is about to go; the building open; and a named chest's name.
 export function overlayView(game: Game, attacks: Attacks, use: Use, buildings: readonly BuildingView[]): OverlayView {
-  const { local, mirror, open, pause, pointer, prediction, selection, view } = game
+  const { mirror, open, pause, pointer, prediction, selection, view } = game
   // Holding a weapon or tool, a click is an attack the way the mouse points, not at a tile: no tile lights up. Holding
   // a spade, the tile it would dig lights up, only within its reach (see bugs.ts); holding the building hammer, what it
   // would swing at (see Use.hammerTarget).
@@ -31,19 +31,20 @@ export function overlayView(game: Game, attacks: Attacks, use: Use, buildings: r
         : undefined
   // With something that can be put down in the picked slot, a ghost of it under the mouse, red where it cannot go.
   let ghost: GhostView | undefined
-  let raftGhost: OverlayView['raftGhost']
+  let boatGhost: OverlayView['boatGhost']
   if (hover && !target && game.session.welcomed) {
     const inventory = game.predictedInventory()
     const held = inventory.slots[selection.slot]
     const kind = held && held.count > 0 ? getItem(held.item).places : undefined
-    if (held && held.count > 0 && isRaftItem(held.item) && pointer.at) {
+    const boat = held && held.count > 0 ? boatOf(held.item) : undefined
+    if (boat && pointer.at) {
       const point = view.pick(pointer.at)
-      const spot = use.raftSpot(point)
-      raftGhost = 'pose' in spot ? { x: spot.pose.x / SUB, y: spot.pose.y / SUB, valid: true } : { x: point.x, y: point.y, valid: false }
+      const spot = use.boatSpot(boat, point)
+      const at = 'pose' in spot ? { x: spot.pose.x / SUB, y: spot.pose.y / SUB } : point
+      boatGhost = { kind: boat, x: at.x, y: at.y, angle: (selection.boatFacing * Math.PI) / 2, valid: 'pose' in spot }
     }
     if (kind) {
-      const valid =
-        !prediction.occupies(hover.x, hover.y) && checkPlace(mirror.world, local.position, inventory, selection.slot, hover.x, hover.y, mirror.terrain).ok
+      const valid = !prediction.occupies(hover.x, hover.y) && use.checkPut(inventory, hover.x, hover.y).ok
       ghost = { kind, x: hover.x, y: hover.y, dir: selection.facingFor(kind), valid }
     }
   }
@@ -71,7 +72,7 @@ export function overlayView(game: Game, attacks: Attacks, use: Use, buildings: r
     ...(hover ? { hover } : {}),
     ...(target ? { target: { x: target.x, y: target.y } } : {}),
     ...(ghost ? { ghost } : {}),
-    ...(raftGhost ? { raftGhost } : {}),
+    ...(boatGhost ? { boatGhost } : {}),
     pending: prediction.builds(game.session.inventory).map((build) => ({ ...build, valid: true })),
     removing,
     bars,

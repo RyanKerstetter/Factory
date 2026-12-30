@@ -4,7 +4,7 @@
 
 The world is a chain of **biomes**, one for each step of the game, each an island of its own in an endless sea: the **forest** (where players start), the **mountains**, the **meadow** and the **desert**. The chain curves round from island to island, and the desert is joined to the meadow by land.
 
-Neighbouring islands are always placed so their coasts can never touch, so **the only way between them is by raft**. Pale shallows (the **shelf**) run round every coast and all the way across between neighbours, showing which way to sail. Beyond the shelf is dark **deep ocean**, which slows a raft badly. There is nothing out there.
+Neighbouring islands are always placed so their coasts can never touch, so **the only way between them is by boat**. Pale shallows (the **shelf**) run round every coast and all the way across between neighbours, showing which way to sail. Beyond the shelf is dark **deep ocean**, which slows a raft badly, though not a sailboat. There is nothing out there.
 
 The land is flat. The ground is drawn as pixel art, every tile as what it is, with no blending across tile edges.
 
@@ -36,7 +36,7 @@ The server grows every island's plants from the seed when the world is made. Not
 
 Saplings (from acorns) and berry sprouts (from berries) grow a stage at a time on their tile's random ticks. Punching one before it's grown gives its seed back.
 
-Code: `plantAt` and `DEFAULT_PLANT_GENERATION` in `world-gen.ts`, regrowth in the room's `wild-growth.ts`, `canGrowAt` and `isBeachAt` in `terrain.ts`, growth times in `data/plants.json`.
+Code: `plantAt` and `DEFAULT_PLANT_GENERATION` in `world-gen.ts`, regrowth in the room's `wild-growth.ts`, `canGrowAt` and `isBeachAt` in `terrain.ts`, growth times in `data/world/plants.json`.
 
 ## Day and night
 
@@ -60,7 +60,7 @@ Every camp is kept by a building that stands at its middle: a skeletons' **statu
 
 Camps are spread evenly over their island, with a minimum per island scaled by its size, so no world is ever without a kind of camp, or its metal. Half the skeletons' camps are in the snow, where frostgrass grows. Monsters at a camp patrol round its fire, each picking spots away from the others; alert one and the whole camp comes. Camps can also be placed as items, each only in its own biome.
 
-Code: `Camps` in the room's `camps.ts`, `spreadCamps` in `terrain.ts`, `data/camps.json`.
+Code: `Camps` in the room's `camps.ts`, `spreadCamps` in `terrain.ts`, `data/world/camps.json`.
 
 ## The dungeon: the ice crypt
 
@@ -71,9 +71,9 @@ A mausoleum deep in the mountains' snow is the way in. Its doorway takes each pl
 - **The way through** passes room after room of guards. The layout keeps each room's guards out of sight of the next room, and close enough together that hitting one wakes the whole room.
 - **Spike traps**, hard to see, lie in the floor and walls. Stepped on, one fires a moment later, hurting players and monsters alike, then recharges: set it off, step back, and go while it recharges.
 - **The lich's hall**: a door opens once every guard is dead. Crossing the line into the hall starts the fight and shuts the door behind everyone. The **frost lich** never moves. Every few seconds it casts a spell, its staff's pose telling which. Close-range spells (a blizzard, frozen wisps that chase players) come when most players are near; ranged ones (falling icicles, a fan of ice shards) when most are far. Now and then it calls up skeleton archers instead. The hall grows colder as the fight goes on, so a slow fight freezes you. The lich has more health for each player in the fight. If everyone in its rooms falls or leaves, the door opens and the lich is whole again.
-- **Its reward**: for every player who hurt it, a lich core and one of its weapons, both bound to them so nobody else can take them. Which weapon is picked by the chances in its file (`rewards` in `data/mobs/frost-lich.json`): the permafrost is the rarest. Stairs at the top of the hall open once it falls.
+- **Its reward**: for every player who hurt it, a lich core and one of its weapons, both bound to them so nobody else can take them. Which weapon is picked by the chances in its file (`rewards` in `data/creatures/mobs/frost-lich.json`): the permafrost is the rarest. Stairs at the top of the hall open once it falls.
 
-Code: `app/shared/src/world/dungeon.ts` (the layout is text: edit it to change the dungeon), `app/room/src/world/dungeons.ts`, `frost-lich.ts`, `data/mobs/frost-lich.json`.
+Code: `app/shared/src/world/dungeon.ts` (the layout is text: edit it to change the dungeon), `app/room/src/world/dungeons.ts`, `frost-lich.ts`, `data/creatures/mobs/frost-lich.json`.
 
 ## The pyramid
 
@@ -83,4 +83,4 @@ Like the crypt, it stays as you leave it until its boss falls, broken walls and 
 
 **The golem** is the pyramid's guardian: a tall figure of carved sandstone blocks, its core glowing in its chest. It walks after you, slower than you run. When close it stomps, or scoops up gravel and flings it in a fan at where you were a moment before, so keep moving. The stomp hurts everyone close round it and splits the ground: cracks run out from its feet, and a moment later an earthquake hurts everyone still standing within their reach, so run clear of them. Further off it throws boulders, or fires its laser: its core glows and a thin line of light from it settles on you, then draws back a little to one side, either one at random, to where the beam will start. Then the beam fires from its chest and sweeps back through you and on part of the way round, so watch which side the line draws to: the beam comes from there, and behind the golem is safe. The beam reaches across the hall but stops at its walls. Close to the golem you can stay ahead of it by running round; far off you can't, so get in close before it reaches you. With more of you there, it throws gravel at each player in range in turn, and its boulders at the one it is after, then a few at each of the others. Apart from the laser and the cracks, nothing on the ground warns where an attack will land, only its pose and sound. Once started, an attack can't be stopped, and the golem can't be knocked back. Every so often it pounds the ground and rocks fall across the hall in waves, each warned only by a growing shadow, and the gap between rockfalls shortens as the fight goes on. It leaves every player who hurt it a golem core of their own, bound to them.
 
-Code: `PYRAMID_LAYOUT` in `dungeon.ts`, `app/room/src/creatures/monsters/golem.ts`, `data/mobs/golem.json`.
+Code: `PYRAMID_LAYOUT` in `dungeon.ts`, `app/room/src/creatures/monsters/golem.ts`, `data/creatures/mobs/golem.json`.

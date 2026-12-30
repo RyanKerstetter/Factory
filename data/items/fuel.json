@@ -1,0 +1,8 @@
+{
+  "leaves": { "heat": 120, "seconds": 2 },
+  "straw": { "heat": 150, "seconds": 3 },
+  "stick": { "heat": 250, "seconds": 4 },
+  "oak-plank": { "heat": 300, "seconds": 8 },
+  "oak-log": { "heat": 400, "seconds": 20 },
+  "charcoal": { "heat": 800, "seconds": 40 }
+}

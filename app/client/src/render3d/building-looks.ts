@@ -73,6 +73,7 @@ const COPPER: Rgb = [0xd2, 0x7a, 0x3c]
 const TIN: Rgb = [0xdc, 0xdf, 0xd4]
 const CACTUS: Rgb = [0x3c, 0x7a, 0x3a]
 const PALM_TRUNK: Rgb = [0xa4, 0x7d, 0x55]
+const PALM_PLANK: Rgb = [0xd0, 0xa2, 0x6c]
 const PALM_FROND: Rgb = [0x58, 0x99, 0x3f]
 const SAND_DARK: Rgb = [0xc0, 0xa4, 0x68]
 const WEB: Rgb = [0xee, 0xee, 0xe8]
@@ -149,6 +150,7 @@ const FRESH: { readonly [K in Detailed]: BuildingDetails<K> } = {
   'brick-wall': { connect: 0 },
   'wood-floor': { connect: 0, path: false },
   'stone-floor': { connect: 0, path: false },
+  pier: { connect: 0 },
   plot: { soil: 'plain' },
   campfire: unlit,
   oven: unlit,
@@ -157,6 +159,7 @@ const FRESH: { readonly [K in Detailed]: BuildingDetails<K> } = {
   torch: { lit: true },
   stump: {},
   'oak-workbench': {},
+  'palm-workbench': {},
   anvil: {},
   carpenter: {},
   pottery: {},
@@ -334,6 +337,7 @@ const LOOKS: { readonly [K in BuildingKind]: Look<BuildingViewOf<K>> } = {
     make: (b) => models.stoneFloor(b.x, b.y, b.connect, b.path),
     glyph: { rows: ['sSss', 'ssSs', 'Ssss', 'ssSs'], colors: { s: STONE_LIGHT, S: STONE } },
   },
+  pier: { ...joined((b) => models.pier(b.x, b.y, b.connect)), glyph: { rows: ['pppp', 'dddd', 'pppp', 'dddd'], colors: { p: PALM_PLANK, d: PALM_TRUNK } } },
   'wood-door': {
     glyph: { rows: ['dddd', 'wwww', 'wwww', 'dddd'], colors: { d: WOOD_DARK, w: WOOD } },
     key: (b) => `${gateRunsAcross(b.connect)}${b.open}${b.frame.join(',')}`,
@@ -345,9 +349,10 @@ const LOOKS: { readonly [K in BuildingKind]: Look<BuildingViewOf<K>> } = {
     key: (b) => dungeonKindAt(b.x, b.y) ?? '',
     make: (b) => (dungeonKindAt(b.x, b.y) === 'pyramid' ? models.sandstoneDoor() : models.iceDoor()),
   },
-  // The stations: what is in a tool slot shows (in a stump, on an oak workbench or an anvil).
+  // The stations: what is in a tool slot shows (in a stump, on a workbench or an anvil).
   stump: { key: toolKey, make: (b) => models.stump(toolOf(b)) },
   'oak-workbench': { key: toolKey, make: (b) => models.oakWorkbench(toolOf(b)) },
+  'palm-workbench': { key: toolKey, make: (b) => models.palmWorkbench(toolOf(b)) },
   anvil: { key: toolKey, make: (b) => models.anvil(toolOf(b)) },
   carpenter: plain(models.carpentersBench),
   pottery: plain(models.potteryStation),

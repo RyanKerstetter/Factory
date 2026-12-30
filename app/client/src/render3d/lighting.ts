@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { isNight, lightFromAt, SUNRISE_LIGHT, type LightMap } from '@factory/shared'
 import { setFogLight } from './fog.ts'
 import type { WorldFrame } from './frame.ts'
-import { setSurfLight } from './ground.ts'
+import { SEA } from './sea.ts'
 import { setSnowLight } from './snowfall.ts'
 import { setPictureLight } from './item-pictures.ts'
 import { TILE_LIGHT, uploadLightMap } from './tile-light.ts'
@@ -87,11 +87,11 @@ export class Lighting {
     // sun's as high as it is; the light falling on a surface is π times what it gives back).
     this.open.copy(this.sky.color).multiplyScalar(this.sky.intensity / Math.PI)
     this.open.add(this.color.copy(this.sun.color).multiplyScalar((this.sun.intensity * Math.max(0, this.from.y)) / Math.PI))
-    // The unlit: the surf, the snow and the fog by the light of the sky, and what the players hold by the light where
+    // The unlit: the surf and the foam, the snow and the fog by the light of the sky, and what the players hold by the light where
     // this one is.
     const level = Math.min(1, Math.max(this.open.r, this.open.g, this.open.b))
     skyLevel = level
-    setSurfLight(level)
+    SEA.light.value = level
     setSnowLight(level)
     setFogLight(level)
     const you = frame.players.find((player) => player.local)

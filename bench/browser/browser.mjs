@@ -285,6 +285,16 @@ export async function openChrome() {
       await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: to.x, y: to.y, button: 'left', buttons: 0, clickCount: 1 })
       await wait(400)
     },
+    // The right button dragged through points, each `every` ms, as a hand moves.
+    async rightDrag([from, ...points], every = 40) {
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...from, button: 'right', buttons: 2, clickCount: 1 })
+      for (const point of points) {
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point, button: 'right', buttons: 2 })
+        await wait(every)
+      }
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...points.at(-1), button: 'right', buttons: 0, clickCount: 1 })
+      await wait(300)
+    },
     async rightClick({ x, y }) {
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
       await wait(100)

@@ -1,11 +1,11 @@
-import stationsData from '../../../../data/stations.json' with { type: 'json' }
 import { failIn, fieldsOf, onlyFields, secondsField, textField, wholeField, type Fail } from '../core/data-check.ts'
 import { addItems, cloneInventory, countTakeable, removeItems, setSlot, type Inventory } from '../items/inventory.ts'
 import { itemFromKey } from '../items/items.ts'
 import type { ItemData } from '../items/item-data.ts'
 import { type ItemId } from '../core/item-id.ts'
+import { STATION_FILES } from './recipe-files.ts'
 
-// What a player can make by hand from their inventory: the "player" station in data/stations.json. `seconds` is how
+// What a player can make by hand from their inventory: data/recipes/player.json. `seconds` is how
 // long one takes to make by hand, at the player's own `speed` (1), which the stations that include it make quicker (see
 // `includes` and `speed` in stations.ts). A recipe's `number` is its place in the list plus one,
 // and is part of the protocol (a `craft` command names it), so a new one goes at the end. In the file, items are named
@@ -13,17 +13,17 @@ import { type ItemId } from '../core/item-id.ts'
 export type Recipe = { number: number; category: string; output: ItemId; count: number; inputs: ReadonlyArray<readonly [ItemId, number]>; ticks: number }
 
 // The player's speed at making things (see `speed` in stations.ts).
-const PLAYER_CRAFTING = parsePlayer(stationsData)
+const PLAYER_CRAFTING = parsePlayer(STATION_FILES.player)
 export const PLAYER_CRAFT_SPEED = PLAYER_CRAFTING.speed
 export const RECIPES: readonly Recipe[] = PLAYER_CRAFTING.recipes
 
 function parsePlayer(data: unknown): { speed: number; recipes: Recipe[] } {
-  const fail = failIn('data/stations.json, player')
-  const entry = fieldsOf(fieldsOf(data, 'data/stations.json', fail).player, 'it', fail)
+  const fail = failIn('data/recipes/player.json')
+  const entry = fieldsOf(data, 'it', fail)
   onlyFields(entry, ['speed', 'recipes'], fail)
   if (!Array.isArray(entry.recipes)) fail('"recipes" must be a list of recipes')
   const recipes = (entry.recipes as unknown[]).map((item: unknown, index): Recipe => {
-    const fail = failIn(`data/stations.json, player recipe ${index + 1}`)
+    const fail = failIn(`data/recipes/player.json, recipe ${index + 1}`)
     const raw = fieldsOf(item, 'it', fail)
     onlyFields(raw, ['category', 'output', 'count', 'inputs', 'seconds'], fail)
     return {
@@ -65,7 +65,7 @@ export function craftIn(inventory: Inventory, recipe: Recipe): 'lacking' | 'full
   return undefined
 }
 
-// What a fire cooks, from data/machines.json: the campfire's list is "fire"; the oven is a station of its own, "oven",
+// What a fire cooks, each from its file in data/recipes: the campfire's is fire.json; the oven has its own, oven.json,
 // `{ "speed": 2, "includes": ["fire"], "recipes": [...] }`: its own recipes and everything a campfire cooks besides.
 // The kiln is one too, "kiln", which includes "bricks" (the firing of bricks). As with the work stations (see
 // stations.ts), a fire's own recipes take their own `seconds`, and those it includes take theirs ÷ its `speed` (the

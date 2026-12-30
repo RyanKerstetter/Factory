@@ -10,7 +10,7 @@ import {
   createEntity,
   EAST,
   entityToState,
-  fromRaft,
+  fromBoat,
   itemId,
   KEY_RIGHT,
   PLAYER_SPAWN,
@@ -257,21 +257,21 @@ test('replaying unanswered inputs on the server position lands where the predict
   assert.deepEqual(local.position, predicted)
 })
 
-test('aboard a moving raft, the raft moving on is not taken for a correction: only where the player stands on its deck is eased', () => {
-  const pose = { x: 10 * SUB, y: 10 * SUB, angle: 0.3 }
-  const local = new LocalPlayer({ rafts: () => [{ id: 1, pose: { ...pose } }] })
-  local.place(fromRaft(pose, { x: 0, y: 0 }), { raft: 1, x: 0, y: 0 })
+test('aboard a moving boat, the boat moving on is not taken for a correction: only where the player stands on its deck is eased', () => {
+  const pose = { kind: 'raft' as const, x: 10 * SUB, y: 10 * SUB, angle: 0.3 }
+  const local = new LocalPlayer({ boats: () => [{ id: 1, pose: { ...pose } }] })
+  local.place(fromBoat(pose, { x: 0, y: 0 }), { boat: 1, x: 0, y: 0 })
   for (let tick = 0; tick < 30; tick++) {
     pose.x += 20
     pose.angle += 0.01
     local.follow()
     local.step(0)
     // The server agrees: they stand where they stood on it.
-    local.reconcile(fromRaft(pose, { x: 0, y: 0 }), local.lastInput, { raft: 1, x: 0, y: 0 })
+    local.reconcile(fromBoat(pose, { x: 0, y: 0 }), local.lastInput, { boat: 1, x: 0, y: 0 })
     assert.deepEqual(local.smoothing(performance.now()), { x: 0, y: 0 }, `tick ${tick}: nothing to ease`)
   }
   // Put right on its deck: that is eased.
-  local.reconcile(fromRaft(pose, { x: 60, y: 0 }), local.lastInput, { raft: 1, x: 60, y: 0 })
+  local.reconcile(fromBoat(pose, { x: 60, y: 0 }), local.lastInput, { boat: 1, x: 60, y: 0 })
   const eased = local.smoothing(performance.now())
   assert.ok(Math.abs(Math.hypot(eased.x, eased.y) - 60) < 2, `eased from where it was drawn (${Math.hypot(eased.x, eased.y).toFixed(1)})`)
 })

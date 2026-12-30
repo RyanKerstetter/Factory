@@ -89,6 +89,8 @@ export class TestClient {
   // Who sits in which seat, and the seat this player sits in, in the last state message (see `seats` in protocol.ts).
   seats: StateMessage['seats']
   sittingIn: StateMessage['sittingIn']
+  // Every boat there is, as last told (see `fleet` in protocol.ts).
+  fleet: StateMessage['fleet']
   // What this player is making by hand, in the last state message.
   crafting: StateMessage['crafting']
   inventory: Inventory | undefined
@@ -171,6 +173,7 @@ export class TestClient {
         this.seats = sent.seats
         this.sittingIn = sent.sittingIn
         this.crafting = sent.crafting
+        this.fleet = sent.fleet ?? this.fleet
       },
     }
     this.player = room.join(name, transport)

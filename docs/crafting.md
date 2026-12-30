@@ -1,10 +1,10 @@
 # Crafting
 
-How things are made: by hand, at work stations, in fires and barrels, by metalwork, with pipes and steam, and at the altar. The recipes and their numbers are in `data/stations.json` and `data/machines.json`.
+How things are made: by hand, at work stations, in fires and barrels, by metalwork, with pipes and steam, and at the altar. The recipes and their numbers are in `data/recipes/`.
 
 ## Work stations
 
-Hand crafting, the **stump**, the **oak workbench**, the **carpenter's bench**, the **pottery station**, the **anvil** and the **alchemy table** all work the same way. You pick a recipe from the book on the right of the panel and press **Craft**:
+Hand crafting, the **stump**, the **oak workbench**, the **palm workbench**, the **carpenter's bench**, the **pottery station**, the **anvil** and the **alchemy table** all work the same way. You pick a recipe from the book on the right of the panel and press **Craft**:
 
 - **Craft loads the station.** What one more takes goes into the input slots (Shift: five more; Ctrl: as many as you can). It counts what's in the station already, so half in the station and half on you is enough.
 - **The output slot counts too.** Something the station just made and still holds is moved back in first, so planks made there go straight into what's made from them next.
@@ -13,13 +13,15 @@ Hand crafting, the **stump**, the **oak workbench**, the **carpenter's bench**, 
 - **It keeps going without you.** Once Craft has started it, a station works through what is in it whether you stay or not, and stops when it runs out or has no room for what it makes. Stations run in lockstep, like the loom (see [architecture.md](architecture.md)).
 - **Progress shows in the panel.** An arrow fills as it works, and a line at the foot of the panel says what it's making.
 
-**Bigger stations include smaller ones.** Each station has a speed, and can include other stations: it makes everything they make, as well as its own recipes, so a bigger station always does what a smaller one does and nothing is declared twice. Hand crafting is the slowest "station"; the stump includes it, and the oak workbench includes the stump. A recipe made at a faster station than the one that declares it takes proportionally less time. Includes can chain, but never in a circle.
+**Bigger stations include smaller ones.** Each station has a speed, and can include other stations: it makes everything they make, as well as its own recipes, so a bigger station always does what a smaller one does and nothing is declared twice. Hand crafting is the slowest "station"; the stump includes it, the oak workbench includes the stump, and the palm workbench includes the oak one. A recipe made at a faster station than the one that declares it takes proportionally less time. Includes can chain, but never in a circle.
 
 **Hand crafting** queues: each Craft click adds one to a queue, made one after the other, whether the inventory stays open or not. Ingredients are taken as each one finishes; if they are gone by then, the rest of the queue is let go. What waits shows at the foot of the inventory's panel, a tile for each recipe with how many. Clicking a tile cancels one of them (Shift: five; Ctrl: all), the last asked for first, and the one being made only when no other of its kind is left. Nothing was taken for it, so nothing is given back.
 
 **Tool tiers.** A tool has a tier (the makeshift tools are the lowest). A recipe can ask for a tool kind of at least some tier, so a better tool added later still works (palm planks need a bronze axe, for example).
 
 **Recipe books** are grids of pictures in the same groups everywhere (Materials, Weapons, Armour, Ammo, Tools, Buildings, Food), followed by a machine's own groups. What you can't make yet is greyed out.
+
+The **palm workbench** (made at the oak workbench from palm planks and bronze plates) is where everything built of palm planks and bronze is made: the alchemy table, the mechanical loom, the bronze heater and boiler, the bug net, the lunchbox, the fishing rod, piers and the sailboat. What came from the anvil still takes its hammer. The bronze crossbow is made at the anvil with the other bronze weapons.
 
 The **alchemy table** makes empty potions from glass (melted from sand in the kiln), and potions in them. It has a small tank holding one bucket of any liquid, filled by the bucket or by a pipe (see Pipes and steam). Its potion recipes each take a bucket from it (honey for a rejuvenation potion, frostgrass soup for a defense potion, blood for a poison potion), and won't start without it. The poison potion isn't drunk: it coats bolts into poison bolts at the oak workbench (see [combat.md](combat.md)).
 
@@ -44,7 +46,7 @@ The **campfire**, **makeshift oven**, **kiln** and **bronze heater** are all fir
 
 Firing clay and melting metal need more heat than wood gives, so **charcoal is the key to everything after the campfire**.
 
-Code: `stepCampfire` and `isBurning` in `machines.ts`, `FireKind`, `Chunk.spreadHeat`, `loadFire` in `game/buildings/crafting.ts`, `data/machines.json`.
+Code: `stepCampfire` and `isBurning` in `machines.ts`, `FireKind`, `Chunk.spreadHeat`, `loadFire` in `game/buildings/crafting.ts`, `data/recipes/fire.json`.
 
 ## Clay and bricks
 
@@ -53,13 +55,13 @@ The pottery station shapes clay into unfired bricks, fire clay, unfired crucible
 ## Metalwork
 
 - **Metal from camps.** Copper and tin come from rocks at the goblins' camps and the mummies' tombs.
-- **The crucible** holds a few ingots' worth of metal: chunks, ingots, or anvil parts, each worth the ingots that went into them. In a hot kiln, one metal melts into that metal, and metals together melt only in an alloy's proportions (`alloys` in `machines.json`: bronze is copper and tin). A wrong mix just sits there. A molten crucible can't be opened.
+- **The crucible** holds a few ingots' worth of metal: chunks, ingots, or anvil parts, each worth the ingots that went into them. In a hot kiln, one metal melts into that metal, and metals together melt only in an alloy's proportions (`alloys` in `crucible.json`: bronze is copper and tin). A wrong mix just sits there. A molten crucible can't be opened.
 - **Items that carry things.** A crucible keeps what it holds wherever it goes, as does a lunchbox: in chests, on the ground, in saves. Such an item never stacks, and recipes only count plain ones.
 - **The ingot mold** is put on the ground. Pour a molten crucible into it, one ingot's worth at a time; it hardens over a while, glowing as it cools, and then the ingot is taken out.
-- **The anvil** needs a hammer in its tool slot for every recipe. It makes rods, plates, gears and nails from any metal, as well as the bronze tools, weapons, armour, pipes, heater and boiler.
+- **The anvil** needs a hammer in its tool slot for every recipe. It makes rods, plates, gears and nails from any metal, as well as the bronze tools, weapons, armour and pipes.
 - **The wrench** sets pipes' ends.
 
-Code: `crucible.ts`, `item-data.ts` (items that carry something), the room's `metalwork.ts`, `"anvil"` in `data/stations.json`.
+Code: `crucible.ts`, `item-data.ts` (items that carry something), the room's `metalwork.ts`, `data/recipes/anvil.json`.
 
 ## Barrels
 
@@ -74,9 +76,9 @@ A barrel holds several buckets of one liquid and one slot of solids. It starts o
 - **blood**, from raw meat in a hot, sealed barrel;
 - **honey**, from honeycomb.
 
-A **bucket** fills with fresh water at a well or pond, salt water at the sea, or any liquid from a barrel. Only fresh water waters plants or makes tannin. Hides dry on a **drying rack**, faster beside a fire.
+A **bucket** is filled and poured with the left click (the right click opens the barrel). It fills with fresh water at a well or pond, salt water at the sea, or any liquid from a barrel. Only fresh water waters plants or makes tannin. Hides dry on a **drying rack**, faster beside a fire.
 
-Code: `"barrel"` in `data/machines.json`, `barrelHow`.
+Code: `data/recipes/barrel.json`, `barrelHow`.
 
 ## Pipes and steam
 
@@ -105,7 +107,7 @@ Rituals make the lich core, the worker skeleton, essence, the truesight flesh, t
 
 While it works, each pedestal in turn beams its item to the altar, blood streams in from the barrels, and it ends in a flash and a pillar of light. The altar and its pedestals glow, and light the night round them.
 
-Code: `app/shared/src/crafting/altar.ts` (`ALTAR_REACH`), the room's `rituals.ts` (`stopRitual`), `ritual-timeline.ts`, `"altar"` in `data/machines.json`.
+Code: `app/shared/src/crafting/altar.ts` (`ALTAR_REACH`), the room's `rituals.ts` (`stopRitual`), `ritual-timeline.ts`, `data/recipes/altar.json`.
 
 ## Other buildings
 

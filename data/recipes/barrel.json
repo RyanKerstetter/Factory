@@ -1,0 +1,16 @@
+{
+  "recipes": [
+    { "category": "Sealed", "liquid": "tannin", "liquidPerSolid": 1, "solids": { "dried-hide": 1 }, "output": "leather", "count": 1, "seconds": 120 },
+    { "category": "Sealed", "liquid": "water", "perBucket": { "bark": 1 }, "heat": 250, "liquidInto": "tannin", "seconds": 90 },
+    { "category": "Open", "sealed": false, "dry": true, "solids": { "#organic": 8 }, "output": "compost", "count": 1, "seconds": 60 },
+    { "category": "Open", "sealed": false, "liquid": "salt water", "liquidUse": 1, "heat": 250, "output": "salt", "count": 1, "seconds": 30 },
+    { "category": "Open", "sealed": false, "liquid": "water", "liquidUse": 1, "solids": { "flour": 1 }, "output": "dough", "count": 1, "seconds": 10 },
+    { "category": "Sealed", "solids": { "#meat": 1 }, "heat": 200, "liquidOut": "blood", "seconds": 30 },
+    { "category": "Open", "sealed": false, "solids": { "honeycomb": 1 }, "heat": 150, "liquidOut": "honey", "seconds": 20 },
+    { "category": "Open", "sealed": false, "liquid": "water", "perBucket": { "frostgrass": 4 }, "heat": 250, "liquidInto": "frostgrass soup", "seconds": 60 },
+    { "category": "Open", "sealed": false, "liquid": "frostgrass soup", "liquidUse": 1, "solids": { "wood-bowl": 1 }, "output": "bowl-frostgrass-soup", "count": 1, "seconds": 1 },
+    { "category": "Sealed", "liquid": "water", "perBucket": { "mushroom": 8 }, "heat": 250, "liquidInto": "rejuvenation soup", "seconds": 60 },
+    { "category": "Open", "sealed": false, "liquid": "rejuvenation soup", "liquidUse": 1, "solids": { "wood-bowl": 1 }, "output": "bowl-rejuvenation-soup", "count": 1, "seconds": 1 },
+    { "category": "Open", "sealed": false, "liquid": "water", "liquidUse": 8, "solids": { "hot-scarab-shell": 1 }, "output": "tempered-scarab-shell", "count": 1, "seconds": 2 }
+  ]
+}

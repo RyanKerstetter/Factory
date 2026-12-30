@@ -9,6 +9,7 @@ import type { DebugInfo } from './debug.ts'
 import type { PageUi } from './page-ui.ts'
 import type { Pets } from './creatures/pets.ts'
 import type { Reeling } from './player/reeling.ts'
+import type { Rigging } from './player/rigging.ts'
 import type { Use } from './player/use.ts'
 
 export type ControlParts = {
@@ -22,10 +23,12 @@ export type ControlParts = {
   pets: Pets
   petMenu: PetMenu
   reeling: Reeling
+  rigging: Rigging
 }
 
 // The player's input, from when it is made until `dispose`: the mouse over the world (the left button attacks, or puts
-// down what is held; the right uses things, or, pressed over the player's pet, holds its menu open: see PetMenu; the
+// down what is held; the right uses things, or, pressed over the player's pet, holds its menu open: see PetMenu, or, on
+// what is worked by hand on the sailboat they are aboard, drags it: see Rigging; the
 // wheel picks the hotbar slot, or zooms with Alt held), and the keys (see settings.ts for which key does what). While
 // the pause menu is open, neither reaches the game.
 export class Controls {
@@ -81,6 +84,7 @@ export class Controls {
     const { pause, pointer } = this.game
     pointer.at = { x: event.offsetX, y: event.offsetY }
     this.parts.reeling.move()
+    if (this.parts.rigging.move()) return
     if (this.parts.petMenu.isOpen) {
       this.parts.petMenu.move(pointer.at)
       return
@@ -113,7 +117,7 @@ export class Controls {
         this.game.view.canvas.setPointerCapture(event.pointerId)
         return
       }
-      // Holding something put down (a building, an acorn, berries, a seed, a raft), the left button only puts it down,
+      // Holding something put down (a building, an acorn, berries, a seed, a boat), the left button only puts it down,
       // wherever it is pressed: it never attacks (nor eats berries or mushrooms), and where the thing cannot go (over a
       // grown crop, a tree, an animal) the press says why not. Held and dragged, it goes on putting it down along the
       // way.
@@ -135,6 +139,10 @@ export class Controls {
         this.parts.petMenu.open(pointer.at, pet.mode)
         return
       }
+      if (this.parts.rigging.press()) {
+        this.game.view.canvas.setPointerCapture(event.pointerId)
+        return
+      }
       this.rightHeld = true
       this.parts.use.click(tile, event.ctrlKey)
     }
@@ -149,6 +157,7 @@ export class Controls {
     }
     if (event.button === 2) {
       this.rightHeld = false
+      this.parts.rigging.release()
       if (this.parts.petMenu.isOpen) {
         const choice = this.parts.petMenu.pick()
         if (choice) this.game.send({ k: 'pet', act: choice })
@@ -259,5 +268,6 @@ export class Controls {
     this.parts.attacks.cancelCharge()
     this.parts.petMenu.close()
     this.parts.reeling.release()
+    this.parts.rigging.release()
   }
 }

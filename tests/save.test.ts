@@ -419,8 +419,8 @@ test('what an item carries (a crucible its metal, a lunchbox its food) is kept t
   assert.deepEqual(again.inventory?.slots[5].data, box.data, 'as the page is told')
 })
 
-test('a player who logged off aboard a raft that is gone when they come back wakes at their sleeping bag (or the spawn), not out at sea', () => {
-  const room = new GameRoom('RAFTGONE', 77, { wildAnimals: false })
+test('a player who logged off aboard a boat that is gone when they come back wakes at their sleeping bag (or the spawn), not out at sea', () => {
+  const room = new GameRoom('BOATGONE', 77, { wildAnimals: false })
   const sailor = new TestClient(room, 'Sailor')
   run(room, [sailor], 5)
   // Open sea a few tiles east of the forest's coast.
@@ -428,19 +428,19 @@ test('a player who logged off aboard a raft that is gone when they come back wak
   let x = forest.x
   while (!isSeaAt(room.terrain, x, forest.y) || !isSeaAt(room.terrain, x + 6, forest.y)) x++
   const at = center(x + 4, forest.y)
-  const raft = room.rafts.add({ x: at.x, y: at.y, angle: 0 })
+  const boat = room.boats.add({ kind: 'raft', x: at.x, y: at.y, angle: 0 })
   sailor.player.position = { ...at }
-  sailor.player.aboard = { raft: raft.id, x: 0, y: 0 }
+  sailor.player.aboard = { boat: boat.id, x: 0, y: 0 }
   run(room, [sailor], 2)
   room.leave(sailor.player)
-  // The raft still there: back on it.
+  // The boat still there: back on it.
   const again = new TestClient(room, 'Sailor')
   run(room, [again], 2)
-  assert.equal(again.player.aboard?.raft, raft.id, 'back aboard')
+  assert.equal(again.player.aboard?.boat, boat.id, 'back aboard')
   room.leave(again.player)
   // Gone (as from a save without it): the spawn, with no sleeping bag.
   const save = throughFile(room.exportSave())
-  delete save.rafts
+  delete save.boats
   const loaded = GameRoom.fromSave(save, { wildAnimals: false })
   const back = new TestClient(loaded, 'Sailor')
   run(loaded, [back], 2)

@@ -31,7 +31,8 @@ import {
 } from '@factory/shared'
 import { run, TestClient } from './helpers.ts'
 
-// A rod and a fish of the test's own (so no test leans on the numbers in data/fishing.json, which are for tuning).
+// A rod and a fish of the test's own (so no test leans on the numbers in data/world/fishing.json, which are for
+// tuning).
 const rod: RodDef = {
   item: itemId('fishing-rod'),
   castDistance: 6 * SUB,

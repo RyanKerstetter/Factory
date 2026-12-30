@@ -1,0 +1,7 @@
+{
+  "wind": { "least": 5, "most": 12, "turnSeconds": 240, "changeSeconds": 120 },
+  "sail": { "power": 0.05, "noGo": 40, "raiseSeconds": 3, "haul": 60, "swing": 130 },
+  "hull": { "topSpeed": 8, "drag": 0.1, "keel": 7, "leansAt": 7, "roundsUp": 14 },
+  "rudder": { "tightestTurn": 5, "fastestTurn": 55, "swingSeconds": 0.4 },
+  "oar": { "push": 1, "topSpeed": 2.5 }
+}

@@ -70,8 +70,8 @@ export function nextEnd(mode: EndMode, kind: BuildingKind | undefined): EndMode 
   return cycle[(cycle.indexOf(mode) + 1) % cycle.length]
 }
 
-// How often a well gives a bucket of water to the pipes taking it out ("well" in data/machines.json: a bucket every
-// `seconds`), in ticks: it gives as fast as that, and no faster, however many pipes draw on it.
+// How often a well gives a bucket of water to the pipes taking it out ("well" in data/buildings/machines.json: a bucket
+// every `seconds`), in ticks: it gives as fast as that, and no faster, however many pipes draw on it.
 export const WELL_PIPE_TICKS: number = (() => {
   const fail = machineFail('well')
   const raw = fieldsOf(machineEntry('well'), 'it', fail)

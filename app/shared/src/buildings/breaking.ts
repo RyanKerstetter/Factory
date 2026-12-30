@@ -4,9 +4,9 @@ import { type BuildingKind } from './kinds.ts'
 
 // How the plants, rocks and camps of the world come apart under a hit, each by its `breaks` (a BreakRule, in its entry
 // in buildings.ts): what wears one down, what a hit with anything else is told, whether it goes at a single hit, and
-// what it drops when it goes (a list in data/drops.json; how many of each, and its hits, are data). The server's `hit`
-// (hits.ts) goes by this for every kind here, and handles the few that do more than come apart (a tree punched for
-// sticks, grass, a beehive, farmland, what lies loose, a mushroom's bulbs) itself.
+// what it drops when it goes (a list in data/world/drops.json; how many of each, and its hits, are data). The server's
+// `hit` (hits.ts) goes by this for every kind here, and handles the few that do more than come apart (a tree punched
+// for sticks, grass, a beehive, farmland, what lies loose, a mushroom's bulbs) itself.
 // - `by`: what wears it down, and by how much a hit: `any` weapon, by its `harvest`; a kind of `tool`, or one `weapon`
 //   only, by its harvest, or (`perHit`) a hit a swing; or `hammer`, the building hammer, a hit a swing.
 // - `refuse`: what a hit with anything that does not wear it down is told (none: it is just not hurt).

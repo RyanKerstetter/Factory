@@ -96,7 +96,7 @@ const killAll = (room: GameRoom, test: (monster: Monster) => boolean): void => {
 
 test('monsters are not animals: none lives with a herd, and they have no breeding, hunger, growth or stats', () => {
   for (const { kind } of MONSTERS) {
-    const def = JSON.parse(readFileSync(`data/mobs/${kind}.json`, 'utf-8')) as Record<string, unknown>
+    const def = JSON.parse(readFileSync(`data/creatures/mobs/${kind}.json`, 'utf-8')) as Record<string, unknown>
     for (const field of ['life', 'stats', 'herd', 'foods', 'grazes', 'temper', 'population']) assert.equal(def[field], undefined, `${kind} has no ${field}`)
     assert.ok(!ANIMALS.some((animal) => animal.kind === kind), `${kind} is not an animal`)
   }

@@ -31,11 +31,12 @@ import type { Monsters } from './monsters.ts'
 //   - close: a blizzard, a whirl of cold wind round it, hurting everyone in it every so often, armour or not; or wisps,
 //     coming in `wisps.perPlayer` waves over `wisps.over`, each wave one wisp for every player at once, on a ring halfway out to the wall (or, if no spot there will do, anywhere else in the
 //     hall), never near a player or each other. They drift after the nearest player, slower than one runs, push each
-//     other apart, and burst against them (see data/mobs/frost-wisp.json);
+//     other apart, and burst against them (see data/creatures/mobs/frost-wisp.json);
 //   - far: icicles falling where each player stands (and more round them), shown where they will land before; or a
 //     shotgun of shards of ice fanned at each player.
 //
-// Every number here is from the lich's "attack" in data/mobs/frost-lich.json (see LichSpells), where to tweak them.
+// Every number here is from the lich's "attack" in data/creatures/mobs/frost-lich.json (see LichSpells), where to tweak
+// them.
 const SPELLS = LICH_SPELLS
 export const CAST_EVERY = SPELLS.castEvery
 export const CAST_TICKS = SPELLS.castTime

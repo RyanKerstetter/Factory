@@ -5,6 +5,7 @@ import {
   entityToState,
   itemId,
   NO_ITEM,
+  playerOverlapsTile,
   tileOfUnits,
   type FactoryWorld,
   type Inventory,
@@ -27,11 +28,13 @@ import type { Digging } from '../players/digging.ts'
 import { giveDrops, scatterAt, type DropContext, type DropPlacing } from '../combat/drops.ts'
 import type { DungeonContext } from '../world/dungeons.ts'
 import { effectsEvent } from '../combat/effects.ts'
+import { isMonster } from '../creatures/mob.ts'
 import type { MobContext, Mobs } from '../creatures/mobs.ts'
-import { foeSet, type PetContext } from '../creatures/pets.ts'
+import { isBee } from '../creatures/monsters/monsters.ts'
+import { foeSet, type PetContext, type Pets } from '../creatures/pets.ts'
 import { blocksWalkers } from '../creatures/steering.ts'
 import type { PlayerMoves } from '../players/player-moves.ts'
-import type { Rafts } from '../players/rafts.ts'
+import type { Boats } from '../players/boats.ts'
 import type { MachineContext } from '../buildings/server-machines.ts'
 import { tellAll, type ServerPlayer } from '../players/server-player.ts'
 import type { UpkeepContext, Upkeep } from '../buildings/upkeep.ts'
@@ -51,10 +54,11 @@ export type RoomParts = {
   // The IDs given out next (see chunk-growth.ts).
   readonly ids: RoomIds
   readonly mobs: Mobs
+  readonly pets: Pets
   readonly bees: Bees
   readonly combat: Combat
   readonly growth: ChunkGrowth
-  readonly rafts: Rafts
+  readonly boats: Boats
   readonly moves: PlayerMoves
   readonly digging: Digging
   readonly upkeep: Upkeep
@@ -250,8 +254,8 @@ function petContext(
     foes: foeSet(mobs, (mob) => mobs.foe(mob, now())),
     aboard: (id) => {
       const aboard = room.player(id)?.aboard
-      const raft = aboard ? room.rafts.get(aboard.raft) : undefined
-      return aboard && raft ? { raft: raft.id, pose: raft, at: { x: aboard.x, y: aboard.y } } : undefined
+      const boat = aboard ? room.boats.get(aboard.boat) : undefined
+      return aboard && boat ? { boat: boat.id, pose: boat, at: { x: aboard.x, y: aboard.y } } : undefined
     },
     hurt: (id, damage, from, knockback, owner) => {
       const where = mobs.where(id)
@@ -260,6 +264,11 @@ function petContext(
     },
     poison: (id, perSecond, ticks, owner) => mobs.afflict(id, 'poison', perSecond, ticks, now(), owner),
   }
+}
+
+// Whether something `half` units across each way from its middle is over any of a tile.
+function boxOverTile({ x, y }: PlayerPosition, half: number, tx: number, ty: number): boolean {
+  return tileOfUnits(x - half) <= tx && tileOfUnits(x + half) >= tx && tileOfUnits(y - half) <= ty && tileOfUnits(y + half) >= ty
 }
 
 // What a command runs with: the world on the tick being worked on, and the player who asked.
@@ -293,6 +302,10 @@ function commandContext(room: RoomParts, drops: DropContext, player: CommandCont
     onToolHandled: (station) => room.upkeep.handled(station),
     onDummyHit: (id, amount) => room.dummyHit(id, amount),
     onHive: (hive, what, by) => room.bees.onHive(room.world, hive, what, by),
+    stoodOn: (x, y) =>
+      room.players().some((other) => !other.aboard && other.fly === undefined && playerOverlapsTile(other.position, x, y)) ||
+      room.mobs.list().some((mob) => !(isMonster(mob) && isBee(mob)) && boxOverTile(mob, mob.def.halfSize, x, y)) ||
+      room.pets.list().some((pet) => !pet.riding && !pet.def.flies && boxOverTile(pet, pet.def.halfSize, x, y)),
     // Hurt by what they ate (a truesight flesh): everyone sees it, as any hurt.
     onHurtSelf: (amount) => tellAll(room.players(), { k: 'hurt', id: player.id, amount, died: false }),
     onTruesight: () => room.player(player.id)?.page.outbox.push({ k: 'sight' }),
@@ -313,17 +326,19 @@ function commandContext(room: RoomParts, drops: DropContext, player: CommandCont
       const traveller = room.player(player.id)
       if (traveller) room.warps.begin(traveller, from, to, room.players())
     },
-    // The rafts' commands (see Rafts.place and the rest), for this player.
-    rafts: {
-      place: (x, y) => room.rafts.place(player.id, x, y, room.moves.isWater),
+    // The boats' commands (see Boats.place and the rest), for this player.
+    boats: {
+      poses: () => room.boats.list(),
+      place: (pose) => room.boats.place(player.id, pose, room.moves.floats),
+      sail: (id, part, to) => room.boats.sail(room.player(player.id)?.aboard?.boat, id, part, to),
       row: (angle) => {
         const aboard = room.player(player.id)?.aboard
-        if (aboard) room.rafts.row(aboard.raft, player.position, angle)
+        if (aboard) room.boats.row(aboard.boat, player.position, angle)
       },
-      rope: (id, slot) => room.rafts.rope(player, id, slot, giveRope),
-      tie: (id, fence) => room.rafts.tie(player, id, fence),
-      tiedTo: (fence) => room.rafts.tiedTo(fence) !== undefined,
-      untie: (fence) => room.rafts.untie(fence, giveRope),
+      rope: (id, slot) => room.boats.rope(player, id, slot, giveRope),
+      tie: (id, fence) => room.boats.tie(player, id, fence),
+      tiedTo: (fence) => room.boats.tiedTo(fence) !== undefined,
+      untie: (fence) => room.boats.untie(fence, giveRope),
     },
   }
 }

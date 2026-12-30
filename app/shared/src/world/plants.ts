@@ -1,8 +1,8 @@
-import plantsData from '../../../../data/plants.json' with { type: 'json' }
+import plantsData from '../../../../data/world/plants.json' with { type: 'json' }
 import { failIn, fieldsOf, numberField, onlyFields, wholeField } from '../core/data-check.ts'
 
-// How the wild plants grow, from data/plants.json (where to tweak it), in random ticks (see RANDOM_TICKS_PER_CHUNK:
-// about 11 seconds each, sooner or later by chance):
+// How the wild plants grow, from data/world/plants.json (where to tweak it), in random ticks (see
+// RANDOM_TICKS_PER_CHUNK: about 11 seconds each, sooner or later by chance):
 // - `sapling`: a sapling grows into a tree after `growTicks` of them;
 // - `sprout`: a berry sprout (planted from berries) grows into a berry bush after `growTicks` of them;
 // - `young-cactus`: a cactus planted on sand grows into a cactus after `growTicks` of them;
@@ -21,30 +21,30 @@ export type PlantGrowth = {
 }
 
 export const PLANT_GROWTH: Readonly<PlantGrowth> = (() => {
-  const fail = failIn('data/plants.json')
+  const fail = failIn('data/world/plants.json')
   const raw = fieldsOf(plantsData, 'it', fail)
   onlyFields(raw, ['sapling', 'sprout', 'young-cactus', 'young-palm', 'mushroom', 'farmland'], fail)
   const grows = (key: string): { growTicks: number } => {
     const entry = fieldsOf(raw[key], `"${key}"`, fail)
-    onlyFields(entry, ['growTicks'], failIn(`data/plants.json, ${key}`))
-    return { growTicks: wholeField(entry, 'growTicks', failIn(`data/plants.json, ${key}`), 1) }
+    onlyFields(entry, ['growTicks'], failIn(`data/world/plants.json, ${key}`))
+    return { growTicks: wholeField(entry, 'growTicks', failIn(`data/world/plants.json, ${key}`), 1) }
   }
   const mushroom = fieldsOf(raw.mushroom, '"mushroom"', fail)
-  onlyFields(mushroom, ['growTicksPerBulb', 'bulbs'], failIn('data/plants.json, mushroom'))
+  onlyFields(mushroom, ['growTicksPerBulb', 'bulbs'], failIn('data/world/plants.json, mushroom'))
   const farmland = fieldsOf(raw.farmland, '"farmland"', fail)
-  onlyFields(farmland, ['watered', 'composted'], failIn('data/plants.json, farmland'))
+  onlyFields(farmland, ['watered', 'composted'], failIn('data/world/plants.json, farmland'))
   return {
     sapling: grows('sapling'),
     sprout: grows('sprout'),
     cactus: grows('young-cactus'),
     palm: grows('young-palm'),
     mushroom: {
-      growTicksPerBulb: wholeField(mushroom, 'growTicksPerBulb', failIn('data/plants.json, mushroom'), 1),
-      bulbs: wholeField(mushroom, 'bulbs', failIn('data/plants.json, mushroom'), 1),
+      growTicksPerBulb: wholeField(mushroom, 'growTicksPerBulb', failIn('data/world/plants.json, mushroom'), 1),
+      bulbs: wholeField(mushroom, 'bulbs', failIn('data/world/plants.json, mushroom'), 1),
     },
     farmland: {
-      watered: numberField(farmland, 'watered', failIn('data/plants.json, farmland')),
-      composted: numberField(farmland, 'composted', failIn('data/plants.json, farmland')),
+      watered: numberField(farmland, 'watered', failIn('data/world/plants.json, farmland')),
+      composted: numberField(farmland, 'composted', failIn('data/world/plants.json, farmland')),
     },
   }
 })()

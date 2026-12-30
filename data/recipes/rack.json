@@ -1,0 +1,5 @@
+{
+  "recipes": [
+    { "input": "hide", "output": "dried-hide", "seconds": 120, "heatDouble": 200 }
+  ]
+}

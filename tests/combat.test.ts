@@ -623,7 +623,7 @@ test("a lunge's hit comes out lungeHit of the way through it, and its end lag is
 })
 
 test('the next step of an attack sequence can follow its chain after the one before, in its end lag; starting over waits out the cooldown', (t) => {
-  if (![...WEAPONS.values()].some((w) => w.combo)) return t.skip('no weapon has an attack sequence ("comboSteps" is 1 in data/weapons.json)')
+  if (![...WEAPONS.values()].some((w) => w.combo)) return t.skip('no weapon has an attack sequence ("comboSteps" is 1 in data/items/weapons.json)')
   // A sequence of lunges with end lags, each with a cooldown well past its lunge.
   const weapon = [...WEAPONS.values()].find((w) => w.combo?.steps.every((s) => s.lunge > 0 && s.endLag > 0 && attackTicks(s, false) > chainTicks(s) + 8))
   assert.ok(weapon, 'a weapon with such a sequence')
@@ -658,7 +658,7 @@ test('the next step of an attack sequence can follow its chain after the one bef
 })
 
 test('a weapon with an attack sequence goes on to its next step only if attacked again within its window, and starts over after the last', (t) => {
-  if (!WEAPONS.get('wood-spear')?.combo) return t.skip('the wooden spear has no attack sequence ("comboSteps" is 1 in data/weapons.json)')
+  if (!WEAPONS.get('wood-spear')?.combo) return t.skip('the wooden spear has no attack sequence ("comboSteps" is 1 in data/items/weapons.json)')
   const { room, client } = arena('COMBO', { 'wood-spear': 1 })
   const spear = WEAPONS.get('wood-spear')!
   const combo = spear.combo!

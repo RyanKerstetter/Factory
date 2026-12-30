@@ -30,8 +30,8 @@ import {
 import type { ServerPlayer } from '../players/server-player.ts'
 
 // What the server does to the buildings by itself every tick, besides running the ones it alone runs (see
-// server-machines.ts): what was hit heals; a work station a player has left gives back the tool it was lent, once it
-// has stopped; heat reaches over chunk edges; and a shut gate goes back to opening by itself.
+// server-machines.ts): what was hit heals; a work station a player leaves gives back the tool it was lent, if it has
+// stopped; heat reaches over chunk edges; and a shut gate goes back to opening by itself.
 
 // Anything that has been hit (a building, a tree, a bush, a rock) heals, once it has gone HEAL_DELAY_TICKS without being
 // hit (what the building hammer is swung at, a structure: STRUCTURE_HEAL_DELAY_TICKS): a point of hp every
@@ -55,7 +55,7 @@ export class Upkeep {
   private readonly hurt = new Map<number, number>()
   private healing = false
   // The tools pressing Craft put into a work station from a player's things, by station: whose, and what. Each goes back
-  // to that player once they have left the station and it has stopped (see `returnLentTools`).
+  // to that player as they leave the station, if it has stopped (see `returnLentTools`).
   private readonly lentTools = new Map<number, { player: number; item: ItemId }>()
 
   // A change about to be made to the world: one that takes hp off a building (not healing it) is a hit.
@@ -101,12 +101,11 @@ export class Upkeep {
     this.healing = false
   }
 
-  // A tool Craft put into a work station from a player's things goes back to them once they have left the station (have
-  // something else open, or nothing, or are out of reach of it) and it has stopped (it goes on working without them,
-  // with the tool), wherever they are by then, if it is still in its tool slot and there is room for it in their
-  // things; if not, it stays where it is. One they put in by hand, or took out and put back, is not lent (see
-  // `handled`), and stays. A player leaving the game (`leaving`) takes it with them, unless it is still working: then
-  // it stays, for the station to go on.
+  // A tool Craft put into a work station from a player's things goes back to them as they leave the station (have
+  // something else open, or nothing, or are out of reach of it, or leave the game: `leaving`), if the station has
+  // stopped, it is still in its tool slot, and there is room for it in their things. If not, it stays where it is, for
+  // them to come back for: a station still working goes on with it, and keeps it once it is done. One they put in by
+  // hand, or took out and put back, is not lent (see `handled`), and stays.
   returnLentTools(players: readonly ServerPlayer[], { world, emit, inventoryChanged }: UpkeepContext, leaving?: ServerPlayer): void {
     for (const [id, lent] of [...this.lentTools].sort((a, b) => a[0] - b[0])) {
       const station = world.entity(id)
@@ -117,7 +116,7 @@ export class Upkeep {
         continue
       }
       const left = player === leaving || player.using !== id || !isWithinReach(player.position, station.x, station.y)
-      if (!left || (station.active !== 0 && player !== leaving)) continue
+      if (!left) continue
       this.lentTools.delete(id)
       if (station.active !== 0) continue
       const toolSlot = STATION_LAYOUT[station.kind].tool

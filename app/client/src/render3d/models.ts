@@ -7,6 +7,7 @@
 // change its function there; a new kind of model goes in the file of its kind.
 export * from './models/plants.ts'
 export * from './models/structures.ts'
+export * from './models/boats.ts'
 export * from './models/stations.ts'
 export * from './models/machines.ts'
 export * from './models/furniture.ts'

@@ -16,8 +16,12 @@ export class TileFacts<Of extends object> {
   private lastKey = Number.NaN
   private lastTiles: Uint8Array | undefined
 
-  // `workOut` gives the fact for one tile, 0 to 255.
-  constructor(private readonly workOut: (of: Of, x: number, y: number) => number) {}
+  // `workOut` gives the fact for one tile, 0 to 255. One that is best worked out for a whole chunk at once has
+  // `prepare` too: called with the chunk's top left tile, it gives the `workOut` for that chunk's tiles.
+  constructor(
+    private readonly workOut: ((of: Of, x: number, y: number) => number) | undefined,
+    private readonly prepare?: (of: Of, left: number, top: number) => (x: number, y: number) => number,
+  ) {}
 
   at(of: Of, x: number, y: number): number {
     const cx = Math.floor(x / CHUNK_SIZE)
@@ -40,8 +44,11 @@ export class TileFacts<Of extends object> {
     let tiles = chunks.get(key)
     if (!tiles) {
       tiles = new Uint8Array(CHUNK_SIZE * CHUNK_SIZE)
+      const left = cx * CHUNK_SIZE
+      const top = cy * CHUNK_SIZE
+      const fact = this.prepare?.(of, left, top) ?? ((x: number, y: number): number => this.workOut?.(of, x, y) ?? 0)
       for (let ty = 0; ty < CHUNK_SIZE; ty++) {
-        for (let tx = 0; tx < CHUNK_SIZE; tx++) tiles[ty * CHUNK_SIZE + tx] = this.workOut(of, cx * CHUNK_SIZE + tx, cy * CHUNK_SIZE + ty)
+        for (let tx = 0; tx < CHUNK_SIZE; tx++) tiles[ty * CHUNK_SIZE + tx] = fact(left + tx, top + ty)
       }
       chunks.set(key, tiles)
     }

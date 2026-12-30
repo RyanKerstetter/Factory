@@ -1,0 +1,14 @@
+{
+  "recipes": [
+    { "onAltar": { "bone": 8}, "inputs": { "fang": 4, "leather": 4, "essence": 8, "oak-plank": 8, "charcoal": 4, "bread": 4, "compost": 4, "feather": 8 }, "liquids": { "blood": 4 }, "output": "lich-core", "count": 1, "seconds": 15 },
+    { "onAltar": { "lich-core": 1 }, "inputs": { "essence": 20, "bone": 20, "meat": 10, "raw-chicken": 10 }, "liquids": { "blood": 16 }, "output": "truesight-flesh", "count": 1, "seconds": 15 },
+    { "onAltar": { "lich-core": 1 }, "inputs": { "leather": 12, "essence": 30, "bone": 20 }, "output": "skeleton-camp", "count": 1, "seconds": 15 },
+    { "onAltar": { "lich-core": 1 }, "inputs": { "infused-bone": 8, "leather": 4 }, "liquids": { "blood": 4 }, "output": "bone-helmet", "count": 1, "seconds": 15 },
+    { "onAltar": { "lich-core": 1 }, "inputs": { "infused-bone": 15, "leather": 8 }, "liquids": { "blood": 8 }, "output": "bone-chestplate", "count": 1, "seconds": 15 },
+    { "onAltar": { "lich-core": 1 }, "inputs": { "infused-bone": 10, "leather": 6 }, "liquids": { "blood": 6 }, "output": "bone-greaves", "count": 1, "seconds": 15 },
+    { "onAltar": { "mushroom": 1 }, "inputs": { "essence": 2 }, "output": "poisonous-mushroom", "count": 1, "seconds": 5 },
+    { "onAltar": { "bone": 1 }, "inputs": { "essence": 1 }, "output": "infused-bone", "count": 1, "seconds": 5 },
+    { "onAltar": { "compost": 8 }, "inputs": { "leaves": 400 }, "output": "biomass", "count": 1, "seconds": 15 },
+    { "onAltar": { "lich-core": 1 }, "inputs": { "fang": 10, "hide": 10 }, "output": "pet-wolf", "count": 1, "seconds": 15 }
+  ]
+}

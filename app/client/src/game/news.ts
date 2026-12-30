@@ -32,7 +32,7 @@ export type NewsPage = {
 // each tick (see factory-mirror.ts), listened to from now on; and what comes over the connection (the state message
 // each tick: where everyone is), in the handlers given back, for the connection to be started with.
 export function listenToServer(game: Game, parts: GameParts, page: NewsPage): ConnectionHandlers {
-  const { connection, hud, local, mirror, prediction, raftTracks, remotes, session, sounds } = game
+  const { connection, hud, local, mirror, prediction, boatTracks, remotes, session, sounds } = game
   const { attacks, bugs, crafting, effects, fishingSounds, monsters, playerViews, reeling, shots, traps, travel } = parts
   const { roomListeners, desyncs, leave } = page
   const creatures = creatureParts(game, parts)
@@ -146,7 +146,8 @@ export function listenToServer(game: Game, parts: GameParts, page: NewsPage): Co
       if (state.tick <= lastStateTick) return
       lastStateTick = state.tick
       mirror.noteState(state.tick, state.logSeq)
-      raftTracks.update(state.tick, state.rafts ?? [], state.aboard ?? [])
+      boatTracks.update(state.tick, state.boats ?? [], state.aboard ?? [])
+      if (state.fleet) boatTracks.heard(state.fleet)
       crafting.heard(state.crafting, performance.now())
       const self = state.players.map(playerFromState).find((player) => player.id === mirror.playerId)
       const aboard = state.standingOn ? aboardFromState(state.standingOn) : undefined

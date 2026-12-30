@@ -8,6 +8,7 @@ import {
   MAX_QUEUED_INPUTS,
   sameValue,
   tileOfUnits,
+  TPS,
   type FactoryWorld,
   type Inventory,
   type RequestMessage,
@@ -120,9 +121,10 @@ export class Session {
     for (const news of creatureNews) news.forgetKills()
     this.sendGear(players)
     const positions: Array<[number, number, number]> = players.map((player) => [player.id, player.position.x, player.position.y])
-    const aboard: Array<[number, number]> = players.filter((player) => player.aboard).map((player) => [player.id, player.aboard!.raft])
+    const aboard = players.flatMap(({ id, aboard: on }): Array<[number, number]> => (on ? [[id, on.boat]] : []))
     const seats: Array<[number, number]> = players.filter((player) => player.seat).map((player) => [player.id, player.seat!.id])
     const lines = fishing.lines(players, this.state.now)
+    const fleet = tick % TPS === 0 ? moves.fleet() : undefined
     for (const player of players) {
       const flying = combat.inChunks(player.page.chunks, tick)
       player.page.transport.sendState({
@@ -135,10 +137,11 @@ export class Session {
         ...this.hallAirOf(player),
         ...sightings.get(player.id),
         ...(flying.length > 0 ? { shots: flying } : {}),
-        ...moves.raftsNear(player),
+        ...moves.boatsNear(player),
         ...(aboard.length > 0 ? { aboard } : {}),
+        ...(fleet ? { fleet } : {}),
         ...(lines.length > 0 ? { fishing: lines } : {}),
-        ...(player.aboard ? { standingOn: [player.aboard.raft, player.aboard.x, player.aboard.y] as [number, number, number] } : {}),
+        ...(player.aboard ? { standingOn: [player.aboard.boat, player.aboard.x, player.aboard.y] as [number, number, number] } : {}),
         ...(seats.length > 0 ? { seats } : {}),
         ...(player.seat ? { sittingIn: [player.seat.id, player.seat.held] as [number, number] } : {}),
         ...(player.rising ? { rising: player.rising } : {}),

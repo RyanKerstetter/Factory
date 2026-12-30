@@ -31,6 +31,8 @@ import {
   terrainOf,
   tileOfUnits,
   TPS,
+  openWaterAt,
+  windAt,
   waterAt,
   type BuildingKind,
   type Command,
@@ -61,7 +63,7 @@ import { Pets, type Pet } from '../creatures/pets.ts'
 import { Digging } from '../players/digging.ts'
 import { Fishing } from '../players/fishing.ts'
 import { PlayerMoves } from '../players/player-moves.ts'
-import { Rafts } from '../players/rafts.ts'
+import { Boats } from '../players/boats.ts'
 import { tellAll, type PlayerTransport, type ServerPlayer } from '../players/server-player.ts'
 import { Warps } from '../players/warps.ts'
 import type { WorldSave } from '../save/save.ts'
@@ -109,7 +111,7 @@ const BUILT_KINDS = (Object.keys(BUILDINGS) as BuildingKind[]).filter((kind) => 
 
 // What a tick does, in this order (each one of the room's steps: see `steps`):
 //   machines      the buildings the server alone runs (the altars: see server-machines.ts) movement      every player's
-//   movement inputs are played rafts         the rafts drift, and are pulled on their ropes fishing       every fishing
+//   movement inputs are played boats         the boats drift, and are pulled on their ropes fishing       every fishing
 //   line out: a fish biting, and the fish on a line fought (see fishing.ts) handCrafting  what is being made by hand
 //   bodies        the cold, and what players ate working on them dungeons      players stepping into and out of the
 //   dungeon knockbacks    knockbacks carrying players on pickups       players picking up what they walk over; what has
@@ -122,7 +124,7 @@ const BUILT_KINDS = (Object.keys(BUILDINGS) as BuildingKind[]).filter((kind) => 
 export const TICK_STEPS = [
   'machines',
   'movement',
-  'rafts',
+  'boats',
   'fishing',
   'handCrafting',
   'bodies',
@@ -198,8 +200,8 @@ export class GameRoom {
   readonly bees: Bees
   // The copies of the dungeon players are in (see dungeons.ts).
   readonly dungeons: Dungeons
-  // The rafts on the water (see rafts.ts).
-  readonly rafts: Rafts
+  // The boats on the water (see boats.ts).
+  readonly boats: Boats
   // The pipes' networks (see pipes.ts), which the server alone runs.
   readonly pipes = new Pipes()
   // Each chunk's first growth, what the seed grows in it (see chunk-growth.ts); and what grows back by itself (see
@@ -265,9 +267,9 @@ export class GameRoom {
     const rng = new Rng((seed ^ 0x6a55) >>> 0)
     this.wild = new WildGrowth(this.growth, rng)
     this.dungeons = new Dungeons(seed)
-    this.rafts = new Rafts(this.terrain)
-    this.moves = new PlayerMoves(this.terrain, this.rafts, this.solid, slowIn(this.world), this.world)
-    this.warps = new Warps(this.world, this.terrain, this.solid)
+    this.boats = new Boats(this.terrain)
+    this.moves = new PlayerMoves(this.terrain, this.boats, this.solid, slowIn(this.world), this.world)
+    this.warps = new Warps(this.world, this.solid)
     this.fishing = new Fishing(seed)
     this.bugs = new Bugs(seed)
     this.digging = new Digging(this.terrain, this.bugs, rng)
@@ -314,7 +316,7 @@ export class GameRoom {
       name: this.name,
       world: this.world,
       terrain: this.terrain,
-      rafts: this.rafts,
+      boats: this.boats,
       warps: this.warps,
       digging: this.digging,
       upkeep: this.upkeep,
@@ -331,6 +333,7 @@ export class GameRoom {
     })
     this.commands = new RoomCommands(state, {
       terrain: this.terrain,
+      world: this.world,
       fishing: this.fishing,
       pets: this.pets,
       players: this.players,
@@ -416,7 +419,7 @@ export class GameRoom {
   private readonly steps: Readonly<Record<TickStep, () => void>> = {
     machines: () => this.machines.step(this.contexts.machines),
     movement: () => this.players.stepMovement(),
-    rafts: () => this.stepRafts(),
+    boats: () => this.stepBoats(),
     fishing: () => this.players.stepFishing(),
     handCrafting: () => this.players.stepHandCrafting(),
     bodies: () => this.players.stepBodies(),
@@ -434,11 +437,11 @@ export class GameRoom {
     phaseC: () => this.stepPhaseC(),
   }
 
-  // The rafts drift and turn, and are pulled on their ropes, carrying whoever is aboard.
-  private stepRafts(): void {
-    this.rafts.step(this.moves.isWater)
-    this.moves.towRafts(this.world, this.state.players, (anchor, raft) =>
-      scatterAt(this.contexts.drops, this.contexts.drops.drops, anchor, raft, itemId('rope'), 1),
+  // The boats drift, sail and turn, and are pulled on their ropes, carrying whoever is aboard.
+  private stepBoats(): void {
+    this.boats.step(this.moves.floats, windAt(this.terrain.seed, this.state.now), this.moves.manned(this.state.playerList))
+    this.moves.towBoats(this.world, this.state.players, (anchor, boat) =>
+      scatterAt(this.contexts.drops, this.contexts.drops.drops, anchor, boat, itemId('rope'), 1),
     )
     this.moves.carryAboard(this.state.playerList)
   }
@@ -453,7 +456,7 @@ export class GameRoom {
     this.separateBodies()
     this.stepCreatureEffects(tick)
     this.pets.step(this.contexts.pets)
-    this.bugs.step({ tick, blocked: (x, y) => this.solid(x, y) !== false || waterAt(this.terrain, x, y) })
+    this.bugs.step({ tick, blocked: (x, y) => this.solid(x, y) !== false })
     this.mobs.remember(tick)
     this.pets.remember(tick)
     this.bugs.remember(tick)
@@ -502,7 +505,7 @@ export class GameRoom {
     const { state } = this
     const tick = state.now
     const dropAt = (item: ItemId, count: number, x: number, y: number): void => {
-      if (waterAt(this.terrain, tileOfUnits(x), tileOfUnits(y))) return
+      if (openWaterAt(this.world, this.terrain, tileOfUnits(x), tileOfUnits(y))) return
       this.logWorldEvent({ t: 'dropAdd', drop: dropToState({ id: state.ids.drop++, item, count, x, y, born: tick }) }, tick)
     }
     const striking = new Map<ServerPlayer, SlotsCopy>()
@@ -565,7 +568,7 @@ export class GameRoom {
   }
 
   // Phase C: the tick is done. Where everyone is now is remembered (for attacks judged against where they were seen),
-  // and whoever is aboard a raft is where it has them (nothing but walking moves them on it). Then each page is sent
+  // and whoever is aboard a boat is where it has them (nothing but walking moves them on it). Then each page is sent
   // what it is to know of the tick (see Session.endTick).
   private stepPhaseC(): void {
     const { state } = this
@@ -625,7 +628,7 @@ export class GameRoom {
   private releaseBug(item: ItemId, x: number, y: number, tick: number): boolean {
     const tx = tileOfUnits(x)
     const ty = tileOfUnits(y)
-    if (waterAt(this.terrain, tx, ty) || !this.growth.isGrown(chunkOfTile(tx, ty))) return false
+    if (openWaterAt(this.world, this.terrain, tx, ty) || !this.growth.isGrown(chunkOfTile(tx, ty))) return false
     const bug = bugOfItem(item)
     if (bug) {
       if (this.solid(tx, ty) !== false) return false
@@ -686,10 +689,11 @@ export class GameRoom {
       seed: this.seed,
       ids: state.ids,
       mobs: this.mobs,
+      pets: this.pets,
       bees: this.bees,
       combat: this.combat,
       growth: this.growth,
-      rafts: this.rafts,
+      boats: this.boats,
       moves: this.moves,
       digging: this.digging,
       upkeep: this.upkeep,
@@ -745,7 +749,7 @@ export class GameRoom {
       growth: this.growth,
       mobs: this.mobs,
       bees: this.bees,
-      rafts: this.rafts,
+      boats: this.boats,
       pipes: this.pipes,
       digging: this.digging,
       dungeons: this.dungeons,

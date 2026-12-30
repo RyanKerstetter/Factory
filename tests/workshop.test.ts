@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { GameRoom } from '@factory/room'
-import stationsData from '../data/stations.json' with { type: 'json' }
+import oakWorkbench from '../data/recipes/oak-workbench.json' with { type: 'json' }
+import player from '../data/recipes/player.json' with { type: 'json' }
+import stump from '../data/recipes/stump.json' with { type: 'json' }
 import {
   AMMO_SLOT,
   FOOD_SLOT,
@@ -20,7 +22,9 @@ import {
   PUNCH_COOLDOWN_TICKS,
   randomTick,
   RECIPES,
+  STATION_KINDS,
   STATION_RECIPES,
+  type StationKind,
   SUB,
   TPS,
   FARMLAND,
@@ -583,7 +587,7 @@ test('an altar takes a ritual from the pedestals and barrels round it all at onc
   for (const key of kinds) items[key] = need(key)
   const { room, client } = workshop('RITUAL', items)
   for (let i = 0; i < buckets; i++) client.player.inventory.slots[11 + i] = { item: bucketFor(liquid), count: 1 }
-  // What the ritual takes from the altar itself (see `onAltar` in machines.json), if anything, to put on it.
+  // What the ritual takes from the altar itself (see `onAltar` in altar.json), if anything, to put on it.
   if (ritual.onAltar) client.player.inventory.slots[20] = { item: ritual.onAltar.item, count: ritual.onAltar.count }
   const tile = { x: Math.floor(client.player.position.x / SUB) + 4, y: Math.floor(client.player.position.y / SUB) }
   const altar = place(room, client, 0, tile.x, tile.y)
@@ -687,17 +691,28 @@ test('a well, made at the oak workbench with no tool, fills an empty bucket with
   assert.equal(client.player.inventory.slots[1].item, itemId('water-bucket'))
 })
 
-test('a station makes what it includes faster by its speed, but its own recipes take their own time; hand recipes are the "player" station', () => {
+test('what is built of palm planks and bronze takes a palm workbench, which is made at the oak one', () => {
+  const makes = (kind: StationKind, key: string): boolean => STATION_RECIPES[kind].some((recipe) => recipe.output === itemId(key))
+  for (const key of ['bronze-heater', 'bronze-boiler', 'mechanical-loom', 'alchemy-table']) {
+    assert.ok(makes('palm-workbench', key), key)
+    for (const kind of STATION_KINDS) if (kind !== 'palm-workbench') assert.ok(!makes(kind, key), `${key} not at the ${kind}`)
+  }
+  assert.ok(makes('oak-workbench', 'palm-workbench'))
+  // It does all the oak one does.
+  for (const recipe of STATION_RECIPES['oak-workbench']) assert.ok(makes('palm-workbench', getItem(recipe.output).key), getItem(recipe.output).key)
+})
+
+test("a station makes what it includes faster by its speed, but its own recipes take their own time; hand recipes are the player's", () => {
   const at = (kind: 'stump' | 'oak-workbench', key: string): number => STATION_RECIPES[kind].find((recipe) => recipe.output === itemId(key))!.ticks
   // (The speeds and times are the data's: a recipe one station gets from another takes its time there × the speed
   // of the one it comes from ÷ its own.)
-  const speed = (kind: 'player' | 'stump' | 'oak-workbench'): number => stationsData[kind].speed
+  const speed = (kind: 'player' | 'stump' | 'oak-workbench'): number => ({ player, stump, 'oak-workbench': oakWorkbench })[kind].speed
   const moved = (ticks: number, from: 'player' | 'stump', to: 'stump' | 'oak-workbench'): number => Math.max(1, Math.round((ticks * speed(from)) / speed(to)))
   const hand = RECIPES.find((recipe) => recipe.output === itemId('knife'))!
   assert.equal(at('stump', 'knife'), moved(hand.ticks, 'player', 'stump'), 'a hand recipe at the stump, by its speed')
   assert.equal(at('oak-workbench', 'knife'), moved(at('stump', 'knife'), 'stump', 'oak-workbench'), 'and at the oak workbench, which gets it from the stump')
   for (const key of ['oak-plank', 'club']) {
-    const own = stationsData.stump.recipes.find((recipe) => recipe.output === key)!
+    const own = stump.recipes.find((recipe) => recipe.output === key)!
     assert.equal(at('stump', key), Math.max(1, Math.round(own.seconds * TPS)), `the stump’s own ${key} takes its own time`)
     assert.equal(at('oak-workbench', key), moved(at('stump', key), 'stump', 'oak-workbench'), `and the oak workbench’s by its speed (${key})`)
   }
@@ -810,14 +825,16 @@ test('meat in the potion slot does not count towards a station recipe: the kind 
   assert.equal(client.player.inventory.slots[FOOD_SLOT].count, steaks, 'the potion slot keeps its steak')
 })
 
-test('a station knows how far up the stations each of its recipes first comes: by hand 0, the stump 1, the oak workbench 2', () => {
-  const level = (kind: 'stump' | 'oak-workbench', key: string): number | undefined =>
+test('a station knows how far up the stations each of its recipes first comes: by hand 0, the stump 1, the oak workbench 2, the palm workbench 3', () => {
+  const level = (kind: 'stump' | 'oak-workbench' | 'palm-workbench', key: string): number | undefined =>
     STATION_RECIPES[kind].find((recipe) => recipe.output === itemId(key))?.level
   assert.equal(level('stump', 'stump'), 0, 'made by hand')
   assert.equal(level('stump', 'oak-workbench'), 1, 'new at the stump')
   assert.equal(level('oak-workbench', 'stump'), 0)
   assert.equal(level('oak-workbench', 'oak-workbench'), 1)
   assert.equal(level('oak-workbench', 'beebox'), 2, 'new at the oak workbench')
+  assert.equal(level('palm-workbench', 'beebox'), 2)
+  assert.equal(level('palm-workbench', 'alchemy-table'), 3, 'new at the palm workbench')
 })
 
 test('making something by hand never uses what the player wears: worn, it does not count towards a recipe, and is not taken', () => {

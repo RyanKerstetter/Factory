@@ -33,6 +33,7 @@ const SHARED_MODULES: Record<string, (typeof SHARED_LAYERS)[number]> = {
   'buildings/kinds': 'items',
   'crafting/crucible-setup': 'items',
   'crafting/machine-data': 'items',
+  'crafting/recipe-files': 'items',
   'creatures/pet-kinds': 'items',
   'buildings/light': 'rules',
   'buildings/tanks': 'rules',

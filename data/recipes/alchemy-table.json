@@ -1,0 +1,10 @@
+{
+  "speed": 1,
+  "tank": 1,
+  "recipes": [
+    { "category": "Glass", "inputs": { "glass": 1 }, "output": "empty-potion", "count": 1, "seconds": 3 },
+    { "category": "Potions", "inputs": { "empty-potion": 1, "sunflower": 4, "mushroom": 16 }, "liquid": "honey", "output": "rejuvenation-potion", "count": 1, "seconds": 5 },
+    { "category": "Potions", "inputs": { "empty-potion": 1, "scales": 4, "bronze-ingot": 4 }, "liquid": "frostgrass soup", "output": "defense-potion", "count": 1, "seconds": 5 },
+    { "category": "Potions", "inputs": { "empty-potion": 1, "poisonous-mushroom": 4, "cactus": 16 }, "liquid": "blood", "output": "poison-potion", "count": 1, "seconds": 5 }
+  ]
+}

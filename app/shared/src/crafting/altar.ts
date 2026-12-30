@@ -2,7 +2,7 @@ import { TPS } from '../core/constants.ts'
 import { fieldsOf, onlyFields, secondsField, wholeField } from '../core/data-check.ts'
 import { fitsIn, putIn, takeFromSlot, type Inventory } from '../items/inventory.ts'
 import { itemFromKey, matches, matchesOf, type Match } from '../items/items.ts'
-import { machineFail, machineList } from './machine-data.ts'
+import { machineFail, machineRecipes } from './machine-data.ts'
 import { LIQUIDS } from './machines.ts'
 import { NO_ITEM, type ItemId } from '../core/item-id.ts'
 
@@ -17,7 +17,7 @@ import { NO_ITEM, type ItemId } from '../core/item-id.ts'
 // to the altar on a beam, one after another, then the liquid from each barrel, and the burst at the end (see
 // ritual-effects.ts in the client).
 //
-// The rituals are "altar" in data/machines.json: `inputs` (items, or "#tag" for any item with the tag), `liquids` (by
+// The rituals are data/recipes/altar.json: `inputs` (items, or "#tag" for any item with the tag), `liquids` (by
 // name, as a bucket item holds it, and how many buckets), what it makes (`output`, `count`), and `seconds`; and what
 // must be on the altar itself (`onAltar`: an item and how many, such as a lich core), in its own slot (ALTAR_CORE),
 // apart from the slot what it makes goes in (0). That stays there through the ritual and is used up at its end; taking
@@ -44,7 +44,7 @@ export type AltarRecipe = {
   onAltar?: { item: ItemId; count: number }
 }
 
-export const ALTAR_RECIPES: readonly AltarRecipe[] = machineList('altar').map((entry, index): AltarRecipe => {
+export const ALTAR_RECIPES: readonly AltarRecipe[] = machineRecipes('altar').map((entry, index): AltarRecipe => {
   const fail = machineFail('altar', `ritual ${index + 1}`)
   const raw = fieldsOf(entry, 'it', fail)
   onlyFields(raw, ['onAltar', 'inputs', 'liquids', 'output', 'count', 'seconds'], fail)

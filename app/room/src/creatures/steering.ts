@@ -4,7 +4,7 @@ import {
   dungeonBlocks,
   floorDiv,
   graveyardBoxes,
-  groundBlocks,
+  groundStops,
   isInsideWorld,
   moveBox,
   pushOut,
@@ -20,16 +20,16 @@ import {
 // point.
 
 // What of the ground itself stops anything that walks: the edge of the world, ground that has not been grown yet, water
-// and rock (the whole tile), and what of a graveyard stands on it (its boxes).
-export type Ground = { readonly terrain: Terrain; isGrown(chunk: number): boolean }
+// (with no pier over it) and rock (the whole tile), and what of a graveyard stands on it (its boxes).
+export type Ground = { readonly terrain: Terrain; readonly world: FactoryWorld; isGrown(chunk: number): boolean }
 export function groundInTheWay(ground: Ground, x: number, y: number): ReturnType<IsSolid> {
-  if (!isInsideWorld(x, y) || !ground.isGrown(chunkOfTile(x, y)) || groundBlocks(ground.terrain, x, y)) return true
+  if (!isInsideWorld(x, y) || !ground.isGrown(chunkOfTile(x, y)) || groundStops(ground.world, ground.terrain, x, y)) return true
   return graveyardBoxes(ground.terrain, x, y) ?? false
 }
 
 // What a monster, or a pet that walks, cannot walk into: the ground's own, and anything that blocks animals (a gate or a
 // door even open). An animal has its own way with those: see Animals.blockedFor.
-export function blocksWalkers(ground: Ground & { readonly world: FactoryWorld }): IsSolid {
+export function blocksWalkers(ground: Ground): IsSolid {
   return (x, y) => {
     const inTheWay = groundInTheWay(ground, x, y)
     if (inTheWay !== false) return inTheWay

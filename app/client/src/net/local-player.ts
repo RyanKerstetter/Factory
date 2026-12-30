@@ -1,6 +1,6 @@
 import {
-  boardingRaft,
-  fromRaft,
+  boardingBoat,
+  fromBoat,
   keysDirection,
   moveBox,
   PLAYER_HALF_SIZE,
@@ -17,7 +17,7 @@ import {
   SUB,
   tileMiddle,
   type Aboard,
-  type RaftPose,
+  type BoatPose,
   type IsSlow,
   type IsSolid,
   type PlayerPosition,
@@ -30,12 +30,12 @@ import {
 // again on top of where it says, which lands where the page had the player unless something was lost on the way.
 // This is rollback, for one entity only.
 //
-// Aboard a raft, what is predicted is where the player stands on it (`aboard`); where that is in the world follows the
-// raft as the page draws it (`follow`), so the player rides it smoothly, turning with it.
+// Aboard a boat, what is predicted is where the player stands on it (`aboard`); where that is in the world follows the
+// boat as the page draws it (`follow`), so the player rides it smoothly, turning with it.
 //
 // What is round the player, as the page knows it, is handed to it when it is made (see Surroundings).
 const MAX_UNANSWERED = 120
-// Where the player is, on which raft, and how fast a rope is pulling them along, as one input leaves them.
+// Where the player is, on which boat, and how fast a rope is pulling them along, as one input leaves them.
 type PlayState = { position: PlayerPosition; aboard: Aboard | undefined; rope: { x: number; y: number }; seat?: Seat; rising?: number }
 // How many of the latest inputs go in each message, so a lost message does not lose its input.
 const REDUNDANT_INPUTS = 12
@@ -66,9 +66,9 @@ export type Surroundings = {
   // The animals and other players near the player, where the page last saw them: the player is pushed off them here as
   // it is on the server (see `pushApart`). `half` is how far each reaches from its middle, in units.
   readonly crowd?: () => ReadonlyArray<{ x: number; y: number; half: number; mass: number }>
-  // The rafts near the player, where the page draws them (to step aboard, and ride).
-  readonly rafts?: () => ReadonlyArray<{ id: number; pose: RaftPose }>
-  // Whether the player can stand with their middle at a point (land, to step off a raft onto, or get up from a seat
+  // The boats near the player, where the page draws them (to step aboard, and ride).
+  readonly boats?: () => ReadonlyArray<{ id: number; pose: BoatPose }>
+  // Whether the player can stand with their middle at a point (land, to step off a boat onto, or get up from a seat
   // onto).
   readonly canLand?: (point: PlayerPosition) => boolean
   // The tile of the seat with an ID, as the page has the world, if it is there (see seats.ts).
@@ -92,7 +92,7 @@ export class LocalPlayer {
   // Which way the player faces, in radians (0 is east, a quarter turn clockwise is south): the way the keys last
   // pointed, so it turns at once, and keeps facing that way when it stops or walks into a wall.
   facing = Math.PI / 2
-  // The raft the player is aboard, and where on it they stand (and stood a tick ago), if they are on one.
+  // The boat the player is aboard, and where on it they stand (and stood a tick ago), if they are on one.
   aboard: Aboard | undefined
   previousAboard: Aboard | undefined
   // How fast the ropes the player holds are pulling them along (units a tick: see `ropeStep`).
@@ -103,8 +103,8 @@ export class LocalPlayer {
   rising: number | undefined
   private nextSeq = 1
   private unanswered: Array<[number, number]> = []
-  // The raft followed last, and which way it was turned then (to turn the player with it).
-  private followed: { raft: number; angle: number } | undefined
+  // The boat followed last, and which way it was turned then (to turn the player with it).
+  private followed: { boat: number; angle: number } | undefined
   // How far from where it is the player is still drawn after a correction (units), and when that was worked out.
   private offset = { x: 0, y: 0 }
   private offsetAt = 0
@@ -132,7 +132,7 @@ export class LocalPlayer {
     return this.unanswered.slice(-REDUNDANT_INPUTS)
   }
 
-  // The server's word: where the player was after it played input `played`, the raft they were aboard then, and where
+  // The server's word: where the player was after it played input `played`, the boat they were aboard then, and where
   // on it, how fast a rope was pulling them along (`rope`), the seat they sat in (`seat`), and how many more ticks
   // they were held still, just up from one (`rising`).
   reconcile(server: PlayerPosition, played: number, aboard?: Aboard, rope?: { x: number; y: number }, seat?: Seat, rising?: number): void {
@@ -148,18 +148,18 @@ export class LocalPlayer {
     const dy = position.y - this.position.y
     if (dx !== 0 || dy !== 0) this.previous = { x: this.previous.x + dx, y: this.previous.y + dy }
     // Still drawn where it was, eased onto where it is now (see `smoothing`): by how far the server put them right.
-    // On a raft, that is only how far their place on its deck changed (the raft moving on between the two is not a
-    // correction: where they are drawn follows it every frame anyway). Stepping aboard, off, or from one raft to
+    // On a boat, that is only how far their place on its deck changed (the boat moving on between the two is not a
+    // correction: where they are drawn follows it every frame anyway). Stepping aboard, off, or from one boat to
     // another, it is not eased at all.
     const was = this.aboard
     const now = state.aboard
     let correction: { x: number; y: number } | undefined
     if (!was && !now) correction = { x: dx, y: dy }
-    else if (was && now && was.raft === now.raft) {
-      const pose = this.raftPose(now.raft)
+    else if (was && now && was.boat === now.boat) {
+      const pose = this.boatPose(now.boat)
       if (pose) {
-        const from = fromRaft(pose, was)
-        const to = fromRaft(pose, now)
+        const from = fromBoat(pose, was)
+        const to = fromBoat(pose, now)
         correction = { x: to.x - from.x, y: to.y - from.y }
       }
     }
@@ -171,34 +171,34 @@ export class LocalPlayer {
       this.offsetAt = at
       if (Math.hypot(this.offset.x, this.offset.y) > SMOOTHING_SNAP) this.offset = { x: 0, y: 0 }
     }
-    if (state.aboard?.raft !== this.aboard?.raft) this.previousAboard = state.aboard
+    if (state.aboard?.boat !== this.aboard?.boat) this.previousAboard = state.aboard
     this.position = position
     this.aboard = state.aboard
   }
 
-  // Where the player is, aboard a raft, as the raft is drawn now (and where they were a tick ago, on it as it is now, to
+  // Where the player is, aboard a boat, as the boat is drawn now (and where they were a tick ago, on it as it is now, to
   // draw them between): they go where it goes, and turn as it turns.
   follow(): void {
     const aboard = this.aboard
-    const pose = aboard ? this.raftPose(aboard.raft) : undefined
+    const pose = aboard ? this.boatPose(aboard.boat) : undefined
     if (!aboard || !pose) {
       this.followed = undefined
       return
     }
-    this.position = fromRaft(pose, aboard)
-    // Where it was a tick ago on the raft; on the tick it stepped aboard, where it stepped from (as the tick left it),
+    this.position = fromBoat(pose, aboard)
+    // Where it was a tick ago on the boat; on the tick it stepped aboard, where it stepped from (as the tick left it),
     // so the step on is drawn as smoothly as any other.
-    if (this.previousAboard?.raft === aboard.raft) this.previous = fromRaft(pose, this.previousAboard)
-    if (this.followed?.raft === aboard.raft) this.facing += pose.angle - this.followed.angle
-    this.followed = { raft: aboard.raft, angle: pose.angle }
+    if (this.previousAboard?.boat === aboard.boat) this.previous = fromBoat(pose, this.previousAboard)
+    if (this.followed?.boat === aboard.boat) this.facing += pose.angle - this.followed.angle
+    this.followed = { boat: aboard.boat, angle: pose.angle }
   }
 
-  private raftPose(id: number): RaftPose | undefined {
-    return this.around.rafts?.().find((raft) => raft.id === id)?.pose
+  private boatPose(id: number): BoatPose | undefined {
+    return this.around.boats?.().find((boat) => boat.id === id)?.pose
   }
 
-  // One tick of keys: sitting, on the seat until a key stands them up; aboard a raft, about its deck (or across onto
-  // another raft, or off it onto land); else stepping aboard a raft walked onto, or walking, and then the pull of any
+  // One tick of keys: sitting, on the seat until a key stands them up; aboard a boat, about its deck (or across onto
+  // another boat, or off it onto land); else stepping aboard a boat walked onto, or walking, and then the pull of any
   // rope.
   private play(state: PlayState, sent: number): PlayState {
     // (Rooted, the keys move nothing, as the server plays them.)
@@ -215,24 +215,24 @@ export class LocalPlayer {
       return { position: tileMiddle(seat.x, seat.y), aboard: undefined, rope: { x: 0, y: 0 }, seat: next.seat }
     }
     const speed = this.around.speedPercent?.(state.position) ?? 100
-    // Aboard a raft, no rope pulls them (they keep to its deck, as on the server).
+    // Aboard a boat, no rope pulls them (they keep to its deck, as on the server).
     if (state.aboard) {
-      const pose = this.raftPose(state.aboard.raft)
-      // A raft the page has not been told of yet: stay put on it until it has.
+      const pose = this.boatPose(state.aboard.boat)
+      // A boat the page has not been told of yet: stay put on it until it has.
       if (!pose) return { ...state, rope: { x: 0, y: 0 }, seat: undefined }
-      const others = (this.around.rafts?.() ?? []).filter((other) => other.id !== state.aboard!.raft)
+      const others = (this.around.boats?.() ?? []).filter((other) => other.id !== state.aboard!.boat)
       const next = stepAboard(state.aboard, keys, pose, this.around.canLand ?? (() => false), speed, others)
       if ('off' in next) return { position: next.off, aboard: undefined, rope: { x: 0, y: 0 } }
       if ('board' in next) {
-        const onto = this.raftPose(next.board.raft)
-        return onto ? { position: fromRaft(onto, next.board), aboard: next.board, rope: { x: 0, y: 0 } } : { ...state, rope: { x: 0, y: 0 }, seat: undefined }
+        const onto = this.boatPose(next.board.boat)
+        return onto ? { position: fromBoat(onto, next.board), aboard: next.board, rope: { x: 0, y: 0 } } : { ...state, rope: { x: 0, y: 0 }, seat: undefined }
       }
-      const aboard = { raft: state.aboard.raft, x: next.x, y: next.y }
-      return { position: fromRaft(pose, aboard), aboard, rope: { x: 0, y: 0 } }
+      const aboard = { ...state.aboard, x: next.x, y: next.y }
+      return { position: fromBoat(pose, aboard), aboard, rope: { x: 0, y: 0 } }
     }
-    const boarding = boardingRaft(state.position, keys, this.around.rafts?.() ?? [], speed)
-    const boarded = boarding ? this.raftPose(boarding.raft) : undefined
-    if (boarding && boarded) return { position: fromRaft(boarded, boarding), aboard: boarding, rope: { x: 0, y: 0 } }
+    const boarding = boardingBoat(state.position, keys, this.around.boats?.() ?? [], speed)
+    const boarded = boarding ? this.boatPose(boarding.boat) : undefined
+    if (boarding && boarded) return { position: fromBoat(boarded, boarding), aboard: boarding, rope: { x: 0, y: 0 } }
     return { ...this.walk(state.position, keys, speed, state.rope), aboard: undefined }
   }
 
@@ -275,7 +275,7 @@ export class LocalPlayer {
     return { x: this.offset.x * left, y: this.offset.y * left }
   }
 
-  // Puts the player where the server first says it is (and on the raft it says they are aboard).
+  // Puts the player where the server first says it is (and on the boat it says they are aboard).
   place(position: PlayerPosition, aboard?: Aboard): void {
     this.offset = { x: 0, y: 0 }
     this.rope = { x: 0, y: 0 }

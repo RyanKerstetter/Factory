@@ -16,6 +16,7 @@ import {
   metalPart,
   outward,
   PALETTE,
+  PALM_WOOD,
   part,
   type Piece,
   profileAt,
@@ -167,6 +168,54 @@ export function oakWorkbench(tool?: string): THREE.Group {
     else {
       resting.position.set(-0.05, 0.58, 0.16)
       resting.rotation.y = 0.15
+      resting.scale.setScalar(1.15)
+    }
+    made.add(resting)
+  }
+  return made
+}
+
+// A palm workbench, after its icon (icons/buildings/station/palm-workbench.png): a thick top of three pale palm planks,
+// each end of it capped with a plate of bronze, on four pale legs shod in bronze, braced low down, with a shelf of palm
+// planks; a bronze vice stands at the back on the left, its upright through the top; and the tool in its tool slot
+// (`tool`, an item key), resting on its top at the front.
+export function palmWorkbench(tool?: string): THREE.Group {
+  const made = group()
+  const top = 0.6
+  // The top: three planks, seams between them, a rail under it at the front and the back.
+  for (const z of [-0.23, 0, 0.23]) made.add(part(box(), z === 0 ? PALM_WOOD.plankLight : PALM_WOOD.plank, [0, 0.55, z], [0.94, 0.1, 0.225]))
+  for (const z of [-0.115, 0.115]) made.add(part(box(), PALM_WOOD.seam, [0, 0.602, z], [0.6, 0.004, 0.012]))
+  for (const z of [-0.27, 0.27]) made.add(part(box(), PALM_WOOD.rail, [0, 0.465, z], [0.76, 0.07, 0.04]))
+  // The bronze over each end of it, with two rivets.
+  for (const side of [-1, 1]) {
+    made.add(metalPart(box(), BRONZE.main, [side * 0.385, 0.551, 0], [0.2, 0.116, 0.72]))
+    made.add(metalPart(box(), BRONZE.dark, [side * 0.483, 0.545, 0], [0.012, 0.09, 0.66]))
+    for (const z of [-0.26, 0.26]) made.add(metalPart(ball(), BRONZE.bright, [side * 0.385, 0.61, z], [0.04, 0.02, 0.04]))
+  }
+  // The legs in bronze shoes, stretchers low down between them, and a shelf on those with two planks on it.
+  for (const lx of [-0.37, 0.37]) {
+    for (const lz of [-0.26, 0.26]) {
+      made.add(part(box(), PALM_WOOD.plankLight, [lx, 0.25, lz], [0.1, 0.5, 0.1]))
+      made.add(metalPart(box(), BRONZE.dark, [lx, 0.03, lz], [0.115, 0.06, 0.115]))
+    }
+    made.add(part(box(), PALM_WOOD.legDark, [lx, 0.15, 0], [0.05, 0.05, 0.52]))
+  }
+  made.add(part(box(), PALM_WOOD.rail, [0, 0.18, 0], [0.74, 0.03, 0.42]))
+  made.add(part(box(), PALM_WOOD.plankLight, [-0.04, 0.21, -0.05], [0.6, 0.03, 0.13], [0, 0.07, 0]))
+  made.add(part(box(), PALM_WOOD.plank, [0, 0.24, -0.02], [0.56, 0.03, 0.12], [0, -0.06, 0]))
+  // The vice: its upright, its jaws, and the bar through its head.
+  made.add(metalPart(box(), BRONZE.main, [-0.26, top + 0.13, -0.2], [0.09, 0.28, 0.09]))
+  made.add(metalPart(box(), BRONZE.dark, [-0.15, top + 0.07, -0.2], [0.07, 0.14, 0.09]))
+  made.add(metalPart(cylinder(6), BRONZE.deep, [-0.2, top + 0.07, -0.2], [0.035, 0.12, 0.035], [0, 0, Math.PI / 2]))
+  made.add(metalPart(cylinder(6), BRONZE.bright, [-0.26, top + 0.24, -0.2], [0.03, 0.24, 0.03], [Math.PI / 2, 0, 0]))
+  // A plank being worked on, at the back.
+  made.add(part(box(), PALM_WOOD.plankLight, [0.12, top + 0.02, -0.14], [0.44, 0.035, 0.12], [0, 0.1, 0]))
+  const resting = tool ? restingTool(tool) : undefined
+  if (resting) {
+    if (tool === 'mortar') resting.position.set(0.12, top, 0.1)
+    else {
+      resting.position.set(-0.08, top, 0.16)
+      resting.rotation.y = 0.12
       resting.scale.setScalar(1.15)
     }
     made.add(resting)
@@ -481,12 +530,6 @@ export function disassemblyTable(): THREE.Group {
 // vials, a mortar and pestle, and at the back its tank: a copper basin on three stubby feet that holds a bucket of
 // liquid (`liquid`, by name; `fill` 0 to 1), its surface showing in the liquid's colour.
 const ALCHEMY = {
-  plank: 0xc99a64,
-  plankLight: 0xd8ad78,
-  seam: 0x6e4b25,
-  rail: 0x9a6c3e,
-  leg: 0x8a5f36,
-  legDark: 0x6e4a2a,
   green: 0x5bbe50,
   purple: 0x764c99,
   glass: 0xd3e9e9,
@@ -499,13 +542,13 @@ export function alchemyTable(liquid = '', fill = 0): THREE.Group {
   const made = group()
   const top = 0.585
   // The top: three planks, seams between them, the middle one a shade lighter.
-  for (const z of [-0.23, 0, 0.23]) made.add(part(box(), z === 0 ? ALCHEMY.plankLight : ALCHEMY.plank, [0, 0.545, z], [0.96, 0.08, 0.225]))
-  for (const z of [-0.115, 0.115]) made.add(part(box(), ALCHEMY.seam, [0, 0.587, z], [0.96, 0.004, 0.012]))
+  for (const z of [-0.23, 0, 0.23]) made.add(part(box(), z === 0 ? PALM_WOOD.plankLight : PALM_WOOD.plank, [0, 0.545, z], [0.96, 0.08, 0.225]))
+  for (const z of [-0.115, 0.115]) made.add(part(box(), PALM_WOOD.seam, [0, 0.587, z], [0.96, 0.004, 0.012]))
   // Rails under the top, all round.
-  made.add(part(box(), ALCHEMY.rail, [0, 0.465, 0.27], [0.78, 0.08, 0.04]))
-  made.add(part(box(), ALCHEMY.rail, [0, 0.465, -0.27], [0.78, 0.08, 0.04]))
-  made.add(part(box(), ALCHEMY.rail, [-0.38, 0.465, 0], [0.04, 0.08, 0.5]))
-  made.add(part(box(), ALCHEMY.rail, [0.38, 0.465, 0], [0.04, 0.08, 0.5]))
+  made.add(part(box(), PALM_WOOD.rail, [0, 0.465, 0.27], [0.78, 0.08, 0.04]))
+  made.add(part(box(), PALM_WOOD.rail, [0, 0.465, -0.27], [0.78, 0.08, 0.04]))
+  made.add(part(box(), PALM_WOOD.rail, [-0.38, 0.465, 0], [0.04, 0.08, 0.5]))
+  made.add(part(box(), PALM_WOOD.rail, [0.38, 0.465, 0], [0.04, 0.08, 0.5]))
   // The legs, stretchers low down between them, and a shelf on those.
   for (const [lx, lz] of [
     [-0.38, -0.27],
@@ -513,9 +556,9 @@ export function alchemyTable(liquid = '', fill = 0): THREE.Group {
     [-0.38, 0.27],
     [0.38, 0.27],
   ])
-    made.add(part(box(), ALCHEMY.leg, [lx, 0.25, lz], [0.09, 0.5, 0.09]))
-  for (const lx of [-0.38, 0.38]) made.add(part(box(), ALCHEMY.legDark, [lx, 0.12, 0], [0.05, 0.05, 0.56]))
-  made.add(part(box(), ALCHEMY.plank, [0, 0.15, 0], [0.74, 0.03, 0.44]))
+    made.add(part(box(), PALM_WOOD.leg, [lx, 0.25, lz], [0.09, 0.5, 0.09]))
+  for (const lx of [-0.38, 0.38]) made.add(part(box(), PALM_WOOD.legDark, [lx, 0.12, 0], [0.05, 0.05, 0.56]))
+  made.add(part(box(), PALM_WOOD.plank, [0, 0.15, 0], [0.74, 0.03, 0.44]))
   // On the shelf: a squat jar of something green, and a stoppered bottle.
   made.add(soft(cylinder(10), ALCHEMY.glass, [-0.18, 0.225, -0.05], [0.13, 0.12, 0.13]))
   made.add(soft(cylinder(10), ALCHEMY.green, [-0.18, 0.205, -0.05], [0.11, 0.07, 0.11]))

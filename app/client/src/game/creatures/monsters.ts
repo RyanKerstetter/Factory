@@ -26,7 +26,7 @@ import { EARTHQUAKE, ROCKFALL_QUAKE, STOMP_QUAKE, type Effects } from '../combat
 // How long a monster's swing or dash is drawn for once it lands, and how often a dashing one kicks up dust.
 const MONSTER_SWISH_MS = 360
 const DUST_EVERY_MS = 45
-// How long a goblin's jab or throw going (or a mummy's slam coming down) is drawn.
+// How long a goblin's throw going (or a mummy's slam coming down) is drawn.
 const MONSTER_STRIKE_MS = 260
 // How long the ground split by a golem's stomp takes to fade once its earthquake has come.
 const SPLIT_FADE_MS = 1400
@@ -43,9 +43,9 @@ const BEAM_DIES_MS = 220
 // The monsters near the player, as the server tells of them (see mobs.ts) and as they are
 // drawn; and the frost lich's spells.
 export class Monsters {
-  // A goblin's jab or throw just made (the arm going, after its windup), or a mummy's slam coming down, or the golem's
+  // A goblin's throw just made (the arm going, after its windup), or a mummy's slam coming down, or the golem's
   // gravel flung or its fists pounding the ground, by monster: drawn for MONSTER_STRIKE_MS.
-  private readonly strikes = new Map<number, { k: 'hurl' | 'smash' | 'swipe' | 'flung'; at: number; angle: number; follows?: number }>()
+  private readonly strikes = new Map<number, { k: 'hurl' | 'smash' | 'flung'; at: number; angle: number; follows?: number }>()
   // The frost lich's blizzards blowing (tiles, and from and until when).
   private readonly blizzards: Array<{ x: number; y: number; radius: number; at: number; until: number }> = []
   // The ground split by a golem's stomp (tiles): since when, when its earthquake comes, and how its cracks run.
@@ -78,8 +78,7 @@ export class Monsters {
     if (before?.act?.k === 'aim' && info.act?.k !== 'aim' && lost === 0)
       sounds.play(monsterDef(info.kind).fight.attack.kind === 'lob' ? 'hex/cast' : 'attack/shoot', from)
     // A goblin's throw going, once it is drawn back, or a mummy's slam coming down once its arms are up: heard, and its
-    // arms seen going (see `strikes`). (A mummy's or a goblin's plain blow shows as its swipe when it lands, below;
-    // stopped by a hit, it shows nothing.)
+    // arms seen going (see `strikes`). (One bumping into a player shows nothing.)
     for (const [drawn, going] of [
       ['throw', 'hurl'],
       ['slam', 'smash'],
@@ -124,10 +123,8 @@ export class Monsters {
           ms: MONSTER_SWISH_MS,
         })
     }
-    // A blow landing: a red ring on the ground in front of a mummy where its slam came down, as far as it reached. (A
-    // mummy's or a goblin's plain blow shows nothing on the ground: its arms swipe.)
+    // A red ring on the ground in front of a mummy where its slam came down, as far as it reached.
     if (info.struck !== undefined && before !== undefined && before.struck !== info.struck) {
-      if (attack.kind === 'melee' && before.act?.k !== 'slam') this.strikes.set(info.id, { k: 'swipe', at: now, angle: mobTracks.facingOf(info.id) })
       if (attack.kind === 'melee' && attack.slam && before.act?.k === 'slam') {
         const outer = (attack.slam.radius + PLAYER_HALF_SIZE) / SUB
         effects.enemySwish({

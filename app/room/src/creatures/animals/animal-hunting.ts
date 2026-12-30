@@ -1,16 +1,16 @@
-import { moveBox, PLAYER_HALF_SIZE, SUB, TPS, type Hunt, type PlayerPosition, type Roll } from '@factory/shared'
+import { BUMP_GAP, moveBox, PLAYER_HALF_SIZE, SUB, TPS, type Hunt, type PlayerPosition, type Roll } from '@factory/shared'
 import { isAdult, onRope, type Animal } from '../mob.ts'
-import { callOthers, lookRound, stepBlow, type LookRules } from '../hunting.ts'
+import { bumps, callOthers, lookRound, type LookRules } from '../hunting.ts'
 import { sightClear, straightClear } from '../steering.ts'
 import type { AnimalContext, Herd } from './animal-context.ts'
 
-// How the hostile animals hunt players (a wolf, a scarab: see `hunt` in its file in data/mobs), as every hunter
-// does (see hunting.ts), their own way: a hostile one goes for a player who comes onto its ground (one it can see,
-// within its `aggroRadius`) or hurts it, and its pack with it, and bites them until they are knocked out, have gone, or
-// it cannot get at them (see UNREACHABLE_TICKS). A pack that flanks (wolves) spreads out round its prey and darts in
-// from different sides, falling back between bites and when hit; a roller (a scarab) curls up now and then and rolls
-// through its prey. A hunter whose straight way to where it is going is blocked (a wall, a fence, a tree) finds a way
-// round (see steering.ts). And the bulls of a herd with them (see `guard`) go for a player who hurts one of it.
+// How the hostile animals hunt players (a wolf, a scarab: see `hunt` in its file in data/creatures/mobs), as every
+// hunter does (see hunting.ts), their own way: a hostile one goes for a player who comes onto its ground (one it can
+// see, within its `aggroRadius`) or hurts it, and its pack with it, and bites them until they are knocked out, have
+// gone, or it cannot get at them (see UNREACHABLE_TICKS). A pack that flanks (wolves) spreads out round its prey and
+// darts in from different sides, falling back between bites and when hit; a roller (a scarab) curls up now and then and
+// rolls through its prey. A hunter whose straight way to where it is going is blocked (a wall, a fence, a tree) finds a
+// way round (see steering.ts). And the bulls of a herd with them (see `guard`) go for a player who hurts one of it.
 
 // A hunter that cannot get at its prey (behind a fence, over water) gives up: one that has not closed on them (come
 // CLOSER_BY nearer than it was, counting from where they got to if they got further away) and not bitten them for
@@ -146,11 +146,6 @@ export class AnimalHunting {
       this.rolling(context, animal, hunt, hunt.roll)
       return
     }
-    // Drawing back to bite, it goes through with it, whatever it would do next.
-    if (animal.windup) {
-      this.closeAndBite(context, animal, target, hunt, hunt.pace)
-      return
-    }
     // Chase, and bite when close enough; but not for ever at what it cannot get at (see UNREACHABLE_TICKS). A flanker
     // goes to its place round the prey first, and darts in from there when it can bite, falling back to it after.
     animal.life.stuck = 0
@@ -188,7 +183,7 @@ export class AnimalHunting {
         return
       }
     }
-    this.closeAndBite(context, animal, target, hunt, hunt.pace)
+    this.closeIn(context, animal, target, hunt, hunt.pace)
   }
 
   // A bull after whoever hurt its herd (its goal `guard`): fast at first, then slower; it calms down and walks back once
@@ -202,34 +197,28 @@ export class AnimalHunting {
       return
     }
     animal.life.stuck = 0
-    this.closeAndBite(context, animal, target, guard, context.tick - since < guard.fast ? guard.pace : guard.slowPace)
+    this.closeIn(context, animal, target, guard, context.tick - since < guard.fast ? guard.pace : guard.slowPace)
   }
 
-  // Goes after a player at `pace`, and bites (or butts) them from up close: its own size, the player's, and its reach
-  // between them. Begun once they are in reach (drawing back for its windup, keeping after them meanwhile), the bite goes
-  // through at its end even if they have got out of reach since (see BLOW_GOES_THROUGH); only a hit during the windup
-  // stops it (see `damage`).
-  private closeAndBite(
+  // Goes after a player at `pace`, right up to them, and hurts them by bumping into them (see `bumps`).
+  private closeIn(
     context: AnimalContext,
     animal: Animal,
     target: AnimalContext['players'][number],
-    attack: { reach: number; cooldown: number; damage: number; windup: number },
+    attack: { cooldown: number; damage: number },
     pace: number,
   ): void {
-    const biteRange = animal.def.halfSize + PLAYER_HALF_SIZE + attack.reach
-    const near = this.herd.pursue(context, animal, target.position.x, target.position.y, pace, biteRange)
-    if (near) animal.life.stuck = 0
-    const { x, y } = target.position
-    const blow = stepBlow(animal, context.tick, attack, near, Math.hypot(x - animal.x, y - animal.y), biteRange, Math.atan2(y - animal.y, x - animal.x))
-    if (blow !== 'land') return
+    const touching = this.herd.pursue(context, animal, target.position.x, target.position.y, pace, animal.def.halfSize + PLAYER_HALF_SIZE + BUMP_GAP)
+    if (touching) animal.life.stuck = 0
+    if (!bumps(animal, context.tick, attack.cooldown, touching)) return
     animal.struckAt = context.tick
     if (animal.hunt.chase) animal.hunt.chase.since = context.tick
     context.hurtPlayer(target.id, attack.damage, { x: animal.x, y: animal.y }, BITE_KNOCKBACK)
   }
 
-  // One of a herd with bulls (see `guard` in its file in data/mobs) hurt by a player: every grown bull of its kind
-  // within the guard's radius of it (it too, if it is one), not on a rope, goes for them (already angry, it goes fast
-  // again, from where it was first angered).
+  // One of a herd with bulls (see `guard` in its file in data/creatures/mobs) hurt by a player: every grown bull of its
+  // kind within the guard's radius of it (it too, if it is one), not on a rope, goes for them (already angry, it goes
+  // fast again, from where it was first angered).
   private callBulls(animal: Animal, by: number, tick: number): void {
     const guard = animal.def.guard
     if (!guard) return

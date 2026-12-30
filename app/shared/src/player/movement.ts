@@ -137,7 +137,7 @@ function walkSpeed(keys: number, speedPercent: number, slowed: boolean): number 
 }
 
 // How far a tick of keys moves a player, along x and y (units), with nothing in the way: its push if it has one, else
-// its walk (see `stepPlayer`). What a player on a raft moves by.
+// its walk (see `stepPlayer`). What a player on a boat moves by.
 export function walkDelta(keys: number, speedPercent = 100): { dx: number; dy: number } {
   const push = pushOf(keys)
   if (push) return { dx: push.dx, dy: push.dy }

@@ -38,18 +38,18 @@ import {
 
 const read = (file: string): unknown => JSON.parse(readFileSync(file, 'utf8'))
 const DATA: Data = {
-  weapons: read('data/weapons.json') as Data['weapons'],
-  items: read('data/items.json') as Data['items'],
-  ammo: read('data/ammo.json') as Data['ammo'],
+  weapons: read('data/items/weapons.json') as Data['weapons'],
+  items: read('data/items/items.json') as Data['items'],
+  ammo: read('data/items/ammo.json') as Data['ammo'],
   mobs: Object.fromEntries(
-    readdirSync('data/mobs')
+    readdirSync('data/creatures/mobs')
       .filter((name) => name.endsWith('.json'))
-      .map((name) => [name.replace(/\.json$/, ''), read(`data/mobs/${name}`)]),
+      .map((name) => [name.replace(/\.json$/, ''), read(`data/creatures/mobs/${name}`)]),
   ) as Data['mobs'],
-  armor: read('data/armor.json') as Data['armor'],
-  sets: read('data/armor-sets.json') as Data['sets'],
-  accessories: read('data/accessories.json') as Data['accessories'],
-  food: read('data/food.json') as Data['food'],
+  armor: read('data/items/armor.json') as Data['armor'],
+  sets: read('data/items/armor-sets.json') as Data['sets'],
+  accessories: read('data/items/accessories.json') as Data['accessories'],
+  food: read('data/items/food.json') as Data['food'],
 }
 const NONE: Loadout = { accessories: [], effects: [] }
 

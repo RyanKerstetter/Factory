@@ -15,7 +15,7 @@ const PLACEHOLDER = `data:image/svg+xml,${encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="26" r="12" fill="#585764"/><rect x="16" y="40" width="32" height="16" rx="8" fill="#585764"/></svg>`,
 )}`
 
-// The picture of a creature (by its file in data/mobs), as an image's URL.
+// The picture of a creature (by its file in data/creatures/mobs), as an image's URL.
 export function picture(key: string): string {
   const kept = pictures.get(key)
   if (kept) return kept

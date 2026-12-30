@@ -1,0 +1,34 @@
+{
+  "name": "Cow",
+  "hp": 60,
+  "armor": 1,
+  "speed": 1.2,
+  "size": 1.0,
+  "halfSize": 0.35,
+  "unclump": 1,
+  "mass": 0.7,
+  "foods": ["wheat", "straw"],
+  "herd": [2, 4],
+  "population": 6,
+  "biomes": ["meadow"],
+  "drops": [
+    { "item": "meat", "stat": "meat" },
+    { "item": "hide", "min": 1, "max": 2 }
+  ],
+  "milk": "milk",
+  "guard": { "radius": 12, "pace": 4.5, "fastSeconds": 5, "slowPace": 2, "leash": 10, "damage": 15, "cooldown": 1.5 },
+  "life": {
+    "hungerMinutes": 10,
+    "hungryAt": 40,
+    "grassFills": 35,
+    "grassRadius": 12,
+    "wellFedMinutes": 5,
+    "breedCooldownMinutes": 10,
+    "milkMinutes": 3
+  },
+  "stats": {
+    "meat": { "label": "Meat", "base": 3, "spread": 1, "min": 1, "max": 8 },
+    "milk": { "label": "Milk", "base": 2, "spread": 1, "min": 1, "max": 6 },
+    "growth": { "label": "Growth time (s)", "base": 1200, "spread": 240, "min": 300, "max": 3600 }
+  }
+}

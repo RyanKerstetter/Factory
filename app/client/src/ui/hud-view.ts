@@ -1,4 +1,6 @@
+import type { Quest } from '@factory/shared'
 import { button, element } from './dom.ts'
+import { itemImage } from './icons.ts'
 
 export type HudInfo = { code: string; players: readonly string[]; pingMs: number | undefined }
 // The list of who is playing (held open with Tab): the world, and each player, whether it is you, and the host.
@@ -12,20 +14,22 @@ export type HudView = {
   toast(text: string, tone?: ToastTone): void
   // A line in the feed of who comes and goes ("Ada joined the game"), which fades after a while.
   notice(text: string): void
+  // A quest just done: its picture and name at the top right, for a while.
+  questDone(quest: Pick<Quest, 'name' | 'icon'>): void
   // Shows who is playing (or hides the list, with undefined).
   showPlayers(list: PlayerList | undefined): void
   setConnecting(text: string | undefined): void
 }
 
 const TOAST_MS = 2_600
-// The pickup feed and the notice feed: how many lines each shows at once, how long a line stays, and how long it takes
-// to fade at the end of that.
+// The pickup feed, the notice feed and the quests just done: how many lines each shows at once, how long a line stays,
+// and how long it takes to fade at the end of that.
 const PICKUP_FEED = { lines: 5, ms: 2_400, fadeMs: 400 }
 const NOTICE_FEED = { lines: 6, ms: 6_000, fadeMs: 600 }
+const QUEST_FEED = { lines: 4, ms: 6_000, fadeMs: 600 }
 
 // A line added to a feed, which fades and goes after a while; the oldest go at once if there are too many.
-function addLine(feed: HTMLElement, className: string, text: string, how: { lines: number; ms: number; fadeMs: number }): void {
-  const line = element('div', className, text)
+function addLine(feed: HTMLElement, line: HTMLElement, how: { lines: number; ms: number; fadeMs: number }): void {
   feed.append(line)
   while (feed.children.length > how.lines) feed.firstElementChild?.remove()
   setTimeout(() => line.classList.add('is-fading'), how.ms - how.fadeMs)
@@ -50,11 +54,13 @@ export function createHudView(container: HTMLElement, onCopyInvite: () => void):
   const connecting = element('div', 'connecting')
   const notices = element('div', 'notice-feed')
   notices.setAttribute('aria-live', 'polite')
+  const quests = element('div', 'quest-feed')
+  quests.setAttribute('aria-live', 'polite')
   const playersTitle = element('h2', 'player-list-title')
   const playersList = element('ul', 'player-list-names')
   const playerList = element('div', 'player-list', playersTitle, playersList)
   playerList.hidden = true
-  container.append(topbar, notices, feed, toast, connecting, playerList)
+  container.append(topbar, notices, quests, feed, toast, connecting, playerList)
   let shownPlayers = ''
 
   let toastTimer: ReturnType<typeof setTimeout> | undefined
@@ -70,10 +76,14 @@ export function createHudView(container: HTMLElement, onCopyInvite: () => void):
       ping.textContent = info.pingMs === undefined ? '— ms' : `${Math.round(info.pingMs)} ms`
     },
     pickup(text) {
-      addLine(feed, 'pickup-line', text, PICKUP_FEED)
+      addLine(feed, element('div', 'pickup-line', text), PICKUP_FEED)
     },
     notice(text) {
-      addLine(notices, 'notice-line', text, NOTICE_FEED)
+      addLine(notices, element('div', 'notice-line', text), NOTICE_FEED)
+    },
+    questDone({ name, icon }) {
+      const words = element('div', '', element('div', 'quest-done-label', 'Quest complete'), element('div', '', name))
+      addLine(quests, element('div', 'quest-done', itemImage('quest-done-icon', icon), words), QUEST_FEED)
     },
     showPlayers(list) {
       playerList.hidden = list === undefined

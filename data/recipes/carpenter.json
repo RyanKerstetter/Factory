@@ -1,0 +1,21 @@
+{
+  "speed": 2,
+  "recipes": [
+    { "category": "Buildings", "inputs": { "oak-plank": 2, "rope": 1 }, "output": "fence", "count": 4, "seconds": 2 },
+    { "category": "Buildings", "inputs": { "oak-plank": 3, "rope": 1 }, "output": "gate", "count": 1, "seconds": 3 },
+    { "category": "Buildings", "inputs": { "oak-plank": 8 }, "output": "chest", "count": 1, "seconds": 4 },
+    { "category": "Buildings", "inputs": { "fiber": 8, "oak-plank": 4, "rope": 2 }, "output": "target-dummy", "count": 1, "seconds": 4 },
+    { "category": "Buildings", "inputs": { "oak-plank": 5, "stick": 2 }, "output": "armor-stand", "count": 1, "seconds": 3 },
+    { "category": "Buildings", "inputs": { "oak-plank": 10, "sheet": 5 }, "output": "bed", "count": 1, "seconds": 4 },
+    { "category": "Walls", "inputs": { "oak-plank": 2 }, "output": "wood-wall", "count": 1, "seconds": 1.5 },
+    { "category": "Walls", "inputs": { "oak-plank": 3 }, "output": "wood-door", "count": 1, "seconds": 2 },
+    { "category": "Walls", "inputs": { "stone": 2 }, "output": "stone-wall", "count": 1, "seconds": 1.5 },
+    { "category": "Walls", "inputs": { "brick": 2 }, "output": "brick-wall", "count": 1, "seconds": 1.5 },
+    { "category": "Floors", "inputs": { "oak-plank": 1 }, "output": "wood-floor", "count": 4, "seconds": 1 },
+    { "category": "Floors", "inputs": { "stone": 1 }, "output": "stone-floor", "count": 4, "seconds": 1 },
+    { "category": "Furniture", "inputs": { "oak-plank": 4 }, "output": "table", "count": 1, "seconds": 3 },
+    { "category": "Furniture", "inputs": { "oak-plank": 2 }, "output": "chair", "count": 1, "seconds": 2 },
+    { "category": "Furniture", "inputs": { "oak-plank": 3 }, "output": "low-table", "count": 1, "seconds": 2 },
+    { "category": "Furniture", "inputs": { "oak-plank": 4 }, "output": "round-table", "count": 1, "seconds": 3 }
+  ]
+}

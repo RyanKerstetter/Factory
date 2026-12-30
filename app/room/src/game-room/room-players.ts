@@ -12,8 +12,8 @@ import {
   damageAfterArmor,
   driftBody,
   DROP_LIFETIME_TICKS,
-  fromRaft,
-  groundBlocks,
+  fromBoat,
+  groundStops,
   HASH_INTERVAL,
   HURT_GRACE_TICKS,
   INPUT_BACKLOG_TICKS,
@@ -59,7 +59,7 @@ import type { Pets } from '../creatures/pets.ts'
 import type { Digging } from '../players/digging.ts'
 import type { Fishing } from '../players/fishing.ts'
 import type { PlayerMoves } from '../players/player-moves.ts'
-import type { Rafts } from '../players/rafts.ts'
+import type { Boats } from '../players/boats.ts'
 import {
   flush,
   gearOf,
@@ -88,7 +88,7 @@ export type RoomPlayersParts = {
   name: string
   world: FactoryWorld
   terrain: Terrain
-  rafts: Rafts
+  boats: Boats
   warps: Warps
   digging: Digging
   upkeep: Upkeep
@@ -126,13 +126,13 @@ export class RoomPlayers {
       state.savedPlayers.delete(name.toLowerCase())
       player.position = { x: saved.x, y: saved.y }
       if (saved.bed) player.bed = { x: saved.bed[0], y: saved.bed[1] }
-      // Back on the raft they were aboard, where it is now. If it is gone (or where they were is somewhere nobody can
+      // Back on the boat they were aboard, where it is now. If it is gone (or where they were is somewhere nobody can
       // stand: the sea, rock), they wake at their bed, or the spawn, rather than stuck out there.
-      const raft = saved.aboard ? parts.rafts.get(saved.aboard[0]) : undefined
-      if (saved.aboard && raft) {
-        player.aboard = { raft: raft.id, x: saved.aboard[1], y: saved.aboard[2] }
-        player.position = fromRaft(raft, player.aboard)
-      } else if (saved.aboard || groundBlocks(parts.terrain, tileOfUnits(saved.x), tileOfUnits(saved.y))) {
+      const boat = saved.aboard ? parts.boats.get(saved.aboard[0]) : undefined
+      if (saved.aboard && boat) {
+        player.aboard = { boat: boat.id, x: saved.aboard[1], y: saved.aboard[2] }
+        player.position = fromBoat(boat, player.aboard)
+      } else if (saved.aboard || groundStops(parts.world, parts.terrain, tileOfUnits(saved.x), tileOfUnits(saved.y))) {
         player.position = this.wakingPlace(player)
       }
       saved.inventory.forEach((slot, i) => {
@@ -184,7 +184,7 @@ export class RoomPlayers {
     parts.upkeep.returnLentTools(state.playerList, contexts.upkeep, player)
     if (player.warp) parts.warps.end(player, false, state.players.values())
     this.callOffAttacks(player)
-    // Animals and rafts they were leading are let go, the ropes back in their things (or at their feet, with no room).
+    // Animals and boats they were leading are let go, the ropes back in their things (or at their feet, with no room).
     for (const { id, lead } of this.leads()) {
       if (lead.leader !== player.id) continue
       lead.leader = 0
@@ -212,11 +212,11 @@ export class RoomPlayers {
     for (const item of this.parts.combat.callOff(player.id)) this.handTo(player, item, player.id)
   }
 
-  // What can be led on a rope, the animals and then the rafts: each one's ID, and who leads it (0: nobody).
+  // What can be led on a rope, the animals and then the boats: each one's ID, and who leads it (0: nobody).
   leads(): Array<{ id: number; lead: { leader: number } }> {
     return [
       ...this.parts.mobs.animals.list().map((animal) => ({ id: animal.id, lead: animal.life })),
-      ...this.parts.rafts.list().map((raft) => ({ id: raft.id, lead: raft })),
+      ...this.parts.boats.list().map((boat) => ({ id: boat.id, lead: boat })),
     ]
   }
 
@@ -317,7 +317,7 @@ export class RoomPlayers {
     for (const player of this.state.playerList) {
       const slide = player.slide
       if (!slide) continue
-      // Aboard a raft, they are knocked about its deck (never off it).
+      // Aboard a boat, they are knocked about its deck (never off it).
       if (player.aboard) moves.move(player, withPush(0, Math.atan2(slide.vy, slide.vx), Math.hypot(slide.vx, slide.vy)), 100)
       else player.position = moveBox(player.position, slide.vx, slide.vy, PLAYER_HALF_SIZE, moves.solidFor(player))
       if (--slide.ticks <= 0) player.slide = undefined
@@ -475,7 +475,7 @@ export class RoomPlayers {
   }
 
   // A player sits down in a seat (see seats.ts), one nobody else sits in: put on it until a movement key stands them up
-  // (those held down as they sit do not count until let go: see Seat). Off any raft, no longer knocked along or pulled
+  // (those held down as they sit do not count until let go: see Seat). Off any boat, no longer knocked along or pulled
   // by a rope, and a fishing line they had out let go.
   sit(player: ServerPlayer, seat: Entity): Refusal | undefined {
     if (this.state.playerList.some((other) => other.id !== player.id && other.seat?.id === seat.id)) return 'seatTaken'
@@ -489,7 +489,7 @@ export class RoomPlayers {
   }
 
   // Puts a player somewhere else at once (respawning from the menu, waking up knocked out, going down a dungeon's
-  // stairs or up them): off any raft or seat, no longer knocked along or pulled by a rope, their attacks still to come
+  // stairs or up them): off any boat or seat, no longer knocked along or pulled by a rope, their attacks still to come
   // called off, and the inputs they already sent dropped (they were for where they were), so their page starts again
   // from there. A rope they held snaps once they are far enough from what is on it (LEAD_BREAK).
   moveTo(player: ServerPlayer, position: PlayerPosition): void {

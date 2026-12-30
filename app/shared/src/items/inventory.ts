@@ -72,8 +72,8 @@ function fillsBySelf(slot: Slot, item: ItemId): boolean {
   return slot.only === undefined || (slot.only === 'ammo' && isAmmo(item)) || (slot.only === 'food' && slot.count > 0 && slot.item === item)
 }
 
-// Whether an item can be eaten (held, with the attack button; see data/food.json): what heals, at once or for a while,
-// what gives armour or poisons, and what hurts to eat (a truesight flesh).
+// Whether an item can be eaten (held, with the attack button; see data/items/food.json): what heals, at once or for a
+// while, what gives armour or poisons, and what hurts to eat (a truesight flesh).
 export function isFood(item: ItemId): boolean {
   if (item === NO_ITEM) return false
   const def = getItem(item)

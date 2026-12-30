@@ -17,22 +17,26 @@ import {
   isShelf,
   plantsInChunk,
   snowOnTile,
+  itemId,
   waterAt,
+  type BoatKind,
   type BuildingKind,
   type Terrain,
 } from '@factory/shared'
-import { groundSpan, ZOOM_MIN as ZOOM_OUT_MOST } from '../camera.ts'
+import { ABOARD_ZOOM, groundSpan, ZOOM_MIN as ZOOM_OUT_MOST } from '../camera.ts'
 import { mapGlyph } from '../render3d/building-looks.ts'
 import { WheelNotches } from '../input.ts'
 import { element, interfaceScale } from './dom.ts'
 import { dragToPan } from './drag-pan.ts'
+import { isSmoothPicture } from './icon-files.ts'
+import { ICON_PIXELS, showIcon } from './icons.ts'
 import { CELL, changedCells, CHUNK_CELLS } from './map-cells.ts'
 
 // The map (M): the world as far as this player has explored it, PX pixels to a tile, with everyone playing on it. The
 // world goes on every way, so the map does too: what is explored is kept a REGION-tile square at a time, made as the
 // player first comes near it, and kept in this browser for each world and player name (localStorage), so it is still
 // there next time. Ground is explored in cells of CELL tiles: every cell any of which is on the screen round the player
-// (REVEAL: as much as a 16:9 screen shows, zoomed all the way out); it is painted as it is
+// (REVEAL: as much as a 16:9 screen shows, zoomed all the way out, and more aboard a sailboat); it is painted as it is
 // explored (sea, shelf, beach, forest, ponds, rock and snow), with what stands on it (trees, bushes, rocks, and what
 // players have built, each a little picture PX pixels a side), and the camps and the way into the dungeon show once
 // found. What stands on ground the page has loaded is drawn as it is now (`things`); elsewhere, as the seed grew it.
@@ -56,6 +60,7 @@ const REFRESH_MS = 2_000
 // the next one.
 const PAINT_MS = 12
 const REVEAL = groundSpan(16 / 9, ZOOM_OUT_MOST)
+const REVEAL_SAILING = groundSpan(16 / 9, ZOOM_OUT_MOST * ABOARD_ZOOM)
 // How big a square of the explored ground is kept as one (tiles; a whole number of cells), and the bytes of its
 // explored cells, a bit each.
 const REGION = 64
@@ -63,6 +68,9 @@ const REGION_CELLS = REGION / CELL
 const REGION_BYTES = (REGION_CELLS * REGION_CELLS) / 8
 const SAVE_EVERY_MS = 4_000
 const STORAGE_PREFIX = 'factory-game.map:'
+
+// How big a boat's picture is drawn, as a share of its own size.
+const BOAT_SCALE = 2
 
 const MARK_COLORS = { camp: '#d9483b', goblins: '#7fae3a', tomb: '#d9b56a', pyramid: '#e8c050', dungeon: '#9fd6ff' } as const
 
@@ -94,8 +102,12 @@ export type MapFrame = {
   key: string
   me: { x: number; y: number; facing: number }
   others: ReadonlyArray<{ x: number; y: number; name: string }>
+  // Every raft and sailboat, wherever it was left (tiles).
+  boats: ReadonlyArray<{ x: number; y: number; kind: BoatKind }>
   // In the dungeon (which is not on the map).
   away: boolean
+  // Whether the player is aboard a sailboat, seeing further (see ABOARD_ZOOM).
+  sailing: boolean
   // What stands in each chunk the page has loaded (by chunk ID), as it is now; the rest is drawn as the seed grew it.
   loadedChunks: readonly number[]
   things: (chunk: number) => ReadonlyArray<{ x: number; y: number; kind: BuildingKind }>
@@ -117,6 +129,8 @@ export function createMapView(container: HTMLElement): MapView {
   root.hidden = true
   container.append(root)
   const context = canvas.getContext('2d')!
+
+  const boatImages: Record<BoatKind, HTMLImageElement> = { raft: new Image(), sailboat: new Image() }
 
   // The explored ground, a REGION-tile square at a time, made as the player first comes near one (by "rx,ry").
   const regions = new Map<string, Region>()
@@ -330,9 +344,9 @@ export function createMapView(container: HTMLElement): MapView {
   }
 
   // Explores the cells round a point (tiles): every one any of which a screen centred there shows (see REVEAL).
-  const reveal = (x: number, y: number): void => {
-    for (let cy = Math.floor((y - REVEAL.y) / CELL); cy <= Math.floor((y + REVEAL.y) / CELL); cy++) {
-      for (let cx = Math.floor((x - REVEAL.x) / CELL); cx <= Math.floor((x + REVEAL.x) / CELL); cx++) {
+  const reveal = (x: number, y: number, span: { x: number; y: number }): void => {
+    for (let cy = Math.floor((y - span.y) / CELL); cy <= Math.floor((y + span.y) / CELL); cy++) {
+      for (let cx = Math.floor((x - span.x) / CELL); cx <= Math.floor((x + span.x) / CELL); cx++) {
         const region = regionAt(floorDiv(cx, REGION_CELLS), floorDiv(cy, REGION_CELLS), true)!
         const lx = cx - region.rx * REGION_CELLS
         const ly = cy - region.ry * REGION_CELLS
@@ -405,6 +419,15 @@ export function createMapView(container: HTMLElement): MapView {
         context.fill()
         context.stroke()
       })
+    }
+    // The boats, each its item's picture, every pixel of it a whole number of the screen's.
+    const size = ICON_PIXELS * Math.max(1, Math.round(density * BOAT_SCALE))
+    for (const boat of frame.boats) {
+      const image = boatImages[boat.kind]
+      showIcon(image, itemId(boat.kind))
+      if (!image.complete || image.naturalWidth === 0) continue
+      context.imageSmoothingEnabled = isSmoothPicture(image.naturalWidth)
+      context.drawImage(image, Math.round(boat.x * scale - ox - size / 2), Math.round(boat.y * scale - oy - size / 2), size, size)
     }
     context.font = '12px sans-serif'
     context.textAlign = 'center'
@@ -495,7 +518,7 @@ export function createMapView(container: HTMLElement): MapView {
         refreshedAt = now
         refresh(frame)
       }
-      if (!frame.away) reveal(frame.me.x, frame.me.y)
+      if (!frame.away) reveal(frame.me.x, frame.me.y, frame.sailing ? REVEAL_SAILING : REVEAL)
       if (dirty && now - savedAt > SAVE_EVERY_MS) {
         savedAt = now
         save()

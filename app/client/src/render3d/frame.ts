@@ -1,4 +1,4 @@
-import type { BuildingKind, Direction, GolemActKind, ItemId, LichSpell, LightMap, Offering, Terrain, YoungKind } from '@factory/shared'
+import type { BoatKind, BuildingKind, Direction, GolemActKind, ItemId, LichSpell, LightMap, Offering, Terrain, Wind, YoungKind } from '@factory/shared'
 
 // Everything the world is drawn from on one frame, as plain data worked out by the game, so nothing here knows about
 // the network or the simulation. Positions are in tiles.
@@ -20,7 +20,7 @@ export type BuildingDetails<K extends BuildingKind> = K extends YoungKind
         { item: ItemId }
       : K extends 'fence'
         ? // Which of its neighbours it joins up with (FENCE_N, FENCE_E, FENCE_S, FENCE_W added together), and whether an
-          // animal or a raft is tied to it.
+          // animal or a boat is tied to it.
           { connect: number; tied?: boolean }
         : K extends 'gate'
           ? // The same, and whether it is open (a player is going through it).
@@ -29,8 +29,9 @@ export type BuildingDetails<K extends BuildingKind> = K extends YoungKind
             ? // The same, and the kind of wall on each side of it along its run (west then east, or north then south; ''
               // for none), which its frame is built of.
               { connect: number; open: boolean; frame: readonly string[] }
-            : K extends 'wood-wall' | 'stone-wall' | 'brick-wall'
-              ? // Which of its neighbours it joins up with.
+            : K extends 'wood-wall' | 'stone-wall' | 'brick-wall' | 'pier'
+              ? // Which of its neighbours it joins up with (a pier, those with a pier or land,
+                // and with them the corners between that have one too: see PIER_CORNERS).
                 { connect: number }
               : K extends 'wood-floor' | 'stone-floor'
                 ? // Which of its neighbours have a floor (or a path) too, and whether it is laid as a path.
@@ -45,7 +46,7 @@ export type BuildingDetails<K extends BuildingKind> = K extends YoungKind
                       { lit: boolean; smoking?: boolean }
                     : K extends 'torch'
                       ? { lit: true }
-                      : K extends 'stump' | 'oak-workbench' | 'anvil' | 'carpenter' | 'pottery'
+                      : K extends 'stump' | 'oak-workbench' | 'palm-workbench' | 'anvil' | 'carpenter' | 'pottery'
                         ? // A station: the tool in its tool slot (its item), shown stuck in it or resting on it.
                           { tool?: ItemId }
                         : K extends 'alchemy-table'
@@ -138,9 +139,7 @@ export type AnimalView = {
   dying?: number
   leader?: { x: number; y: number }
   // A scarab curling up to roll, or rolling, `progress` 0 to 1 of the way through.
-  act?: { k: 'curl' | 'roll' | 'windup'; progress: number }
-  // A hunter biting (a wolf, a scarab), 0 to 1 of the way through its lunge.
-  bite?: number
+  act?: { k: 'curl' | 'roll'; progress: number }
   // Poisoned (by a pet whose hits poison: see `poison` in pets.ts): drawn green.
   poisoned?: boolean
 }
@@ -183,11 +182,11 @@ export type MonsterView = {
   hurt: boolean
   angry: boolean
   dying?: number
-  // (`thrust` and `hurl`: a goblin's jab and throw going, just after its windup; `smash`: a mummy's arms coming down
-  // in its slam, or the golem's both fists pounding the ground for a rockfall; `swipe`: a mummy's plain blow. The
+  // (`hurl`: a goblin's throw going, just after its windup; `smash`: a mummy's arms coming down
+  // in its slam, or the golem's both fists pounding the ground for a rockfall. The
   // golem's own (see GolemActKind), and just after it scoops gravel `flung` (its arm throwing it).)
   act?: {
-    k: 'swing' | 'charge' | 'dash' | 'aim' | 'cast' | 'jab' | 'throw' | 'slam' | 'hurl' | 'smash' | 'swipe' | GolemActKind | 'flung'
+    k: 'swing' | 'charge' | 'dash' | 'aim' | 'cast' | 'throw' | 'slam' | 'hurl' | 'smash' | GolemActKind | 'flung'
     progress: number
     spell?: LichSpell
   }
@@ -213,6 +212,9 @@ export type PlayerView = {
   name: string
   x: number
   y: number
+  // Aboard a boat: which, and where on it they stand (tiles from its middle, along its own axes). Only walking about on it
+  // moves their legs, not the boat carrying them.
+  deck?: { boat: number; x: number; y: number }
   facing: number
   local: boolean
   hurt?: boolean
@@ -269,9 +271,14 @@ export type PlayerPose =
   // casting it, 0 to 1, while it is being cast.)
   | { kind: 'fish'; progress: number; side?: number; cast?: number }
 
-// A raft (see rafts.ts): its middle, in tiles; which way it is turned (radians, as a player's facing); and where the
+// A boat (see boats.ts): its middle, in tiles; which way it is turned (radians, as a player's facing); and where the
 // `rope` on its post runs to (the hand of the player leading it, or the fence it is tied to), if it is on one.
-export type RaftView = { id: number; x: number; y: number; angle: number; rope?: { x: number; y: number } }
+export type BoatView = { id: number; kind: BoatKind; x: number; y: number; angle: number; rope?: { x: number; y: number }; sails?: SailsView }
+// A sailboat's sails: how much is up (0 to 1), how full they are (0 slack, 1 pulling their best) and how much they flap
+// (0 to 1), where the boom is and which way the wind it feels streams by (radians from straight astern, over its right side when over 0: see `sailForces`), its
+// rudder (-1 to 1), how far it leans over to its right (radians), and whether they are drawn see-through (for whoever is
+// under them).
+export type SailsView = { set: number; full: number; flapping: number; boom: number; stream: number; rudder: number; lean: number; seeThrough: boolean }
 
 export type Swish = {
   x: number
@@ -294,8 +301,8 @@ export type OverlayView = {
   hover?: { x: number; y: number }
   // The building about to be placed, under the mouse.
   ghost?: GhostView
-  // A raft about to be put down: where its middle goes (tiles), and whether it can go there.
-  raftGhost?: { x: number; y: number; valid: boolean }
+  // A boat about to be put down: where its middle goes (tiles), which way it points, and whether it can go there.
+  boatGhost?: { kind: BoatKind; x: number; y: number; angle: number; valid: boolean }
   // Buildings asked for and not confirmed yet.
   pending: readonly GhostView[]
   // Tiles whose buildings are being taken away.
@@ -348,7 +355,10 @@ export type WorldFrame = {
   bugs: readonly BugView[]
   dug: DugTiles
   traps: readonly TrapView[]
-  rafts: readonly RaftView[]
+  boats: readonly BoatView[]
+  // The wind over the sea (see wind.ts), and whether the player is aboard a sailboat (who sees it blow by).
+  wind?: Wind
+  sailing?: boolean
   attacks: AttackView
   overlay: OverlayView
   rituals: readonly RitualView[]

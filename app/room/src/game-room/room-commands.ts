@@ -1,4 +1,4 @@
-import { copySlots, PLAYER_SPAWN, slotsChanged, type Command, type Refusal, type Terrain } from '@factory/shared'
+import { copySlots, pierAt, PLAYER_SPAWN, slotsChanged, type Command, type FactoryWorld, type Refusal, type Terrain } from '@factory/shared'
 import { isRoomCommand, runCommand, type RoomCommand } from '../commands/commands.ts'
 import type { Pets } from '../creatures/pets.ts'
 import type { Fishing } from '../players/fishing.ts'
@@ -15,6 +15,7 @@ const ATTACK_INPUT_WAIT_TICKS = 10
 // What running the commands is handed of the rest of the room.
 export type RoomCommandsParts = {
   terrain: Terrain
+  world: FactoryWorld
   fishing: Fishing
   pets: Pets
   players: RoomPlayers
@@ -105,7 +106,7 @@ export class RoomCommands {
       // reeled in.
       case 'cast': {
         const before = copySlots(player.inventory)
-        const why = parts.fishing.cast(player, command.slot, command, parts.terrain, state.now)
+        const why = parts.fishing.cast(player, command.slot, command, parts.terrain, state.now, (x, y) => pierAt(parts.world, x, y))
         if (slotsChanged(before, player.inventory)) player.page.outbox.push(inventoryEvent(player.inventory, state.now))
         return why
       }

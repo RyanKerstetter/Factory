@@ -315,8 +315,8 @@ export class Combat {
     const windup = charged ? charged.windup : weapon.windup
     const moved = windup > 0 ? 0 : this.strike(context, area, origin, facing, damage, seen, weapon, tool, knockback)
     if (windup > 0) strikeAt(tick + windup)
-    // An oar's stroke also pushes the raft its player is aboard the way it is aimed.
-    if (weapon.basic === 'row' && !charged) context.rafts.row(facing)
+    // An oar's stroke also pushes the boat its player is aboard the way it is aimed.
+    if (weapon.basic === 'row' && !charged) context.boats.row(facing)
     // A spin goes round again: each later turn hits from where the player is then.
     for (let turn = 1; turn < (charged?.hits ?? 1); turn++) strikeAt(tick + windup + turn * SPIN_TICKS)
     player.attackReadyAt = tick + attackTicks(weapon, charged !== undefined)

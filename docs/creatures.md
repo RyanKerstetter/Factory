@@ -1,6 +1,6 @@
 # Creatures
 
-Animals, pets and bees. Monsters are in [combat.md](combat.md). Each creature's numbers are in its file in `data/mobs/`, pets' in `data/pets.json`, and bees' in `data/bees.json`.
+Animals, pets and bees. Monsters are in [combat.md](combat.md). Each creature's numbers are in its file in `data/creatures/mobs/`, pets' in `data/creatures/pets.json`, and bees' in `data/creatures/bees.json`.
 
 ## Animals
 
@@ -20,13 +20,13 @@ Hunters notice only players they can see, find their way round walls and fences,
 
 **Breeding.** Every animal is male or female, and the sexes look different at a glance. Two well-fed adults of a kind, one of each sex, near each other and not bred recently, have a baby. Breeding uses up being well fed. The baby's stats are the average of its parents', give or take a little. It starts small and grows up. Wild animals' stats are rolled from their kind's range. Wolves and scarabs are tamed by feeding them too, and breed the same way, though penned wolves and scarabs still go for you.
 
-**Products.** Hens lay eggs. Cows build up milk, one bucket per right-click with an empty bucket. Killed, a grown animal drops meat by its meat stat, and a hide or feathers; a baby drops nothing. An animal hurt heals by itself if left alone. F3 over an animal shows what it's doing, its hunger and its stats.
+**Products.** Hens lay eggs. Cows build up milk, one bucket per left click with an empty bucket. Killed, a grown animal drops meat by its meat stat, and a hide or feathers; a baby drops nothing. An animal hurt heals by itself if left alone. F3 over an animal shows what it's doing, its hunger and its stats.
 
 Code: `app/room/src/creatures/animals/animals.ts` (`isActive`, spawning), `herd-life.ts` (eating, breeding, running), `animal-hunting.ts`, `steering.ts`.
 
 ## Ropes
 
-A rope leads an animal: right-click it with a rope, and again to take the rope back. The rope is a **spring**: slack up to a length, then pulling both ends together, the lighter one more. So a cow follows you, while a deer that bolts drags you along. Pulled too far, it snaps. Ropes also tow rafts and tie animals or rafts to fences (see [building.md](building.md)).
+A rope leads an animal: right-click it with a rope, and again to take the rope back. The rope is a **spring**: slack up to a length, then pulling both ends together, the lighter one more. So a cow follows you, while a deer that bolts drags you along. Pulled too far, it snaps. Ropes also tow boats and tie animals or boats to fences (see [building.md](building.md)).
 
 Code: `ropeForce` and `ropeStep`, with the numbers in `constants.ts`.
 
@@ -42,14 +42,15 @@ Code: `app/shared/src/creatures/pets.ts`, the room's `pets.ts`, `ui/pet-menu-vie
 
 ## Bees
 
-Every beehive (wild on the meadow, or a **bee box** you build) can keep a **colony**: a queen and her workers, counted on the hive. A bee in the hive is just a number; a bee out of it is a monster, and becomes a number again when it flies home. Colonies, like animals, only run where something is going on.
+Every wild beehive on the meadow keeps a **colony**: a queen and her workers, counted on the hive. A **bee box** you build can keep one too, in its slots. A bee at home is just a number; a bee out of it is a monster, and goes away again when it flies home. Colonies, like animals, only run where something is going on.
 
-- **Honey**: a hive sends workers to sunflowers nearby, and each one that returns adds a honey, up to a limit. With no sunflowers near, it makes none.
-- **Honeycomb**: punch a hive bare-handed and a honeycomb comes out for each honey, without hurting the hive. Honey is boiled out of honeycomb in a barrel.
-- **Anger**: hit or punch a hive and its workers come after you, a few at a time, until you're far away or they fly into **smoke** (a fire cooking leaves). Smoke a hive first and hitting it angers nobody.
-- **Moving a colony**: when a queen's last worker dies or her hive is destroyed, she flies to the nearest empty hive or bee box and moves in, and her calm workers follow. So to move a colony, put a bee box near a wild hive and break the wild one.
-- **Catching**: a bug net catches bees (a worker or a queen) as items. Let go, a queen looks for a hive again.
+- **Honey**: a wild hive sends workers to sunflowers nearby, and each one that returns adds a honey, up to a limit. With no sunflowers near, it makes none.
+- **Honeycomb**: punch a wild hive bare-handed and a honeycomb comes out for each honey, without hurting the hive. Honey is boiled out of honeycomb in a barrel.
+- **Bee boxes**: open one to put a queen bee and worker bees in it, and to take its honeycomb. Each worker goes out by itself, so more workers make more, and each uses up the sunflower it goes to: a wild one is gone, and one grown in farmland starts again from a seedling. With a queen inside and room for another worker, each flower makes a worker. With no queen, or with the box full of workers, each makes a honeycomb. With no worker or no sunflowers near, it does nothing, and its panel says so. Nothing you do to a box angers its bees, and the building hammer gives everything in it back.
+- **Anger**: hit or punch a wild hive and its workers come after you, a few at a time, until you're far away or they fly into **smoke** (a fire cooking leaves). Smoke a hive first and hitting it angers nobody.
+- **Moving a colony**: when the last worker of a wild hive dies or the hive is destroyed, its queen leaves: she flies to the nearest hive or bee box without a queen and moves in, and her calm workers follow. So a colony can be moved by putting a bee box near a wild hive and breaking the wild one, as well as by hand.
+- **Catching**: a bug net catches bees (a worker or a queen) as items, to put in a bee box. Let go, a queen looks for a hive again.
 
 Bees fly over everything and aren't bodies. Colonies are saved with their hives.
 
-Code: `app/room/src/creatures/bees.ts`, `app/shared/src/creatures/bees.ts`.
+Code: `app/room/src/creatures/bees.ts`, `app/shared/src/creatures/bees.ts`, `app/shared/src/sim/bee-box.ts` (what a box makes).

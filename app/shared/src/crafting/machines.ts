@@ -4,7 +4,7 @@ import { countIn, fitsIn, putIn, takeFromSlot, takeIn, type Inventory } from '..
 import type { FireKind } from '../buildings/buildings.ts'
 import type { ItemData } from '../items/item-data.ts'
 import { getItem, itemFromKey, itemId, ITEMS, matches, matchesOf, matchName, stackLimit, type Match } from '../items/items.ts'
-import { machineEntry, machineFail, machineList, type MachineEntry } from './machine-data.ts'
+import { machineEntry, machineFail, machineRecipes, type MachineEntry } from './machine-data.ts'
 import { hashInts } from '../core/rng.ts'
 import { meltRecipe } from './crucible.ts'
 import { type ItemId } from '../core/item-id.ts'
@@ -67,7 +67,7 @@ const BURN_TICKS = new Map<number, number>()
 for (const item of ITEMS) if (item.fuel) BURN_TICKS.set(item.fuel.heat, Math.max(BURN_TICKS.get(item.fuel.heat) ?? 0, item.fuel.ticks))
 
 // How many times as long as in a campfire fuel lasts in a fire of a kind: in a bronze heater, its `fuelLasts`
-// ("heater" in data/machines.json); in every other fire, as long.
+// ("heater" in data/buildings/machines.json); in every other fire, as long.
 export const HEATER_FUEL_LASTS: number = (() => {
   const fail = machineFail('heater')
   const raw = fieldsOf(machineEntry('heater') ?? { fuelLasts: 1 }, 'it', fail)
@@ -170,11 +170,11 @@ export const RACK_INPUT = 0
 export const RACK_OUTPUT = 1
 export const RACK_SLOTS = 2
 
-// What a drying rack dries, from data/machines.json ("rack"): one `input` at a time becomes `output`, taking `seconds`
+// What a drying rack dries, from data/recipes/rack.json: one `input` at a time becomes `output`, taking `seconds`
 // cold, and as fast again for every `heatDouble` of heat from a campfire beside it.
 export type RackRecipe = { index: number; input: ItemId; output: ItemId; ticks: number; heatDouble: number }
 
-// A barrel's recipes, from data/machines.json ("barrel"). The first whose ingredients are in it (its liquid, and at
+// A barrel's recipes, from data/recipes/barrel.json. The first whose ingredients are in it (its liquid, and at
 // least one of each solid) is what it works on, once it has all it needs (and is sealed, if the recipe says so):
 // - `sealed`: whether it has to be sealed (true unless it says false); `dry`: whether it needs no liquid in it at all;
 // - `liquid`: the liquid it needs (by name: what a bucket item holds, see `bucket` in items.json), at least
@@ -279,7 +279,7 @@ function fireList(list: unknown[], station: MachineEntry, first: number, oven: b
     }
   })
 }
-const CAMPFIRE_RECIPES: readonly FireRecipe[] = fireList(machineList('fire'), 'fire', 0, false)
+const CAMPFIRE_RECIPES: readonly FireRecipe[] = fireList(machineRecipes('fire'), 'fire', 0, false)
 // A fire that is a station of its own (the oven, the kiln): its own recipes, numbered on from `first`, and all it
 // cooks. It can include "fire" (everything a campfire cooks) and "bricks" (the firing of bricks, as one recipe: an
 // unfired brick into a brick, at its heat; see "stacks of bricks" below), each taking its `seconds` ÷ the fire's
@@ -305,7 +305,7 @@ function fireStation(name: 'oven' | 'kiln', first: number): { own: FireRecipe[];
   return { own, all: [...own, ...quicker] }
 }
 
-export const RACK_RECIPES: readonly RackRecipe[] = machineList('rack').map((entry, index) => {
+export const RACK_RECIPES: readonly RackRecipe[] = machineRecipes('rack').map((entry, index) => {
   const fail = machineFail('rack', `recipe ${index + 1}`)
   const raw = fieldsOf(entry, 'it', fail)
   onlyFields(raw, ['input', 'output', 'seconds', 'heatDouble'], fail)
@@ -336,7 +336,7 @@ const BARREL_FIELDS = [
   'seconds',
 ]
 
-export const BARREL_RECIPES: readonly BarrelRecipe[] = machineList('barrel').map((entry, index): BarrelRecipe => {
+export const BARREL_RECIPES: readonly BarrelRecipe[] = machineRecipes('barrel').map((entry, index): BarrelRecipe => {
   const fail = machineFail('barrel', `recipe ${index + 1}`)
   const raw = fieldsOf(entry, 'it', fail)
   onlyFields(raw, BARREL_FIELDS, fail)
@@ -375,7 +375,7 @@ export const BARREL_RECIPES: readonly BarrelRecipe[] = machineList('barrel').map
 // fire into bricks beside a fire at least `heat` hot (more than logs give: a campfire, an oven or a kiln on charcoal,
 // on any of the eight tiles round it): in `seconds`, beside any of them alike. The whole stack fires at once, and a
 // brick added starts it over; with no such fire beside it, it waits, keeping how far it had got. From
-// data/machines.json ("bricks").
+// data/recipes/bricks.json.
 export const BRICKS_SLOT = 0
 export const BRICKS_SLOTS = 1
 export type BrickFiring = { input: ItemId; output: ItemId; ticks: number; most: number; heat: number }

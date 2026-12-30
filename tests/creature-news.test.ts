@@ -34,10 +34,10 @@ test('what changes of an info is its changed fields, null for one it no longer h
     doing: 'standing',
     angry: true,
   }
-  const after: AnimalInfo = { ...before, stats: [1, 3], hunger: 4, doing: 'walking', act: { k: 'windup', angle: 1.5, ticks: 9, at: 100 } }
+  const after: AnimalInfo = { ...before, stats: [1, 3], hunger: 4, doing: 'walking', act: { k: 'curl', angle: 1.5, ticks: 9, at: 100 } }
   delete after.angry
   const change = infoChange(before, after)
-  assert.deepEqual(change, { stats: [1, 3], hunger: 4, doing: 'walking', act: { k: 'windup', angle: 1.5, ticks: 9, at: 100 }, angry: null })
+  assert.deepEqual(change, { stats: [1, 3], hunger: 4, doing: 'walking', act: { k: 'curl', angle: 1.5, ticks: 9, at: 100 }, angry: null })
   const made = withChange(before, change!)
   assert.deepEqual(made, after)
   assert.notEqual(made, before, 'a new info, the one before left as it was')

@@ -16,10 +16,10 @@ import { boundStat, isAdult, onRope, statOf, type Animal, type Goal } from '../m
 import { nearestPlayer } from '../creatures.ts'
 import type { AnimalContext, Herd } from './animal-context.ts'
 
-// An animal's life with its herd (see animals.ts for what it does when, and each kind's `life` in its file in data/mobs
-// for the numbers): growing up and getting hungry, healing, laying eggs and making milk, eating (grass, or from a feed
-// trough), breeding, keeping with its herd, wandering, and running away: a skittish one from players
-// who come near, with its herd, and any from a blow.
+// An animal's life with its herd (see animals.ts for what it does when, and each kind's `life` in its file in
+// data/creatures/mobs for the numbers): growing up and getting hungry, healing, laying eggs and making milk, eating
+// (grass, or from a feed trough), breeding, keeping with its herd, wandering, and running away: a skittish one from
+// players who come near, with its herd, and any from a blow.
 
 // A tuft of grass takes GRAZE_TICKS to eat; one this close (tiles) is nibbled even when the animal is only a little
 // hungry.

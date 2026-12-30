@@ -8,7 +8,7 @@ A **farmland** plot (made at the oak workbench) takes a seed with a left click (
 
 The crops are **wheat** (for flour, bread and animal feed), **flax** (for linen), **sunflowers** (for health potions and bees), and **frostgrass** (for soup and the defense potion). Frostgrass grows only in farmland where snow lies. Flax seeds first come from pulling grass on the meadow. Flax is ground into **linen** at the oak workbench with the mortar and pestle; linen goes into thread at the loom, and into the hammer and the bronze tools and weapons at the anvil. F3 over a plot shows its growth and its bonus.
 
-Code: `data/crops.json`, `farmland` in `data/plants.json`, `randomTick` in `sim/entity.ts`, the plot's `pour` rule in the room's `building-rules.ts`.
+Code: `data/world/crops.json`, `farmland` in `data/world/plants.json`, `randomTick` in `sim/entity.ts`, the plot's `pour` rule in the room's `building-rules.ts`.
 
 ## Fishing
 
@@ -28,7 +28,7 @@ Holding a **fishing rod**, the attack button casts the line towards the mouse. A
 
 The fight runs on the server, so online a pull takes a round trip to show on the fish (your own rod shows it at once).
 
-Code: `app/shared/src/player/fishing.ts` (the rules, including `stepFight`), the room's `fishing.ts`, `game/player/reeling.ts` (the mouse), `game/player/fishing-sounds.ts`, every number in `data/fishing.json`.
+Code: `app/shared/src/player/fishing.ts` (the rules, including `stepFight`), the room's `fishing.ts`, `game/player/reeling.ts` (the mouse), `game/player/fishing-sounds.ts`, every number in `data/world/fishing.json`.
 
 ## Spades and bugs
 
@@ -37,4 +37,4 @@ Code: `app/shared/src/player/fishing.ts` (the rules, including `stepFight`), the
 - **The bug net** swings in a small arc, doing no damage, and catches every bug or bee it covers, into your inventory.
 - **Letting go:** holding a bug, attacking releases one where the mouse is.
 
-Code: `app/shared/src/creatures/bugs.ts`, the room's `bugs.ts` and `digging.ts`, `data/bugs.json`.
+Code: `app/shared/src/creatures/bugs.ts`, the room's `bugs.ts` and `digging.ts`, `data/creatures/bugs.json`.

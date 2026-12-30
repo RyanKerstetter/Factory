@@ -1,9 +1,10 @@
 import { TPS, type EffectKind, type FoodEffect, type ItemId, type StreamEvent } from '@factory/shared'
 
-// What a player has eaten that is still working on them (see `effect` in items.ts and data/food.json): health back over
-// a while (`regen`), more armour (`armor`) or health lost through any armour (`poison`). A creature can have them too
-// (see CreatureSet.afflict: a pet's hits can poison). At most one of each kind at once: eating another of a kind while
-// one is on takes its place, from the start (see the `eat` command). None of it is saved, and a knock-out ends it all.
+// What a player has eaten that is still working on them (see `effect` in items.ts and data/items/food.json): health
+// back over a while (`regen`), more armour (`armor`) or health lost through any armour (`poison`). A creature can have
+// them too (see CreatureSet.afflict: a pet's hits can poison). At most one of each kind at once: eating another of a
+// kind while one is on takes its place, from the start (see the `eat` command). None of it is saved, and a knock-out
+// ends it all.
 
 export type ActiveEffect = {
   kind: EffectKind

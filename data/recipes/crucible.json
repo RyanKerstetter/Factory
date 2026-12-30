@@ -1,0 +1,13 @@
+{
+  "item": "crucible",
+  "slots": 4,
+  "metals": {
+    "copper-ingot": ["copper-chunk", "copper-ingot", "copper-rod", "copper-plate", "copper-gear"],
+    "tin-ingot": ["tin-chunk", "tin-ingot", "tin-rod", "tin-plate", "tin-gear"],
+    "bronze-ingot": ["bronze-ingot", "bronze-rod", "bronze-plate", "bronze-gear"]
+  },
+  "worth": { "copper-plate": 2, "tin-plate": 2, "bronze-plate": 2, "copper-gear": 4, "tin-gear": 4, "bronze-gear": 4 },
+  "alloys": { "bronze-ingot": { "copper-ingot": 3, "tin-ingot": 1 } },
+  "heat": 600,
+  "seconds": 30
+}

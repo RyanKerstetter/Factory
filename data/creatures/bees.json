@@ -1,0 +1,11 @@
+{
+  "workers": 6,
+  "boxWorkers": 10,
+  "forageRadius": 8,
+  "forageEverySeconds": 20,
+  "gatherSeconds": 3,
+  "honeyMost": 5,
+  "searchRadius": 48,
+  "smokeRadius": 1,
+  "comeOut": 2
+}

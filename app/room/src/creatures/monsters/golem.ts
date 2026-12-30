@@ -43,8 +43,8 @@ import { pursue } from '../steering.ts'
 // they fall. The pounding is no attack of its own: it comes in between two, as soon as the rocks are due and the golem
 // is not in the middle of one (it never cuts one short), and the time it waits between attacks runs on through it (so
 // it holds the next attack up only if that comes due before it is done). The rocks come `faster` sooner each time, down
-// to every `fastest`. Every number is the golem's `attack` in data/mobs/golem.json (see GolemAttacks), where to tweak
-// them.
+// to every `fastest`. Every number is the golem's `attack` in data/creatures/mobs/golem.json (see GolemAttacks), where
+// to tweak them.
 const ATTACKS = GOLEM_ATTACKS
 const { gravel: GRAVEL, stomp: STOMP, launch: LAUNCH, laser: LASER, rockfall: ROCKFALL } = ATTACKS
 const QUAKE = STOMP.quake

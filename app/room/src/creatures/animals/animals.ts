@@ -45,10 +45,10 @@ import type { MobStore } from '../mob-store.ts'
 import { type AnimalContext, type Herd } from './animal-context.ts'
 
 // The animals: chickens and deer in the forest, wolves in the mountains, cows on the meadow, scarabs in the desert (see
-// data/mobs), run by the server only (the skeletons and the frost lich are monsters: see monsters.ts). They are not
-// part of the factory's simulation, so nothing here has to come out the same on every page; pages are sent where the
-// animals are with the players' positions and what each one is (AnimalInfo) on the log. Their random numbers come from
-// the room's seed, so a test sees the same animals do the same things.
+// data/creatures/mobs), run by the server only (the skeletons and the frost lich are monsters: see monsters.ts). They
+// are not part of the factory's simulation, so nothing here has to come out the same on every page; pages are sent
+// where the animals are with the players' positions and what each one is (AnimalInfo) on the log. Their random numbers
+// come from the room's seed, so a test sees the same animals do the same things.
 //
 // What one is is mob.ts's; what it does is in three parts, each with what it needs of the rest of them (a Herd):
 // its life with its herd (herd-life.ts), hunting (animal-hunting.ts) and ropes (animal-ropes.ts). Here they are kept,
@@ -57,8 +57,9 @@ import { type AnimalContext, type Herd } from './animal-context.ts'
 // What an animal does, picked again every second or so (see HerdLife.decide), most pressing first:
 // - (watching all the while, see `watch`) a skittish one (a deer) runs from any player who comes near, and its herd
 //   with it; a hostile one (a wolf) goes for a player who comes onto its ground or hurts it, and its pack with it, and
-//   bites them until they are knocked out or have got far enough away (see `hunt` in its file in data/mobs). A pack
-//   that flanks (wolves) spreads out round its prey and darts in from different sides, falling back between bites;
+//   bites them until they are knocked out or have got far enough away (see `hunt` in its file in data/creatures/mobs).
+//   A pack that flanks (wolves) spreads out round its prey and darts in from different sides, falling back between
+//   bites;
 // - just hit: run from whoever hit it, for FLEE_TICKS (and a stunned one stands, and a knocked one slides);
 // - led on a rope: a slow, aimless wander, and the rope does the rest (see AnimalRopes.pull);
 // - an adult that is well fed and ready: find a well-fed adult of the other sex and breed (a baby is born between them);
@@ -68,17 +69,18 @@ import { type AnimalContext, type Herd } from './animal-context.ts'
 //   a little hungry (half of that): nibble a tuft only if one is right beside it;
 // - away from the others of its kind: go back to them (not one that lives alone);
 // - otherwise: wander a little, or stand.
-// The numbers (how fast it gets hungry, and so on) are each kind's `life` in its file in data/mobs.
+// The numbers (how fast it gets hungry, and so on) are each kind's `life` in its file in data/creatures/mobs.
 
 // A walk that gets nowhere for this many ticks is given up.
 const STUCK_TICKS = 30
 // Food an animal could not get to is let be for this long (see `moveToward`).
 const SHUN_TICKS = 20 * TPS
 
-// Spawning. Each biome keeps a population of each kind that lives there (`population` in its file in data/mobs, for its
-// size): when the world is made, it is filled to that; then every POPULATE_EVERY ticks, each biome a player is on is
-// counted, and each kind short of it gets a herd POPULATE_CHANCE percent of the time, on its open ground at least
-// SPAWN_AWAY tiles from every player (POPULATE_TRIES tries at a spot). A fifth of a wild herd are babies.
+// Spawning. Each biome keeps a population of each kind that lives there (`population` in its file in
+// data/creatures/mobs, for its size): when the world is made, it is filled to that; then every POPULATE_EVERY ticks,
+// each biome a player is on is counted, and each kind short of it gets a herd POPULATE_CHANCE percent of the time, on
+// its open ground at least SPAWN_AWAY tiles from every player (POPULATE_TRIES tries at a spot). A fifth of a wild herd
+// are babies.
 const POPULATE_EVERY = 30 * TPS
 const POPULATE_CHANCE = 50
 const POPULATE_TRIES = 20
@@ -215,7 +217,7 @@ export class Animals {
       const stats = def.life.stats.map((stat) => animal.stats[keys.indexOf(stat.key)] ?? stat.base)
       this.store.add({
         ...newMob(animal.id, def, animal.x, animal.y),
-        // (No more than its kind has now: data/mobs may have changed since.)
+        // (No more than its kind has now: data/creatures/mobs may have changed since.)
         hp: Math.min(animal.hp, def.hp),
         life: {
           ...newLife(animal.sex, stats, animal.hunger, animal.wild),
@@ -236,7 +238,7 @@ export class Animals {
   // ---- reading them
 
   info(animal: Animal): AnimalInfo {
-    const blow = animal.hunt.roll ?? (animal.windup && { ...animal.windup, k: 'windup' as const })
+    const { roll } = animal.hunt
     return {
       id: animal.id,
       kind: animal.def.kind,
@@ -252,8 +254,7 @@ export class Animals {
       milk: animal.life.milk,
       doing: this.doing(animal),
       ...(animal.target !== 0 ? { angry: true } : {}),
-      ...(blow ? { act: { k: blow.k, angle: Math.round(blow.angle * 100) / 100, ticks: blow.until - blow.at, at: blow.at } } : {}),
-      ...(animal.struckAt !== undefined ? { struck: animal.struckAt } : {}),
+      ...(roll ? { act: { k: roll.k, angle: Math.round(roll.angle * 100) / 100, ticks: roll.until - roll.at, at: roll.at } } : {}),
       ...(this.store.effectKinds(animal) ? { effects: this.store.effectKinds(animal) } : {}),
       ...(animal.poisoned ? { poisoned: true } : {}),
     }
@@ -425,10 +426,9 @@ export class Animals {
   }
 
   // An animal leaves off whoever it was after (they are knocked out, or gone, or it cannot get at them; or it is put on a
-  // rope): the blow it was winding up for them and the roll it was in are off, and it goes back to what animals do.
+  // rope): the roll it was in is off, and it goes back to what animals do.
   private letBe(animal: Animal): void {
     animal.target = 0
-    animal.windup = undefined
     animal.hunt.guarding = undefined
     animal.hunt.chase = undefined
     animal.hunt.roll = undefined
@@ -507,15 +507,13 @@ export class Animals {
   // An animal is hurt: it loses `amount` hp, is knocked back (`knockback` units, away from `from`) and stunned (`stun`
   // ticks), and runs from `from` (a skittish one's herd with it); a hostile one goes for the player who hurt it (`by`),
   // with its pack, instead. Gives what it drops if that killed it (a grown one: its meat, about as much as its meat
-  // stat, and the rest, as in its file in data/mobs; a baby nothing; and the rope, if it was on one), or undefined if
-  // it lives. Killed, a skittish one's herd runs from `from` all the same.
+  // stat, and the rest, as in its file in data/creatures/mobs; a baby nothing; and the rope, if it was on one), or
+  // undefined if it lives. Killed, a skittish one's herd runs from `from` all the same.
   damage(id: number, amount: number, from: PlayerPosition, tick: number, effects: HitEffects = {}, by = 0): Dropped | undefined {
     const animal = this.get(id)
     if (!animal) return undefined
     animal.life.hurtAt = tick
     this.store.takeBlow(animal, amount, from, tick, effects)
-    // Drawing back to bite, a hit stops the bite (poison working on it does not).
-    if (!effects.quiet) animal.windup = undefined
     // Poison working on it: nothing more to it than the health lost.
     if (animal.hp > 0 && effects.quiet) return undefined
     if (animal.hp > 0) {
@@ -537,16 +535,23 @@ export class Animals {
   }
 
   // Using something on an animal: a rope puts it on a lead, or takes the player's own lead off again (see
-  // AnimalRopes.lead); otherwise a cow with milk is milked.
+  // AnimalRopes.lead).
   interact(context: CommandContext, id: number, slot: number): CommandOutcome {
     const animal = this.get(id)
     const { player } = context
     if (!animal) return { ok: false, why: 'animalGone' }
     if (Math.hypot(player.position.x - animal.x, player.position.y - animal.y) > PLAYER_REACH) return { ok: false, why: 'reach' }
-    const led = this.ropes.lead(context, animal, slot)
-    if (led) return led
+    return this.ropes.lead(context, animal, slot) ?? { ok: false, why: 'nothingToDo' }
+  }
+
+  // Milking a cow with an empty bucket.
+  milk(context: CommandContext, id: number, slot: number): CommandOutcome {
+    const animal = this.get(id)
+    const { player } = context
+    if (!animal) return { ok: false, why: 'animalGone' }
+    if (Math.hypot(player.position.x - animal.x, player.position.y - animal.y) > PLAYER_REACH) return { ok: false, why: 'reach' }
     const held = player.inventory.slots[slot]
-    // Milking fills the empty bucket in hand (it becomes a bucket of milk), one bucket a time: she keeps the rest of
+    // It fills the empty bucket in hand (it becomes a bucket of milk), one bucket a time: she keeps the rest of
     // her milk for the next.
     if (animal.def.life.milk !== undefined && held && held.count > 0 && getItem(held.item).bucket === 'empty') {
       if (animal.life.milk === 0 || !isAdult(animal) || animal.life.sex !== 'f') return { ok: false, why: 'noMilk' }

@@ -1,9 +1,9 @@
-import worldGenData from '../../../../data/world-gen.json' with { type: 'json' }
+import worldGenData from '../../../../data/world/world-gen.json' with { type: 'json' }
 import { failIn, fieldsOf, numberField, onlyFields, wholeField, type Fail, type Fields } from '../core/data-check.ts'
 
-// How the world grows, from data/world-gen.json (where to tweak it). Distances are in tiles, chances in percent, rates
-// per 1000 tiles. Changing any of it changes how untouched ground grows in old saves too (the server warns of each chunk
-// that comes out differently than when it was saved).
+// How the world grows, from data/world/world-gen.json (where to tweak it). Distances are in tiles, chances in percent,
+// rates per 1000 tiles. Changing any of it changes how untouched ground grows in old saves too (the server warns of
+// each chunk that comes out differently than when it was saved).
 //
 // - `plants`: how much grows (see PlantGeneration for each field). A save keeps the numbers it was made
 //   with, so these are for new worlds.
@@ -15,7 +15,7 @@ import { failIn, fieldsOf, numberField, onlyFields, wholeField, type Fail, type 
 //   air is from `warmest` down to `coldest` °C, at least `apartFromDungeon` from the way into the dungeon, with nothing
 //   growing within `clearing` of the fire; and at least `least` of them on an island the size of a small world's
 //   mountains, more on a bigger one by its area (see `spreadCamps` in terrain.ts). (What keeps each kind of camp, how
-//   fast they come back, and its rocks are in data/camps.json.)
+//   fast they come back, and its rocks are in data/world/camps.json.)
 // - `dungeon`: the way into the dungeon, `share` of the way into the mountains, nothing growing within `clearing`.
 // - `pyramid`: the pyramid (the desert's dungeon), `share` of the way into the desert from where it meets the meadow,
 //   nothing growing within `clearing` of its middle (and no mummies' tomb that near it).
@@ -28,11 +28,11 @@ import { failIn, fieldsOf, numberField, onlyFields, wholeField, type Fail, type 
 //   running from inland down to the sea, with clay on `clayChance` percent of the tiles along their banks; patches of
 //   sunflowers (one in each `sunflowerCell` square, `sunflowerChance` percent of the time, `sunflowersMin` to
 //   `sunflowersMax` of them) and of grass the same way; and a beehive in each `hiveCell` square, `hiveChance` percent
-//   of the time. (No rocks: its only stone is the goblins' camps' metal: see data/camps.json.)
+//   of the time. (No rocks: its only stone is the goblins' camps' metal: see data/world/camps.json.)
 // - `forest`: clumps of mushrooms on the forest's floor (`mushroomScatter` per 1000 tiles), each one bulb to start.
 // - `desert`: what is on the desert (all of it sand): cacti (`cactusScatter` per 1000 tiles), pockets of sand to
 //   break (patches, as on the meadow), and palm trees near its shore (`palmScatter` per 1000 tiles within `palmShore`
-//   tiles of the sea, never two side by side). (Its metal is only at the mummies' tombs: see data/camps.json.)
+//   tiles of the sea, never two side by side). (Its metal is only at the mummies' tombs: see data/world/camps.json.)
 // - `goblinCamps`: the goblins' camps on the meadow (clear of its rivers): one in each `cell` square, `chance` percent
 //   of the time, nothing growing within `clearing` of the lean-to; at least `least` of them, as for the skeletons'.
 // - `tombs`: the mummies' tombs in the desert, found the same way.
@@ -126,7 +126,7 @@ export const CAMP_ROCK_SPOTS = 8
 export const WORLD_GEN: Readonly<WorldGenData> = parseWorldGen(worldGenData)
 
 function parseWorldGen(data: unknown): WorldGenData {
-  const fail: Fail = failIn('data/world-gen.json')
+  const fail: Fail = failIn('data/world/world-gen.json')
   const raw = fieldsOf(data, 'it', fail)
   onlyFields(raw, ['plants', 'cells', 'ponds', 'camps', 'dungeon', 'pyramid', 'islands', 'meadow', 'forest', 'desert', 'goblinCamps', 'tombs'], fail)
   const part = (name: string, fields: readonly string[]): Fields => {

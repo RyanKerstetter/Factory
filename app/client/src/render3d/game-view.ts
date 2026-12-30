@@ -16,6 +16,8 @@ export interface GameView {
   // The point on the ground itself under a point on the canvas, whatever stands there (for aiming an attack: `pick`
   // takes a tree or a building under the mouse to be at the middle of its tile).
   aim(point: { x: number; y: number }): { x: number; y: number }
+  // Where a point in the world (tiles, `height` over the ground) is on the canvas, as `pick` takes one.
+  project(at: { x: number; y: number }, height: number): { x: number; y: number }
   // The tiles in view, with a margin all round.
   visible(): TileBounds
   draw(frame: WorldFrame): void

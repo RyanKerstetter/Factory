@@ -1,6 +1,6 @@
 # Combat
 
-How attacks work, the weapon families, and every monster. Each weapon's numbers are in `data/weapons.json` (the comment at the top of `weapons.ts` explains every field), and each monster's in its file in `data/mobs/`.
+How attacks work, the weapon families, and every monster. Each weapon's numbers are in `data/items/weapons.json` (the comment at the top of `weapons.ts` explains every field), and each monster's in its file in `data/creatures/mobs/`.
 
 ## Attacking
 
@@ -49,7 +49,7 @@ Monsters have no hunger or breeding: just health, armour, speed, size, how far t
 
 - **Skeletons** have two attacks. Up close they raise the sword over a shoulder and cut round. From further off, sometimes, they crouch with blazing eyes and then **dash** straight through you, aimed slightly behind where you are.
 - **Skeleton archers** shoot from range with no warning line, aiming where you were a moment ago, so keep moving.
-- **Goblins** are quick. They either run up and stab, with little warning, or throw their spear from range.
+- **Goblins** are quick. They either run into you or throw their spear from range.
 - **Goblin archers** shoot like skeleton archers.
 - **Goblin shamans** lob a hex in an arc at where you stand, which bursts into poison. It always takes long enough to land that you can step away.
 - Every goblin drops **goblin meat**; archers drop arrows as well, and shamans essence.
@@ -63,12 +63,12 @@ Code: `app/room/src/creatures/monsters/monsters.ts`, `hunting.ts`, `steering.ts`
 
 **Weapon and ability windups are committed.** A skeleton's swing or charge, a mummy's slam, a golem's attack and the player's own charged attacks can't be interrupted, and the attacker isn't knocked back while winding up. Get out of the way.
 
-**Plain walk-up blows are not.** A mummy's or goblin's blow, a bee's sting, and a wolf's or scarab's bite come after a small windup that a hit interrupts (knocking the attacker back and stunning it as usual). Stepping out of reach doesn't save you: once it has begun in reach, the blow lands at the end of its windup unless you've gone far away. A new creature with a walk-up blow should use the same rule.
+**Bumping into you hurts, with no windup.** Mummies, goblins, bees, wolves, scarabs and angry bulls hurt you by running into you: the moment they touch you, then again after their cooldown for as long as they do. There is nothing to see beforehand, so keep them off you: a hit knocks them back and stuns them for a moment. A new creature with a plain close attack should use the same rule.
 
-**Red marks:** when an enemy's wound-up attack lands, what it covered flashes red for a moment (a skeleton's swing and dash, a mummy's slam, a scarab's roll). Plain walk-up blows show no mark, and the golem's attacks show only dust (its laser and the ground it splits show themselves).
+**Red marks:** when an enemy's wound-up attack lands, what it covered flashes red for a moment (a skeleton's swing and dash, a mummy's slam, a scarab's roll). Bumping into you shows no mark, and the golem's attacks show only dust (its laser and the ground it splits show themselves).
 
 **Effects:** poison hurts twice a second through any armour, with green damage numbers, on players and creatures alike. A poisoned creature is drawn green and goes for whoever's pet poisoned it. Armour and healing effects also work on creatures, though nothing gives them any yet.
 
 **The target dummy** sways and shows the damage a hit would do to a creature, before armour. It never breaks; Ctrl + right click picks it back up.
 
-Code: `stepBlow` in the room's `hunting.ts`, `enemySwishes` in `game/combat/effects.ts`, the room's `effects.ts`.
+Code: `bumps` in the room's `hunting.ts`, `enemySwishes` in `game/combat/effects.ts`, the room's `effects.ts`.

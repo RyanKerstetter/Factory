@@ -1,10 +1,10 @@
 import { LEAD_LENGTH, ROPE_FRICTION, ROPE_MAX_SPEED, ROPE_MIN_MASS, ROPE_PULL, SUB } from '../core/constants.ts'
 import { tileMiddle } from '../core/geometry.ts'
 
-// What the animals are (see mobs.ts for how each is read from its file in data/mobs, and what is in it): their hunting,
-// what the pages are told of each, and the ropes they are led on. Animals are not part of the factory's simulation:
-// they wander across chunk edges, so the server runs them (app/room/src/creatures/animals/animals.ts) and sends where
-// they are with the players, and what they are (kind, sex, stats, hunger) on the log whenever it changes.
+// What the animals are (see mobs.ts for how each is read from its file in data/creatures/mobs, and what is in it):
+// their hunting, what the pages are told of each, and the ropes they are led on. Animals are not part of the factory's
+// simulation: they wander across chunk edges, so the server runs them (app/room/src/creatures/animals/animals.ts) and
+// sends where they are with the players, and what they are (kind, sex, stats, hunger) on the log whenever it changes.
 
 export type Sex = 'm' | 'f'
 export type StatDef = { key: string; label: string; base: number; spread: number; min: number; max: number }
@@ -16,11 +16,7 @@ export type Hunt = {
   aggroRadius: number
   packRadius: number
   pace: number
-  // Ticks: how long it draws back before each bite (0: none). A hit while it does stops the bite (see the server's
-  // animals.ts).
-  windup: number
   damage: number
-  reach: number
   cooldown: number
   flank: boolean
   territory: number
@@ -36,14 +32,12 @@ export type Guard = {
   slowPace: number
   leash: number
   damage: number
-  reach: number
-  windup: number
   cooldown: number
 }
 // A roller's roll, now and then in place of a bite (see `roll` in mobs.ts): units, ticks, and units a tick.
 export type Roll = { chaseMin: number; chaseMax: number; windup: number; past: number; distance: number; speed: number; width: number; damage: number }
 
-// Tying to a fence (an animal or a raft, on a rope: see the room's commands.ts): the rope goes from the fence's post
+// Tying to a fence (an animal or a boat, on a rope: see the room's commands.ts): the rope goes from the fence's post
 // (`fencePost`, units: the middle of its tile), and can only be tied to something within TIE_REACH of it. Tied, it is
 // pulled in to the post as if led there (see `ropeForce`), and the fence does not give.
 export const TIE_REACH = 5 * SUB

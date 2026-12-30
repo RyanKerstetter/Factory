@@ -1,10 +1,12 @@
-import accessoriesData from '../../../../data/accessories.json' with { type: 'json' }
-import ammoData from '../../../../data/ammo.json' with { type: 'json' }
-import armorData from '../../../../data/armor.json' with { type: 'json' }
-import foodData from '../../../../data/food.json' with { type: 'json' }
-import itemsData from '../../../../data/items.json' with { type: 'json' }
+import accessoriesData from '../../../../data/items/accessories.json' with { type: 'json' }
+import ammoData from '../../../../data/items/ammo.json' with { type: 'json' }
+import armorData from '../../../../data/items/armor.json' with { type: 'json' }
+import foodData from '../../../../data/items/food.json' with { type: 'json' }
+import fuelData from '../../../../data/items/fuel.json' with { type: 'json' }
+import itemsData from '../../../../data/items/items.json' with { type: 'json' }
+import lunchboxData from '../../../../data/items/lunchbox.json' with { type: 'json' }
 import { crucibleSetup, type CrucibleSetup } from '../crafting/crucible-setup.ts'
-import { machineEntry, machineFail } from '../crafting/machine-data.ts'
+import { machineEntry } from '../crafting/machine-data.ts'
 import { METAL_PALETTES } from './metals.ts'
 import { failIn, fieldsOf, flagField, numberField, onlyFields, secondsField, textField, wholeField, type Fail, type Fields } from '../core/data-check.ts'
 import { isBuildingKind, type BuildingKind } from '../buildings/kinds.ts'
@@ -41,22 +43,23 @@ export type ItemDef = {
   // A metal's: its `icon` is a base picture, drawn in the base palette, which the client paints in this metal's colours
   // (a metal's name in res/icons/materials/metals/metals.json: see metals.ts).
   metal?: string
-  // Burnt in a campfire: how hot it can get the fire (see machines.ts), and how long one lasts, in ticks. (What a fire
-  // cooks is in data/machines.json, "fire".)
+  // Burnt in a fire (data/items/fuel.json): how hot it can get the fire (see machines.ts), and how long one lasts, in
+  // ticks. (What a fire cooks is in data/recipes/fire.json.)
   fuel?: { heat: number; ticks: number }
   // A bucket: "empty", or the liquid in it (see LIQUIDS in machines.ts).
   bucket?: string
   // Armour: the slot it is worn in, its insulation (each piece worn adds its own: see INSULATION_WARMTH in cold.ts), and
   // how much less damage each hit does to them (see `damageAfterArmor`).
   armor?: { slot: ArmorSlot; insulation: number; defense: number }
-  // An accessory (data/accessories.json), while it is worn in an accessory slot: how much less damage each hit does to
-  // its wearer, on top of their armour, and how much health it gives them back a second (see `wornAccessories`).
+  // An accessory (data/items/accessories.json), while it is worn in an accessory slot: how much less damage each hit
+  // does to its wearer, on top of their armour, and how much health it gives them back a second (see
+  // `wornAccessories`).
   accessory?: { armor: number; regen: number }
-  // Ammunition (data/ammo.json): what it does to what it hits, besides hurting it: poisons it, `perSecond` health a
-  // second (through any armour) for `ticks`.
+  // Ammunition (data/items/ammo.json): what it does to what it hits, besides hurting it: poisons it, `perSecond` health
+  // a second (through any armour) for `ticks`.
   ammo?: { poison?: { perSecond: number; ticks: number } }
-  // Food (see data/food.json): how much health eating one gives back at once (`heals`); or what it does for a while
-  // (`effect`: see FoodEffect, as a potion, tagged "potion", does); or how much it hurts (`hurts`: it is not
+  // Food (see data/items/food.json): how much health eating one gives back at once (`heals`); or what it does for a
+  // while (`effect`: see FoodEffect, as a potion, tagged "potion", does); or how much it hurts (`hurts`: it is not
   // eaten if that would kill), and whether it gives truesight (the far islands' fog lifts for whoever eats it: see
   // `isFoggedAt`), and with it how much more health its eater has at most, for good (`maxHealth`: see
   // `playerMaxHealth` in armor-sets.ts).
@@ -86,37 +89,39 @@ export type ItemCategory = (typeof CATEGORIES)[number]
 export const TOOL_KINDS = ['axe', 'pickaxe', 'knife', 'mortar', 'hammer', 'wrench', 'spade', 'building-hammer'] as const
 export type ToolKind = (typeof TOOL_KINDS)[number]
 
-// Every item, from data/items.json. An item's number is its place in the file (the first is 1), worked out alike by the
-// server and every page; a save keeps what items it holds by key (see the room's save.ts), so items can be added, moved
-// or taken out between saving and loading. In the file a colour is written "#rrggbb".
+// Every item, from data/items/items.json. An item's number is its place in the file (the first is 1), worked out alike
+// by the server and every page; a save keeps what items it holds by key (see the room's save.ts), so items can be
+// added, moved or taken out between saving and loading. In the file a colour is written "#rrggbb".
 //
-// What each item is lives in data/items.json; the numbers to tune live beside others of their kind, by item key:
-// data/food.json (how much a food heals; what a fire cooks is in data/machines.json, "fire"), data/armor.json (its
-// slot, insulation and defense), data/accessories.json (what an accessory does while worn) and data/ammo.json (what
-// ammunition does to what it hits). (Weapons are data/weapons.json, read in weapons.ts.) They are put onto their items
-// before the items are read, so each is checked as part of its item.
-const ITEM_FIELDS = ['key', 'name', 'category', 'color', 'places', 'tool', 'tier', 'stack', 'tags', 'crop', 'icon', 'metal', 'fuel', 'bucket']
+// What each item is lives in data/items/items.json; the numbers to tune live beside others of their kind, by item key:
+// data/items/food.json (how much a food heals; what a fire cooks is in data/recipes/fire.json), data/items/armor.json
+// (its slot, insulation and defense), data/items/accessories.json (what an accessory does while worn),
+// data/items/ammo.json (what ammunition does to what it hits) and data/items/fuel.json (what burns in a fire: how hot,
+// and for how long). (Weapons are data/items/weapons.json, read in weapons.ts.) They are put onto their items before
+// the items are read, so each is checked as part of its item.
+const ITEM_FIELDS = ['key', 'name', 'category', 'color', 'places', 'tool', 'tier', 'stack', 'tags', 'crop', 'icon', 'metal', 'bucket']
 const STAT_FILES = [
   { file: 'food.json', data: foodData as Record<string, unknown>, fields: ['heals', 'regen', 'armor', 'poison', 'seconds', 'hurts', 'truesight', 'maxHealth'] },
   { file: 'armor.json', data: armorData as Record<string, unknown>, fields: ['slot', 'insulation', 'defense'] },
   { file: 'accessories.json', data: accessoriesData as Record<string, unknown>, fields: ['armor', 'regen'] },
   { file: 'ammo.json', data: ammoData as Record<string, unknown>, fields: ['poison', 'seconds'] },
+  { file: 'fuel.json', data: fuelData as Record<string, unknown>, fields: ['heat', 'seconds'] },
 ] as const
 
-// Every item, from data/items.json.
+// Every item, from data/items/items.json.
 export const ITEMS: readonly ItemDef[] = parseItems(itemsData)
-// The crucible, from data/machines.json (see crucible-setup.ts; its rules are in crucible.ts).
+// The crucible, from data/recipes/crucible.json (see crucible-setup.ts; its rules are in crucible.ts).
 export const CRUCIBLE_SETUP: CrucibleSetup = crucibleSetup(ITEMS, machineEntry('crucible'))
 
 const byId = new Map(ITEMS.map((item) => [item.id, item]))
 const byKey = new Map(ITEMS.map((item) => [item.key, item]))
 
-// The lunchbox, from data/machines.json ("lunchbox"): its item (the empty lunchbox, which must not stack: each holds
+// The lunchbox, from data/items/lunchbox.json: its item (the empty lunchbox, which must not stack: each holds
 // its own) and how many slots it has (each a stack of food). What is in one is what its item carries (see lunchbox.ts).
-export const LUNCHBOX_SETUP: { item: ItemId; slots: number } = lunchboxSetup(machineEntry('lunchbox'))
+export const LUNCHBOX_SETUP: { item: ItemId; slots: number } = lunchboxSetup(lunchboxData)
 
 function lunchboxSetup(data: unknown): { item: ItemId; slots: number } {
-  const fail = machineFail('lunchbox')
+  const fail = failIn('data/items/lunchbox.json')
   const raw = fieldsOf(data, 'it', fail)
   onlyFields(raw, ['item', 'slots'], fail)
   const base = (typeof raw.item === 'string' ? byKey.get(raw.item) : undefined) ?? fail(`"item": there is no item "${String(raw.item)}"`)
@@ -125,19 +130,19 @@ function lunchboxSetup(data: unknown): { item: ItemId; slots: number } {
 }
 
 function parseItems(data: unknown): ItemDef[] {
-  if (!Array.isArray(data)) throw new Error('data/items.json must be a list of items.')
+  if (!Array.isArray(data)) throw new Error('data/items/items.json must be a list of items.')
   const keys = new Set(data.map((raw: Record<string, unknown>) => raw?.key))
   for (const { file, data: stats, fields } of STAT_FILES) {
     for (const [key, entry] of Object.entries(stats)) {
-      const fail = failIn(`data/${file}, ${key}`)
-      if (!keys.has(key)) fail('there is no item of that key in data/items.json')
+      const fail = failIn(`data/items/${file}, ${key}`)
+      if (!keys.has(key)) fail('there is no item of that key in data/items/items.json')
       onlyFields(fieldsOf(entry, 'it', fail), fields, fail)
     }
   }
   const seenKeys = new Set<string>()
   const items = data.map((entry: unknown, index): ItemDef => {
     const label = typeof (entry as Fields)?.key === 'string' ? ` (${(entry as Fields).key})` : ''
-    const fail = failIn(`data/items.json, item ${index + 1}${label}`)
+    const fail = failIn(`data/items/items.json, item ${index + 1}${label}`)
     const raw = fieldsOf(entry, 'it', fail)
     onlyFields(raw, ITEM_FIELDS, fail)
     const key = textField(raw, 'key', fail)
@@ -145,11 +150,12 @@ function parseItems(data: unknown): ItemDef[] {
     if (seenKeys.has(key)) fail(`"key" ${key} is used twice`)
     const id = index + 1
     seenKeys.add(key)
-    // Its food, armour and what it does as an accessory, from their own files.
+    // Its food, armour, what it does as an accessory or ammunition, and how it burns, from their own files.
     const food = foodData[key as keyof typeof foodData] as Fields | undefined
     const armor = armorData[key as keyof typeof armorData] as Fields | undefined
     const accessory = accessoriesData[key as keyof typeof accessoriesData] as Fields | undefined
     const ammo = ammoData[key as keyof typeof ammoData] as Fields | undefined
+    const fuel = fuelData[key as keyof typeof fuelData] as Fields | undefined
     const color = textField(raw, 'color', fail)
     if (!/^#[0-9a-fA-F]{6}$/.test(color)) fail('"color" must look like "#a1b2c3"')
     const category = raw.category as ItemCategory
@@ -166,8 +172,6 @@ function parseItems(data: unknown): ItemDef[] {
     if (crop !== undefined && typeof crop !== 'string') fail('"crop" must be the key of a crop')
     if (icon !== undefined && (typeof icon !== 'string' || !icon.endsWith('.png'))) fail('"icon" must be a .png path under res/')
     if (bucket !== undefined && typeof bucket !== 'string') fail('"bucket" must be "empty" or the name of the liquid it holds')
-    const fuel = raw.fuel === undefined ? undefined : fieldsOf(raw.fuel, '"fuel"', fail)
-    if (fuel) onlyFields(fuel, ['heat', 'seconds'], fail, '"fuel": ')
     if (armor && !ARMOR_SLOTS.includes(armor.slot as ArmorSlot)) fail(`"slot" (armor.json) must be one of ${ARMOR_SLOTS.join(', ')}`)
     if (accessory && category !== 'accessory') fail('(accessories.json) is only for accessories ("category": "accessory")')
     if (ammo && !(tags as string[]).includes('ammo')) fail('(ammo.json) is only for ammunition (tagged "ammo")')
@@ -215,8 +219,8 @@ function parseItems(data: unknown): ItemDef[] {
   return items
 }
 
-// What a food does for a while (data/food.json): one of `regen`, `armor` or `poison` (how much a second, or of armour),
-// for `seconds`; nothing if it has none of them.
+// What a food does for a while (data/items/food.json): one of `regen`, `armor` or `poison` (how much a second, or of
+// armour), for `seconds`; nothing if it has none of them.
 function effectOf(food: Fields, fail: Fail): { effect?: FoodEffect } {
   const kinds = EFFECT_KINDS.filter((kind) => food[kind] !== undefined)
   if (kinds.length > 1) fail(`(food.json) one of ${EFFECT_KINDS.join(', ')} at most`)

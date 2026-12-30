@@ -1,17 +1,25 @@
 import {
   BEES,
+  boxMakes,
   CHUNK_SIZE,
   chunkOfTile,
   chunksAround,
-  entityToState,
+  colonyOf,
+  flowersNear,
+  isBeeFlower,
+  isBeeHome,
   isFireKind,
   isSmoking,
   monsterDef,
   PLAYER_HALF_SIZE,
+  regrowing,
   Rng,
+  roomInHome,
   SUB,
   tileOfUnits,
   tileMiddle,
+  withColony,
+  type BeeHome,
   type Entity,
   type FactoryWorld,
   type HiveEntity,
@@ -21,34 +29,41 @@ import {
 } from '@factory/shared'
 import type { z } from 'zod'
 import type { SwarmSaveSchema } from '../save/save-schema.ts'
-import { stepBlow } from './hunting.ts'
+import { bumps } from './hunting.ts'
 import type { BeeState, Monster } from './mob.ts'
 import type { Monsters } from './monsters/monsters.ts'
 import { stepToward } from './steering.ts'
 
-// The bees (see data/bees.json, and bee.json and queen-bee.json in data/mobs). Every beehive, wild or a bee box, may
-// keep a colony: its queen and its worker bees, counted on the hive itself (HiveEntity's `queen` and `bees`), so a
-// colony is saved with its hive. A bee in its hive is only that count; one out of it is a monster (so it is drawn, can be
-// hit, and stings like one), kept here with what it is doing, and goes back to being a count when it flies home.
+// The bees (see data/creatures/bees.json, and bee.json and queen-bee.json in data/creatures/mobs). Every wild beehive,
+// and every bee box a player makes, may keep a colony: its queen and its worker bees, kept in the hive itself (in a
+// hive's numbers, in a bee box's slots: see `colonyOf` in the shared bee-box.ts), so a colony is saved with its hive. A
+// bee in its hive is only that count; one out of it is a monster (so it is drawn, can be hit, and stings like one), kept
+// here with what it is doing (it still counts in its hive), and goes away when it flies home.
 //
 // - Foraging: every BEES.forageEvery a worker sets out from a hive with its queen in it for a sunflower within
 //   BEES.forageRadius tiles (none there: none sets out), gathers at it for BEES.gather, and flies home: the hive's
 //   honey goes up by one (to at most BEES.honeyMost); a punch knocks one out as a honeycomb. Hives are only looked
 //   after where something is going on (as the animals are: near a player, or in a chunk a player has built in, so a bee
 //   box keeps working while its keeper is away).
-// - Anger: a hive hit, or punched for a honeycomb (see `onHive` in commands.ts) sends its workers after whoever did
+// - A bee box: every one of its workers sets out that often, each to a flower of its own, which it uses up (a wild one
+//   is gone; one in farmland grows again from a seedling), and brings home what `boxMakes` says: another worker, or a
+//   honeycomb. None sets out while there is no room for either. A worker taken out of its slot while it is flying is
+//   gone from the air (`recall`), as are they all when the box is taken down. Nothing done to a box angers its bees, and
+//   its queen stays in it whatever becomes of her workers.
+// - Anger: a wild hive hit, or punched for a honeycomb (see `onHive` in commands.ts) sends its workers after whoever did
 //   it: those out come back for them, and BEES.comeOut more of those in it come out (each hit or punch, so they come out
 //   a few at a time). An angry bee flies straight at them (over anything) and stings them (its `attack` in
-//   data/mobs/bee.json) until they are more than its `leash` from where it was angered, or gone, or it comes within
-//   BEES.smokeRadius tiles of a smoking fire (one cooking leaves: `isSmoking`); then it calms down and flies home.
+//   data/creatures/mobs/bee.json) until they are more than its `leash` from where it was angered, or gone, or it comes
+//   within BEES.smokeRadius tiles of a smoking fire (one cooking leaves: `isSmoking`); then it calms down and flies
+//   home.
 // - Smoke at a hive: with a smoking fire within BEES.smokeRadius tiles of it, a hive hit or punched is not angered (none
 //   come out); destroyed, its workers come out calm and follow their queen.
-// - A worker killed is one less in its hive. When the last of a hive's workers is killed, its queen leaves.
+// - A worker killed is one less in its hive. When the last of a wild hive's workers is killed, its queen leaves.
 // - A hive destroyed: its workers come out angry (all of them), and its queen leaves. Once they calm down, they follow
 //   her.
 // - A queen who has left looks for the nearest hive with no queen in it (a wild one left empty, or a bee box)
 //   within BEES.searchRadius tiles (not the one she left), every SEEK_EVERY ticks, drifting where she is meanwhile; she
-//   flies there and moves in, and her workers after her, each one more in that hive.
+//   flies there and moves in, and her workers after her, each one more in that hive (while there is room in it).
 // - A bee whose queen is killed, with no home, drifts where it is.
 
 // How often hives are looked after (their foraging), a queen looks for a home and an angry bee for smoke,
@@ -79,13 +94,6 @@ export type HiveContext = {
 
 // Queens without a home when the world is saved, each with how many workers follow her: [x, y, followers] (units).
 export type SwarmSave = z.infer<typeof SwarmSaveSchema>
-
-// The kinds a colony lives in: a wild hive, or a bee box that a player made.
-const HIVE_KINDS = ['hive', 'beebox'] as const
-
-export function isHive(entity: Entity | undefined): entity is HiveEntity {
-  return entity !== undefined && (HIVE_KINDS as readonly string[]).includes(entity.kind)
-}
 
 function middleOf(building: { x: number; y: number }): PlayerPosition {
   return tileMiddle(building.x, building.y)
@@ -148,8 +156,6 @@ export class Bees {
   }
 
   private setOn(bee: Bee, player: number, from: PlayerPosition): void {
-    // (A sting it was drawing back for was for whoever it was after.)
-    if (bee.target !== player) bee.windup = undefined
     bee.target = player
     bee.bee.job = 'chase'
     bee.bee.fromX = from.x
@@ -166,6 +172,7 @@ export class Bees {
 
   step(context: HiveContext): void {
     this.buryDead(context)
+    this.recall(context.world)
     if (context.tick % TEND_EVERY === 0) this.tend(context)
     for (const bee of [...this.out.values()]) {
       if (!this.out.has(bee.id) || bee.stunnedUntil > context.tick) continue
@@ -190,47 +197,56 @@ export class Bees {
       }
       if (bee.bee.home === 0 || bee.bee.joining) continue
       const hive = context.world.entity(bee.bee.home)
-      if (!isHive(hive)) continue
-      const bees = Math.max(0, hive.bees - 1)
-      if (bees === 0 && hive.queen === 1) {
-        context.emit({ t: 'set', entity: entityToState({ ...hive, bees, queen: 0 }) })
+      if (!isBeeHome(hive)) continue
+      const colony = colonyOf(hive)
+      const workers = Math.max(0, colony.workers - 1)
+      if (workers === 0 && colony.queen && hive.kind === 'hive') {
+        context.emit({ t: 'set', entity: withColony(hive, { workers, queen: false }) })
         this.spawn(true, middleOf(hive), { job: 'seek', left: hive.id })
         this.colonies.delete(hive.id)
-      } else context.emit({ t: 'set', entity: entityToState({ ...hive, bees }) })
+      } else context.emit({ t: 'set', entity: withColony(hive, { workers }) })
+    }
+  }
+
+  // Bees out of a box that no longer live there (taken out of its slot, or the box taken down) are gone from the air.
+  private recall(world: FactoryWorld): void {
+    const flying = new Map<number, number>()
+    for (const bee of [...this.out.values()]) {
+      const { queen, home, joining } = bee.bee
+      if (queen || home === 0 || joining) continue
+      const hive = world.entity(home)
+      const count = (flying.get(home) ?? 0) + 1
+      flying.set(home, count)
+      if (count > (isBeeHome(hive) ? colonyOf(hive).workers : 0)) this.take(bee)
     }
   }
 
   // The hives where something is going on: each with its colony sends a worker out now and then, to a sunflower near
-  // it.
+  // it (a bee box, each of its workers).
   private tend(context: HiveContext): void {
     const { world, tick } = context
-    for (const kind of HIVE_KINDS) {
-      for (const entity of world.ofKind(kind)) {
-        if (entity.queen !== 1 || entity.bees <= 0 || !context.isActive(chunkOfTile(entity.x, entity.y))) continue
-        let colony = this.colonies.get(entity.id)
-        if (!colony) {
-          colony = { forageAt: tick + this.rng.nextInt(BEES.forageEvery) }
-          this.colonies.set(entity.id, colony)
-        }
-        if (tick < colony.forageAt) continue
-        colony.forageAt = tick + BEES.forageEvery
-        if (this.workersOf(entity.id).length >= entity.bees) continue
-        const flower = this.flowerNear(world, entity)
-        if (flower) this.spawn(false, middleOf(entity), { home: entity.id, job: 'out', flower: flower.id })
+    for (const home of [...world.ofKind('hive'), ...world.ofKind('beebox')] as BeeHome[]) {
+      const { queen, workers } = colonyOf(home)
+      const works = home.kind === 'beebox' ? boxMakes(home) !== undefined : queen && workers > 0
+      if (!works || !context.isActive(chunkOfTile(home.x, home.y))) continue
+      const every = home.kind === 'beebox' ? Math.ceil(BEES.forageEvery / workers) : BEES.forageEvery
+      let colony = this.colonies.get(home.id)
+      if (!colony) {
+        colony = { forageAt: tick + this.rng.nextInt(every) }
+        this.colonies.set(home.id, colony)
       }
+      if (tick < colony.forageAt) continue
+      colony.forageAt = tick + every
+      if (this.workersOf(home.id).length >= workers) continue
+      const flower = this.flowerNear(world, home)
+      if (flower) this.spawn(false, middleOf(home), { home: home.id, job: 'out', flower: flower.id })
     }
   }
 
-  // A grown sunflower within BEES.forageRadius tiles of a hive, picked at random.
-  private flowerNear(world: FactoryWorld, hive: HiveEntity): Entity | undefined {
-    const radius = BEES.forageRadius
-    const found: Entity[] = []
-    for (const chunk of chunksAround(chunkOfTile(hive.x, hive.y), Math.ceil(radius / CHUNK_SIZE))) {
-      for (const entity of world.chunk(chunk)?.entities ?? []) {
-        if (entity.kind === 'sunflower' && (entity.x - hive.x) ** 2 + (entity.y - hive.y) ** 2 <= radius * radius) found.push(entity)
-      }
-    }
-    found.sort((a, b) => a.id - b.id)
+  // A grown sunflower near a hive, picked at random; for a bee box, one no other bee is at or on its way to.
+  private flowerNear(world: FactoryWorld, home: BeeHome): Entity | undefined {
+    const taken = new Set(home.kind === 'beebox' ? [...this.out.values()].map((bee) => bee.bee.flower) : [])
+    const found = flowersNear(world, home).filter((flower) => !taken.has(flower.id))
     return found.length > 0 ? found[this.rng.nextInt(found.length)] : undefined
   }
 
@@ -249,15 +265,14 @@ export class Bees {
         const reach = bee.def.halfSize + PLAYER_HALF_SIZE
         const near = this.fly(bee, target.position.x, target.position.y, reach)
         if (attack.kind !== 'sting') return
-        // A sting: a plain walk-up blow, flying after them all the while.
-        const { x, y } = target.position
-        if (stepBlow(bee, tick, attack, near, Math.hypot(x - bee.x, y - bee.y), reach, Math.atan2(y - bee.y, x - bee.x)) === 'land')
-          context.hurtPlayer(target.id, attack.damage, { x: bee.x, y: bee.y }, 0)
+        // It stings by bumping into them.
+        if (bumps(bee, tick, attack.cooldown, near)) context.hurtPlayer(target.id, attack.damage, { x: bee.x, y: bee.y }, 0)
         return
       }
       case 'out': {
         const flower = world.entity(state.flower)
-        if (flower?.kind !== 'sunflower') {
+        if (!isBeeFlower(flower)) {
+          state.flower = 0
           state.job = 'back'
           return
         }
@@ -273,12 +288,12 @@ export class Bees {
       case 'gather':
         this.hover(bee, tick, GATHER_DRIFT)
         if (tick < state.until) return
-        state.gathered = world.entity(state.flower)?.kind === 'sunflower'
+        this.gather(context, bee)
         state.job = 'back'
         return
       case 'back': {
         const hive = world.entity(state.home)
-        if (!isHive(hive)) {
+        if (!isBeeHome(hive)) {
           state.home = 0
           state.joining = false
           this.calm(bee)
@@ -305,12 +320,21 @@ export class Bees {
     }
   }
 
+  // A worker is done at its flower: it has gathered, if the flower is still there; one from a bee box uses it up.
+  private gather(context: HiveContext, bee: Bee): void {
+    const flower = context.world.entity(bee.bee.flower)
+    bee.bee.flower = 0
+    bee.bee.gathered = isBeeFlower(flower)
+    if (!isBeeFlower(flower) || context.world.entity(bee.bee.home)?.kind !== 'beebox') return
+    context.emit(flower.kind === 'plot' ? { t: 'set', entity: regrowing(flower) } : { t: 'remove', id: flower.id })
+  }
+
   private stepQueen(context: HiveContext, queen: Bee): void {
     const state = queen.bee
     const { world, tick } = context
     if (state.to !== 0) {
       const hive = world.entity(state.to)
-      if (!isHive(hive) || hive.queen !== 0) {
+      if (!isBeeHome(hive) || colonyOf(hive).queen) {
         state.to = 0
         return
       }
@@ -329,15 +353,15 @@ export class Bees {
   }
 
   // The nearest hive with no queen in it within BEES.searchRadius tiles of a queen (not the one she left).
-  private freeHiveNear(world: FactoryWorld, queen: Bee, left: number): HiveEntity | undefined {
+  private freeHiveNear(world: FactoryWorld, queen: Bee, left: number): BeeHome | undefined {
     const tx = tileOfUnits(queen.x)
     const ty = tileOfUnits(queen.y)
     const radius = BEES.searchRadius
-    let best: HiveEntity | undefined
+    let best: BeeHome | undefined
     let bestDistance = radius * radius
     for (const chunk of chunksAround(chunkOfTile(tx, ty), Math.ceil(radius / CHUNK_SIZE))) {
       for (const entity of world.chunk(chunk)?.entities ?? []) {
-        if (!isHive(entity) || entity.queen !== 0 || entity.id === left) continue
+        if (!isBeeHome(entity) || colonyOf(entity).queen || entity.id === left) continue
         const distance = (entity.x - tx) ** 2 + (entity.y - ty) ** 2
         if (distance > bestDistance || (distance === bestDistance && best && best.id < entity.id)) continue
         best = entity
@@ -348,8 +372,8 @@ export class Bees {
   }
 
   // A queen moves into a hive: it has a queen again, and her workers make for it, each one more in it when it gets there.
-  private moveIn(context: HiveContext, queen: Bee, hive: HiveEntity): void {
-    context.emit({ t: 'set', entity: entityToState({ ...hive, queen: 1 }) })
+  private moveIn(context: HiveContext, queen: Bee, hive: BeeHome): void {
+    context.emit({ t: 'set', entity: withColony(hive, { queen: true }) })
     for (const bee of this.out.values()) {
       if (bee.bee.swarm !== queen.id) continue
       bee.bee.swarm = 0
@@ -360,17 +384,26 @@ export class Bees {
     this.take(queen)
   }
 
-  // A worker gets to its hive: it goes in, with honey if it gathered some; or, moving in, it is one more there.
-  private enter(context: HiveContext, bee: Bee, hive: HiveEntity): void {
-    if (bee.bee.joining) context.emit({ t: 'set', entity: entityToState({ ...hive, bees: hive.bees + 1 }) })
-    else if (bee.bee.gathered && hive.honey < BEES.honeyMost) context.emit({ t: 'set', entity: entityToState({ ...hive, honey: hive.honey + 1 }) })
+  // A worker gets to its hive: it goes in, with what it gathered making honey (or, in a bee box, what `boxMakes` says);
+  // or, moving in, it is one more there, if there is room for it (else it is left with no home).
+  private enter(context: HiveContext, bee: Bee, hive: BeeHome): void {
+    const { workers, honey } = colonyOf(hive)
+    const room = roomInHome(hive)
+    if (bee.bee.joining && room.workers <= 0) {
+      bee.bee.home = 0
+      bee.bee.joining = false
+      this.drift(bee)
+      return
+    }
+    const makes = hive.kind === 'beebox' ? boxMakes(hive) : room.honey > 0 ? 'honeycomb' : undefined
+    if (bee.bee.joining || (bee.bee.gathered && makes === 'worker')) context.emit({ t: 'set', entity: withColony(hive, { workers: workers + 1 }) })
+    else if (bee.bee.gathered && makes === 'honeycomb') context.emit({ t: 'set', entity: withColony(hive, { honey: honey + 1 }) })
     this.take(bee)
   }
 
   // An angry bee calms down: back home, or after its queen, or it drifts where it is.
   private calm(bee: Bee): void {
     bee.target = 0
-    bee.windup = undefined
     if (bee.bee.home !== 0) bee.bee.job = 'back'
     else if (bee.bee.swarm !== 0 && this.out.has(bee.bee.swarm)) bee.bee.job = 'follow'
     else this.drift(bee)

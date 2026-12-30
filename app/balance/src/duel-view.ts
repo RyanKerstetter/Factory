@@ -158,7 +158,7 @@ function yourCard(edits: Edits, data: Data, choices: Choices, now: Choice, stats
           ),
         ),
         worn && data.armor[worn]
-          ? el('span', 'slot-stat', el('span', 'label', 'Defence'), numberField(edits, 'data/armor.json', `${worn}/defense`))
+          ? el('span', 'slot-stat', el('span', 'label', 'Defence'), numberField(edits, 'data/items/armor.json', `${worn}/defense`))
           : undefined,
       ),
     )
@@ -195,7 +195,7 @@ function yourCard(edits: Edits, data: Data, choices: Choices, now: Choice, stats
         ['armor', 'Armour'],
         ['regen', 'Regen'],
       ] as const) {
-        fields.append(el('span', 'label', label), numberField(edits, 'data/accessories.json', `${worn}/${name}`, 0))
+        fields.append(el('span', 'label', label), numberField(edits, 'data/items/accessories.json', `${worn}/${name}`, 0))
       }
       fields.style.marginLeft = '0'
       cell.append(fields)
@@ -223,10 +223,10 @@ function yourCard(edits: Edits, data: Data, choices: Choices, now: Choice, stats
           el(
             'div',
             'dim',
-            numberField(edits, 'data/food.json', effect.path),
+            numberField(edits, 'data/items/food.json', effect.path),
             ` ${KIND_NAMES[effect.kind]}`,
             seconds !== undefined ? ' for ' : '',
-            seconds !== undefined ? numberField(edits, 'data/food.json', `${key}/seconds`) : '',
+            seconds !== undefined ? numberField(edits, 'data/items/food.json', `${key}/seconds`) : '',
             seconds !== undefined ? ' s' : '',
           ),
         ),
@@ -261,7 +261,7 @@ function yourCard(edits: Edits, data: Data, choices: Choices, now: Choice, stats
     const set = data.sets[key]
     const bonus = el('div', 'set-bonus', el('div', 'set-name', `${set.name ?? key} set, worn whole`))
     for (const [name, what] of SET_BONUSES) {
-      if (set[name] !== undefined) bonus.append(el('div', 'bonus-line', '+', numberField(edits, 'data/armor-sets.json', `${key}/${name}`), ` ${what}`))
+      if (set[name] !== undefined) bonus.append(el('div', 'bonus-line', '+', numberField(edits, 'data/items/armor-sets.json', `${key}/${name}`), ` ${what}`))
     }
     card.append(bonus)
   }
@@ -341,7 +341,7 @@ function accessoryNote(data: Data, key: string): string {
 
 function theirCard(edits: Edits, data: Data, choices: Choices, creature: string): HTMLElement {
   const mob = data.mobs[creature]
-  const file = `data/mobs/${creature}.json`
+  const file = `data/creatures/mobs/${creature}.json`
   const image = el('img', 'creature-picture')
   image.src = picture(creature)
   image.alt = ''
@@ -377,7 +377,7 @@ function breakdown(edits: Edits, data: Data, creature: string, stats: PlayerStat
   const name = String(mob.name ?? creature)
   const hp = Number(mob.hp ?? 0)
   const armor = Number(mob.armor ?? 0)
-  const file = `data/mobs/${creature}.json`
+  const file = `data/creatures/mobs/${creature}.json`
 
   // Your attacks on it.
   const rows = weaponAttacks(data)
@@ -419,7 +419,7 @@ function breakdown(edits: Edits, data: Data, creature: string, stats: PlayerStat
               row.ammo ? el('span', 'dim', ` (${itemName(data, row.ammo)})`) : '',
             ),
           ),
-          el('td', '', numberField(edits, 'data/weapons.json', `${row.path}/damage`)),
+          el('td', '', numberField(edits, 'data/items/weapons.json', `${row.path}/damage`)),
           el('td', 'op', `+${short(stats.attack)}`),
           el('td', '', short(row.damage + stats.attack)),
           el('td', 'op', `−${short(armor)}`),
@@ -431,18 +431,18 @@ function breakdown(edits: Edits, data: Data, creature: string, stats: PlayerStat
               ? el(
                   'span',
                   '',
-                  numberField(edits, 'data/ammo.json', `${row.ammo}/poison`),
+                  numberField(edits, 'data/items/ammo.json', `${row.ammo}/poison`),
                   '/s × ',
-                  numberField(edits, 'data/ammo.json', `${row.ammo}/seconds`),
+                  numberField(edits, 'data/items/ammo.json', `${row.ammo}/seconds`),
                   ` s → ${kill?.poisonDealt ?? 0}`,
                 )
               : el('span', 'dim', '—'),
           ),
           el('td', 'result', kill ? (kill.capped ? `${KILL_CAP}+` : String(kill.hits)) : '—'),
           el('td', '', kill ? short(kill.seconds) : '—'),
-          el('td', '', numberField(edits, 'data/weapons.json', `${row.path}/windup`, 0)),
-          el('td', '', numberField(edits, 'data/weapons.json', `${row.path}/cooldown`, 0)),
-          el('td', '', row.charged ? numberField(edits, 'data/weapons.json', `${row.path}/charge`, CHARGE_TICKS / TPS) : ''),
+          el('td', '', numberField(edits, 'data/items/weapons.json', `${row.path}/windup`, 0)),
+          el('td', '', numberField(edits, 'data/items/weapons.json', `${row.path}/cooldown`, 0)),
+          el('td', '', row.charged ? numberField(edits, 'data/items/weapons.json', `${row.path}/charge`, CHARGE_TICKS / TPS) : ''),
         ),
       )
     })

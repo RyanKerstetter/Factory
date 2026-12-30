@@ -23,10 +23,10 @@ import { MOB_FILES } from './mob-files.ts'
 import type { GolemAttacks, LaserWay, LichSpells, MonsterAct, MonsterAttack } from './monsters.ts'
 import { type ItemId } from '../core/item-id.ts'
 
-// The mobs: every creature the server runs but the pets and the bugs, each in its own file in data/mobs (its kind is
-// the file's name; see mob-files.ts). A mob either lives with a herd (an animal: chickens and deer in the forest,
-// wolves in the mountains, cows on the meadow, scarabs in the desert; its file has `life`) or fights from where it
-// keeps (a monster: the skeletons that keep the mountains' camps and guard the dungeon, the frost lich and what it
+// The mobs: every creature the server runs but the pets and the bugs, each in its own file in data/creatures/mobs (its
+// kind is the file's name; see mob-files.ts). A mob either lives with a herd (an animal: chickens and deer in the
+// forest, wolves in the mountains, cows on the meadow, scarabs in the desert; its file has `life`) or fights from where
+// it keeps (a monster: the skeletons that keep the mountains' camps and guard the dungeon, the frost lich and what it
 // calls up, the goblins that keep the meadow's camps and the mummies the desert's tombs, the golem, and the bees; its
 // file has `attack`). Neither is part of the factory's simulation: the server runs them
 // (app/room/src/creatures/animals/animals.ts and monsters.ts) and sends where they are with the players, and what they
@@ -52,7 +52,7 @@ import { type ItemId } from '../core/item-id.ts'
 //   tiles, and from a hit, at `fleePace` times its speed, and its herd runs with it) or "hostile" (see `hunt`).
 // - `hunt`, for a hostile one (a wolf): it keeps to its ground, and goes for a player who comes within `aggroRadius`
 //   tiles or hurts it, and so does every one of its pack within `packRadius` tiles of it. It chases at `pace` times its
-//   speed, bites for `damage` when within `reach` tiles, every `cooldown` seconds, and never gives a player up once it
+//   speed, hurts them for `damage` by bumping into them, every `cooldown` seconds, and never gives a player up once it
 //   has gone for them (only if they leave the game). With `flank`, the pack spreads out round its prey and darts in
 //   from different sides, falling back between bites, rather than all running straight at it. It only notices a player
 //   it can see. Packs keep apart: a wolf wanders where it likes, but with a wolf of another pack within half of
@@ -67,8 +67,8 @@ import { type ItemId } from '../core/item-id.ts'
 //   Then it chases and bites again.
 // - `guard` (cows): its bulls (grown males) stand up for the herd. One of its kind hurt by a player angers every bull
 //   within `radius` tiles of it (the one hurt too, if it is a bull, which then does not run), and they go for that
-//   player: at `pace` times their speed for `fastSeconds`, then at `slowPace`, butting them for `damage` when within
-//   `reach` tiles (after a `windup` of seconds, which a hit stops), every `cooldown` seconds. Once the player is more
+//   player: at `pace` times their speed for `fastSeconds`, then at `slowPace`, hurting them for `damage` by bumping
+//   into them, every `cooldown` seconds. Once the player is more
 //   than `leash` tiles from a bull, it calms down and walks back to where it was when it was angered.
 // - `grazes`: whether it eats grass (true unless false).
 // - `milk`: the item a cow is milked for (as many as its milk stat, built up over time); `lays`: the item a chicken
@@ -106,13 +106,17 @@ export function pickReward(rewards: readonly Reward[], roll: number): ItemId {
   return rewards[rewards.length - 1].item
 }
 
+// A creature that hurts by bumping into players (a hunting animal, an angry bull, a bee, a mummy, a goblin) has bumped
+// into one when there is no more than this between the two (units: about what two bodies pushed apart are left with).
+export const BUMP_GAP = Math.round(SUB / 16)
+
 // What a page is told of a mob near its player, on the log, whenever any of it changes (see CreatureEvent): its health
 // out of `maxHp` (a boss's more with more players fighting it); `angry`: after a player; `act`: what it is doing that
-// the pages show (see AnimalAct and MonsterAct); `struck`: the tick of its last blow (a bite, a goblin's jab, a mummy's
-// blow), for the pages to show it; `effects`: what is working on it, if anything (see `effect` in items.ts: a poisoned
-// one is drawn so); `poisoned`: whether the health it last lost was to poison (its number is drawn in poison's colour).
-// And an animal's own (see AnimalInfo): `stats`, in the order of the kind's stats in its file; `growth`, how grown up
-// it is, in percent (100 is an adult); `hunger` in percent too; `fed` from a feed trough; `leader`, the player
+// the pages show (see AnimalAct and MonsterAct); `struck`: the tick of its last blow (bumping into a player, or a
+// mummy's slam, which the pages show); `effects`: what is working on it, if anything (see `effect` in items.ts: a
+// poisoned one is drawn so); `poisoned`: whether the health it last lost was to poison (its number is drawn in poison's
+// colour). And an animal's own (see AnimalInfo): `stats`, in the order of the kind's stats in its file; `growth`, how
+// grown up it is, in percent (100 is an adult); `hunger` in percent too; `fed` from a feed trough; `leader`, the player
 // leading it on a rope, or 0; `post`, the fence it is tied to, if it is; its `milk`; and `doing`, what it is doing, in
 // a few words (for the debug view).
 export type MobInfo = {
@@ -135,9 +139,9 @@ export type MobInfo = {
   milk?: number
   doing?: string
 }
-// What an animal is doing that the pages show: a roller (a scarab) curling up to roll, or rolling, or a hunter drawing
-// back to bite (`windup`): which way, for how many ticks from tick `at` (which also tells one from the next).
-export type AnimalAct = { k: 'curl' | 'roll' | 'windup'; angle: number; ticks: number; at: number }
+// What an animal is doing that the pages show: a roller (a scarab) curling up to roll, or rolling: which way, for how
+// many ticks from tick `at` (which also tells one from the next).
+export type AnimalAct = { k: 'curl' | 'roll'; angle: number; ticks: number; at: number }
 export type MobAct = AnimalAct | MonsterAct
 // What a page is told about an animal (see MobInfo): all of an animal's own.
 export type AnimalInfo = MobInfo & Required<Pick<MobInfo, 'sex' | 'stats' | 'growth' | 'hunger' | 'fed' | 'leader' | 'milk' | 'doing'>> & { act?: AnimalAct }
@@ -220,7 +224,7 @@ const MOB_FIELDS = ['name', 'hp', 'armor', 'speed', 'size', 'halfSize', 'unclump
 const LIFE_FIELDS = ['foods', 'herd', 'population', 'biomes', 'temper', 'fleeRadius', 'fleePace', 'hunt', 'guard', 'grazes', 'milk', 'lays', 'life', 'stats']
 const FIGHT_FIELDS = ['aggroRadius', 'leash', 'boss', 'attack', 'rewards']
 const LIFE_NUMBERS = ['hungerMinutes', 'hungryAt', 'grassFills', 'grassRadius', 'wellFedMinutes', 'breedCooldownMinutes', 'milkMinutes']
-const HUNT_FIELDS = ['aggroRadius', 'packRadius', 'pace', 'windup', 'damage', 'reach', 'cooldown', 'flank', 'territory', 'recoil', 'roll']
+const HUNT_FIELDS = ['aggroRadius', 'packRadius', 'pace', 'damage', 'cooldown', 'flank', 'territory', 'recoil', 'roll']
 
 export const MOBS: readonly MobDef[] = Object.entries(MOB_FILES).map(([kind, entry]) => parseMob(kind, entry))
 const BY_KIND = new Map(MOBS.map((def) => [def.kind, def]))
@@ -256,14 +260,14 @@ export function monsterDef(kind: string): MonsterDef {
 // The frost lich's spells (from its "attack").
 export const LICH_SPELLS: LichSpells = (() => {
   const attack = BY_KIND.get('frost-lich')?.fight?.attack
-  if (attack?.kind !== 'spells') throw new Error('data/mobs needs a "frost-lich" whose attack is "spells".')
+  if (attack?.kind !== 'spells') throw new Error('data/creatures/mobs needs a "frost-lich" whose attack is "spells".')
   return attack
 })()
 
 // The golem's attacks (from its "attack").
 export const GOLEM_ATTACKS: GolemAttacks = (() => {
   const attack = BY_KIND.get('golem')?.fight?.attack
-  if (attack?.kind !== 'golem') throw new Error('data/mobs needs a "golem" whose attack is "golem".')
+  if (attack?.kind !== 'golem') throw new Error('data/creatures/mobs needs a "golem" whose attack is "golem".')
   return attack
 })()
 
@@ -331,7 +335,7 @@ export function statIndex(def: AnimalDef, key: string): number {
 }
 
 function parseMob(kind: string, entry: unknown): MobDef {
-  const fail: Fail = failIn(`data/mobs/${kind}.json`)
+  const fail: Fail = failIn(`data/creatures/mobs/${kind}.json`)
   const raw = fieldsOf(entry, 'it', fail)
   const lives = raw.life !== undefined
   const fights = raw.attack !== undefined
@@ -463,9 +467,7 @@ function huntOf(hunt: Fields, fail: Fail): Hunt {
     aggroRadius: tilesField(hunt, 'aggroRadius', fail),
     packRadius: tilesField(hunt, 'packRadius', fail),
     pace: numberField(hunt, 'pace', fail),
-    windup: ticksField(hunt, 'windup', fail, 0),
     damage: numberField(hunt, 'damage', fail, 1),
-    reach: tilesField(hunt, 'reach', fail),
     ...(roll ? { roll } : {}),
     cooldown: secondsField(hunt, 'cooldown', fail),
     flank: flagField(hunt, 'flank', fail, false),
@@ -475,7 +477,7 @@ function huntOf(hunt: Fields, fail: Fail): Hunt {
 }
 
 function guardOf(guard: Fields, fail: Fail): Guard {
-  onlyFields(guard, ['radius', 'pace', 'fastSeconds', 'slowPace', 'leash', 'damage', 'reach', 'windup', 'cooldown'], fail, '"guard": ')
+  onlyFields(guard, ['radius', 'pace', 'fastSeconds', 'slowPace', 'leash', 'damage', 'cooldown'], fail, '"guard": ')
   return {
     radius: tilesField(guard, 'radius', fail),
     pace: numberField(guard, 'pace', fail),
@@ -483,8 +485,6 @@ function guardOf(guard: Fields, fail: Fail): Guard {
     slowPace: numberField(guard, 'slowPace', fail),
     leash: tilesField(guard, 'leash', fail),
     damage: numberField(guard, 'damage', fail, 1),
-    reach: tilesField(guard, 'reach', fail),
-    windup: ticksField(guard, 'windup', fail, 0),
     cooldown: secondsField(guard, 'cooldown', fail),
   }
 }

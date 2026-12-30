@@ -821,7 +821,7 @@ test("the laser runs out to the hall's walls and no further: from one corner it 
 })
 
 test('the swing and the leap are gone: the stomp and the laser are in their place', () => {
-  const data = JSON.parse(readFileSync('data/mobs/golem.json', 'utf8')) as { attack: Record<string, unknown> }
+  const data = JSON.parse(readFileSync('data/creatures/mobs/golem.json', 'utf8')) as { attack: Record<string, unknown> }
   for (const gone of ['swing', 'leap', 'afterLeap']) {
     assert.ok(!(gone in GOLEM_ATTACKS) && !(gone in data.attack), gone)
   }

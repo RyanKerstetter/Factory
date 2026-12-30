@@ -6,6 +6,7 @@ import { TELEPORT_PLACES } from '../world/dungeon.ts'
 import { isItemId } from '../items/items.ts'
 import { PET_MODES } from '../creatures/pets.ts'
 import { ALL_KEYS } from '../player/movement.ts'
+import { SAIL_PARTS } from '../player/sailing.ts'
 import { type BuildingKind } from '../buildings/kinds.ts'
 import { NO_ITEM } from '../core/item-id.ts'
 
@@ -86,20 +87,25 @@ export const CommandSchema = z.discriminatedUnion('k', [
   z.object({ k: z.literal('open'), id: int.min(0) }),
   // A right click on a building that takes one (see `use` in buildings.ts), holding slot `slot` (-1: bare hands): what
   // it does is the building's own rule (see the room's building-rules.ts): a gate or door kept open or shut; a bed slept
-  // in; a fence's animal or raft untied; a hide hung on a drying rack, or taken off it dried; an unfired brick stacked;
+  // in; a fence's animal or boat untied; a hide hung on a drying rack, or taken off it dried; an unfired brick stacked;
   // molten metal poured into an ingot mold, or the ingot taken out of it.
   z.object({ k: z.literal('use'), id: int.min(1), slot: handSlot }),
   // Pick a target dummy back up (Ctrl + right click), as the item that put it down.
   z.object({ k: z.literal('lift'), id: int.min(1) }),
-  // Use whatever is in slot `slot` on an animal: put a rope on it (or take yours off), or milk a cow.
+  // Use whatever is in slot `slot` on an animal: put a rope on it (or take yours off).
   z.object({ k: z.literal('interact'), animal: int.min(1), slot: handSlot }),
-  // A rope on a raft's post, from slot `slot`, to pull it along (or take yours off, back into the inventory).
-  z.object({ k: z.literal('raftRope'), raft: int.min(1), slot: handSlot }),
-  // Tie an animal or a raft (one of them) to a fence on a rope: the rope it is led on by this player, or else one from
+  // Milk a cow into the empty bucket in slot `slot`.
+  z.object({ k: z.literal('milk'), animal: int.min(1), slot: handSlot }),
+  // A rope on a boat's post, from slot `slot`, to pull it along (or take yours off, back into the inventory).
+  z.object({ k: z.literal('boatRope'), boat: int.min(1), slot: handSlot }),
+  // A part of the sailboat the player is aboard that is worked by hand (see `setSail` in sailing.ts), set to `to`
+  // thousandths.
+  z.object({ k: z.literal('sail'), boat: int.min(1), part: z.enum(SAIL_PARTS), to: int.min(-2000).max(2000) }),
+  // Tie an animal or a boat (one of them) to a fence on a rope: the rope it is led on by this player, or else one from
   // their things. A fence holds one. (Untying it is a right click on the fence: `use`.)
-  z.object({ k: z.literal('tie'), fence: int.min(1), animal: int.min(1).optional(), raft: int.min(1).optional() }),
+  z.object({ k: z.literal('tie'), fence: int.min(1), animal: int.min(1).optional(), boat: int.min(1).optional() }),
   // Put one of the item in slot `slot` of the player's inventory down on a tile, as what it places (an acorn is planted
-  // as a sapling), facing `dir` (turned with R; none: the way it is made) if it turns (see `rotatable`). A raft goes on
+  // as a sapling), facing `dir` (turned with R; none: the way it is made) if it turns (see `rotatable`). A boat goes on
   // the water with its middle at `at` (units, on tile x, y), wherever that is.
   z.object({ k: z.literal('place'), x: tile, y: tile, slot, dir: dir.optional(), at: z.object({ x: int, y: int }).optional() }),
   // The host turns players hurting each other on or off; and item spawning (for testing: while it is on, every player
@@ -115,14 +121,14 @@ export const CommandSchema = z.discriminatedUnion('k', [
   z.object({ k: z.literal('give'), item: realItem, count: int.min(1).max(10_000) }),
   // Somewhere else at once (the cheat panel's teleport: see TELEPORT_PLACES), while item spawning is on.
   z.object({ k: z.literal('teleport'), to: z.enum(TELEPORT_PLACES) }),
-  // Back to the world spawn, or to the bed last slept in (from the menu: for a player stuck somewhere, a raft lost out
+  // Back to the world spawn, or to the bed last slept in (from the menu: for a player stuck somewhere, a boat lost out
   // at sea). They keep their health and their things.
   z.object({ k: z.literal('respawn'), at: z.enum(['spawn', 'bed']) }),
   // Eat one of what is in slot `slot`: the food slot (with F), or the hotbar slot held (the attack button, holding food
-  // or a potion). What it does is in data/food.json: food heals at once (or, a soup, works for a while), at most once
-  // every FOOD_COOLDOWN_TICKS; a potion works for a while, whenever (one of each kind of effect on a player at once); a
-  // truesight flesh hurts and gives truesight. Holding a lunchbox, everything in it is eaten, from its left slot to its
-  // right, but what cannot be eaten now (a second food, before the cooldown is over), which stays in it.
+  // or a potion). What it does is in data/items/food.json: food heals at once (or, a soup, works for a while), at most
+  // once every FOOD_COOLDOWN_TICKS; a potion works for a while, whenever (one of each kind of effect on a player at
+  // once); a truesight flesh hurts and gives truesight. Holding a lunchbox, everything in it is eaten, from its left
+  // slot to its right, but what cannot be eaten now (a second food, before the cooldown is over), which stays in it.
   z.object({ k: z.literal('eat'), slot }),
   // Flying (from the settings, the host only): over and through everything, at `percent` of walking speed.
   z.object({ k: z.literal('fly'), on: z.boolean(), percent: int.min(FLY_PERCENT_MIN).max(FLY_PERCENT_MAX) }),

@@ -13,7 +13,7 @@ export const SUB = 256
 // The world is split into square chunks of CHUNK_SIZE tiles. A client simulates only the chunks near it.
 export const CHUNK_SIZE = 32
 // The world is WORLD_RADIUS_CHUNKS chunks out from 0,0 in every direction (chunks -R .. R-1), so 64,000 tiles across:
-// open sea as far as anyone will ever sail (hours by raft), the islands in the middle. As many chunks as a chunk's ID
+// open sea as far as anyone will ever sail (hours by boat), the islands in the middle. As many chunks as a chunk's ID
 // has room for (see chunkId), less a margin.
 export const WORLD_RADIUS_CHUNKS = 1000
 export const WORLD_MIN_TILE = -WORLD_RADIUS_CHUNKS * CHUNK_SIZE
@@ -58,17 +58,18 @@ export const FOOD_COOLDOWN_TICKS = 10 * TPS
 // Plants. Each tick, RANDOM_TICKS_PER_CHUNK tiles of every chunk are picked at random (from the seed, the tick and the
 // chunk, so every copy picks the same ones), and whatever stands on a picked tile gets a random tick: a sapling grows
 // a stage. A tile is picked about every 11 seconds. How many of those a sapling takes to become a tree, a berry sprout a
-// bush, a young cactus a cactus, and a mushroom a bulb, is in data/plants.json (see plants.ts).
+// bush, a young cactus a cactus, and a mushroom a bulb, is in data/world/plants.json (see plants.ts).
 export const RANDOM_TICKS_PER_CHUNK = 3
 
-// A rope (leading an animal or a raft, or tying one to a fence) is a spring: slack up to LEAD_LENGTH, and past it it
+// A rope (leading an animal or a boat, or tying one to a fence) is a spring: slack up to LEAD_LENGTH, and past it it
 // pulls both its ends towards each other, ROPE_PULL for each unit it is stretched (see `ropeForce` in animals.ts). Each
-// end is sped up by that over its weight (`mass` in its file in data/mobs, against PLAYER_MASS; anything lighter than
-// ROPE_MIN_MASS counts as that, so a chicken does not whip about), loses ROPE_FRICTION of its rope speed each tick (so
-// nothing slides on past the other), and never goes faster than ROPE_MAX_SPEED on it (units a tick) (see `ropeStep`).
-// So a deer (heavy) running off barely slows, and drags its player along faster than they could walk; a cow (lighter
-// than a player) follows them. A fence does not give at all, and holds what is tied to it within ROPE_HELD (once it has
-// been drawn in that far: one tied from further off is drawn in first). A rope pulled past LEAD_BREAK snaps.
+// end is sped up by that over its weight (`mass` in its file in data/creatures/mobs, against PLAYER_MASS; anything
+// lighter than ROPE_MIN_MASS counts as that, so a chicken does not whip about), loses ROPE_FRICTION of its rope speed
+// each tick (so nothing slides on past the other), and never goes faster than ROPE_MAX_SPEED on it (units a tick) (see
+// `ropeStep`). So a deer (heavy) running off barely slows, and drags its player along faster than they could walk; a
+// cow (lighter than a player) follows them. A fence does not give at all, and holds what is tied to it within ROPE_HELD
+// (once it has been drawn in that far: one tied from further off is drawn in first). A rope pulled past LEAD_BREAK
+// snaps.
 export const LEAD_LENGTH = 3 * SUB
 export const LEAD_BREAK = 10 * SUB
 export const ROPE_PULL = 0.08

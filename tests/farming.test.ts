@@ -418,13 +418,13 @@ test('a knife kills an animal in a hit or two; a grown one drops its meat and th
   assert.equal(countOf(client.player.inventory, itemId('feather')), before, 'a chick drops nothing')
 })
 
-test('a cow is milked with a right click holding a bucket, which it fills, one bucket a time; a hen lays eggs on the ground', () => {
+test('a cow is milked with an empty bucket, which it fills, one bucket a time; a hen lays eggs on the ground', () => {
   const { room, client } = farm('MILK')
   const cow = room.mobs.animals.spawn(animalDef('cow'), center(2, 1).x, center(2, 1).y, { sex: 'f' })
   cow.life.milk = 2
   client.player.inventory.slots[0] = { item: itemId('bucket'), count: 1 }
-  client.command({ k: 'interact', animal: cow.id, slot: 0 })
-  client.command({ k: 'interact', animal: cow.id, slot: 0 })
+  client.command({ k: 'milk', animal: cow.id, slot: 0 })
+  client.command({ k: 'milk', animal: cow.id, slot: 0 })
   run(room, [client], 5)
   assert.equal(countOf(client.player.inventory, itemId('milk')), 1, 'the bucket is filled')
   assert.equal(countOf(client.player.inventory, itemId('bucket')), 0, 'no bucket comes from nowhere')

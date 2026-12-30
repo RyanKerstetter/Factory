@@ -1,4 +1,4 @@
-import bugsData from '../../../../data/bugs.json' with { type: 'json' }
+import bugsData from '../../../../data/creatures/bugs.json' with { type: 'json' }
 import { failIn, fieldsOf, numberField, onlyFields, secondsField, speedField, tilesField, type Fail } from '../core/data-check.ts'
 import { inDungeonDark } from '../world/dungeon.ts'
 import { itemByKey, itemFromKey } from '../items/items.ts'
@@ -6,7 +6,7 @@ import { biomeSiteAt, isBeachAt, isDesertSandAt, type Terrain } from '../world/t
 import { waterAt } from '../world/world-gen.ts'
 import { type ItemId } from '../core/item-id.ts'
 
-// The spade and the bugs, from data/bugs.json.
+// The spade and the bugs, from data/creatures/bugs.json.
 // - A spade (a tool of the `spade` kind) digs up the top of a tile within `spadeReach` tiles of the player (its middle):
 //   grass is dug down to the dirt under it, the desert's sand to the firmer, darker sand under it. It is only how the
 //   tile looks: nothing else about it changes. Dug again, it is as it was. Only grass and the desert's sand are dug: not
@@ -35,12 +35,12 @@ export type BugData = {
 export const BUGS: Readonly<BugData> = parseBugs(bugsData)
 
 function parseBugs(data: unknown): BugData {
-  const fail = failIn('data/bugs.json')
+  const fail = failIn('data/creatures/bugs.json')
   const raw = fieldsOf(data, 'it', fail)
   onlyFields(raw, ['spadeReach', 'spadeCooldownSeconds', 'despawnSeconds', 'bugs', 'digs'], fail)
   const bugs = new Map<string, BugDef>()
   for (const [key, entry] of Object.entries(fieldsOf(raw.bugs, '"bugs"', fail))) {
-    const bugFail: Fail = failIn(`data/bugs.json, bugs, ${key}`)
+    const bugFail: Fail = failIn(`data/creatures/bugs.json, bugs, ${key}`)
     const fields = fieldsOf(entry, 'it', bugFail)
     onlyFields(fields, ['bait', 'speed', 'size'], bugFail)
     bugs.set(key, {
@@ -53,7 +53,7 @@ function parseBugs(data: unknown): BugData {
   }
   const digs = new Map<string, Array<{ bug: string; chance: number }>>()
   for (const [ground, list] of Object.entries(fieldsOf(raw.digs, '"digs"', fail))) {
-    const digFail: Fail = failIn(`data/bugs.json, digs, ${ground}`)
+    const digFail: Fail = failIn(`data/creatures/bugs.json, digs, ${ground}`)
     if (!Array.isArray(list)) digFail('must be a list of { "bug", "chance" }')
     digs.set(
       ground,
@@ -82,7 +82,7 @@ export function bugOfItem(item: ItemId): BugDef | undefined {
   return undefined
 }
 
-// The bees a bug net catches (by their monsters' kinds, see data/mobs), each into the item of the same key.
+// The bees a bug net catches (by their monsters' kinds, see data/creatures/mobs), each into the item of the same key.
 export const CATCHABLE_BEES: readonly string[] = ['bee', 'queen-bee'].filter((key) => itemByKey(key) !== undefined)
 
 // What a spade digs on a tile: grass down to dirt, or sand down to firmer sand (undefined: it cannot be dug there).

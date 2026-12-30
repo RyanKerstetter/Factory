@@ -7,6 +7,9 @@ import {
   altarHasLiquid,
   ritualFraction,
   type AltarSurroundings,
+  BEE_BOX,
+  boxMakes,
+  colonyOf,
   CAMPFIRE_CHARCOAL,
   CAMPFIRE_COOK,
   CAMPFIRE_COOKED,
@@ -70,11 +73,14 @@ const heatGauge = (heat: number): MachineView['gauges'][number] => ({ label: 'He
 
 // What each machine's panel shows (see MachineView): its slots, gauges, what it is doing, its buttons, and its recipes
 // at the side. `player` is the player's inventory and `inv` the machine's, both as they will be once what has been
-// asked for is done. What it is doing shows in its progress arrow and gauges, not in words. An altar's rituals count
-// what is on the pedestals and in the barrels round it (`around`).
-export function machineView(entity: Entity, player: Inventory, inv: Inventory, around?: AltarSurroundings): MachineView | undefined {
+// asked for is done. What it is doing shows in its progress arrow and gauges, not in words.
+export function machineView(entity: Entity, player: Inventory, inv: Inventory, around: MachineSurroundings = {}): MachineView | undefined {
   return (PANELS[entity.kind] as Panel<Entity['kind']> | undefined)?.view(entity, player, inv, around)
 }
+
+// What is round a machine, for those that hang on it: what is on the pedestals and in the barrels round an altar, which
+// its rituals count, and whether there is a sunflower near a bee box.
+export type MachineSurroundings = { altar?: AltarSurroundings; flowers?: boolean }
 
 // How far a machine is through what it is doing, 0 to 1, drawn between the factory's last tick and the next. (One the
 // server runs, an altar, comes as it is drawn now: see FactoryMirror.drawn.)
@@ -84,7 +90,7 @@ export function machineProgress(entity: Entity, alpha: number): number | undefin
 
 // A kind's panel (see machineView), and how far through what it is doing it is (see machineProgress), if it shows.
 type Panel<K extends Entity['kind']> = {
-  view(entity: EntityOf<K>, player: Inventory, inv: Inventory, around?: AltarSurroundings): MachineView
+  view(entity: EntityOf<K>, player: Inventory, inv: Inventory, around: MachineSurroundings): MachineView
   progress?(entity: EntityOf<K>, alpha: number): number
 }
 
@@ -139,7 +145,7 @@ const PANELS: { readonly [K in Entity['kind']]?: Panel<K> } = {
         outputs: [{ index: 0 }],
         gauges: [],
         buttons: [],
-        recipes: { title: 'Rituals', action: busy ? '' : 'Craft', entries: altarBook({ ...entity, inv }, around) },
+        recipes: { title: 'Rituals', action: busy ? '' : 'Craft', entries: altarBook({ ...entity, inv }, around.altar) },
         status: making ? `Performing the ritual of ${matchName(making.output).toLowerCase()}` : 'Not performing a ritual',
       }
     },
@@ -147,6 +153,7 @@ const PANELS: { readonly [K in Entity['kind']]?: Panel<K> } = {
   },
   stump: station,
   'oak-workbench': station,
+  'palm-workbench': station,
   carpenter: station,
   pottery: station,
   anvil: station,
@@ -162,6 +169,16 @@ const PANELS: { readonly [K in Entity['kind']]?: Panel<K> } = {
       outputs: [{ index: CAMPFIRE_CHARCOAL }],
       ...burning(entity),
       status: entity.lit ? 'Heating' : isBurning(entity) ? 'Burning out' : 'Not lit',
+    }),
+  },
+  // Its queen and its workers, and their honeycomb.
+  beebox: {
+    view: (entity, _player, inv, around) => ({
+      inputs: [{ index: BEE_BOX.queen }, { index: BEE_BOX.workers }],
+      outputs: [{ index: BEE_BOX.honeycomb }],
+      gauges: [],
+      buttons: [],
+      status: beeBoxStatus({ ...entity, inv }, around.flowers === true),
     }),
   },
   // No slots: water is piped in (or poured in by the bucket), steam piped out.
@@ -214,6 +231,7 @@ const PANELS: { readonly [K in Entity['kind']]?: Panel<K> } = {
 const STATION_BOOK_TITLES: Readonly<Record<StationKind, string>> = {
   stump: 'Stump recipes',
   'oak-workbench': 'Oak workbench recipes',
+  'palm-workbench': 'Palm workbench recipes',
   carpenter: "Carpenter's bench recipes",
   pottery: 'Pottery station recipes',
   anvil: 'Anvil recipes',
@@ -287,6 +305,13 @@ function fireStatus(kind: FireKind, inv: Inventory, heat: number): string {
   if (kind === 'kiln') return heat >= cooks.heat ? `Firing ${what}` : `Waiting for ${cooks.heat}° to fire ${what}`
   if (cooks.smoke) return heat >= cooks.heat ? `Making smoke from ${what}` : `Waiting for ${cooks.heat}° to make smoke from ${what}`
   return heat >= cooks.heat ? `${cooks.oven ? 'Baking' : 'Cooking'} ${what}` : `Waiting for ${cooks.heat}° to cook ${what}`
+}
+function beeBoxStatus(box: EntityOf<'beebox'>, flowers: boolean): string {
+  if (colonyOf(box).workers === 0) return 'Needs a worker bee'
+  const makes = boxMakes(box)
+  if (!makes) return 'Full of honeycomb'
+  if (!flowers) return 'No sunflowers nearby'
+  return makes === 'worker' ? 'Raising workers' : 'Making honeycomb'
 }
 function barrelStatus(barrel: Barrel): string {
   const plan = barrelPlan(barrel, false)
@@ -447,7 +472,7 @@ function bookLiquid(liquid: number): BookLiquid {
   return { name, tone: liquidLook(name).tone }
 }
 
-// What a barrel makes (see "barrel" in machines.json). A liquid shows as itself (what the player has counts what is in
+// What a barrel makes (see data/recipes/barrel.json). A liquid shows as itself (what the player has counts what is in
 // the barrel and the buckets of it they carry); a "#tag" ingredient as the kind, its picture going through every item of
 // it, one a second; and the heat a recipe needs, against how hot the barrel is (`heat`).
 function barrelBook(player: Inventory, inv: Inventory, liquid: number, amount: number, heat: number): BookEntry[] {

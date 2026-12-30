@@ -26,6 +26,7 @@ import {
   TPS,
   waterAt,
   type RequestMessage,
+  BUMP_GAP,
   PLAYER_HALF_SIZE,
 } from '@factory/shared'
 import { differingChunks, run, TestClient } from './helpers.ts'
@@ -233,7 +234,7 @@ test('an arrow that comes down over the sea sinks', () => {
   assert.equal(lying.length, 0, 'the arrow sank')
 })
 
-test('respawning from the menu: back to the world spawn, or to the sleeping bag (refused without one), off any raft, health and things kept', () => {
+test('respawning from the menu: back to the world spawn, or to the sleeping bag (refused without one), off any boat, health and things kept', () => {
   const { room, client } = arena('RESPAWN', { 'sleeping-bag': 1, stick: 7 })
   const stranded = center(40, 40)
   client.player.position = { ...stranded }
@@ -249,19 +250,19 @@ test('respawning from the menu: back to the world spawn, or to the sleeping bag 
   assert.ok(Math.hypot(client.player.position.x - PLAYER_SPAWN.x, client.player.position.y - PLAYER_SPAWN.y) < SUB, 'at the spawn')
   assert.equal(client.player.health, 37, 'not healed')
   assert.equal(countOf(client.player.inventory, itemId('stick')), 7, 'things kept')
-  // A sleeping bag slept in: back to it, from wherever they are (aboard a raft, even).
+  // A sleeping bag slept in: back to it, from wherever they are (aboard a boat, even).
   client.command({ k: 'place', x: 2, y: 0, slot: 0 })
   run(room, [client], 3)
   const bed = room.world.entityAt(2, 0)!
   client.command({ k: 'use', id: bed.id, slot: -1 })
   run(room, [client], 3)
-  const raft = room.rafts.add({ x: center(40, 40).x, y: center(40, 40).y, angle: 0 })
+  const boat = room.boats.add({ kind: 'raft', x: center(40, 40).x, y: center(40, 40).y, angle: 0 })
   client.player.position = { ...stranded }
-  client.player.aboard = { raft: raft.id, x: 0, y: 0 }
+  client.player.aboard = { boat: boat.id, x: 0, y: 0 }
   client.command({ k: 'respawn', at: 'bed' })
   run(room, [client], 2)
   assert.deepEqual(client.player.position, center(2, 0), 'at the sleeping bag')
-  assert.equal(client.player.aboard, undefined, 'off the raft')
+  assert.equal(client.player.aboard, undefined, 'off the boat')
 })
 
 test('a wolf that is hit backs off and does not bite straight back; once its recoil is over, it comes again', () => {
@@ -313,7 +314,7 @@ test('a scarab that is hit does not bite straight back, but does not back off ei
     farthest = Math.max(farthest, Math.hypot(biter.x - at.x, biter.y - at.y))
   }
   assert.equal(client.player.health, 1_000, 'not bitten while it recoils')
-  const reach = scarab.halfSize + PLAYER_HALF_SIZE + scarab.hunt!.reach
+  const reach = scarab.halfSize + PLAYER_HALF_SIZE + BUMP_GAP
   assert.ok(farthest < 0.7 * SUB + HIT_KNOCKBACK + 0.25 * SUB, `no further than the hit knocked it (${(farthest / SUB).toFixed(2)} tiles)`)
   assert.ok(Math.hypot(biter.x - at.x, biter.y - at.y) <= reach + 0.1 * SUB, 'back up to the player, to bite')
 })

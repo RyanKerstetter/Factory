@@ -1,4 +1,4 @@
-import weaponsData from '../../../../data/weapons.json' with { type: 'json' }
+import weaponsData from '../../../../data/items/weapons.json' with { type: 'json' }
 import { BUILDINGS } from '../buildings/buildings.ts'
 import { AMMO_SLOT, SUB, TPS } from '../core/constants.ts'
 import {
@@ -24,11 +24,11 @@ import { countTakeable, type Inventory } from '../items/inventory.ts'
 import { getItem, itemByKey, itemFromKey } from '../items/items.ts'
 import { NO_ITEM, type ItemId } from '../core/item-id.ts'
 
-// Weapons, from data/weapons.json (where to tweak them): what a player attacks with, by what is in the picked hotbar
-// slot (an item with an entry there), or their fists ("hand") with anything else, or with nothing picked (Q). In the
-// file, by item key, distances are in tiles, times in seconds and angles in degrees; here, units, ticks and radians.
-// An attack is the left click, on a cooldown every weapon shares, aimed at the mouse; the right click never attacks (it
-// is for using things).
+// Weapons, from data/items/weapons.json (where to tweak them): what a player attacks with, by what is in the picked
+// hotbar slot (an item with an entry there), or their fists ("hand") with anything else, or with nothing picked (Q). In
+// the file, by item key, distances are in tiles, times in seconds and angles in degrees; here, units, ticks and
+// radians. An attack is the left click, on a cooldown every weapon shares, aimed at the mouse; the right click never
+// attacks (it is for using things).
 //
 // A weapon itself has only:
 // - `name`: what it is called (bare hands only: a weapon item is called what the item is).
@@ -46,7 +46,7 @@ import { NO_ITEM, type ItemId } from '../core/item-id.ts'
 //   cooldown of the attack before (see `nextComboStep` and `chainTicks`): so only going on with the sequence is quick,
 //   and the first cannot be spammed. With `comboSteps` 1 (or no `comboWindow`), no sequence: the attack again and again.
 //
-// And at the top of data/weapons.json, beside the weapons:
+// And at the top of data/items/weapons.json, beside the weapons:
 // - `comboSteps`: how many steps the attack sequence of each weapon with a `comboWindow` has (1: none; see above).
 // - `charged`: what it does held down and let go (see below).
 //
@@ -79,7 +79,7 @@ import { NO_ITEM, type ItemId } from '../core/item-id.ts'
 //   until the weapon's `comboWindow` after that. If not given, as soon as its lunge is over (LUNGE_TICKS), or, with no
 //   lunge, its `cooldown`. (The last step's is not used: after it the sequence starts over.)
 // - `basic`: "jab", "swing", "thrust" or "strike" (melee), "row" (an oar: a stroke pulled in towards the player from
-//   the way it is aimed, hitting like a jab, and, aboard a raft, pushing the raft that way: see the room's rafts.ts),
+//   the way it is aimed, hitting like a jab, and, aboard a boat, pushing the boat that way: see the room's boats.ts),
 //   or "shot": after its `windup` one of the weapon's `ammo` flies at `speed` tiles a second, at most `range` tiles
 //   (then it comes down);
 //   or "cast" (a staff): the same, but what flies is its `projectile` (an item only drawn: none is used up, and none
@@ -248,7 +248,7 @@ export type Combo = { window: number; steps: readonly Weapon[] }
 export type ComboState = { key: string; step: number; at: number; until: number }
 
 const BASICS: readonly BasicStyle[] = ['jab', 'swing', 'thrust', 'strike', 'shot', 'row', 'cast']
-// What data/weapons.json has at its top beside the weapons.
+// What data/items/weapons.json has at its top beside the weapons.
 const WEAPON_SETTINGS = ['comboSteps']
 // What a weapon has of its own, and what each of its plain attacks has.
 const WEAPON_FIELDS = ['name', 'harvest', 'ammo', 'catches', 'comboWindow', 'attacks', 'charged']
@@ -300,15 +300,15 @@ export const FASTEST_LUNGING = Math.max(
 )
 
 function parseWeapons(data: unknown): Map<string, Weapon> {
-  if (typeof data !== 'object' || data === null) throw new Error('data/weapons.json must be an object of weapons.')
+  if (typeof data !== 'object' || data === null) throw new Error('data/items/weapons.json must be an object of weapons.')
   const settings = data as Record<string, unknown>
   const comboSteps = settings.comboSteps === undefined ? 1 : settings.comboSteps
   if (typeof comboSteps !== 'number' || !Number.isInteger(comboSteps) || comboSteps < 1)
-    throw new Error('data/weapons.json: "comboSteps" must be a whole number, 1 or more.')
+    throw new Error('data/items/weapons.json: "comboSteps" must be a whole number, 1 or more.')
   const weapons = new Map<string, Weapon>()
   for (const [key, entry] of Object.entries(data)) {
     if (WEAPON_SETTINGS.includes(key)) continue
-    const fail: Fail = failIn(`data/weapons.json, ${key}`)
+    const fail: Fail = failIn(`data/items/weapons.json, ${key}`)
     const raw = fieldsOf(entry, 'it', fail)
     onlyFields(raw, WEAPON_FIELDS, fail)
     if (key !== 'hand' && !itemByKey(key)) fail('there is no item of that key')
@@ -341,7 +341,7 @@ function parseWeapons(data: unknown): Map<string, Weapon> {
       weapon.combo = { window: ticksField(raw, 'comboWindow', fail), steps: Array.from({ length: comboSteps }, () => ({ ...own, ...first })) }
     weapons.set(key, weapon)
   }
-  if (!weapons.has('hand')) throw new Error('data/weapons.json needs a "hand" weapon: what a player hits with bare-handed.')
+  if (!weapons.has('hand')) throw new Error('data/items/weapons.json needs a "hand" weapon: what a player hits with bare-handed.')
   return weapons
 }
 

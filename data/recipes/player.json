@@ -1,0 +1,12 @@
+{
+  "speed": 1,
+  "recipes": [
+    { "category": "Tools", "inputs": { "stick": 5, "rope": 2, "flint": 3 }, "output": "pickaxe", "count": 1, "seconds": 6 },
+    { "category": "Tools", "inputs": { "stick": 5, "rope": 2, "flint": 2 }, "output": "axe", "count": 1, "seconds": 6 },
+    { "category": "Tools", "inputs": { "stick": 1, "rope": 1, "flint": 1 }, "output": "knife", "count": 1, "seconds": 4 },
+    { "category": "Buildings", "inputs": { "oak-log": 3 }, "output": "stump", "count": 1, "seconds": 6 },
+    { "category": "Buildings", "inputs": { "stick": 2, "fiber": 2 }, "output": "torch", "count": 1, "seconds": 1 },
+    { "category": "Buildings", "inputs": { "straw": 20, "rope": 3 }, "output": "straw-mat", "count": 1, "seconds": 3 },
+    { "category": "Materials", "inputs": { "fiber": 3 }, "output": "rope", "count": 1, "seconds": 4 }
+  ]
+}

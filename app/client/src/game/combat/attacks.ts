@@ -6,6 +6,7 @@ import {
   CHARGE_TICKS,
   comboStep,
   ammoFor,
+  BUMP_GAP,
   KEY_CHARGE,
   KEY_SLOW,
   lungeOf,
@@ -442,8 +443,7 @@ export class Attacks {
     }
     for (const { info, x, y } of this.game.mobTracks.drawn()) {
       const def = mobDef(info.kind)
-      if (def.fight?.attack.kind === 'melee') limit(x, y, def.halfSize + PLAYER_HALF_SIZE + def.fight.attack.reach)
-      else if (def.hunt && info.angry) limit(x, y, def.halfSize + PLAYER_HALF_SIZE + def.hunt.reach)
+      if (def.fight?.attack.kind === 'melee' || (def.hunt && info.angry)) limit(x, y, def.halfSize + PLAYER_HALF_SIZE + BUMP_GAP)
     }
     return room
   }

@@ -4,7 +4,7 @@ import { upgradeSave } from './upgrades/upgrades.ts'
 
 // The save format's version: a save of another is turned away (see checkSave), unless it is an older one there is an
 // upgrade from (for now: see upgrades/upgrades.ts). Raised for any change to what a save holds.
-export const SAVE_VERSION = 12
+export const SAVE_VERSION = 13
 
 // What a saved world is, checked: every part of a save (see save.ts) as a schema, which the types of a save are worked
 // out from (WorldSave and the rest), so a save's shape is written down once, and a file is checked through and through
@@ -77,7 +77,7 @@ export const PlayerSaveSchema = z.object({
   // Slot by slot: [item key, count], and what it carries, if anything (with item numbers, as `items` has them); or null
   // for an empty slot.
   inventory: z.array(z.union([z.tuple([z.string(), int]), z.tuple([z.string(), int, itemData]), z.null()])),
-  // The raft they were aboard, and where on it: [raft ID, x, y] (see rafts.ts).
+  // The boat they were aboard, and where on it: [boat ID, x, y] (see boats.ts).
   aboard: z.optional(z.tuple([int, num, num])),
   // Whether they have eaten a truesight flesh (the far islands' fog is lifted for them).
   truesight: z.optional(z.literal(true)),
@@ -120,9 +120,10 @@ export const AnimalSaveSchema = z.object({
 // Queens without a home when the world is saved, each with how many workers follow her: [x, y, followers] (units; see
 // the room's bees.ts).
 export const SwarmSaveSchema = z.array(z.tuple([num, num, int]))
-// How a raft is saved: [id, x, y, angle, and the fence it is tied to, if it is] (see the room's rafts.ts). A rope a
+// How a boat is saved: [id, kind, x, y, angle, and the fence it is tied to, if it is] (see the room's boats.ts). A rope a
 // player leads it on is not kept (it goes back in their things: see GameRoom).
-export const RaftSaveSchema = z.array(z.union([z.tuple([num, num, num, num]), z.tuple([num, num, num, num, num])]))
+const boatKind = z.enum(['raft', 'sailboat'])
+export const BoatSaveSchema = z.array(z.union([z.tuple([num, boatKind, num, num, num]), z.tuple([num, boatKind, num, num, num, num])]))
 // What the pipes hold: [pipe ID, the liquid in it by name, how many buckets] for each that holds any (see pipes.ts).
 export const PipeSaveSchema = z.array(z.tuple([int, z.string(), num]))
 
@@ -160,7 +161,7 @@ export const WorldSaveSchema = z.object({
   // Queens without a home, and how many workers follow each (see the room's bees.ts). A bee out of its hive is otherwise
   // counted in it, and comes back there.
   swarms: z.optional(SwarmSaveSchema),
-  rafts: z.optional(RaftSaveSchema),
+  boats: z.optional(BoatSaveSchema),
   // The tiles dug up with a spade (see bugs.ts): [x, y].
   dug: z.optional(z.array(z.tuple([int, int]))),
   pipes: z.optional(PipeSaveSchema),

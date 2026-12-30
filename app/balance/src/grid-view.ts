@@ -31,7 +31,7 @@ export function gridView(edits: Edits, choices: Choices, openDuel: (weapon: stri
     const image = el('img', 'picture')
     image.src = picture(key)
     image.alt = ''
-    const file = `data/mobs/${key}.json`
+    const file = `data/creatures/mobs/${key}.json`
     headRow.append(
       el(
         'th',
@@ -63,7 +63,7 @@ export function gridView(edits: Edits, choices: Choices, openDuel: (weapon: stri
             `${row.charged ? 'charged ' : ''}${row.style}`,
             row.ammo ? ` · ${itemName(data, row.ammo)}` : '',
             ' · dmg ',
-            numberField(edits, 'data/weapons.json', `${row.path}/damage`),
+            numberField(edits, 'data/items/weapons.json', `${row.path}/damage`),
           ),
         ),
       ),

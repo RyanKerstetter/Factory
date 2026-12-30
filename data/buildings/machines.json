@@ -1,0 +1,6 @@
+{
+  "casting": { "hardenSeconds": 15 },
+  "heater": { "fuelLasts": 2 },
+  "boiler": { "heat": 600, "seconds": 2, "water": 8, "steam": 8 },
+  "well": { "seconds": 1 }
+}

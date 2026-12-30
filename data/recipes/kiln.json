@@ -1,0 +1,11 @@
+{
+  "speed": 12,
+  "includes": ["bricks"],
+  "recipes": [
+    { "input": "unfired-crucible", "output": "crucible", "heat": 600, "seconds": 90 },
+    { "input": "unfired-ingot-mold", "output": "ingot-mold", "heat": 600, "seconds": 10 },
+    { "input": "scarab-shell", "output": "hot-scarab-shell", "heat": 700, "seconds": 90 },
+    { "input": "sand", "output": "glass", "heat": 700, "seconds": 15 },
+    { "input": "oak-log", "inputCount": 2, "output": "charcoal", "heat": 800, "seconds": 15 }
+  ]
+}

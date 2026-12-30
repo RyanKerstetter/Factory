@@ -1,12 +1,13 @@
-import questsData from '../../../../data/quests.json' with { type: 'json' }
+import golem from '../../../../data/quests/golem.json' with { type: 'json' }
+import lich from '../../../../data/quests/lich.json' with { type: 'json' }
 import { failIn, fieldsOf, onlyFields, textField, type Fail, type Fields } from '../core/data-check.ts'
 import { type ItemId } from '../core/item-id.ts'
 import { type Inventory } from '../items/inventory.ts'
 import { itemFromKey, matches, matchesOf, type Match } from '../items/items.ts'
 
-// The quests, from data/quests.json (where to add to them and tweak them): what a player can do next, in areas, each a
-// tree of its own that ends with its boss. The areas are in the order they open: the first is open from the start, and
-// each of the others once the one before it has its last quest done. Each has:
+// The quests, from data/quests (where to add to them and tweak them): what a player can do next, in areas, each a file,
+// a tree of its own that ends with its boss. The areas are in the order they open (that of QUEST_AREAS): the first is
+// open from the start, and each of the others once the one before it has its last quest done. Each has:
 // - `name`, and `icon`: the item whose picture stands for it;
 // - `last`: its last quest;
 // - `quests`: each by a key of its own, unlike any other's in any area (a player's quests done are kept by it, so one
@@ -30,17 +31,18 @@ export type Quest = {
 }
 export type QuestArea = { key: string; name: string; icon: ItemId; last: string; quests: readonly Quest[] }
 
-export const QUEST_AREAS: readonly QuestArea[] = parseQuestAreas(questsData)
+// (A new area's file is put here too: tests/data-files.test.ts fails for one in the folder that is not.)
+export const QUEST_AREAS: readonly QuestArea[] = parseQuestAreas({ lich, golem })
 export const QUESTS: readonly Quest[] = QUEST_AREAS.flatMap(({ quests }) => quests)
 
 // (Exported for the tests.)
-export function parseQuestAreas(data: unknown): QuestArea[] {
+export function parseQuestAreas(files: Readonly<Record<string, unknown>>): QuestArea[] {
   const known = new Set<string>()
-  return Object.entries(fieldsOf(data, 'data/quests.json', failIn('data/quests.json'))).map(([key, entry]) => {
-    const fail = failIn(`data/quests.json, ${key}`)
+  return Object.entries(files).map(([key, entry]) => {
+    const fail = failIn(`data/quests/${key}.json`)
     const raw = fieldsOf(entry, 'it', fail)
     onlyFields(raw, ['name', 'icon', 'last', 'quests'], fail)
-    const quests = questsOf(fieldsOf(raw.quests, '"quests"', fail))
+    const quests = questsOf(key, fieldsOf(raw.quests, '"quests"', fail))
     for (const quest of quests) {
       if (known.has(quest.key)) fail(`another area has a quest "${quest.key}" too`)
       known.add(quest.key)
@@ -51,10 +53,10 @@ export function parseQuestAreas(data: unknown): QuestArea[] {
   })
 }
 
-function questsOf(all: Fields): Quest[] {
+function questsOf(area: string, all: Fields): Quest[] {
   const places = new Map<string, string>()
   return Object.entries(all).map(([key, entry]) => {
-    const fail = failIn(`data/quests.json, ${key}`)
+    const fail = failIn(`data/quests/${area}.json, ${key}`)
     const raw = fieldsOf(entry, 'it', fail)
     onlyFields(raw, ['name', 'icon', 'at', 'after', 'collect', 'make'], fail)
     const { at, after = [] } = raw

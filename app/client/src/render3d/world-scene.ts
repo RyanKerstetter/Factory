@@ -13,6 +13,7 @@ import {
   dungeonTile,
   pyramidSite,
   getItem,
+  isDeepSeaAt,
   smooth,
   type BuildingKind,
   type CryptPiece,
@@ -42,7 +43,9 @@ import * as models from './models.ts'
 import { buildingKey, buildingModel, newBuildingView } from './building-looks.ts'
 import { Puffs } from './puffs.ts'
 import { RitualEffects } from './ritual-effects.ts'
+import { setSeaWind } from './sea.ts'
 import { Snowfall } from './snowfall.ts'
+import { Wakes } from './wakes.ts'
 import { WaystoneEffects } from './waystone-effects.ts'
 import { LaserBeams } from './laser-beams.ts'
 import { GroundPaint, Label } from './paint.ts'
@@ -112,11 +115,13 @@ export class WorldScene {
   private readonly drops = new THREE.Group()
   private readonly shots = new THREE.Group()
   private readonly ghosts = new THREE.Group()
-  // The rafts, and the one about to be put down.
-  private readonly rafts = new THREE.Group()
-  private readonly keptRafts = new KeptById<{ object: THREE.Object3D }>(this.rafts)
-  private raftGhost: { object: THREE.Object3D; valid: boolean } | undefined
-  // How many ropes the animals took this frame (the rafts' come after).
+  // The boats, and the one about to be put down.
+  private readonly boats = new THREE.Group()
+  private readonly keptBoats = new KeptById<{ object: THREE.Object3D }>(this.boats, (kept) => models.forgetSails(kept.object))
+  private boatGhost: { object: THREE.Object3D; key: string } | undefined
+  // The foam the boats leave, and the wind blowing by (see wakes.ts).
+  private readonly wakes = new Wakes()
+  // How many ropes the animals took this frame (the boats' come after).
   private ropesDrawn = 0
   private readonly effects = new THREE.Group()
   private readonly labels = new THREE.Group()
@@ -278,7 +283,8 @@ export class WorldScene {
       this.dropShadows,
       this.shots,
       this.ghosts,
-      this.rafts,
+      this.boats,
+      this.wakes.mesh,
     )
     scene.add(
       this.effects,
@@ -332,7 +338,10 @@ export class WorldScene {
     this.updateDrops(frame)
     this.updateShots(frame)
     this.updateGhosts(frame.overlay)
-    this.updateRafts(frame)
+    this.updateBoats(frame)
+    setSeaWind(frame.wind)
+    const { terrain } = frame
+    this.wakes.update(frame.boats, frame.sailing ? frame.wind : undefined, bounds, frame.now, (x, y) => terrain !== undefined && isDeepSeaAt(terrain, x, y))
     this.paint.clear()
     this.paintUnder.clear()
     this.paintOverlay(frame.overlay, pxPerTile)
@@ -494,7 +503,7 @@ export class WorldScene {
       }
     }
     this.keptAnimals.sweep()
-    // The rafts' ropes are added after these (see updateRafts).
+    // The boats' ropes are added after these (see updateBoats).
     this.ropesDrawn = ropes
     this.hoverRing.visible = hovered !== undefined
     if (hovered) {
@@ -516,7 +525,7 @@ export class WorldScene {
       const scale = monster.size / (MONSTER_MODEL_SIZE[monster.kind] ?? 1)
       // A wisp floats, and so do bees, their wings a blur.
       placeCreature(kept, monster, scale, now, FLOATS.has(monster.kind))
-      poseMonster(kept, monster, scale, now)
+      poseMonster(kept, monster, now)
       const core = monster.kind === 'golem' ? kept.object.getObjectByName('core') : undefined
       if (core) this.cores.set(monster.id, core.getWorldPosition(new THREE.Vector3()))
       if (monster.angry) this.markAngry(monster, 1.35 * scale, now, pxPerTile)
@@ -772,39 +781,46 @@ export class WorldScene {
     for (let i = wanted.length; i < this.keptGhosts.length; i++) this.keptGhosts[i].object.visible = false
   }
 
-  // ---- rafts
+  // ---- boats
 
-  // Each raft where it floats, turned the way it is; and, under the mouse, the raft about to be put down, see-through,
+  // Each boat where it floats, turned the way it is; and, under the mouse, the boat about to be put down, see-through,
   // red where it cannot go.
-  private updateRafts(frame: WorldFrame): void {
-    // Their ropes, after the animals' (see updateAnimals): from the hand or fence post to the top of the raft's post.
+  private updateBoats(frame: WorldFrame): void {
+    // Their ropes, after the animals' (see updateAnimals): from the hand or fence post to where it is tied on the boat.
     const rope = this.ropes.geometry.getAttribute('position') as THREE.BufferAttribute
     let ropes = this.ropesDrawn
-    for (const raft of frame.rafts) {
-      const { object } = this.keptRafts.keep(raft.id, 'raft', () => ({ object: models.raft() }))
-      object.position.set(raft.x, 0, raft.y)
-      object.rotation.y = -raft.angle
-      if (raft.rope && ropes < MAX_ROPES) {
-        rope.setXYZ(ropes * 2, raft.rope.x, 0.55, raft.rope.y)
-        rope.setXYZ(ropes * 2 + 1, raft.x, models.RAFT_POST_HEIGHT - 0.02, raft.y)
+    for (const boat of frame.boats) {
+      const { object } = this.keptBoats.keep(boat.id, boat.kind, () => ({ object: models.boatModel(boat.kind) }))
+      object.position.set(boat.x, 0, boat.y)
+      // (Leaning over to its right about its own length, then turned.)
+      object.rotation.set(boat.sails?.lean ?? 0, -boat.angle, 0, 'YXZ')
+      if (boat.sails) models.trimSails(object, boat.sails, frame.now)
+      if (boat.rope && ropes < MAX_ROPES) {
+        const { x, height } = models.ROPE_AT[boat.kind]
+        rope.setXYZ(ropes * 2, boat.rope.x, 0.55, boat.rope.y)
+        rope.setXYZ(ropes * 2 + 1, boat.x + Math.cos(boat.angle) * x, height, boat.y + Math.sin(boat.angle) * x)
         ropes++
       }
     }
-    this.keptRafts.sweep()
+    this.keptBoats.sweep()
     rope.needsUpdate = true
     this.ropes.geometry.setDrawRange(0, ropes * 2)
-    const wanted = frame.overlay.raftGhost
-    if (this.raftGhost && (!wanted || this.raftGhost.valid !== wanted.valid)) {
-      this.ghosts.remove(this.raftGhost.object)
-      this.raftGhost = undefined
+    const wanted = frame.overlay.boatGhost
+    const key = wanted && `${wanted.kind} ${wanted.valid}`
+    if (this.boatGhost && this.boatGhost.key !== key) {
+      this.ghosts.remove(this.boatGhost.object)
+      this.boatGhost = undefined
     }
-    if (!wanted) return
-    if (!this.raftGhost) {
-      const object = ghostOf(models.raft(), wanted.valid, 0.55)
-      this.raftGhost = { object, valid: wanted.valid }
+    if (!wanted || !key) return
+    if (!this.boatGhost) {
+      const model = models.boatModel(wanted.kind)
+      models.furlSails(model)
+      const object = ghostOf(model, wanted.valid, 0.55)
+      this.boatGhost = { object, key }
       this.ghosts.add(object)
     }
-    this.raftGhost.object.position.set(wanted.x, 0, wanted.y)
+    this.boatGhost.object.position.set(wanted.x, 0, wanted.y)
+    this.boatGhost.object.rotation.y = -wanted.angle
   }
 
   // ---- painted on the ground

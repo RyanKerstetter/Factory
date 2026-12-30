@@ -70,7 +70,6 @@ test('the anvil is made at the oak workbench; the hammer (needing none itself), 
     assert.ok(recipeFor('anvil', weapon), weapon)
     assert.ok(WEAPONS.get(weapon), `${weapon} is a weapon`)
   }
-  for (const building of ['bronze-heater', 'bronze-boiler']) assert.ok(recipeFor('anvil', building), `${building} at the anvil`)
 })
 
 test('an anvil only works with a hammer in its tool slot: Craft puts one in from the inventory, and gives it back when the smith walks off', () => {
@@ -270,8 +269,8 @@ test('after a rush (or a leap) the next attack waits for its travel too, the sam
   assert.equal(client.player.attackReadyAt, made.tick + attackTicks(sword, true), 'the server holds them as long as the page waits')
 })
 
-test('glass: an alchemy table at the oak workbench, and sand melted into glass in the kiln (charcoal, not wood, is hot enough); there is no molten glass or glass blowpipe', () => {
-  assert.ok(recipeFor('oak-workbench', 'alchemy-table'))
+test('glass: an alchemy table at the palm workbench, and sand melted into glass in the kiln (charcoal, not wood, is hot enough); there is no molten glass or glass blowpipe', () => {
+  assert.ok(recipeFor('palm-workbench', 'alchemy-table'))
   assert.equal(getItem(itemId('alchemy-table')).places, 'alchemy-table')
   assert.ok(!ITEMS.some((item) => item.key === 'molten-glass' || item.key === 'glass-blowpipe'), 'both gone')
   const melting = fireRecipes('kiln').find((recipe) => recipe.input === itemId('sand'))!

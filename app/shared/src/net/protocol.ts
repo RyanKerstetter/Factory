@@ -17,6 +17,7 @@ import type { WaystoneInfo } from '../buildings/waystones.ts'
 import type { LinkState } from '../sim/links.ts'
 import type { WorldEvent } from '../sim/world-events.ts'
 import type { Refusal } from '../core/refusals.ts'
+import type { Aboard } from '../player/boats.ts'
 
 // What goes between the server and a page. There are two kinds of traffic on the one Geckos channel:
 //
@@ -224,17 +225,19 @@ export type StateMessage = {
   // While they are in the frost lich's rooms as it is fought, how cold the air there is (°C: see the server's
   // Dungeons.airAt), for it to snow there.
   hallAir?: number
-  // Where the rafts near the player are ([id, x, y, angle in thousandths of a radian, the player leading it on a rope or
-  // 0, the fence it is tied to or 0]: see rafts.ts), and which players are aboard which raft ([player ID, raft ID]).
-  rafts?: Array<[number, number, number, number, number, number]>
+  // Where the boats near the player are (see BoatState), and which players are aboard which boat ([player ID, boat
+  // ID]).
+  boats?: BoatState[]
   aboard?: Array<[number, number]>
+  // Every boat there is, wherever it is, for the map, once a second ([ID, its kind (its place in BOAT_KINDS), x, y]).
+  fleet?: Array<[number, number, number, number]>
   // Every fishing line out (see the room's fishing.ts): [player ID, where its bobber, or the fish on it, is (units), the
   // line's tension (thousandths of what snaps it), 1 with a fish on it (else 0), the side its player is pulling it to
   // (thousandths: see `pullDirection`) or null while they are not pulling, the way the fish is running (thousandths of a
   // radian) or null while it is not].
   fishing?: Array<[number, number, number, number, number, number | null, number | null]>
-  // While the player is aboard a raft, where on it they are after input `lastInput` ([raft ID, x, y], units from its
-  // middle along its own axes: see aboardFromState).
+  // While the player is aboard a boat, where on it they are after input `lastInput` ([boat ID, x, y], units
+  // from its middle along its own axes: see aboardFromState).
   standingOn?: [number, number, number]
   // Which players sit in which seat ([player ID, the seat's entity ID]: see seats.ts); and, while the player sits, the
   // seat they sit in after input `lastInput`, and the movement keys still held since they sat ([seat ID, keys]).
@@ -250,12 +253,26 @@ export type StateMessage = {
   rope?: [number, number]
 }
 
+// A boat, in a state message: [ID, its kind (its place in BOAT_KINDS), x, y, angle in thousandths of a radian, the player
+// leading it on a rope or 0, the fence it is tied to or 0], and a sailboat's [how much sail is up, its boom in radians, its
+// rudder], each in thousandths (see boats.ts, and Sailing in sailing.ts).
+export type BoatState = [
+  id: number,
+  kind: number,
+  x: number,
+  y: number,
+  angle: number,
+  leader: number,
+  post: number,
+  ...sailing: [] | [sail: number, boom: number, rudder: number],
+]
+
 // The state's lists read by name.
 export function playerFromState([id, x, y]: [number, number, number]): { id: number; x: number; y: number } {
   return { id, x, y }
 }
-export function aboardFromState([raft, x, y]: [number, number, number]): { raft: number; x: number; y: number } {
-  return { raft, x, y }
+export function aboardFromState([boat, x, y]: [number, number, number]): Aboard {
+  return { boat, x, y }
 }
 // Where a creature near the player is, in a state message: [ID, x, y] (units) while it moves, for its first few ticks
 // near, and now and then besides; else (it has stood still a while) only its ID: it is where it was last sent. (See

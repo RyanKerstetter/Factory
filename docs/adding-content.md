@@ -6,28 +6,51 @@ Where things go when adding items, recipes, buildings and creatures.
 
 Everything worth tuning lives in `data/`. Each file is checked when the game starts: a wrong entry, a key that isn't an item, or a field in the wrong file stops it with a message naming the problem. The dev server picks changes up on reload; the game server needs a restart.
 
-- **`items.json`**: every item's key, name, picture, what it puts down (`places`), tool kind and `tier`, stack size, `tags` (such as `seed`, `meat`, `organic`), the crop a seed grows, fuel heat and burn time, and what a bucket holds.
+The files are in folders by subject, each file holding one thing the game does: what food heals is all in `food.json`, what burns is all in `fuel.json`. They name items by key, so one item can be in several.
+
+**`data/items/`**: the items, and what they do.
+
+- **`items.json`**: every item's key, name, picture, what it puts down (`places`), tool kind and `tier`, stack size, `tags` (such as `seed`, `meat`, `organic`), the crop a seed grows, and what a bucket holds.
 - **`weapons.json`**: each weapon's damage, harvest power, reach, timing, lunge, knockback and charged attack. The comment at the top of `weapons.ts` explains each field.
 - **`food.json`**: what eating each food does (healing at once; or, for soups and potions, healing or armour for a while; poison). A potion is tagged `potion` in `items.json`.
 - **`armor.json`** and **`armor-sets.json`**: each piece's slot, `insulation` and `defense`; each set's pieces and its bonus.
 - **`accessories.json`**: what each accessory does while it is worn: `armor` (on top of the armour worn) and `regen` (health back a second). An accessory left out does nothing.
 - **`ammo.json`**: what ammunition does to what it hits besides hurting it: `poison` (health a second, through any armour) for `seconds`. Only items tagged `ammo` go here. A bow's `ammo` in `weapons.json` can be a list of what it shoots.
-- **`stations.json`**: what each work station makes, its speed, and which smaller stations it includes. Hand crafting is the `player` station. A recipe that takes something apart (the disassembly table's) has `products` (what it gives, each into an output slot) in place of `output` and `count`, and takes one of one thing; weapons and armour need none, as the table works out what each gives back from how it is made.
-- **`machines.json`**: what every other working building does: cooking, the oven and kiln, brick firing, the crucible, casting, the heater, boiler, loom, well, barrel, drying rack, the altar's rituals and the lunchbox.
-- **`crops.json`** and **`plants.json`**: what grows in farmland and how long it takes, how long wild plants take, and the farmland bonuses.
+- **`fuel.json`**: everything that burns in a fire: how hot it can get the fire (`heat`) and how long one lasts (`seconds`). Anything left out does not burn.
+- **`lunchbox.json`**: how many slots a lunchbox has.
+
+**`data/recipes/`**: one file for each thing that makes something, with all its recipes.
+
+- **The work stations** (`stump.json`, `oak-workbench.json`, `palm-workbench.json`, `carpenter.json`, `pottery.json`, `anvil.json`, `alchemy-table.json`, `disassembly-table.json`), and **`player.json`**, what is made by hand: `recipes`, the `speed` they are made at, and which smaller stations it `includes`. A recipe that takes something apart (the disassembly table's) has `products` (what it gives, each into an output slot) in place of `output` and `count`, and takes one of one thing; weapons and armour need none, as the table works out what each gives back from how it is made.
+- **The fires**: `fire.json` (the campfire), `oven.json`, `kiln.json` and `bricks.json` (firing a stack of bricks). The oven `includes` what a campfire cooks, and the kiln the bricks.
+- **The rest**: `barrel.json`, `rack.json` (the drying rack), `loom.json`, `crucible.json` (melting and alloys) and `altar.json` (the rituals).
+
+**`data/buildings/`**: the buildings.
+
+- **`buildings.json`**: how many hits each plant, rock and building takes. Every hittable kind must be listed, and nothing else.
+- **`machines.json`**: the settings of what has no recipes: the heater, the boiler, the well, and how long metal takes to harden in a mold.
+
+**`data/creatures/`**: everything alive.
+
 - **`mobs/<kind>.json`**: one file per creature (not pets or bugs). An animal's file has `life`; a monster's has `attack`. The comment at the top of `mobs.ts` explains the fields.
 - **`pets.json`**: each pet's speed, size, fighting style and how it keeps to its owner.
-- **`buildings.json`**: how many hits each plant, rock and building takes. Every hittable kind must be listed, and nothing else.
-- **`drops.json`**: what plants, rocks and camps drop. A drop can name a `biome`, so it only comes from what stood in that biome (pulled grass on the meadow gives flax seeds this way).
-- **`bees.json`**, **`bugs.json`** and **`fishing.json`**: the bees' colonies; the spade and the bugs; the rods and the fish.
-- **`quests.json`**: the quests, by area (see A quest below).
+- **`bees.json`** and **`bugs.json`**: the bees' colonies; the spade and the bugs.
+
+**`data/world/`**: the land, and what is found in it.
+
 - **`world-gen.json`** and **`camps.json`**: how much grows where, the rivers, the camps, the pyramid and the dungeon entrance; and what keeps each kind of camp.
+- **`crops.json`** and **`plants.json`**: what grows in farmland and how long it takes, how long wild plants take, and the farmland bonuses.
+- **`drops.json`**: what plants, rocks and camps drop. A drop can name a `biome`, so it only comes from what stood in that biome (pulled grass on the meadow gives flax seeds this way).
+- **`fishing.json`**: the rods and the fish.
+- **`sailing.json`**: the wind, and how a sailboat sails, steers and is rowed.
+
+**`data/quests/`**: one file for each boss's area (see A quest below).
 
 Saves store items by key, so the order of `items.json` is free to change. Changing `world-gen.json` or a camp's rocks changes the untouched ground of old worlds.
 
 ## Tuning numbers: the balance tool
 
-`npm run balance` opens a page of its own (apart from the game, and never part of its build) for trying combat numbers before putting them in the files. It reads `weapons.json`, `ammo.json`, `armor.json`, `armor-sets.json`, `accessories.json`, `food.json`, `items.json` and every file in `mobs/` as they are on disk, and picks up a file edited by hand (or added) when it changes. A file that is not JSON, saved halfway through a change, is named on the page with where it goes wrong.
+`npm run balance` opens a page of its own (apart from the game, and never part of its build) for trying combat numbers before putting them in the files. It reads `weapons.json`, `ammo.json`, `armor.json`, `armor-sets.json`, `accessories.json`, `food.json`, `items.json` and every file in `creatures/mobs/` as they are on disk, and picks up a file edited by hand (or added) when it changes. A file that is not JSON, saved halfway through a change, is named on the page with where it goes wrong.
 
 - **The grid** has a row for every weapon attack (plain and charged, and each kind of ammo a weapon shoots) and a column for every animal and monster, with its picture drawn from its model in the game. Each cell says how many of that attack kill that creature, and what each hit does after its armour.
 - **The duel** opens on a click on a cell. Your card is on the left: your weapons (as many as you like), armour, accessories and what is working on you (any effect a food or potion gives, and truesight), each picked by clicking it. The creature's card is on the right. Between them, your attacks on it above and its attacks on you below, each with its damage before and after the set bonus and the armour, and how many hits it takes. Armour can be swapped to a whole set (or to none) in one click, and the bonus of the set worn whole shows under your effects; it counts here and in the grid.
@@ -41,25 +64,25 @@ Code: `app/balance/src/` (`rules.ts` the rules, `json-numbers.ts` the edits that
 ## An item, a recipe or a crop
 
 - **An item:** add it anywhere in `items.json`. Its key is how recipes, saves and the code refer to it. An item with `places` is put down as that building with a left click. Until it has a picture, a stand-in is drawn.
-- **A recipe:** add it to its station in `stations.json`, or to its machine in `machines.json`.
+- **A recipe:** add it to the file in `data/recipes/` of what makes it. Something new that makes things gets a file of its own there, and its line in `recipe-files.ts` (a test catches a missing line).
 - **A crop:** add it to `crops.json`, give its seed a `crop`, and give it a model for each growth stage (`render3d/models/plants.ts`).
 
 ## A quest
 
-Add it to its area's `quests` in `quests.json`, under a key no other quest has, in any area (the quests a player has done are kept by key):
+Add it to the `quests` in its area's file in `data/quests/`, under a key no other quest has, in any area (the quests a player has done are kept by key):
 
 - `name`, and `icon`: the item whose picture it has in the tree;
 - `at`: its place in the tree, `[across, down]`, in steps from one quest to the next (halves work);
 - `after`: the keys of the quests in its area that lead to it, each drawn as a line (leave it out for one to start with);
 - `collect` or `make` (or both): what it asks for, each item's key (or a tag, such as `#cooked meat`, for any item with it) and how many. The two are counted the same way, as what the player has on them, and differ only in the word shown. Each is ticked off on its own once the player has that many, so ask for no more than they will hold at one time: things that are used up as they are made may never add up.
 
-An area has a `name`, an `icon`, its `quests`, and `last`: the key of its last quest. The areas are listed in the order they open, each once the `last` quest of the one before it is done.
+An area has a `name`, an `icon`, its `quests`, and `last`: the key of its last quest. The areas are listed in `quests.ts` in the order they open, each once the `last` quest of the one before it is done.
 
 Code: `app/shared/src/player/quests.ts`.
 
 ## An animal or a monster
 
-Add its file to `data/mobs` and its line to `mob-files.ts` (a test catches a missing line). Then give it a model, with one line in the creature looks table, and a hurt sound in `CREATURE_SOUNDS`; tests check every creature has both.
+Add its file to `data/creatures/mobs` and its line to `mob-files.ts` (a test catches a missing line). Then give it a model, with one line in the creature looks table, and a hurt sound in `CREATURE_SOUNDS`; tests check every creature has both.
 
 - An **animal** needs `life` and a `growth` stat. Milk and eggs need stats of their own.
 - A **monster's** `attack` is one of the attack kinds the shared code knows. What every creature does alike (being hit, pushed, judged where it was seen) comes from the shared creature set.
@@ -76,7 +99,7 @@ A building is written down in four places, and the compiler points at every `swi
 3. **How it looks**, in the looks table: its model, what the model depends on (so it's rebuilt when that changes), how a hit sounds and sparks, its map picture, and how far a pipe reaches to meet it.
 4. **What a right click does**, if it is usable: its rule in the room's building rules. The room checks that every usable kind has one.
 
-As needed besides: its hits in `buildings.json`, the item that places it, and a panel. A new work station also needs a station kind with a slot layout, and its recipes.
+As needed besides: its hits in `buildings.json`, the item that places it, and a panel. A new work station also needs a station kind with a slot layout, and its recipes file.
 
 Code: `BUILDINGS` in `buildings.ts`, `RECORDS` in `sim/entity.ts`, `LOOKS` in `render3d/building-looks.ts`, `building-rules.ts`, `PANELS` in `game/buildings/machine-views.ts`, `STATION_KINDS` and `STATION_LAYOUT` in `stations.ts`.
 
@@ -140,4 +163,4 @@ Code: `RECIPES`, `SOUND_VOLUME` and `HEAR_RADIUS` in `audio/sounds.ts`; `Surface
 
 ## The camera
 
-The zoom settings are at the top of `camera.ts`.
+The zoom settings are at the top of `camera.ts`, with how far the view draws back aboard a sailboat (`ABOARD_ZOOM`).

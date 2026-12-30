@@ -6,23 +6,23 @@ What a player does and sees, apart from crafting, building and fighting.
 
 Every key can be rebound in **Esc → Settings → Controls**.
 
-| Key                | Action                                                                                                                                                |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| W A S D, arrows    | Walk                                                                                                                                                  |
-| Left click (hold)  | Attack towards the mouse with what the picked slot holds; put down what you hold (drag for a row); eat held food; harvest crops by sweeping over them |
-| Right click        | Use: open a chest or station, sit in a chair, sleep, lead or milk an animal, fill or pour a bucket. It never attacks.                                 |
-| Ctrl + right click | Pick a target dummy back up; otherwise the same as right click                                                                                        |
-| Q                  | Put away what you hold (bare hands); again to go back                                                                                                 |
-| R                  | Turn what you're about to put down a quarter turn                                                                                                     |
-| F                  | Eat from the food slot                                                                                                                                |
-| 1–9, mouse wheel   | Pick a hotbar slot (1–9 over the inventory swaps that stack into the hotbar)                                                                          |
-| E                  | Inventory                                                                                                                                             |
-| Tab (hold)         | Who is playing                                                                                                                                        |
-| M                  | Map of what you've explored (drag to look around, scroll to zoom)                                                                                     |
-| L                  | Quests: what to do next (drag to look around, click one for what it takes)                                                                            |
-| Alt + mouse wheel  | Zoom                                                                                                                                                  |
-| Esc                | Close panels, or open the menu (settings, respawn, invite link, leave)                                                                                |
-| F3                 | Debug view: numbers, hitboxes, and details of what's under the mouse                                                                                  |
+| Key                | Action                                                                                                                                                                                                       |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| W A S D, arrows    | Walk                                                                                                                                                                                                         |
+| Left click (hold)  | Attack towards the mouse with what the picked slot holds; put down what you hold (drag for a row); eat held food; harvest crops by sweeping over them; fill or pour out a held bucket, or milk a cow into it |
+| Right click        | Use: open a chest or station, sit in a chair, sleep, lead an animal. It never attacks.                                                                                                                       |
+| Ctrl + right click | Pick a target dummy back up; otherwise the same as right click                                                                                                                                               |
+| Q                  | Put away what you hold (bare hands); again to go back                                                                                                                                                        |
+| R                  | Turn what you're about to put down a quarter turn                                                                                                                                                            |
+| F                  | Eat from the food slot                                                                                                                                                                                       |
+| 1–9, mouse wheel   | Pick a hotbar slot (1–9 over the inventory swaps that stack into the hotbar)                                                                                                                                 |
+| E                  | Inventory                                                                                                                                                                                                    |
+| Tab (hold)         | Who is playing                                                                                                                                                                                               |
+| M                  | Map of what you've explored (drag to look around, scroll to zoom)                                                                                                                                            |
+| L                  | Quests: what to do next (drag to look around, click one for what it takes)                                                                                                                                   |
+| Alt + mouse wheel  | Zoom                                                                                                                                                                                                         |
+| Esc                | Close panels, or open the menu (settings, respawn, invite link, leave)                                                                                                                                       |
+| F3                 | Debug view: numbers, hitboxes, and details of what's under the mouse                                                                                                                                         |
 
 ## Inventory and gear
 
@@ -52,7 +52,7 @@ Code: `gearPanel` in `ui/inventory-view.ts`, `transferItems` in `sim/entity.ts`,
 
 The quests (L) show what to do next, on a card like the map's. They come in areas, each named after its boss and listed down the left of the card. Clicking an area shows its tree. Killing an area's boss and taking its core is its last quest, and opens the next area; until then the next one is faint and can't be picked.
 
-Each quest is a slot with an item's picture, with lines from the quests that lead to it. Clicking one opens a panel beside the tree: what it asks for, and how much of that you have. The tree opens at the quest done last, with what it leads to under it.
+Each quest is a slot with an item's picture, with lines from the quests that lead to it. Clicking one opens a panel beside the tree: what it asks for, and how much of that you have. The tree opens at the quest done last, with what it leads to under it. A quest done shows for a few seconds at the top right.
 
 The lich's area:
 
@@ -65,6 +65,7 @@ The golem's area:
 - **The altar** comes first: infused bones and blood for the bone armour, then the truesight flesh, which opens the meadow and the desert.
 - **Bronze** is next: clay for bricks and a kiln, a crucible to melt copper and tin in, and an anvil.
 - **The anvil** leads to everything the golem takes: a bronze weapon, a pickaxe for the pyramid's walls, and the bronze armour, which also needs sheets from the loom and tempered scarab shells.
+- **The palm workbench**, of palm planks and bronze plates, comes before the loom, the boiler and the alchemy table.
 - **The potions** (rejuvenation and defense) are off to the side, and the golem's quest doesn't wait for them.
 
 How quests are done:
@@ -73,7 +74,7 @@ How quests are done:
 - **Order:** the lines only show the way. A quest whose earlier ones aren't done is faint, but can still be done, and so can those of an area that isn't open yet.
 - **Kept** in this browser, for each world and player name, like the map.
 
-The areas and their trees are written in `data/quests.json` (see [adding-content.md](adding-content.md)).
+The areas and their trees are written in `data/quests/` (see [adding-content.md](adding-content.md)).
 
 Code: `app/shared/src/player/quests.ts`, `game/player/quest-log.ts` (what is done), `ui/quest-view.ts`.
 
@@ -91,7 +92,7 @@ The health bar over the hotbar grows as the player's most health does, and is ma
 
 Being knocked out ends every effect.
 
-Code: `data/food.json`, the room's `food.ts` and `effects.ts`, `isPotion` and `fitsFoodSlot` in `inventory.ts`, `ui/buff-bar-view.ts`, `ui/health-bars.ts` (how much health the bar holds at its full length and each mark marks off) and `ui/hotbar-view.ts`.
+Code: `data/items/food.json`, the room's `food.ts` and `effects.ts`, `isPotion` and `fitsFoodSlot` in `inventory.ts`, `ui/buff-bar-view.ts`, `ui/health-bars.ts` (how much health the bar holds at its full length and each mark marks off) and `ui/hotbar-view.ts`.
 
 ## Armour
 
@@ -101,7 +102,7 @@ Armour goes in the three slots on the Gear panel. Each piece has a **defense** a
 - **Insulation** keeps out the cold (see [world.md](world.md)).
 - **Sets:** wearing every piece of a set gives a bonus on top: leather adds damage to every attack, bone adds health, and bronze adds armour.
 
-Code: `data/armor.json`, `data/armor-sets.json`, `damageAfterArmor`.
+Code: `data/items/armor.json`, `data/items/armor-sets.json`, `damageAfterArmor`.
 
 ## Accessories
 
@@ -111,24 +112,47 @@ Accessories go in the four accessory slots on the Gear panel, and work only whil
 - **Biomass:** heals you a little all the time, until your health is full. It is made at the altar.
 - **Ice crystal:** does nothing yet. Breaking down the permafrost gives one.
 
-Code: `data/accessories.json`, `wornAccessories` in `inventory.ts`, `stepBodies` in the room's `room-players.ts`.
+Code: `data/items/accessories.json`, `wornAccessories` in `inventory.ts`, `stepBodies` in the room's `room-players.ts`.
 
 ## Sleeping and respawning
 
 A **sleeping bag**, **straw mat** or **bed** is slept in with a right click. You wake on it whenever you are knocked out, until it's taken away. Sleeping at night brings the morning for everyone. Knocked out, a player wakes there (or at the spawn) with full health. **Respawn** (Esc) is for when you're stuck: it takes you to your bed or the spawn, keeping your health and things.
 
-## Rafts
+## Boats
 
-A **raft** is put down on water, then pulled to the shore on your rope, so you can step aboard. It isn't a building: the server moves it.
+There are two: the **raft** and the **sailboat**. A boat is put down on water (R turns it first), then pulled to the shore on your rope, so you can step aboard. It isn't a building: the server moves it. The map shows every boat there is, wherever it was left.
 
-- **Aboard**, you walk about its deck as on land and move and turn with it. You can't walk off into the water. Where its edge meets land, or another raft, you step across.
-- **The oar's** stroke pushes the raft the way you click. From the middle it only moves the raft; from near an edge it turns it too.
-- **Deep ocean** (off the shelf) makes every stroke far weaker.
-- **Ropes and fences:** a rope tows a raft, and a fence can tie one up.
+- **Aboard**, you walk about its deck as on land and move and turn with it. You can't walk off into the water. Where its edge meets land, a pier or another boat, you step across.
+- **The oar's** stroke pushes the boat the way you click. From the middle it only moves the boat; from near an edge it turns it too. A sailboat is slow to row: enough to get it going, or its bow round.
+- **Deep ocean** (off the shelf) makes every stroke on a raft far weaker. A sailboat doesn't mind it.
+- **Ropes and fences:** a rope tows a boat, and a fence can tie one up.
 
-Log off aboard a raft and you come back aboard it.
+Log off aboard a boat and you come back aboard it.
 
-Code: `app/room/src/players/rafts.ts`, `app/shared/src/player/rafts.ts` (every number for how rafts move is at its top).
+Code: `app/room/src/players/boats.ts`, `app/shared/src/player/boats.ts` (each boat's size, and every number for how a raft moves, are at its top).
+
+## Sailing
+
+A sailboat is worked by hand. Aboard it, hold the right button on a part and drag it; the mouse shows a hand over what can be taken hold of. Each part stays where it is left, anyone aboard can work any of them, and nobody is tied to one: you walk about and do everything else as you sail.
+
+- **The tiller**, at the stern, turns the rudder, the opposite way to the tiller as on a real boat. The rudder only bites with water going past it.
+- **The halyard**, on the mast, pulls the sail up (drag up) or lets it down, to any height.
+- **The boom** is let out and hauled in. The wind blows it out to its own side, as far as it has been let.
+
+**Trimming the sail.** Nothing trims itself. Let out too far, the sail flaps and pulls nothing. Hauled in too far, it goes flat, and drags the boat over sideways instead of ahead. It pulls best just in from where it starts to flap, and is then at its fullest. Every change of course or wind wants the boom moved: hauled in close to the wind, right out running before it.
+
+- **The wind** is the same all over the sea, and slowly changes direction and strength. The pennant on the mast streams with the wind the boat feels, which comes more from ahead the faster it goes. Out on the deep ocean, gusts blow by and the crests run before the wind, more of them the harder it blows. Nearer an island the crests turn and roll in to it instead, whatever the wind, cross the shallows and break on its shore as the surf: so they show which way land is.
+- **Leaning:** the wind leans the boat over, which spills wind from the sail and turns the bow up into the wind, so the tiller has to hold it off. Close to a hard wind, a little less sail goes faster.
+- **Courses:** a well trimmed boat is fastest with the wind on its side, faster than a raft can be rowed, and slower running straight before it. Too close to straight into the wind, no trim helps.
+- **Getting upwind** means going back and forth across the wind, turning through it each time (**tacking**). The boat needs speed for that: turned too slowly it stops with its bow to the wind. Then use the oar to push the bow round.
+- **The view** draws back aboard a sailboat, to see further ahead, and the map is explored that much further out. The zoom still works.
+- **With nobody aboard**, the sail comes down and the boat drifts to a stop.
+
+A boat under way leaves a wake and throws up spray. There is a place for a cannon on each side of the sailboat, with nothing to put there yet.
+
+Everything is worked out from the wind the boat feels: the real wind less its own speed through it. The server moves the boat, and nothing about the wind is sent, since the page works out the same wind from the world's seed and the tick.
+
+Code: `data/world/sailing.json`, `app/shared/src/player/sailing.ts` (the sail, keel and rudder, and `setSail`), `app/shared/src/world/wind.ts`, `Boats.step` in the room's `boats.ts`, `game/player/rigging.ts` (dragging the parts), `game/player/boat-views.ts`, `render3d/wakes.ts`, `render3d/sea.ts` and `render3d/waves.ts` (the wake, the crests on the open sea, and the waves rolling in to land), `render3d/models/boats.ts` (`CANNON_MOUNTS` is in the shared `boats.ts`).
 
 ## Bodies
 

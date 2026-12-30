@@ -1,0 +1,7 @@
+{
+  "speed": 2,
+  "includes": ["fire"],
+  "recipes": [
+    { "input": "dough", "output": "bread", "heat": 250, "seconds": 5 }
+  ]
+}

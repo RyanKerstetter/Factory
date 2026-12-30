@@ -178,7 +178,7 @@ const FOOTSTEPS: Record<Surface, Recipe> = {
     })
     crackles(context, out, noise, at + 0.01, 0.04, 3, 0.12, 1.6)
   },
-  // A raft's logs: a hollow knock of the heel on wood (a low, round tone, as a log rings), the toe a softer knock after,
+  // A boat's logs: a hollow knock of the heel on wood (a low, round tone, as a log rings), the toe a softer knock after,
   // and a little creak of the lashings.
   wood: (context, out, at, noise) => {
     tone(context, out, { at, type: 'triangle', from: 210 * vary(0.08), to: 150, length: 0.09, gain: 0.32 })

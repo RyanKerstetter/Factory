@@ -11,6 +11,10 @@ export const ZOOM_PER_NOTCH = 1.15
 // How long the zoom takes to catch up with the wheel, in milliseconds (roughly to two thirds of the way). 0 is instant;
 // bigger is floatier.
 export const ZOOM_SMOOTHING_MS = 90
+// Aboard a sailboat the view is drawn back, to see further ahead: how big things are drawn there, as a share of how big
+// the wheel has them (which works there as anywhere), and how long going between the two takes, as above.
+export const ABOARD_ZOOM = 0.75
+const ABOARD_SMOOTHING_MS = 350
 // The camera's angle above the ground, in degrees (90 is straight down), zoomed all the way out and all the way in: it
 // levels off as you zoom in.
 const PITCH_ZOOMED_OUT = 60
@@ -51,9 +55,9 @@ export function zoomAfterWheel(zoom: number, deltaY: number): number {
 }
 
 // The zoom drawn this frame, `ms` since the last, easing towards `target` (see ZOOM_SMOOTHING_MS).
-export function easeZoom(zoom: number, target: number, ms: number): number {
-  if (ZOOM_SMOOTHING_MS <= 0) return target
-  const step = 1 - Math.exp(-ms / ZOOM_SMOOTHING_MS)
+export function easeZoom(zoom: number, target: number, ms: number, smoothing = ZOOM_SMOOTHING_MS): number {
+  if (smoothing <= 0) return target
+  const step = 1 - Math.exp(-ms / smoothing)
   const next = zoom * (target / zoom) ** step
   return Math.abs(next - target) < 0.0005 ? target : next
 }
@@ -61,10 +65,14 @@ export function easeZoom(zoom: number, target: number, ms: number): number {
 // The tiles a view shows (see GameView.visible).
 export type TileBounds = { left: number; top: number; right: number; bottom: number }
 
-// The zoom a game is drawn at: easing, frame by frame, towards where the wheel has put it.
+// The zoom a game is drawn at: easing, frame by frame, towards where the wheel has put it, and further out aboard a
+// sailboat (see ABOARD_ZOOM).
 export class Zoom {
   // The zoom drawn on the last frame.
   drawn = DEFAULT_ZOOM
+  // The wheel's part of it, and the boat's.
+  private wheeled = DEFAULT_ZOOM
+  private drawnBack = 1
   private target = DEFAULT_ZOOM
   private easedAt = performance.now()
 
@@ -74,8 +82,11 @@ export class Zoom {
   }
 
   // The zoom to draw now, eased on from the last frame's.
-  ease(now: number): number {
-    this.drawn = easeZoom(this.drawn, this.target, Math.min(100, now - this.easedAt))
+  ease(now: number, sailing: boolean): number {
+    const ms = Math.min(100, now - this.easedAt)
+    this.wheeled = easeZoom(this.wheeled, this.target, ms)
+    this.drawnBack = easeZoom(this.drawnBack, sailing ? ABOARD_ZOOM : 1, ms, ABOARD_SMOOTHING_MS)
+    this.drawn = this.wheeled * this.drawnBack
     this.easedAt = now
     return this.drawn
   }

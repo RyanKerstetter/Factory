@@ -85,6 +85,16 @@ export const PALETTE = {
   water: 0x3a78b8,
 }
 
+// Palm wood, lighter than oak: what is built of palm planks (the alchemy table, the palm workbench, the pier).
+export const PALM_WOOD = {
+  plank: 0xc99a64,
+  plankLight: 0xd8ad78,
+  seam: 0x6e4b25,
+  rail: 0x9a6c3e,
+  leg: 0x8a5f36,
+  legDark: 0x6e4a2a,
+}
+
 // A kind of material, one for each colour: made the first time the colour is asked for, and shared by everything in it.
 function perColor<M extends THREE.Material>(make: (color: number) => M): (color: number) => M {
   const made = new Map<number, M>()

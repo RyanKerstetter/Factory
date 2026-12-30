@@ -24,7 +24,7 @@ import type { CreatureTracks } from '../net/creature-tracks.ts'
 import type { FactoryMirror, RoomSettings } from '../net/factory-mirror.ts'
 import type { LocalPlayer } from '../net/local-player.ts'
 import type { Prediction } from '../net/prediction.ts'
-import type { RaftTracks } from '../net/raft-tracks.ts'
+import type { BoatTracks } from '../net/boat-tracks.ts'
 import type { RemotePlayers } from '../net/remote-players.ts'
 import type { GameView } from '../render3d/game-view.ts'
 import type { Settings } from '../settings.ts'
@@ -54,17 +54,17 @@ export type Game = {
   readonly local: LocalPlayer
   readonly remotes: RemotePlayers
   readonly prediction: Prediction
-  // The mobs (the animals and the monsters) and the rafts near the player, as the server last said (see
-  // creature-tracks.ts and raft-tracks.ts).
+  // The mobs (the animals and the monsters) and the boats near the player, as the server last said (see
+  // creature-tracks.ts and boat-tracks.ts).
   readonly mobTracks: CreatureTracks<MobInfo>
   // The pets near the player (see game/creatures/pets.ts).
   readonly petTracks: CreatureTracks<TrackedPet>
-  readonly raftTracks: RaftTracks
+  readonly boatTracks: BoatTracks
   readonly session: Session
   readonly selection: Selection
   readonly open: OpenPanel
   readonly pointer: Pointer
-  // The tick the other players, the creatures and the rafts were drawn at on the last frame (a little in the past: see
+  // The tick the other players, the creatures and the boats were drawn at on the last frame (a little in the past: see
   // REMOTE_DELAY_TICKS), which each frame sets (see frame-loop.ts).
   remoteTick: number
   // Sends a command; gives its number (undefined if not sent).
@@ -201,6 +201,11 @@ export class Selection {
   // The way a kind of building goes down: turned with R, if it turns.
   facingFor(kind: BuildingKind): Direction {
     return BUILDINGS[kind].rotatable ? this.placeDir : 0
+  }
+
+  // The way a boat goes down.
+  get boatFacing(): Direction {
+    return this.placeDir
   }
 }
 

@@ -35,7 +35,7 @@ import { makeParts } from './game/parts.ts'
 import { HeldKeys } from './input.ts'
 import { LocalPlayer, type Surroundings } from './net/local-player.ts'
 import { Prediction } from './net/prediction.ts'
-import { RaftTracks } from './net/raft-tracks.ts'
+import { BoatTracks } from './net/boat-tracks.ts'
 import { RemotePlayers } from './net/remote-players.ts'
 import { createThreeView } from './render3d/three-view.ts'
 import { Settings } from './settings.ts'
@@ -102,7 +102,7 @@ export async function startGame({ container, code, name, onLeave, local: solo }:
   sounds.setLevels({ ...settings.volumes, muted: settings.muted })
   const mobTracks = new CreatureTracks<MobInfo>()
   const petTracks = new CreatureTracks<TrackedPet>()
-  const raftTracks = new RaftTracks()
+  const boatTracks = new BoatTracks()
   const zoom = new Zoom()
 
   // ---- the page's elements (each made over those before it: the pause menu is over them all)
@@ -219,7 +219,7 @@ export async function startGame({ container, code, name, onLeave, local: solo }:
 
   // ---- the player, in the page's copy of the world, with the others as they were drawn on the last frame
 
-  const local = new LocalPlayer(surroundingsOf({ mirror, session, mobTracks, remotes, raftTracks }, () => game.remoteTick))
+  const local = new LocalPlayer(surroundingsOf({ mirror, session, mobTracks, remotes, boatTracks }, () => game.remoteTick))
 
   // ---- the parts of the game (see game/)
 
@@ -239,7 +239,7 @@ export async function startGame({ container, code, name, onLeave, local: solo }:
     prediction,
     mobTracks,
     petTracks,
-    raftTracks,
+    boatTracks,
     session,
     selection,
     open,
@@ -265,7 +265,7 @@ export async function startGame({ container, code, name, onLeave, local: solo }:
   const timer = new FrameTimer()
   const debug = new DebugInfo(game, timer, () => zoom.drawn)
   const pageUi = new PageUi(game, { shade, map, quests, bossBar, hotbar, panels, waystonePanel }, { crafting, crucible, lunchbox, travel, use })
-  const controls = new Controls(game, { keys, zoom, attacks, use, pageUi, panels, debug, pets, petMenu, reeling: parts.reeling })
+  const controls = new Controls(game, { keys, zoom, attacks, use, pageUi, panels, debug, pets, petMenu, reeling: parts.reeling, rigging: parts.rigging })
   // Closing the tab while playing (Ctrl+W, which a page cannot take for itself, or the tab's ×) or reloading asks first:
   // the browser's own "Leave site?".
   const onBeforeUnload = (event: BeforeUnloadEvent): void => {
@@ -337,8 +337,8 @@ export async function startGame({ container, code, name, onLeave, local: solo }:
 
 // What is round the player, as the page knows it (see Surroundings), with the others where they were drawn on the last
 // frame (at `drawnTick`: see Game.remoteTick).
-function surroundingsOf(page: Pick<Game, 'mirror' | 'session' | 'mobTracks' | 'remotes' | 'raftTracks'>, drawnTick: () => number): Surroundings {
-  const { mirror, session, mobTracks, remotes, raftTracks } = page
+function surroundingsOf(page: Pick<Game, 'mirror' | 'session' | 'mobTracks' | 'remotes' | 'boatTracks'>, drawnTick: () => number): Surroundings {
+  const { mirror, session, mobTracks, remotes, boatTracks } = page
   // The player walks into what the page's copy of the world says is solid, and is pushed out of it, and is slowed by
   // what it says is slow (bushes). Without truesight, the far islands' fog is as solid as a wall (as on the server).
   const solid = solidIn(mirror.world, () => (mirror.started ? mirror.terrain : undefined))
@@ -353,8 +353,8 @@ function surroundingsOf(page: Pick<Game, 'mirror' | 'session' | 'mobTracks' | 'r
     flying: () => session.fly,
     // Fishing (see the room's fishing.ts): rooted, as the server has them, the keys pulling the fish instead.
     rooted: () => session.fishing.has(mirror.playerId),
-    // The rafts, where they are drawn, to step aboard and ride; and the land, to step off one onto.
-    rafts: () => raftTracks.posesAt(drawnTick()),
+    // The boats, where they are drawn, to step aboard and ride; and the land, to step off one onto.
+    boats: () => boatTracks.posesAt(drawnTick()),
     canLand: (point) => solidForPlayer(tileOfUnits(point.x), tileOfUnits(point.y)) === false && !overlapsSolid(point, solidForPlayer),
     // The seats, where the page's world has them, to sit in and get up from.
     seatAt: (id) => {

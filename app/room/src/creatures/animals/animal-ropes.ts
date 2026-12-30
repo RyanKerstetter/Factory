@@ -89,7 +89,7 @@ export class AnimalRopes {
         animal.y = held.y
       }
     }
-    // Each player pulled by the ropes they hold (and still moving on from a pull: `rope`). Aboard a raft, they keep to
+    // Each player pulled by the ropes they hold (and still moving on from a pull: `rope`). Aboard a boat, they keep to
     // its deck; sitting, to their seat.
     for (const player of context.players) {
       const force = onPlayers.get(player.id)

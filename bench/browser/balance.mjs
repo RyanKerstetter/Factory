@@ -11,18 +11,20 @@ import { check, freePort, openChrome, repo, wait } from './browser.mjs'
 // changed.
 
 const read = (file) => JSON.parse(readFileSync(join(repo, file), 'utf8'))
-const MOBS = readdirSync(join(repo, 'data/mobs'))
+const MOBS = readdirSync(join(repo, 'data/creatures/mobs'))
   .filter((name) => name.endsWith('.json'))
   .map((name) => name.replace(/\.json$/, ''))
-const SETS = read('data/armor-sets.json')
+const SETS = read('data/items/armor-sets.json')
 // How many attacks a creature's file has (everything in it with a damage).
 const attacksIn = (value) =>
   !value || typeof value !== 'object' || Array.isArray(value)
     ? 0
     : (typeof value.damage === 'number' ? 1 : 0) + Object.values(value).reduce((sum, one) => sum + attacksIn(one), 0)
 // The creature with the most attacks, to open the duel on.
-const FIGHTER = MOBS.reduce((best, key) => (attacksIn(read(`data/mobs/${key}.json`)) > attacksIn(read(`data/mobs/${best}.json`)) ? key : best))
-const ARMOR = read('data/armor.json')
+const FIGHTER = MOBS.reduce((best, key) =>
+  attacksIn(read(`data/creatures/mobs/${key}.json`)) > attacksIn(read(`data/creatures/mobs/${best}.json`)) ? key : best,
+)
+const ARMOR = read('data/items/armor.json')
 
 // The tool's page from Vite, until `close`.
 async function serveTool() {
@@ -77,7 +79,7 @@ await check('balance', async ({ expect, keep }) => {
   const duel = await chrome.evaluate(
     "(() => ({ on: !!document.querySelector('.duel'), creature: window.balance.choices.now.creature, theirs: document.querySelectorAll('.half')[1]?.querySelectorAll('tbody tr').length ?? 0 }))()",
   )
-  const attacksOf = attacksIn(read(`data/mobs/${FIGHTER}.json`))
+  const attacksOf = attacksIn(read(`data/creatures/mobs/${FIGHTER}.json`))
   expect(duel.on && duel.creature === FIGHTER, `the cell opened the duel on its creature (${duel.creature})`)
   expect(attacksOf > 1 && duel.theirs === attacksOf, `a row in the bottom half for each of its attacks (${duel.theirs} of ${attacksOf})`)
   const card = await chrome.evaluate(
@@ -94,7 +96,7 @@ await check('balance', async ({ expect, keep }) => {
       `(() => { const choice = [...document.querySelectorAll('.picker .choice')].find((one) => one.textContent.includes(${JSON.stringify(name)})); choice?.click(); return !!choice })()`,
     )
   }
-  const names = read('data/items.json')
+  const names = read('data/items/items.json')
   const nameOf = (key) => names.find((item) => item.key === key)?.name ?? key
   const parts = ['head', 'body', 'feet']
   for (const piece of set.pieces) expect(await pick(parts.indexOf(ARMOR[piece].slot), nameOf(piece)), `${nameOf(piece)} put on`)
@@ -191,7 +193,7 @@ await check('balance', async ({ expect, keep }) => {
 
   // A number an accessory leaves out, typed in: it goes into the accessory's own line.
   const typedIn = await chrome.evaluate(`(() => {
-    const input = document.querySelector('input.num.is-default[data-file="data/accessories.json"]')
+    const input = document.querySelector('input.num.is-default[data-file="data/items/accessories.json"]')
     if (!input) return undefined
     input.focus()
     input.value = '4'
@@ -199,8 +201,8 @@ await check('balance', async ({ expect, keep }) => {
     return input.dataset.path
   })()`)
   await wait(150)
-  const sets = await chrome.evaluate("window.balance.edits.changedFiles().find((one) => one.file === 'data/accessories.json')?.text")
-  const setsFile = readFileSync(join(repo, 'data/accessories.json'), 'utf8')
+  const sets = await chrome.evaluate("window.balance.edits.changedFiles().find((one) => one.file === 'data/items/accessories.json')?.text")
+  const setsFile = readFileSync(join(repo, 'data/items/accessories.json'), 'utf8')
   const [addedSet, addedKey] = (typedIn ?? '/').split('/')
   expect(
     typedIn !== undefined && sets !== undefined && JSON.parse(sets)[addedSet][addedKey] === 4 && sets.split('\n').length === setsFile.split('\n').length,
@@ -211,15 +213,15 @@ await check('balance', async ({ expect, keep }) => {
 
   // An edit in the duel, exported: only that number differs.
   const field = await chrome.evaluate(
-    `(() => { const input = document.querySelector('.breakdown-table input.num[data-file="data/weapons.json"]'); input.focus(); input.value = String(Number(input.value) + 7); input.dispatchEvent(new Event('input', { bubbles: true })); return input.dataset.path })()`,
+    `(() => { const input = document.querySelector('.breakdown-table input.num[data-file="data/items/weapons.json"]'); input.focus(); input.value = String(Number(input.value) + 7); input.dispatchEvent(new Event('input', { bubbles: true })); return input.dataset.path })()`,
   )
   await wait(200)
   await chrome.evaluate("[...document.querySelectorAll('.topbar button')].find((b) => b.textContent.startsWith('Export')).click(), 1")
   await wait(200)
   const exported = await chrome.evaluate("[...document.querySelectorAll('.export .file')].map((row) => row.dataset.file)")
-  expect(exported.length === 1 && exported[0] === 'data/weapons.json', `the export lists the file edited (${exported.join(', ')})`)
+  expect(exported.length === 1 && exported[0] === 'data/items/weapons.json', `the export lists the file edited (${exported.join(', ')})`)
   const text = await chrome.evaluate('window.balance.edits.changedFiles()[0].text')
-  const original = readFileSync(join(repo, 'data/weapons.json'), 'utf8')
+  const original = readFileSync(join(repo, 'data/items/weapons.json'), 'utf8')
   const keys = field.split('/')
   const expected = JSON.parse(original)
   let at = expected
@@ -234,9 +236,9 @@ await check('balance', async ({ expect, keep }) => {
   // A creature file added while the tool is open shows up (a copy of one, for a moment). (On the grid first: the page
   // loads again as the file is added, and a switch made just as it does is lost.)
   await chrome.evaluate("window.balance.choices.set({ view: 'grid' }), 1")
-  const extra = join(repo, 'data/mobs/zz-balance-check.json')
+  const extra = join(repo, 'data/creatures/mobs/zz-balance-check.json')
   try {
-    copyFileSync(join(repo, `data/mobs/${MOBS[0]}.json`), extra)
+    copyFileSync(join(repo, `data/creatures/mobs/${MOBS[0]}.json`), extra)
     const grew = await chrome.until(`document.querySelectorAll('table.grid thead th').length - 1 === ${MOBS.length + 1}`, 10_000)
     expect(grew, 'a creature file added shows up as a column')
   } finally {

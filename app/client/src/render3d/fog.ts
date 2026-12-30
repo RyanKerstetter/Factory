@@ -19,7 +19,7 @@ import { FOG_DEPTH_GLSL, FOG_RAMP, fogDepth, fogDepthTexture } from './fog-depth
 // CLEAR_SOFT, as thick as the rest by CLEAR_RADIUS.
 const CLEAR_RADIUS = 1.3
 const CLEAR_SOFT = 0.8
-// The height (tiles) the clearing is centred on: low on the player, so it takes in the raft under them (in the fog,
+// The height (tiles) the clearing is centred on: low on the player, so it takes in the boat under them (in the fog,
 // they are always on one) as much as their head, however steeply the camera looks down.
 const CLEAR_HEIGHT = 0.3
 

@@ -1,4 +1,4 @@
-import buildingsData from '../../../../data/buildings.json' with { type: 'json' }
+import buildingsData from '../../../../data/buildings/buildings.json' with { type: 'json' }
 import { TPS } from '../core/constants.ts'
 import { failIn, fieldsOf, onlyFields, wholeField } from '../core/data-check.ts'
 import type { DropList, DropTables } from '../world/drops-data.ts'
@@ -42,10 +42,11 @@ export type BuildingDef = {
   // gives the item back, with whatever was in it.
   breakable: boolean
   // How much hitting it takes to break (see `resourceDamage` in weapons.ts for how much each hit does; 0 for the
-  // factory's buildings, which are not hit). From data/buildings.json (see HP_FROM_DATA).
+  // factory's buildings, which are not hit). From data/buildings/buildings.json (see HP_FROM_DATA).
   maxHp: number
-  // How many hits it takes, for something that is hit: its hit points in data/buildings.json (none said), one at any
-  // hit (`'one'`: a sapling, a stack of bricks: it keeps no hits of its own), or it never breaks (`'never'`: the dummy).
+  // How many hits it takes, for something that is hit: its hit points in data/buildings/buildings.json (none said), one
+  // at any hit (`'one'`: a sapling, a stack of bricks: it keeps no hits of its own), or it never breaks (`'never'`: the
+  // dummy).
   hits?: 'one' | 'never'
   // How it comes apart under a hit, a plant, a rock or a camp with its own way (see BreakRule and breaking.ts).
   breaks?: BreakRule
@@ -82,7 +83,7 @@ const FACTORY: Flags = {
 const NATURAL: Flags = { ...FACTORY, natural: true, maxHp: 1 }
 // Hit points are counted in a weapon's `harvest` (see weapons.json): a tree of 30 takes ten hits with an axe (3), and
 // a rock of 12 four with a pickaxe. What a player put down only comes down to the building hammer, a hit a swing, so its
-// hit points are how many swings it takes. Each kind's is in data/buildings.json.
+// hit points are how many swings it takes. Each kind's is in data/buildings/buildings.json.
 const PLACED: Flags = { ...FACTORY, breakable: true, maxHp: 1, rotatable: true }
 // Something put down that takes its shape from what it joins (a wall, a fence, a floor, a pipe): it is not turned.
 const JOINED: Flags = { ...PLACED, rotatable: false }
@@ -113,7 +114,8 @@ export const FOOTPRINT = {
 // How a plant, a rock or a camp comes apart (see `breaks` and breaking.ts): what wears it down (any weapon, a kind of
 // tool, one weapon, or the building hammer; a kind of tool or one weapon a hit a swing, with `perHit`), why a hit with
 // anything else is turned down (`refuse`), whether it goes at once (`pops`: a young plant, as what it was planted
-// from), and what it drops when it is gone (`drops`: its list in data/drops.json, by the tables of drops-data.ts).
+// from), and what it drops when it is gone (`drops`: its list in data/world/drops.json, by the tables of
+// drops-data.ts).
 export type BreakRule = {
   by: 'any' | 'hammer' | { tool: ToolKind; perHit?: true } | { weapon: string; perHit?: true }
   refuse?: Refusal
@@ -162,7 +164,7 @@ const DEFS: Record<BuildingKind, Omit<BuildingDef, 'kind' | 'code'>> = {
   well: {
     ...PLACED,
     name: 'Well',
-    description: 'Fresh water, like a pond: right click it with an empty bucket to fill it.',
+    description: 'Fresh water, like a pond: left click it with an empty bucket to fill it.',
     solid: true,
     blocksAnimals: true,
     bounds: [FOOTPRINT.block],
@@ -308,11 +310,9 @@ const DEFS: Record<BuildingKind, Omit<BuildingDef, 'kind' | 'code'>> = {
     bounds: [FOOTPRINT.small],
   },
   beebox: {
-    ...PLACED,
+    ...MACHINE,
     name: 'Bee box',
-    description: 'A hive for bees to move into, like a wild one: punch it for a honeycomb, which angers them.',
-    solid: true,
-    blocksAnimals: true,
+    description: 'Its workers use up sunflowers nearby: each makes another worker while a queen is in it and there is room for one, or else a honeycomb.',
     bounds: [FOOTPRINT.small],
   },
   extractor: {
@@ -420,6 +420,12 @@ const DEFS: Record<BuildingKind, Omit<BuildingDef, 'kind' | 'code'>> = {
     description: 'Pick a recipe at the side and press Craft: what it takes goes in, and it works by itself until that runs out.',
     bounds: [FOOTPRINT.block],
   },
+  'palm-workbench': {
+    ...MACHINE,
+    name: 'Palm workbench',
+    description: 'Makes all an oak workbench does, faster, and what is built of palm planks and bronze: the boiler, the loom, piers, a sailboat.',
+    bounds: [FOOTPRINT.block],
+  },
   campfire: {
     ...MACHINE,
     name: 'Campfire',
@@ -475,6 +481,11 @@ const DEFS: Record<BuildingKind, Omit<BuildingDef, 'kind' | 'code'>> = {
     ...JOINED,
     name: 'Wooden floor',
     description: 'Covers the ground. Anything can be put down on it; take it up with a building hammer once its tile is clear.',
+  },
+  pier: {
+    ...JOINED,
+    name: 'Pier',
+    description: 'Goes in shallow water, to walk out over it. Joins the piers beside it, and holds what a floor does. A building hammer takes it up.',
   },
   carpenter: {
     ...MACHINE,
@@ -664,10 +675,10 @@ for (const def of Object.values(BUILDING_DEFS)) {
   KIND_BY_CODE.set(def.code, def.kind)
 }
 
-// What lies under whatever stands on its tile rather than taking the tile: a wooden or a stone floor. A tile has at
-// most one floor and one thing on it (see Chunk).
+// What lies under whatever stands on its tile rather than taking the tile: a wooden or a stone floor, or a pier (over
+// water: see piers.ts). A tile has at most one floor and one thing on it (see Chunk).
 export function isFloorKind(kind: BuildingKind): boolean {
-  return kind === 'wood-floor' || kind === 'stone-floor'
+  return kind === 'wood-floor' || kind === 'stone-floor' || kind === 'pier'
 }
 
 // What a player sleeps in, to wake up at when they are knocked out (and respawn at from the menu): a sleeping bag, a
@@ -686,24 +697,24 @@ export function isCampKind(kind: string): kind is CampKind {
   return kind === 'skeleton-camp' || kind === 'goblin-camp' || kind === 'tomb'
 }
 
-// The kinds whose hits are in data/buildings.json: everything that is hit (natural or breakable) and keeps its hits
-// (no `hits` of its own: see BuildingDef).
+// The kinds whose hits are in data/buildings/buildings.json: everything that is hit (natural or breakable) and keeps
+// its hits (no `hits` of its own: see BuildingDef).
 export const HP_FROM_DATA: readonly BuildingKind[] = (Object.keys(BUILDING_DEFS) as BuildingKind[]).filter(
   (kind) => (BUILDING_DEFS[kind].natural || BUILDING_DEFS[kind].breakable) && BUILDING_DEFS[kind].hits === undefined,
 )
 
-// data/buildings.json: `{ "tree": { "hp": 30 }, ... }`, every kind in HP_FROM_DATA and no other.
+// data/buildings/buildings.json: `{ "tree": { "hp": 30 }, ... }`, every kind in HP_FROM_DATA and no other.
 function readHp(data: unknown): void {
-  const all = fieldsOf(data, 'data/buildings.json', failIn('data/buildings.json'))
+  const all = fieldsOf(data, 'data/buildings/buildings.json', failIn('data/buildings/buildings.json'))
   for (const [kind, entry] of Object.entries(all)) {
-    const fail = failIn(`data/buildings.json, ${kind}`)
+    const fail = failIn(`data/buildings/buildings.json, ${kind}`)
     if (!HP_FROM_DATA.includes(kind as BuildingKind)) fail(`not a building whose hits are kept here (those are ${HP_FROM_DATA.join(', ')})`)
     const fields = fieldsOf(entry, 'it', fail)
     onlyFields(fields, ['hp'], fail)
     BUILDING_DEFS[kind as BuildingKind].maxHp = wholeField(fields, 'hp', fail, 1)
   }
   const missing = HP_FROM_DATA.find((kind) => !Object.hasOwn(all, kind))
-  if (missing) throw new Error(`data/buildings.json: ${missing} has no "hp"`)
+  if (missing) throw new Error(`data/buildings/buildings.json: ${missing} has no "hp"`)
 }
 readHp(buildingsData)
 

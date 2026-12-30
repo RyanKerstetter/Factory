@@ -9,6 +9,7 @@ import {
   pickReward,
   inSwing,
   moveBox,
+  BUMP_GAP,
   PLAYER_HALF_SIZE,
   Rng,
   SUB,
@@ -28,15 +29,15 @@ import type { Body } from '../bodies.ts'
 import type { Dropped } from '../../combat/drops.ts'
 import { looksNow, type HitEffects } from '../creatures.ts'
 import { isMonster, newMob, type Monster } from '../mob.ts'
-import { callOthers, lookRound, stepBlow, type LookRules } from '../hunting.ts'
+import { bumps, callOthers, lookRound, type LookRules } from '../hunting.ts'
 import type { Foe } from '../pets.ts'
 import { blocksWalkers, pursue, sightClear, stepToward, straightClear } from '../steering.ts'
 import type { MobStore } from '../mob-store.ts'
 import { Camps } from './camps.ts'
 
-// The monsters (see data/mobs): the skeletons that keep the mountains' camps (see camps.ts) and guard the dungeons'
-// rooms (see dungeons.ts), the bosses (the frost lich and what it calls up, see frost-lich.ts, and the golem, see
-// golem.ts), the goblins (and their archers and shamans) that keep the meadow's camps and the mummies the desert's
+// The monsters (see data/creatures/mobs): the skeletons that keep the mountains' camps (see camps.ts) and guard the
+// dungeons' rooms (see dungeons.ts), the bosses (the frost lich and what it calls up, see frost-lich.ts, and the golem,
+// see golem.ts), the goblins (and their archers and shamans) that keep the meadow's camps and the mummies the desert's
 // tombs, and the bees out of their hives (what they do is bees.ts's: here they are only kept, and hit). Like the
 // animals, they are the server's alone: pages are sent where they are with the players' positions, and what each one is
 // (MonsterInfo) whenever that changes.
@@ -48,12 +49,13 @@ import { Camps } from './camps.ts'
 //   see it. Hurt, it goes for whoever hurt it, and calls the others the same way.
 // - It gives a chase up once the player is more than its `leash` from where it keeps, or out of its sight for
 //   LOST_TICKS, and goes back, not taking up another chase by itself for CALM_TICKS.
-// - It attacks (see `attack` in its file in data/mobs): a skeleton winds up and swings its sword close in, or from
-//   further off winds up a charge and dashes through the player; an archer (a skeleton's or a goblin's) aims and looses
-//   an arrow, and a goblin shaman a hex; a wisp drifts after the nearest player and bursts against them; a goblin walks
-//   up to the player and hits them. A monster winding up or making an attack (a skeleton's swing, charge or dash, a
-//   goblin's jab, a mummy's slam) is not knocked back (nor stunned) by a hit; and a boss never is. The charge and the
-//   arrow are aimed where the player was a moment before, so one who keeps moving can get out of the way.
+// - It attacks (see `attack` in its file in data/creatures/mobs): a skeleton winds up and swings its sword close in, or
+//   from further off winds up a charge and dashes through the player; an archer (a skeleton's or a goblin's) aims and
+//   looses an arrow, and a goblin shaman a hex; a wisp drifts after the nearest player and bursts against them; a
+//   goblin walks up to the player and hits them. A monster winding up or making an attack (a skeleton's swing, charge
+//   or dash, a goblin's jab, a mummy's slam) is not knocked back (nor stunned) by a hit; and a boss never is. The
+//   charge and the arrow are aimed where the player was a moment before, so one who keeps moving can get out of the
+//   way.
 // - Every hit on it knocks it back a little and stuns it for a moment (see combat.ts).
 
 // Going home after giving up, a monster goes RETURN_PACE times as fast as it chases.
@@ -176,9 +178,6 @@ export class Monsters {
   }
 
   private actInfo(monster: Monster): MonsterAct | undefined {
-    const windup = monster.windup
-    if (!monster.fight.act && windup && monster.def.fight.attack.kind === 'melee')
-      return { k: 'jab', angle: Math.round(windup.angle * 100) / 100, ticks: windup.until - windup.at, at: windup.at }
     const act = monster.fight.act
     if (!act || act.k === 'recover') return undefined
     return {
@@ -268,9 +267,6 @@ export class Monsters {
       monster.fight.act?.k === 'swing' || monster.fight.act?.k === 'charge' || monster.fight.act?.k === 'dash' || monster.fight.act?.k === 'slam'
     if (monster.def.fight.boss && by !== 0) (monster.fight.hurtBy ??= new Set()).add(by)
     this.store.takeBlow(monster, amount, from, tick, effects, monster.def.fight.boss || attacking)
-    // Winding up a plain blow (a mummy's or a goblin's, a bee's sting: see `stepBlow`) is not an attack it is committed
-    // to, as a swing, a charge or a slam is: a hit stops it, and knocks it back as any hit does.
-    if (!effects.quiet) monster.windup = undefined
     if (monster.hp > 0) {
       if (by !== 0 && !monster.def.fight.boss && monster.def.fight.aggroRadius > 0) {
         monster.target = by
@@ -315,13 +311,10 @@ export class Monsters {
       if (monster.def.fight.attack.kind === 'spells' || monster.def.fight.attack.kind === 'golem') continue
       if (monster.stunnedUntil > context.tick) continue
       if (looksNow(monster, context.tick)) lookRound(context, monster, this.looking)
-      const was = { act: monster.fight.act, windup: monster.windup, struck: monster.struckAt }
+      const was = { act: monster.fight.act, struck: monster.struckAt }
       this.act(context, monster, blocked)
-      // An attack begun on a player (anything but standing after one, a blow wound up too), or a blow struck straight
-      // off.
-      const began =
-        (monster.fight.act !== undefined && monster.fight.act !== was.act && monster.fight.act.k !== 'recover') ||
-        (monster.windup !== undefined && monster.windup !== was.windup)
+      // An attack begun on a player (anything but standing after one), or one bumped into.
+      const began = monster.fight.act !== undefined && monster.fight.act !== was.act && monster.fight.act.k !== 'recover'
       if (monster.target !== 0 && (began || monster.struckAt !== was.struck)) monster.fight.attacked = { player: monster.target, at: context.tick }
     }
     this.spreadWisps()
@@ -419,7 +412,6 @@ export class Monsters {
     monster.fight.patrol = undefined
     monster.fight.lostSince = undefined
     monster.fight.act = undefined
-    monster.windup = undefined
     monster.fight.calmUntil = tick + CALM_TICKS
   }
 
@@ -460,7 +452,6 @@ export class Monsters {
     }
     const target = context.players.find((player) => player.id === monster.target)
     if (!target) {
-      monster.windup = undefined
       // A camp's skeleton patrols round its camp; any other goes back to where it keeps.
       if (monster.fight.post) this.patrol(context, monster, blocked)
       else pursue(monster, monster.def.halfSize, monster.fight.homeX, monster.fight.homeY, monster.def.speed * RETURN_PACE, SUB / 3, blocked, tick)
@@ -492,21 +483,14 @@ export class Monsters {
       if (distance > within * 0.7) pursue(monster, monster.def.halfSize, prey.x, prey.y, monster.def.speed, within * 0.7, blocked, tick)
       return
     }
-    // A mummy or a goblin: up to the player, and hits them once it is close enough (after its windup, if it has one: a
-    // hit during it stops the blow, see `damage`); now and then, with them in front of it near enough, a mummy slams
-    // instead; and a goblin, ready, picks its next attack (a throw by its chance, else a blow) and keeps to it, a spear
-    // thrown from wherever it is within its range.
+    // A mummy or a goblin: right up to the player, hurting them by bumping into them; now and then, with them in front
+    // of it near enough, a mummy slams instead; and a goblin, ready, picks its next attack (a throw by its chance, else
+    // bumping into them) and keeps to it, a spear thrown from wherever it is within its range.
     if (attack.kind === 'melee') {
-      const within = monster.def.halfSize + PLAYER_HALF_SIZE + attack.reach
-      // Winding up a blow: it stands, and the blow comes down at the end of it (see `stepBlow`).
-      if (monster.windup) {
-        const blow = stepBlow(monster, tick, attack, distance <= within, distance, within, angle)
-        if (blow === 'land' || blow === 'miss') this.strike(context, monster, attack, blow === 'land')
-        return
-      }
+      const within = monster.def.halfSize + PLAYER_HALF_SIZE + BUMP_GAP
       const thrown = attack.throw
       if (thrown && tick >= monster.readyAt) {
-        monster.fight.next ??= this.rng.next() < thrown.chance ? 'throw' : 'jab'
+        monster.fight.next ??= this.rng.next() < thrown.chance ? 'throw' : 'bump'
         if (monster.fight.next === 'throw' && distance <= thrown.range && this.canSee(context, monster, prey)) {
           monster.fight.act = { k: 'throw', at: tick, until: tick + thrown.windup, angle: this.aimBehind(context, monster, target.id, thrown.lead) }
           monster.fight.next = undefined
@@ -523,10 +507,9 @@ export class Monsters {
         }
       }
       if (distance <= within) {
-        if (monster.fight.next !== 'throw' && this.canSee(context, monster, prey)) {
-          const blow = stepBlow(monster, tick, attack, true, distance, within, angle)
-          if (blow) monster.fight.next = undefined
-          if (blow === 'land') this.strike(context, monster, attack, true)
+        if (monster.fight.next !== 'throw' && this.canSee(context, monster, prey) && bumps(monster, tick, attack.cooldown, true)) {
+          monster.fight.next = undefined
+          this.strike(context, monster, attack)
         }
         return
       }
@@ -719,14 +702,13 @@ export class Monsters {
     monster.readyAt = tick + thrown.cooldown
   }
 
-  // A mummy's or a goblin's plain blow coming down (see `stepBlow`): on the player it is after, if it `lands` on them
-  // (they have not got far enough away since it began), and on anyone else within its reach.
-  private strike(context: MonsterContext, monster: Monster, attack: Extract<MonsterAttack, { kind: 'melee' }>, lands: boolean): void {
+  // A mummy or a goblin bumping into the player it is after: it hurts them, and anyone else it is touching.
+  private strike(context: MonsterContext, monster: Monster, attack: Extract<MonsterAttack, { kind: 'melee' }>): void {
     monster.struckAt = context.tick
-    const reach = monster.def.halfSize + attack.reach + PLAYER_HALF_SIZE
+    const touching = monster.def.halfSize + PLAYER_HALF_SIZE + BUMP_GAP
     for (const player of context.players) {
       const away = Math.hypot(player.position.x - monster.x, player.position.y - monster.y)
-      if (player.id === monster.target ? lands : away <= reach) context.hurtPlayer(player.id, attack.damage, { x: monster.x, y: monster.y }, attack.knockback)
+      if (away <= touching) context.hurtPlayer(player.id, attack.damage, { x: monster.x, y: monster.y }, attack.knockback)
     }
   }
 

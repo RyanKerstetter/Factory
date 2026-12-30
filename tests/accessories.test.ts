@@ -19,8 +19,8 @@ import {
 import { itemTip } from '../app/client/src/ui/item-tip.ts'
 import { run, TestClient } from './helpers.ts'
 
-// Accessories (data/accessories.json): what each does while it is worn in an accessory slot; the gnarled band from
-// felled trees, and biomass from the altar.
+// Accessories (data/items/accessories.json): what each does while it is worn in an accessory slot; the gnarled band
+// from felled trees, and biomass from the altar.
 
 function arena(code: string): { room: GameRoom; client: TestClient } {
   const room = new GameRoom(code, 11, { wildAnimals: false, plants: false, animals: false })

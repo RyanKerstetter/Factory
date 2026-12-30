@@ -1,4 +1,17 @@
-import type { Command, Entity, FactoryWorld, HiveEntity, ItemId, PlayerPosition, Refusal, TeleportPlace, Terrain, WorldEvent } from '@factory/shared'
+import type {
+  BoatPose,
+  Command,
+  Entity,
+  FactoryWorld,
+  HiveEntity,
+  ItemId,
+  PlayerPosition,
+  Refusal,
+  SailPart,
+  TeleportPlace,
+  Terrain,
+  WorldEvent,
+} from '@factory/shared'
 import type { DropPlacing } from '../combat/drops.ts'
 import type { PlayerState } from '../players/server-player.ts'
 
@@ -30,6 +43,8 @@ export type CommandContext = {
   // Something was done to a beehive by the player (see the room's bees.ts): hit (or, `destroyed`, broken), or punched
   // for a honeycomb. Its bees answer.
   onHive?: (hive: HiveEntity, what: 'hit' | 'destroyed' | 'punched', by: number) => void
+  // Whether anyone (a player, an animal, a monster) stands on any of a tile.
+  stoodOn?: (x: number, y: number) => boolean
   // The player ate something that hurt them (`amount`), and something that gave them truesight: the room tells the
   // pages.
   onHurtSelf?: (amount: number) => void
@@ -51,15 +66,17 @@ export type CommandContext = {
   animals: CommandAnimals
   // Attacks and what is in flight (the room's Combat: see CommandCombat).
   combat: CommandCombat
-  // The rafts (the room's): putting one down with its middle at a point (units), on the rope of the player who asked
-  // (false if it does not fit there: see `raftFits`); an oar's stroke by the player who asked, pushing the raft they
-  // are aboard (if any) the way `angle` points; a rope on a raft's post (or off it again); tying one to a fence,
-  // whether one is tied to a fence, and untying it.
-  rafts: {
-    place(x: number, y: number): boolean
+  // The boats (the room's): putting one down (on the rope of the player who asked: false if it does not fit there, see
+  // `boatFits`); a part of the sailboat they are aboard set (see `setSail`); an oar's stroke by the player who asked,
+  // pushing the boat they are aboard (if any) the way `angle` points; a rope on a boat's post (or off it again); tying one to a fence,
+  // whether one is tied to a fence, and untying it; and where they all are.
+  boats: {
+    poses(): readonly BoatPose[]
+    place(pose: BoatPose): boolean
+    sail(boat: number, part: SailPart, to: number): CommandOutcome
     row(angle: number): void
-    rope(raft: number, slot: number): CommandOutcome
-    tie(raft: number, fence: { id: number; x: number; y: number }): CommandOutcome
+    rope(boat: number, slot: number): CommandOutcome
+    tie(boat: number, fence: { id: number; x: number; y: number }): CommandOutcome
     tiedTo(fence: number): boolean
     untie(fence: number): boolean
   }
@@ -75,6 +92,7 @@ export type CommandOutcome = { ok: true; moved?: number } | { ok: false; why: Re
 // (an attack: the room's Combat, combat.ts). Declared here, so the context needs neither module.
 export type CommandAnimals = {
   interact(context: CommandContext, id: number, slot: number): CommandOutcome
+  milk(context: CommandContext, id: number, slot: number): CommandOutcome
   tie(context: CommandContext, id: number, fence: { id: number; x: number; y: number }): CommandOutcome
   tiedTo(fence: number): object | undefined
   untie(context: CommandContext, fence: number): boolean

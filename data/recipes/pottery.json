@@ -1,0 +1,9 @@
+{
+  "speed": 1,
+  "recipes": [
+    { "category": "Materials", "inputs": { "clay": 1 }, "output": "unfired-brick", "count": 1, "seconds": 1.5 },
+    { "category": "Materials", "inputs": { "grog": 1, "clay": 1 }, "output": "fire-clay", "count": 1, "seconds": 2 },
+    { "category": "Tools", "inputs": { "fire-clay": 4 }, "output": "unfired-crucible", "count": 1, "seconds": 5 },
+    { "category": "Tools", "inputs": { "clay": 1 }, "output": "unfired-ingot-mold", "count": 1, "seconds": 2 }
+  ]
+}

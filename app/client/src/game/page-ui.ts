@@ -1,6 +1,7 @@
 import {
   BUILDINGS,
   crucibleHolds,
+  flowersNear,
   isLunchbox,
   FOOD_SLOT,
   hasInventory,
@@ -29,6 +30,7 @@ import { tilesOf, type Game, type Predicted } from './context.ts'
 import { surroundingsOf, type Crafting } from './buildings/crafting.ts'
 import type { Crucible } from './buildings/crucible.ts'
 import type { Lunchbox } from './buildings/lunchbox.ts'
+import { isSailing } from './player/boat-views.ts'
 import { QuestLog } from './player/quest-log.ts'
 import type { Use } from './player/use.ts'
 import type { Travel } from './buildings/waystones.ts'
@@ -51,7 +53,7 @@ export class PageUi {
   showingPlayers = false
   // The slot this page last told the server the player holds.
   private holdSent: number | undefined
-  private readonly questLog = new QuestLog()
+  private readonly questLog = new QuestLog((quest) => this.game.hud.questDone(quest))
 
   constructor(
     private readonly game: Game,
@@ -153,7 +155,12 @@ export class PageUi {
         .positionsAt(this.game.remoteTick)
         .filter((remote) => !isInDungeons(tileOfUnits(remote.x), tileOfUnits(remote.y)) && !this.game.inFog(remote.x / SUB, remote.y / SUB))
         .map((remote) => ({ ...tilesOf(remote), name: session.roster.get(remote.id) ?? '?' })),
+      boats: this.game.boatTracks
+        .everywhere(this.game.remoteTick)
+        .filter((boat) => !this.game.inFog(boat.x / SUB, boat.y / SUB))
+        .map((boat) => ({ ...tilesOf(boat), kind: boat.kind })),
       away: isInDungeons(tileOfUnits(local.position.x), tileOfUnits(local.position.y)),
+      sailing: isSailing(this.game),
       loadedChunks: mirror.world.chunkIds,
       things: (chunk) => mirror.world.chunk(chunk)?.entities ?? [],
       fogLifted: session.truesight,
@@ -189,7 +196,11 @@ export class PageUi {
     }
     const def = BUILDINGS[opened.kind]
     const inv = predicted.buildings.get(opened.id) ?? opened.inv
-    const machine = machineView(opened, predicted.player, inv, opened.kind === 'altar' ? surroundingsOf(this.game.mirror.world, opened) : undefined)
+    const { world } = this.game.mirror
+    const machine = machineView(opened, predicted.player, inv, {
+      ...(opened.kind === 'altar' ? { altar: surroundingsOf(world, opened) } : {}),
+      ...(opened.kind === 'beebox' ? { flowers: flowersNear(world, opened).length > 0 } : {}),
+    })
     return {
       ...shown,
       building: {

@@ -55,7 +55,16 @@ function bendRod(held: THREE.Object3D | undefined, amount: number): void {
 
 // A player's: the same, the name over them, how far through a stride they are and how much they are striding (their
 // arms swing as they walk), and what they wear and hold (put on, and in hand, when it changes).
-export type KeptPlayer = Omit<KeptCreature, 'tint'> & { hurt: boolean; name: Label; walk: number; stride: number; dressed: string; holding: string }
+// `last` is on the deck of the boat they were aboard (`aboard`), if they were on one.
+export type KeptPlayer = Omit<KeptCreature, 'tint'> & {
+  hurt: boolean
+  name: Label
+  walk: number
+  stride: number
+  dressed: string
+  holding: string
+  aboard?: number
+}
 
 // Whether a held item is a bow (held in the left hand, its string drawn back with the right).
 function isBow(key: string): boolean {
@@ -364,8 +373,11 @@ function sitDown(object: THREE.Object3D): void {
 // hurt, their arms for what they are doing, lying in a bed, sitting in a seat, and lit up red while hurt.
 export function posePlayer(kept: KeptPlayer, player: PlayerView): void {
   const object = kept.object
-  const moved = Math.hypot(player.x - kept.last.x, player.y - kept.last.y)
-  kept.last = { x: player.x, y: player.y }
+  // How far they walked: over the ground, or about the deck of the boat they are aboard.
+  const { x, y } = player.deck ?? player
+  const moved = player.deck?.boat === kept.aboard ? Math.hypot(x - kept.last.x, y - kept.last.y) : 0
+  kept.last = { x, y }
+  kept.aboard = player.deck?.boat
   kept.walk += moved * STRIDE_PER_TILE
   kept.stride += ((moved > 0.001 ? 1 : 0) - kept.stride) * STRIDE_EASE
   // Facing where they attack at once (an attack is aimed), else turning towards where they walk.

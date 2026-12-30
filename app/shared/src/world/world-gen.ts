@@ -45,10 +45,10 @@ function inDisc(seed: number, disc: { x: number; y: number; radius: number }, x:
 // grass, flint and clumps of mushrooms; in the mountains, rocks; in the desert, cacti and pockets of sand; on the
 // meadow, grass, sunflowers, beehives, and clay along its rivers. At each camp (see `campPlantAt`) what keeps it (the
 // skeletons' statue, the goblins' lean-to, the mummies' tomb) and its rocks by it: a few rocks at a skeletons' camp,
-// the meadow's only metal at the goblins', the desert's only metal at the mummies' (which, data/camps.json says); and
-// the world's only wild frostgrass at the skeletons' (see `frostgrass` in data/camps.json); nothing else round them.
-// The server puts them in a chunk the first time a player comes near it, as buildings (and items on the ground) like
-// any other (they are punched, and change), so after that the chunk is what it says.
+// the meadow's only metal at the goblins', the desert's only metal at the mummies' (which, data/world/camps.json says);
+// and the world's only wild frostgrass at the skeletons' (see `frostgrass` in data/world/camps.json); nothing else
+// round them. The server puts them in a chunk the first time a player comes near it, as buildings (and items on the
+// ground) like any other (they are punched, and change), so after that the chunk is what it says.
 export type PlantKind =
   | 'tree'
   | 'bush'
@@ -66,7 +66,7 @@ export type PlantKind =
   | 'frostgrass'
   | CampKind
 
-// From "plants" in data/world-gen.json (where to tweak them).
+// From "plants" in data/world/world-gen.json (where to tweak them).
 export const DEFAULT_PLANT_GENERATION: Readonly<PlantGeneration> = { ...WORLD_GEN.plants }
 
 // How thick the forest is varies smoothly over FOREST_CELL tiles, from a value at each cell corner (0 to 999) blended
@@ -158,7 +158,7 @@ function inPatch(seed: number, x: number, y: number, kind: PatchKind): boolean {
   return patch !== undefined && patch.some(([px, py]) => px === x && py === y)
 }
 
-// The meadow's and the desert's patches (see `meadow` and `desert` in data/world-gen.json).
+// The meadow's and the desert's patches (see `meadow` and `desert` in data/world/world-gen.json).
 const MEADOW = WORLD_GEN.meadow
 const DESERT = WORLD_GEN.desert
 const FOREST = WORLD_GEN.forest
@@ -229,7 +229,7 @@ export function plantAt(terrain: Terrain, x: number, y: number, rates: PlantGene
   if (isSandAt(terrain, x, y)) return undefined
   if (inPatch(seed, x, y, bushPatches(rates))) return 'bush'
   if (inPatch(seed, x, y, grassPatches(rates))) return 'grass'
-  // A clump of mushrooms here and there (one bulb on it, to grow more: see data/plants.json).
+  // A clump of mushrooms here and there (one bulb on it, to grow more: see data/world/plants.json).
   if (hashInts(seed, x, y, 451) % 1000 < FOREST.mushroomScatter) return 'mushroom'
   if (!treeChance(seed, x, y, rates)) return undefined
   return EARLIER_NEIGHBOURS.some(([ox, oy]) => treeChance(seed, x + ox, y + oy, rates)) ? undefined : 'tree'
@@ -260,7 +260,7 @@ export function plantsInChunk(
 // the time; none near the spawn, and none within POND_SHORE tiles of the sea (so a pond never runs into it). Water is
 // part of the ground, worked out from the seed: players and animals cannot walk into it, nothing grows or is
 // built on it, and a bucket is filled from it.
-// All from "ponds" in data/world-gen.json.
+// All from "ponds" in data/world/world-gen.json.
 const POND_CELL = WORLD_GEN.ponds.cell
 const POND_CHANCE = WORLD_GEN.ponds.chance
 const POND_MIN_RADIUS = WORLD_GEN.ponds.minRadius
@@ -295,8 +295,8 @@ const WATER = new TileFacts<Terrain>((terrain, x, y) => {
 
 // ---- the camps
 
-// The kind that keeps each camp, the kind of rock that lies by it, and how many (see `rocks` in data/camps.json): a
-// skeletons' camp in the mountains (its statue; plain rocks), a goblins' camp on the meadow (its lean-to; tin), a
+// The kind that keeps each camp, the kind of rock that lies by it, and how many (see `rocks` in data/world/camps.json):
+// a skeletons' camp in the mountains (its statue; plain rocks), a goblins' camp on the meadow (its lean-to; tin), a
 // mummies' tomb in the desert (copper).
 export const CAMP_ROCKS: Readonly<Record<CampKind, { rock: CampRock; count: number }>> = Object.fromEntries(
   CAMP_KINDS.map((kind) => [kind, { rock: CAMPS[kind].rocks.kind, count: CAMPS[kind].rocks.count }]),
@@ -321,8 +321,8 @@ export function campRockSpots(seed: number, x: number, y: number, count: number)
   return campSpots(seed, x, y).slice(0, Math.max(0, Math.min(ROCK_OFFSETS.length, count)))
 }
 
-// How many patches of frostgrass grow wild by a camp: its kind's `frostgrass` (data/camps.json), only where snow lies
-// on it (see `campInSnow`).
+// How many patches of frostgrass grow wild by a camp: its kind's `frostgrass` (data/world/camps.json), only where snow
+// lies on it (see `campInSnow`).
 export function campFrostgrass(terrain: Terrain, camp: { kind: CampKind; x: number; y: number }): number {
   return campInSnow(terrain, camp) ? CAMPS[camp.kind].frostgrass : 0
 }
@@ -392,10 +392,10 @@ function campTilesOf(terrain: Terrain): Map<number, CampClaim[]> {
 // ---- the goblins' camps and the mummies' tombs
 
 // The goblins' camps on the meadow and the mummies' tombs in the desert (see `goblinCamps` and `tombs` in
-// data/world-gen.json), found the same way: one in each `cell` square of the island, `chance` percent of the time, on
-// a tile of it well clear of the sea and with no water (a river, the sea) within `clearing` + 1 of it, nothing growing
-// within `clearing` of the middle; and a tomb none so near the pyramid that their clearings meet. Then spread out, and at
-// least `least` of them (by the island's size: see `spreadCamps` in terrain.ts). Worked out once per
+// data/world/world-gen.json), found the same way: one in each `cell` square of the island, `chance` percent of the
+// time, on a tile of it well clear of the sea and with no water (a river, the sea) within `clearing` + 1 of it, nothing
+// growing within `clearing` of the middle; and a tomb none so near the pyramid that their clearings meet. Then spread
+// out, and at least `least` of them (by the island's size: see `spreadCamps` in terrain.ts). Worked out once per
 // world, from its terrain alone, so every page has them where the server does. (`salt`: so each kind falls in its own
 // places.)
 type Haunts = {
@@ -467,13 +467,13 @@ function findHaunts(terrain: Terrain, haunts: Haunts): Array<{ x: number; y: num
 
 // ---- rivers
 
-// The meadow's rivers (`rivers` and `riverWidth` in data/world-gen.json): each starts inland, a fifth to a third of the
-// way out from the middle, and winds down to the sea, its way turning a little this way and that but kept heading out
-// (within RIVER_WANDER of the way it set off), `riverWidth` tiles wide. They set off evenly round the island, so they
-// never meet, and since each starts inland the land is still one piece (round their heads). Worked out once for a world
-// with whole numbers only (a step is a tile, along one of RIVER_DIRS directions), so they come out the same everywhere,
-// and kept as the set of their tiles. A river is water, as a pond is: nobody walks into it, nothing grows or is built
-// on it, a bucket fills with fresh water there, and a raft floats on it.
+// The meadow's rivers (`rivers` and `riverWidth` in data/world/world-gen.json): each starts inland, a fifth to a third
+// of the way out from the middle, and winds down to the sea, its way turning a little this way and that but kept
+// heading out (within RIVER_WANDER of the way it set off), `riverWidth` tiles wide. They set off evenly round the
+// island, so they never meet, and since each starts inland the land is still one piece (round their heads). Worked out
+// once for a world with whole numbers only (a step is a tile, along one of RIVER_DIRS directions), so they come out the
+// same everywhere, and kept as the set of their tiles. A river is water, as a pond is: nobody walks into it, nothing
+// grows or is built on it, a bucket fills with fresh water there, and a boat floats on it.
 const RIVER_DIRS = 64
 const RIVER_WANDER = 6
 const RIVER_DIR: ReadonlyArray<readonly [number, number]> = Array.from({ length: RIVER_DIRS }, (_, i) => {

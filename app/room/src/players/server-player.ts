@@ -79,7 +79,7 @@ export type PlayerState = {
   // Flying (a setting the host has: see the `fly` command), at this percent of walking speed: over and through
   // everything, nothing in their way and nothing pushing them about.
   fly?: number
-  // The raft they are aboard, and where on it they stand (see rafts.ts): their position goes where the raft takes it.
+  // The boat they are aboard, and where on it they stand (see boats.ts): their position goes where the boat takes it.
   aboard?: Aboard
   // How fast the ropes they hold are pulling them along (units a tick), while they are (see `pull` in animal-ropes.ts).
   rope?: { x: number; y: number }
@@ -250,7 +250,7 @@ export function playerSave(player: ServerPlayer, terrain: Terrain): PlayerSave {
     inventory: player.inventory.slots.map((slot) =>
       slot.count <= 0 ? null : slot.data ? [getItem(slot.item).key, slot.count, slot.data] : [getItem(slot.item).key, slot.count],
     ),
-    ...(player.aboard && !inDungeon ? { aboard: [player.aboard.raft, player.aboard.x, player.aboard.y] as [number, number, number] } : {}),
+    ...(player.aboard && !inDungeon ? { aboard: [player.aboard.boat, player.aboard.x, player.aboard.y] as [number, number, number] } : {}),
     ...(player.truesight ? { truesight: true as const } : {}),
   }
 }

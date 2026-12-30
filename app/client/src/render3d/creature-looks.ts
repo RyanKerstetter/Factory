@@ -2,7 +2,7 @@ import type * as THREE from 'three'
 import * as models from './models.ts'
 
 // Each kind of monster's model, and each kind of animal's (by its sex), by the kind's key (its file in
-// data/mobs): a new kind there needs one here (a test checks every kind has one).
+// data/creatures/mobs): a new kind there needs one here (a test checks every kind has one).
 export const MONSTER_MODELS: Readonly<Record<string, () => THREE.Group>> = {
   skeleton: models.skeleton,
   'skeleton-archer': models.skeletonArcher,

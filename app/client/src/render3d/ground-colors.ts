@@ -1,5 +1,4 @@
 import {
-  COAST_REACH,
   isSnowAt,
   coastAround,
   isShelf,
@@ -35,7 +34,7 @@ import {
 export const PIXELS_PER_TILE_3D = 8
 
 // The sea is shallow on the shelf and deep beyond: which is which comes from the shared coast.ts (`isShelf`), which the
-// map and the rafts use too, so they all agree.
+// map and the boats use too, so they all agree.
 
 // How far round a chunk what each tile is gets worked out: the 3D view's banks, walls and surf look one tile past the
 // chunk's edge.
@@ -123,8 +122,6 @@ export type GroundChunk = {
   // The picture: `size` by `size` pixels of RGBA, the chunk's top left tile first.
   pixels: Uint8ClampedArray
   size: number
-  // How far a tile is from the land, in tiles (0 for land; for tiles in the chunk and a few round it).
-  seaDistance(x: number, y: number): number
 }
 
 // Works out a chunk's ground, `perTile` pixels to a tile side; `fogged`: the far islands under their fog.
@@ -132,11 +129,9 @@ export function groundChunk(terrain: Terrain, cx: number, cy: number, perTile: n
   const seed = terrain.seed
   const left = cx * CHUNK_SIZE
   const top = cy * CHUNK_SIZE
-  // ---- facts at the middles of tiles: land or sea over the chunk and a margin, and how far from land (coast.ts)
+  // ---- facts at the middles of tiles: land or sea over the chunk and a margin (coast.ts)
   const coastal = coastAround(terrain, left, top, CHUNK_SIZE, CHUNK_SIZE)
-  const { x0, y0, land, index } = coastal
-  const w = coastal.width
-  const coast = coastal.distance
+  const { land, index } = coastal
   // What each tile is, over the chunk and FIELD_MARGIN tiles round it, and how the chunk's own land is painted.
   const fm = FIELD_MARGIN
   const n = CHUNK_SIZE + 2 * fm
@@ -273,7 +268,6 @@ export function groundChunk(terrain: Terrain, cx: number, cy: number, perTile: n
     tileAt: (x, y) => kinds[near(x, y)] ?? { kind: 'sea' },
     pixels,
     size,
-    seaDistance: (x, y) => (x < x0 || y < y0 || x >= x0 + w || y >= y0 + w ? COAST_REACH : coast[index(x, y)]),
   }
 }
 

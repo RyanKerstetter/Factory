@@ -25,11 +25,12 @@ import type { Monster } from '../mob.ts'
 
 // The camps: one round each skeletons' statue, goblins' lean-to and mummies' tomb standing in the world (see
 // `isCampKind`: the seed grows them, and a camp made or spawned can be put down in its own land). Each keeps the
-// monsters its kind has in data/camps.json (see CAMPS), first put CAMP_POST tiles out from what keeps it. One that is
-// killed comes back its camp's `respawnSeconds` later, once a player is within CAMP_ACTIVE tiles of the camp and none
-// is within CAMP_UNSEEN tiles (so they never appear in front of anyone); and as one comes back, the camp's rocks that
-// have been broken come back too, and its frostgrass that was picked (see `refillRocks`). Broken, what keeps a camp is
-// gone, and so is the camp: its monsters still standing stay, but none comes back. Looked after every CAMP_EVERY ticks.
+// monsters its kind has in data/world/camps.json (see CAMPS), first put CAMP_POST tiles out from what keeps it. One
+// that is killed comes back its camp's `respawnSeconds` later, once a player is within CAMP_ACTIVE tiles of the camp
+// and none is within CAMP_UNSEEN tiles (so they never appear in front of anyone); and as one comes back, the camp's
+// rocks that have been broken come back too, and its frostgrass that was picked (see `refillRocks`). Broken, what keeps
+// a camp is gone, and so is the camp: its monsters still standing stay, but none comes back. Looked after every
+// CAMP_EVERY ticks.
 const CAMP_POST = 2.2
 // A camp's middle, where its monsters keep to (its fire), is this many tiles in front of (south of) what keeps it, which
 // stands in the way.
@@ -94,7 +95,7 @@ export class Camps {
   }
 
   // Each camp keeps its monsters: a place whose one was killed waits its camp's `respawn` (`respawnSeconds` in
-  // data/camps.json), then gets a new one, once a player is near enough for it to matter and
+  // data/world/camps.json), then gets a new one, once a player is near enough for it to matter and
   // none near enough to see it appear; and with it the camp's rocks that were broken come back. A camp is kept for as
   // long as what keeps it stands.
   tend(context: CampContext, blocked: IsSolid): void {
@@ -198,8 +199,8 @@ export class Camps {
   }
 
   // A camp's rocks (see CAMP_ROCKS and campRockSpots in world-gen.ts) and its frostgrass (see `frostgrass` in
-  // data/camps.json and campFrostgrassSpots), each put back on its spot if it was broken or picked: where that is open
-  // ground, with nothing on it and nobody standing there.
+  // data/world/camps.json and campFrostgrassSpots), each put back on its spot if it was broken or picked: where that is
+  // open ground, with nothing on it and nobody standing there.
   private refillRocks(context: CampContext, camp: Camp): void {
     const add = context.addRock
     if (!add) return

@@ -1,9 +1,23 @@
 import * as THREE from 'three'
-import { CHUNK_SIZE, chunkCoords, chunkId, dugGroundAt, DUNGEON_TRAPS, dungeonTrapAt, floorDiv, isFoggedAt, tileOfKey, type Terrain } from '@factory/shared'
+import {
+  CHUNK_SIZE,
+  chunkCoords,
+  chunkId,
+  dugGroundAt,
+  DUNGEON_TRAPS,
+  dungeonTrapAt,
+  floorDiv,
+  isDeepSeaAt,
+  isFoggedAt,
+  tileOfKey,
+  type Terrain,
+} from '@factory/shared'
 import { DUNGEON_WALLS, groundChunk, paintDug, PIXELS_PER_TILE_3D, SEA_SHELF_COLOR, type GroundKind } from './ground-colors.ts'
 import type { TileBounds } from '../camera.ts'
 import type { DugTiles } from './frame.ts'
-import { TILE_LIGHT, TILE_LIGHT_GLSL, withTileLight } from './tile-light.ts'
+import { withTileLight } from './tile-light.ts'
+import { makeWhitecaps, SEA, whitecapsOf } from './sea.ts'
+import { landDistance, SURF_REACH, waveMaterial, wavesOf } from './waves.ts'
 import { FOG_DEPTH_GLSL, FOG_RAMP, FOG_REACH, fogDepth, fogDepthAt, fogDepthTexture } from './fog-depth.ts'
 
 // How high the ice crypt's walls stand, in tiles; and the colour of the holes spikes come out of.
@@ -83,93 +97,8 @@ function seaUnderFog(material: THREE.MeshStandardMaterial, depths: THREE.Texture
   }
 }
 
-// The surf: waves of white foam rolling in over the sea within SURF_REACH tiles of the land and breaking on it, one
-// every SURF_PERIOD seconds (a little sooner or later along the shore), drawn in pixels of the ground's size, on the
-// water (WATER_DEPTH down).
-const SURF_REACH = 2.6
-const SURF_PERIOD = 3.4
-const surfUniforms = {
-  time: { value: 0 },
-  foam: { value: new THREE.Color(0xf4fbff) },
-  froth: { value: new THREE.Color(0xc4e2f2) },
-  // How bright it is by the light of the sky and the sun (dimmed at night: see lighting.ts); the fires' and torches'
-  // light is added in the shader, as it is on the water under it (see tile-light.ts).
-  light: { value: 1 },
-  ...TILE_LIGHT,
-}
-export function setSurfLight(level: number): void {
-  surfUniforms.light.value = level
-}
-const surfMaterial = new THREE.ShaderMaterial({
-  uniforms: surfUniforms,
-  vertexShader: `
-    attribute vec4 corners;
-    attribute vec2 local;
-    varying vec4 vCorners;
-    varying vec2 vLocal;
-    varying vec2 vWorld;
-    varying vec3 vTileWorld;
-    void main() {
-      vCorners = corners;
-      vLocal = local;
-      vWorld = position.xz;
-      vTileWorld = position;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }
-  `,
-  fragmentShader: `
-    uniform float time;
-    uniform vec3 foam;
-    uniform vec3 froth;
-    uniform float light;
-    varying vec4 vCorners;
-    varying vec2 vLocal;
-    varying vec2 vWorld;
-    ${TILE_LIGHT_GLSL}
-    float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-    void main() {
-      // One pixel of the ground's picture: its middle, and how far that is from the land (tiles).
-      vec2 cell = min(floor(vLocal * ${PIXELS_PER_TILE_3D}.0), ${PIXELS_PER_TILE_3D - 1}.0);
-      vec2 f = (cell + 0.5) / ${PIXELS_PER_TILE_3D}.0;
-      float d = mix(mix(vCorners.x, vCorners.y, f.x), mix(vCorners.z, vCorners.w, f.x), f.y);
-      vec2 p = floor(vWorld * ${PIXELS_PER_TILE_3D}.0);
-      float grain = hash(p);
-      // Each stretch of shore has its waves a little sooner or later than the next.
-      vec2 q = p / ${PIXELS_PER_TILE_3D}.0;
-      float along = sin(q.x * 0.41 + q.y * 0.27) * 0.5 + sin(q.x * 0.11 - q.y * 0.47 + 1.7) * 0.5;
-      float phase = fract(time / ${SURF_PERIOD.toFixed(2)} + along * 0.22);
-      float reach = ${SURF_REACH.toFixed(2)};
-      bool white = false;
-      bool dense = false;
-      if (phase < 0.72) {
-        // Rolling in: a band of foam, thin and broken out at sea, thicker and whiter as it nears the land.
-        float near = phase / 0.72;
-        float front = reach * (1.0 - near);
-        float band = 0.18 + 0.4 * near;
-        if (d >= front && d <= front + band) {
-          float inBand = (d - front) / band;
-          white = grain < 0.35 + 0.6 * near - 0.45 * inBand;
-          dense = inBand < 0.4 && grain < 0.5 + 0.4 * near;
-        }
-      } else {
-        // Broken on the shore: a wash of froth over the shallows, thinning away.
-        float left = 1.0 - (phase - 0.72) / 0.28;
-        float wash = 0.35 + 0.5 * left;
-        white = d <= wash && grain < left * 0.9 - d * 0.3;
-        dense = white && d < wash * 0.5;
-      }
-      if (!white || d > reach + 0.6) discard;
-      // Lit as the water under it is: by the sky and the sun, and by fires and torches (so at night it is not black
-      // on water a torch lights).
-      vec3 lit = min(vec3(1.0), vec3(light) + tileFireOnGround(vWorld));
-      gl_FragColor = vec4((dense ? foam : froth) * lit, 1.0);
-      #include <colorspace_fragment>
-    }
-  `,
-  polygonOffset: true,
-  polygonOffsetFactor: -1,
-  polygonOffsetUnits: -1,
-})
+// The crests out on the open sea (see sea.ts).
+const whitecapMaterial = makeWhitecaps()
 
 // How long a frame may spend making the ground of chunks coming into view (see Ground.update), in ms.
 const BUILD_BUDGET_MS = 4
@@ -193,7 +122,7 @@ export class Ground {
   // `fogged`: the far islands are under their fog (the player has no truesight), and painted so. `dug`: the tiles dug
   // up with a spade, painted over the ground (see paintDug), the chunks repainted whenever they change.
   update(terrain: Terrain | undefined, bounds: TileBounds, fogged = false, dug?: DugTiles): void {
-    surfUniforms.time.value = (performance.now() / 1000) % 100_000
+    SEA.time.value = (performance.now() / 1000) % 100_000
     if (terrain !== this.terrain || fogged !== this.fogged) {
       this.terrain = terrain
       this.fogged = fogged
@@ -265,7 +194,7 @@ export class Ground {
     made.traverse((part) => {
       if (!(part instanceof THREE.Mesh)) return
       part.geometry.dispose()
-      if (part.material !== wallMaterial && part.material !== surfMaterial) {
+      if (part.material !== wallMaterial && part.material !== waveMaterial && part.material !== whitecapMaterial) {
         const material = part.material as THREE.MeshStandardMaterial
         material.map?.dispose()
         ;(material.userData.fogDepths as THREE.Texture | undefined)?.dispose()
@@ -338,63 +267,15 @@ function buildChunk(terrain: Terrain, cx: number, cy: number, fogged: boolean): 
   if (walls) made.add(walls)
   const banks = banksOf(left, top, tileAt)
   if (banks) made.add(banks)
-  // (No surf breaks on a far island's coast under its fog: it would show through where the coast is.)
+  // (No waves break on a far island's coast under its fog: they would show through where the coast is.)
   const fogCoast = depth ? (x: number, y: number) => fogDepthAt(depth, x - left + 0.5, y - top + 0.5) > FOG_REACH - SURF_REACH - 2 : () => false
-  const surf = surfOf(left, top, tileAt, ground.seaDistance, fogCoast)
-  if (surf) made.add(surf)
+  const onWater = 0.01 - WATER_DEPTH
+  const distance = landDistance(terrain, left, top)
+  const waves = distance && wavesOf(left, top, onWater, distance, (x, y) => tileAt(x, y).kind === 'sea', fogCoast)
+  if (waves) made.add(waves)
+  const whitecaps = whitecapsOf(left, top, onWater, whitecapMaterial, distance, (x, y) => isDeepSeaAt(terrain, x, y) && !fogCoast(x, y))
+  if (whitecaps) made.add(whitecaps)
   return made
-}
-
-// The surf over a chunk's sea near the land (see surfMaterial): a square over each tile of it, on the water, with how far
-// from the land each of its corners is, for the waves to roll in by. None by the coasts `hidden` says are hidden.
-function surfOf(
-  left: number,
-  top: number,
-  tileAt: (x: number, y: number) => GroundKind,
-  seaDistance: (x: number, y: number) => number,
-  hidden: (x: number, y: number) => boolean,
-): THREE.Mesh | undefined {
-  // How far from the land's edge a corner of tiles is (0 where it touches land).
-  const cornerDistance = (x: number, y: number): number => {
-    const round = [
-      [x - 1, y - 1],
-      [x, y - 1],
-      [x - 1, y],
-      [x, y],
-    ]
-    if (round.some(([tx, ty]) => tileAt(tx, ty).kind !== 'sea')) return 0
-    return Math.max(0, round.reduce((sum, [tx, ty]) => sum + seaDistance(tx, ty), 0) / 4 - 0.5)
-  }
-  const positions: number[] = []
-  const corners: number[] = []
-  const local: number[] = []
-  for (let y = top; y < top + CHUNK_SIZE; y++) {
-    for (let x = left; x < left + CHUNK_SIZE; x++) {
-      if (tileAt(x, y).kind !== 'sea' || seaDistance(x, y) > SURF_REACH + 1.5 || hidden(x, y)) continue
-      const c = [cornerDistance(x, y), cornerDistance(x + 1, y), cornerDistance(x, y + 1), cornerDistance(x + 1, y + 1)]
-      const h = 0.01 - WATER_DEPTH
-      for (const [cx, cy] of [
-        [0, 0],
-        [0, 1],
-        [1, 0],
-        [1, 0],
-        [0, 1],
-        [1, 1],
-      ]) {
-        positions.push(x + cx, h, y + cy)
-        corners.push(...c)
-        local.push(cx, cy)
-      }
-    }
-  }
-  if (positions.length === 0) return undefined
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  geometry.setAttribute('corners', new THREE.Float32BufferAttribute(corners, 4))
-  geometry.setAttribute('local', new THREE.Float32BufferAttribute(local, 2))
-  const mesh = new THREE.Mesh(geometry, surfMaterial)
-  mesh.renderOrder = 1
-  return mesh
 }
 
 // Faces coloured corner by corner, built up into one mesh (lit, both sides showing): the banks, the crypt's walls.

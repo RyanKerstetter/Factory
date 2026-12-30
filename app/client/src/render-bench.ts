@@ -5,14 +5,14 @@
 // drawing it; the graphics card's own time comes after), and the draw calls and triangles a frame.
 //
 // The scenes are real ground with what the world grows on it (see plantsInChunk), a player's base, and a player on a
-// raft in the fog over a far island (for someone without truesight).
+// boat in the fog over a far island (for someone without truesight).
 import { BUILDINGS, CHUNK_SIZE, floorDiv, isFoggedAt, isWallKind, LightMap, plantsInChunk, terrainOf, type LightSource, type Terrain } from '@factory/shared'
 import { DEFAULT_ZOOM } from './camera.ts'
 import { newBuildingView } from './render3d/building-looks.ts'
-import type { BuildingView, PlayerView, RaftView, WorldFrame } from './render3d/frame.ts'
+import type { BuildingView, PlayerView, BoatView, WorldFrame } from './render3d/frame.ts'
 import { createThreeView } from './render3d/three-view.ts'
 
-// `fog`: drawn for a player without truesight, who is at the middle on a raft.
+// `fog`: drawn for a player without truesight, who is at the middle on a boat.
 type Scene = { name: string; x: number; y: number; buildings: BuildingView[]; fog?: boolean }
 
 const params = new URLSearchParams(location.search)
@@ -113,7 +113,7 @@ function lightOf(scene: Scene): LightMap {
 
 function frameOf(scene: Scene, now: number): WorldFrame {
   const you: PlayerView = { id: 1, name: 'You', x: scene.x + 0.5, y: scene.y + 0.5, facing: Math.PI, local: true }
-  const raft: RaftView = { id: 1, x: scene.x + 0.5, y: scene.y + 0.5, angle: 0 }
+  const boat: BoatView = { id: 1, kind: 'raft', x: scene.x + 0.5, y: scene.y + 0.5, angle: 0 }
   return {
     terrain,
     fogLifted: !scene.fog,
@@ -133,7 +133,7 @@ function frameOf(scene: Scene, now: number): WorldFrame {
     bugs: [],
     dug: { version: 0, tiles: new Set() },
     traps: [],
-    rafts: scene.fog ? [raft] : [],
+    boats: scene.fog ? [boat] : [],
     attacks: { marks: [], beams: [], swishes: [], shots: [], sparks: [], numbers: [], puffs: [] },
     overlay: { pending: [], removing: [], bars: [] },
     rituals: [],

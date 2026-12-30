@@ -1,12 +1,12 @@
-import setsData from '../../../../data/armor-sets.json' with { type: 'json' }
+import setsData from '../../../../data/items/armor-sets.json' with { type: 'json' }
 import { ARMOR_SLOT, PLAYER_MAX_HEALTH } from '../core/constants.ts'
 import { failIn, fieldsOf, onlyFields, textField, wholeField } from '../core/data-check.ts'
 import type { Inventory } from './inventory.ts'
 import { ARMOR_SLOTS, getItem, ITEMS, itemFromKey } from './items.ts'
 import { type ItemId } from '../core/item-id.ts'
 
-// Armour sets, from data/armor-sets.json (where to tweak them): wearing every one of a set's `pieces` (item keys, each
-// worn in its own slot) gives its bonus, on top of what each piece gives by itself (armor.json):
+// Armour sets, from data/items/armor-sets.json (where to tweak them): wearing every one of a set's `pieces` (item keys,
+// each worn in its own slot) gives its bonus, on top of what each piece gives by itself (armor.json):
 // - `attack`: this much more damage with every attack, whatever it is made with (fists too), to creatures and players;
 // - `health`: this much more health at most (see `playerMaxHealth`);
 // - `healOnHit`: this much health back every time an attack hurts a creature or a player (each one it hurts);
@@ -17,9 +17,9 @@ export type SetBonus = { attack: number; health: number; healOnHit: number; armo
 export const ARMOR_SETS: readonly ArmorSet[] = parseSets(setsData)
 
 function parseSets(data: unknown): ArmorSet[] {
-  const all = fieldsOf(data, 'data/armor-sets.json', failIn('data/armor-sets.json'))
+  const all = fieldsOf(data, 'data/items/armor-sets.json', failIn('data/items/armor-sets.json'))
   return Object.entries(all).map(([key, entry]) => {
-    const fail = failIn(`data/armor-sets.json, ${key}`)
+    const fail = failIn(`data/items/armor-sets.json, ${key}`)
     const raw = fieldsOf(entry, 'it', fail)
     onlyFields(raw, ['name', 'pieces', 'attack', 'health', 'healOnHit', 'armor'], fail)
     if (!Array.isArray(raw.pieces) || raw.pieces.length === 0) fail('"pieces" must be a list of armour item keys')

@@ -9,10 +9,10 @@ import { TileFacts } from './tile-facts.ts'
 
 // The land: a chain of biomes, one per step of progression, each an island of its own (a rough, bumpy disc) in a sea
 // that goes on for ever. Each lies a short way over the sea from the one before it in the chain (`islands` in
-// data/world-gen.json): their coasts wander in and out freely, but only a little on the sides that face each other, so
-// the sea between can never close (see `wanderAt`); the only way over is by raft. The shallow sea (the shelf) reaches
-// further out on the sides facing a neighbour and joins up across the gap (see `shelfWidthAt`), so it shows the way
-// over. Islands not next to each other in the chain keep well clear of each other. The first two (the forest, the
+// data/world/world-gen.json): their coasts wander in and out freely, but only a little on the sides that face each
+// other, so the sea between can never close (see `wanderAt`); the only way over is by boat. The shallow sea (the shelf)
+// reaches further out on the sides facing a neighbour and joins up across the gap (see `shelfWidthAt`), so it shows the
+// way over. Islands not next to each other in the chain keep well clear of each other. The first two (the forest, the
 // mountains) lie the way the seed picks; after them the chain curves round (the meadow, the desert: see `turn`). A
 // biome that `joins` the one before it is not over the sea from it but one land with it: placed so the two overlap well
 // (JOIN_OVERLAP_PERCENT), their coasts wandering freely there, so the noise shapes where they meet and where the one
@@ -108,10 +108,11 @@ export const BIOMES: readonly BiomeDef[] = [
   },
 ]
 
-// The islands, from data/world-gen.json: how ragged every coast is (`bumpiness`, 0 near round to 100 deep bays and long
-// points); the least sea between neighbours (`gap`, tiles) and how far their facing coasts wander (`facingBump`,
-// tiles); and the shelf: how wide it is (`shelf`, tiles from land), how much wider on a side facing a neighbour
-// (`shelfFacing`), and how wide (each side) the shallows joining two neighbours are at their narrowest (`shelfJoin`).
+// The islands, from data/world/world-gen.json: how ragged every coast is (`bumpiness`, 0 near round to 100 deep bays
+// and long points); the least sea between neighbours (`gap`, tiles) and how far their facing coasts wander
+// (`facingBump`, tiles); and the shelf: how wide it is (`shelf`, tiles from land), how much wider on a side facing a
+// neighbour (`shelfFacing`), and how wide (each side) the shallows joining two neighbours are at their narrowest
+// (`shelfJoin`).
 const ISLANDS = WORLD_GEN.islands
 // The least sea, in tiles, between two biomes that are not next to each other in the chain.
 const OCEAN_GAP = 24
@@ -537,7 +538,7 @@ export function seaWithin(terrain: Terrain, x: number, y: number, distance: numb
 // The way into the dungeon: deep in the mountains' snow, DUNGEON_SHARE of the way in, on the nearest tile to there that
 // is well clear of the sea. The skeletons' camps: one in each CAMP_CELL square of the mountains, CAMP_CHANCE percent of
 // the time, where the air is from CAMP_WARMEST down to CAMP_COLDEST °C, well clear of the sea and at least CAMP_APART
-// tiles from the way into the dungeon. All from data/world-gen.json.
+// tiles from the way into the dungeon. All from data/world/world-gen.json.
 const DUNGEON_SHARE = WORLD_GEN.dungeon.share
 const CAMP_CELL = WORLD_GEN.camps.cell
 const CAMP_CHANCE = WORLD_GEN.camps.chance
@@ -919,7 +920,7 @@ function halfInSnow(terrain: Terrain, cells: readonly CampCell[]): Array<{ x: nu
 }
 
 // Whether snow lies on a skeletons' camp: only then does frostgrass grow wild by it (see `frostgrass` in
-// data/camps.json).
+// data/world/camps.json).
 export function campInSnow(terrain: Terrain, camp: { x: number; y: number }): boolean {
   return snowOnTile(terrain, camp.x, camp.y)
 }
@@ -964,7 +965,7 @@ export function snowAt(temperature: number): number {
 }
 
 // Where snow lies in the mountains, a whole tile at a time: the same for the ground's picture, the map, footsteps, and
-// what grows only in the snow (frostgrass: see `snow` in data/crops.json), so what is seen is what counts.
+// what grows only in the snow (frostgrass: see `snow` in data/world/crops.json), so what is seen is what counts.
 //
 // Snow lies where the air is SNOW_LIES_AT °C or colder, after the snow line's wander: it wanders SNOW_LINE_WANDER
 // degrees either way of where the air alone would put it, in big tongues and bays, and SNOW_BUMPS more in bumps along

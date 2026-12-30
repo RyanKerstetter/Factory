@@ -24,12 +24,12 @@ import { type BuildingKind } from '../buildings/kinds.ts'
 // The names the game's messages use: the state message's fields, the log's, what its events and the creatures' infos
 // keep, and what every building keeps (see recordOf). In this order on both ends of the wire (the server and the page
 // run the same code); a name added changes nothing that is sent but its size.
-const NAMES = `tick logSeq lastInput players mobs pets bugs shots health body hallAir rafts aboard standingOn crafting rope
+const NAMES = `tick logSeq lastInput players mobs pets bugs shots health body hallAir boats aboard standingOn crafting rope
 s throughTick events k t event entity drop link result id kind x y dir lane inv invData name item count born data chunk
 entities links drops last from to fromChunk toChunk entry blocked liquid delta info died poison seq ok why moved hash at
 dump tiles on list amount angle charged step slot trap delay spell radius ticks arrived net percent held armor players
 playerId seed code terrain host pvp items dayNight clock time speed sex stats growth hunger fed leader post milk doing angry
-act effects poisoned maxHp struck mode target owner hp fishing outcome seats sittingIn rising`
+act effects poisoned maxHp struck mode target owner hp fishing outcome seats sittingIn rising fleet`
 const KEYS: readonly string[] = [
   ...new Set([
     ...NAMES.split(/\s+/).filter(Boolean),

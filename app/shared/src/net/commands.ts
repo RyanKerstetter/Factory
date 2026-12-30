@@ -6,7 +6,10 @@ import type { Inventory } from '../items/inventory.ts'
 import { fenceBoxes, fenceMask, isWallKind, wallBoxes } from '../buildings/fences.ts'
 import { playerOverlapsTile, type IsSlow, type IsSolid } from '../player/movement.ts'
 import type { FactoryWorld } from '../sim/factory-world.ts'
-import { CAMP_BIOME, groundBlocks, waterAt } from '../world/world-gen.ts'
+import { boatOverTile, type BoatPose } from '../player/boats.ts'
+import { isDeepSeaAt } from '../world/coast.ts'
+import { groundStops, pierAt } from '../world/piers.ts'
+import { CAMP_BIOME, waterAt } from '../world/world-gen.ts'
 import { isInDungeons } from '../world/dungeon.ts'
 import { biomeAt, canGrowAt, isBeachAt, graveyardBoxes, isDesertSandAt, onGraveyard, onPyramid, snowOnTile, type Terrain } from '../world/terrain.ts'
 import { cropOfSeed } from '../world/crops.ts'
@@ -26,8 +29,9 @@ export function isWithinReach(player: { x: number; y: number }, x: number, y: nu
 // Whether a building of a kind can go on a tile, as the world is: in the world and in reach, the tile free (nothing on
 // it, not water, not in a dungeon), and not where the player stands if it is solid. A floor goes under what stands on
 // its tile, so only needs no floor there already, and nothing that grows or was found there but a tuft of grass (which
-// it covers: see the server's `place`). The server's word on the tick a command runs, or the page's guess (from the
-// factory it has, which is a few ticks old).
+// it covers: see the server's `place`). A pier goes only in shallow water, clear of the `boats`; what goes on a floor
+// goes on it. The server's word on the tick a command runs, or the page's guess (from the factory it has, which is a few
+// ticks old).
 export function checkTile(
   world: FactoryWorld,
   terrain: Terrain | undefined,
@@ -35,6 +39,7 @@ export function checkTile(
   x: number,
   y: number,
   kind: BuildingKind,
+  boats: readonly BoatPose[] = [],
 ): Refusal | undefined {
   if (!isInsideWorld(x, y)) return 'outside'
   if (!isWithinReach(player, x, y)) return 'reach'
@@ -44,22 +49,25 @@ export function checkTile(
     if (on && BUILDINGS[on.kind].natural && on.kind !== 'grass') return 'occupied'
   } else if (world.entityAt(x, y)) return 'occupied'
   if (isInDungeons(x, y)) return 'dungeon'
-  const ground = terrain && groundRefuses(terrain, x, y, kind)
+  const ground = terrain && groundRefuses(world, terrain, x, y, kind)
   if (ground) return ground
+  if (kind === 'pier' && boats.some((boat) => boatOverTile(boat, x, y))) return 'pierBoat'
   if (BUILDINGS[kind].solid && playerOverlapsTile(player, x, y)) return 'standing'
   return undefined
 }
 
 // Why the ground of a tile is no place for a building of a kind, if it is not.
-function groundRefuses(terrain: Terrain, x: number, y: number, kind: BuildingKind): Refusal | undefined {
-  if (waterAt(terrain, x, y)) return 'water'
+function groundRefuses(world: FactoryWorld, terrain: Terrain, x: number, y: number, kind: BuildingKind): Refusal | undefined {
+  const water = waterAt(terrain, x, y)
+  if (kind === 'pier') return water && !isDeepSeaAt(terrain, x, y) ? undefined : 'pierWater'
+  if (water && !pierAt(world, x, y)) return 'water'
   if (onPyramid(terrain, x, y) || onGraveyard(terrain, x, y)) return 'occupied'
   // A plant only on ground it grows in: not sand, not the mountains' rock and snow (a mushroom needs no garden plot,
-  // only soil); a cactus or a palm (planted young) only on the desert's sand (not a beach's); farmland not on a beach.
+  // only soil); a cactus or a palm (planted young) only on the desert's sand (not a beach's); farmland not on a beach or a pier.
   if ((kind === 'grass' || kind === 'sprout' || kind === 'sapling' || kind === 'mushroom') && !canGrowAt(terrain, x, y)) return 'barren'
   if ((kind === 'cactus' || kind === 'young-cactus') && !isDesertSandAt(terrain, x, y)) return 'onlySand'
   if ((kind === 'palm-tree' || kind === 'young-palm') && !isDesertSandAt(terrain, x, y)) return 'palmOnlySand'
-  if (kind === 'plot' && isBeachAt(terrain, x, y)) return 'barren'
+  if (kind === 'plot' && (water || isBeachAt(terrain, x, y))) return 'barren'
   // A camp only in its own biome: a skeleton camp in the mountains, a goblin camp on the meadow, a mummy camp in the
   // desert.
   if (isCampKind(kind) && biomeAt(terrain, x, y)?.key !== CAMP_BIOME[kind]) return 'campBiome'
@@ -89,13 +97,13 @@ export function boundsOf(kind: BuildingKind, dir: Direction = 0): readonly Box[]
   return boxes
 }
 
-// What players cannot walk into, as a world has it: water and a dungeon's walls (once the world's terrain is known),
+// What players cannot walk into, as a world has it: water (but for a pier) and a dungeon's walls (once the world's terrain is known),
 // the tiles with a solid building (a tree, a chest), and a fence's post and rails.
 export function solidIn(world: FactoryWorld, terrain: () => Terrain | undefined = () => undefined): IsSolid {
   const kindAt = (x: number, y: number): BuildingKind | undefined => world.entityAt(x, y)?.kind
   return (x, y) => {
     const land = terrain()
-    if (land && groundBlocks(land, x, y)) return true
+    if (land && groundStops(world, land, x, y)) return true
     // A graveyard's statue, coffin or standing railing (nothing is built on its tiles), as tight as it is drawn.
     const grave = land ? graveyardBoxes(land, x, y) : undefined
     if (grave) return grave
@@ -126,6 +134,7 @@ export function checkPlace(
   x: number,
   y: number,
   terrain?: Terrain,
+  boats: readonly BoatPose[] = [],
 ): { ok: true; kind: BuildingKind } | { ok: true; sow: number } | { ok: false; why: Refusal } {
   const held = inventory.slots[slot]
   if (!held || held.count === 0) return { ok: false, why: 'nothing' }
@@ -141,6 +150,6 @@ export function checkPlace(
   const kind = item.places
   // A seed (wheat's, a sunflower's, frostgrass's) is only sown in farmland.
   if (!kind) return { ok: false, why: item.crop !== undefined ? 'onlyFarmland' : 'notPlaceable' }
-  const refused = checkTile(world, terrain, player, x, y, kind)
+  const refused = checkTile(world, terrain, player, x, y, kind, boats)
   return refused ? { ok: false, why: refused } : { ok: true, kind }
 }

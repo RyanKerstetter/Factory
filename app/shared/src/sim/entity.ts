@@ -1,4 +1,4 @@
-import { BEES } from '../creatures/bees.ts'
+import { BEE_BOX_SLOTS, beeBoxSlotFor, BEES } from '../creatures/bees.ts'
 import { BUILDINGS, type FireKind } from '../buildings/buildings.ts'
 import { CHEST_SLOTS, FEEDER_SLOTS } from '../core/constants.ts'
 import { FARMLAND, PLANT_GROWTH, SAPLING_STAGES, SPROUT_STAGES } from '../world/plants.ts'
@@ -68,7 +68,7 @@ export type ChestEntity = EntityBase & { kind: 'chest'; hp: number; inv: Invento
 // What is only the hits it has left in it: a bush, a rock, a tuft of grass, a fence, a bed (a sleeping bag, a straw mat
 // or a bed), a torch, the ice door, a well, a worker skeleton (waiting: it does nothing yet), the target dummy, the
 // meadow's and the desert's plants and rocks, wild frostgrass, a wall (any kind, the pyramid's sandstone walls too),
-// the furniture, and what keeps each camp. A new kind like these is only a name here (see RECORDS).
+// a pier, the furniture, and what keeps each camp. A new kind like these is only a name here (see RECORDS).
 export const PLAIN_KINDS = [
   'bush',
   'rock',
@@ -91,6 +91,7 @@ export const PLAIN_KINDS = [
   'wood-wall',
   'stone-wall',
   'brick-wall',
+  'pier',
   'table',
   'chair',
   'low-table',
@@ -118,19 +119,21 @@ export type FloorEntity = EntityBase & { kind: 'wood-floor' | 'stone-floor'; hp:
 export type TreeEntity = EntityBase & { kind: 'tree'; hp: number; punches: number }
 // A sapling, a berry sprout, a young cactus or a young palm, which grows a stage on each of its random ticks and
 // becomes a tree (after SAPLING_STAGES), a bush (after SPROUT_STAGES), a cactus or a palm tree (after its `growTicks`
-// in data/plants.json).
+// in data/world/plants.json).
 export type SaplingEntity = EntityBase & { kind: YoungKind; stage: number }
 export type YoungKind = 'sapling' | 'sprout' | 'young-cactus' | 'young-palm'
 export function isYoungKind(kind: string): kind is YoungKind {
   return kind === 'sapling' || kind === 'sprout' || kind === 'young-cactus' || kind === 'young-palm'
 }
 // A clump of mushrooms: how many bulbs it has (one to start with), and the random ticks since it grew its last (it grows
-// another every `growTicksPerBulb`, up to `bulbs`: see data/plants.json).
+// another every `growTicksPerBulb`, up to `bulbs`: see data/world/plants.json).
 export type MushroomEntity = EntityBase & { kind: 'mushroom'; bulbs: number; growth: number }
-// A beehive, wild or a bee box (see the room's bees.ts): its hits, how much honey is in it (honeycombs), how many
-// worker bees live in it (in it or out and about), and whether its queen is in it (1) or not (0: it stands empty for a
-// queen looking for a home).
-export type HiveEntity = EntityBase & { kind: 'hive' | 'beebox'; hp: number; honey: number; bees: number; queen: number }
+// A wild beehive (see the room's bees.ts): its hits, how much honey is in it (honeycombs), how many worker bees live in
+// it (in it or out and about), and whether its queen is in it (1) or not (0: it stands empty for a queen looking for a
+// home).
+export type HiveEntity = EntityBase & { kind: 'hive'; hp: number; honey: number; bees: number; queen: number }
+// A bee box: its queen, its workers and their honeycomb, in its slots (see BEE_BOX in bees.ts).
+export type BeeBoxEntity = EntityBase & { kind: 'beebox'; hp: number; inv: Inventory }
 // Farmland: the crop in it (its number in crops.json, 0 for none), how far it has grown (in GROWTH_STEP a random
 // tick, faster watered or composted), and whether it is watered (`water` 100) or composted (`fertility` 100): one or the
 // other, or neither, for good.
@@ -237,7 +240,7 @@ export function isHeated(entity: Entity | undefined): entity is HeatedEntity {
 }
 
 // A crop grows GROWTH_STEP on each random tick, times its plot's bonus: `watered` if it is watered, `composted` if it
-// is composted (FARMLAND, from data/plants.json). Neither ever wears off.
+// is composted (FARMLAND, from data/world/plants.json). Neither ever wears off.
 export const GROWTH_STEP = 10
 
 // What a young plant grows into, and how many random ticks it takes.
@@ -262,6 +265,7 @@ export type Entity =
   | LooseEntity
   | WaystoneEntity
   | HiveEntity
+  | BeeBoxEntity
   | PipeEntity
 
 export function isBeltLike(entity: Entity): entity is BeltEntity {
@@ -273,7 +277,7 @@ export function isStation(entity: Entity): entity is StationEntity {
   return isStationKind(entity.kind)
 }
 
-export function hasInventory(entity: Entity): entity is ChestEntity | FeederEntity | MachineEntity {
+export function hasInventory(entity: Entity): entity is ChestEntity | FeederEntity | BeeBoxEntity | MachineEntity {
   return 'inv' in entity
 }
 
@@ -380,9 +384,9 @@ const RECORDS: { readonly [K in RecordKind]: Shape<K> } = {
   'young-palm': GROWING,
   // A clump of mushrooms starts with one.
   mushroom: { fields: ['bulbs', 'growth'], start: () => ({ bulbs: 1 }) },
-  // A wild hive has its colony in it; a bee box stands empty until a queen moves in.
+  // A wild hive has its colony in it; a bee box stands empty until bees are put in it.
   hive: { fields: ['hp', 'honey', 'bees', 'queen'], start: () => ({ bees: BEES.workers, queen: 1 }) },
-  beebox: { fields: ['hp', 'honey', 'bees', 'queen'] },
+  beebox: { fields: ['hp'], slots: BEE_BOX_SLOTS },
   plot: { fields: ['hp', 'crop', 'growth', 'water', 'fertility'], refs: { crop: 'crops' } },
   feeder: { fields: ['hp'], slots: FEEDER_SLOTS },
   // Its ends are set as it joins what is beside it (see the room's pipes.ts).
@@ -390,6 +394,7 @@ const RECORDS: { readonly [K in RecordKind]: Shape<K> } = {
   // The machines.
   stump: station('stump'),
   'oak-workbench': station('oak-workbench'),
+  'palm-workbench': station('palm-workbench'),
   carpenter: station('carpenter'),
   pottery: station('pottery'),
   anvil: station('anvil'),
@@ -575,7 +580,7 @@ export function cropIsGrown(plot: PlotEntity): boolean {
 // tool slot and what it works on to its input slots; a campfire (or an oven, or a kiln) takes fuel and what it can cook
 // in their own slots (a bronze heater, fuel only: it cooks nothing); a loom what its recipes work from; a barrel any
 // solid; a drying rack one hide, while nothing else is on it (see rackRefusal); a stack of bricks unfired bricks, up to
-// its height (see bricksRefusal); an armour stand a piece of armour, in the slot for where it is worn. Nothing goes
+// its height (see bricksRefusal); a bee box its queen and its workers; an armour stand a piece of armour, in the slot for where it is worn. Nothing goes
 // into a machine's output slots by hand. Anything else takes whatever fits. (`data`: what the item carries: a crucible
 // holding metal goes into a kiln to melt.)
 function slotsFor(entity: Entity & { inv: Inventory }, item: ItemId, data?: ItemData): { slots: readonly number[]; limit: number } | undefined {
@@ -610,6 +615,8 @@ function slotsFor(entity: Entity & { inv: Inventory }, item: ItemId, data?: Item
       return ALTAR_CORE_ITEMS.has(item) ? { slots: [ALTAR_CORE], limit } : undefined
     case 'loom':
       return loomTakes(item) ? { slots: LOOM_INPUTS, limit } : undefined
+    case 'beebox':
+      return beeBoxSlotFor(item)
     case 'armor-stand': {
       const worn = getItem(item).armor?.slot
       return worn ? { slots: [ARMOR_SLOTS.indexOf(worn)], limit: 1 } : undefined

@@ -1,0 +1,9 @@
+{
+  "steam": 8,
+  "steamSeconds": 5,
+  "recipes": [
+    { "category": "Materials", "inputs": { "linen": 4, "fiber": 4 }, "output": "thread", "count": 1, "seconds": 15 },
+    { "category": "Materials", "inputs": { "thread": 4 }, "output": "sheet", "count": 1, "seconds": 20 },
+    { "category": "Fishing", "inputs": { "thread": 4 }, "output": "fishing-line", "count": 1, "seconds": 20 }
+  ]
+}

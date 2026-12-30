@@ -1,0 +1,14 @@
+{
+  "name": "Bee",
+  "hp": 4,
+  "armor": 0,
+  "speed": 3.6,
+  "size": 0.35,
+  "halfSize": 0.12,
+  "unclump": 0.8,
+  "mass": 1.2,
+  "aggroRadius": 0,
+  "leash": 22,
+  "attack": { "kind": "sting", "damage": 4, "cooldown": 1.2 },
+  "drops": []
+}

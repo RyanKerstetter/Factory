@@ -3,7 +3,7 @@ import type { Pipes } from '../buildings/pipes.ts'
 import type { Bees } from '../creatures/bees.ts'
 import type { Mobs } from '../creatures/mobs.ts'
 import type { Digging } from '../players/digging.ts'
-import type { Rafts } from '../players/rafts.ts'
+import type { Boats } from '../players/boats.ts'
 import { playerSave } from '../players/server-player.ts'
 import { linkFromSave, linkToSave, remapPlayer, remapsFrom, type PlayerSave, type WorldSave } from '../save/save.ts'
 import { SAVE_VERSION } from '../save/save-schema.ts'
@@ -22,7 +22,7 @@ export type RoomSaveParts = {
   growth: ChunkGrowth
   mobs: Mobs
   bees: Bees
-  rafts: Rafts
+  boats: Boats
   pipes: Pipes
   digging: Digging
   dungeons: Dungeons
@@ -31,7 +31,7 @@ export type RoomSaveParts = {
   loadWarnings: string[]
 }
 
-// The world as it is now, to write to disk or export (see save.ts). A rope on an animal or a raft is put back in its
+// The world as it is now, to write to disk or export (see save.ts). A rope on an animal or a boat is put back in its
 // leader's things in the save (players come back as new players, so they cannot pick the rope up where it was).
 export function exportSave(state: RoomState, parts: RoomSaveParts, now: number): WorldSave {
   const { settings } = state
@@ -44,7 +44,7 @@ export function exportSave(state: RoomState, parts: RoomSaveParts, now: number):
     players[player.name.toLowerCase()] = playerSave({ ...player, inventory }, parts.terrain)
   }
   const swarms = parts.bees.toSave()
-  const rafts = parts.rafts.toSave()
+  const boats = parts.boats.toSave()
   const pipes = parts.pipes.toSave()
   const dug = parts.digging.toSave()
   const dungeons = parts.dungeons.toSave(parts.world, parts.mobs.monsters)
@@ -66,7 +66,7 @@ export function exportSave(state: RoomState, parts: RoomSaveParts, now: number):
     links: [...parts.world.linkIds].map((id) => linkToSave(parts.world.link(id)!)),
     animals: parts.mobs.animals.toSave(),
     ...(swarms.length > 0 ? { swarms } : {}),
-    ...(rafts.length > 0 ? { rafts } : {}),
+    ...(boats.length > 0 ? { boats } : {}),
     ...(pipes.length > 0 ? { pipes } : {}),
     ...(dug.length > 0 ? { dug } : {}),
     ...(Object.keys(dungeons).length > 0 ? { dungeons } : {}),
@@ -97,7 +97,7 @@ export function loadSave(state: RoomState, parts: RoomSaveParts, save: WorldSave
   for (const link of save.links) parts.world.addLink(linkFromSave(link))
   if (save.animals) parts.mobs.animals.loadSave(save.animals)
   if (save.swarms) parts.bees.loadSave(save.swarms)
-  if (save.rafts) parts.rafts.loadSave(save.rafts)
+  if (save.boats) parts.boats.loadSave(save.boats)
   if (save.pipes) parts.pipes.loadSave(save.pipes)
   parts.digging.loadSave(save.dug ?? [])
   if (save.dungeons) parts.dungeons.loadSave(save.dungeons)

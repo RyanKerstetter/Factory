@@ -9,11 +9,12 @@ import type { Foe } from './pets.ts'
 import { type AnimalContext } from './animals/animal-context.ts'
 import { type MobStore } from './mob-store.ts'
 
-// The mobs: every creature the server runs but the pets and the bugs (see data/mobs), kept as one set, by one ID each
-// (see mob.ts for what one is). What each does is by what its kind does (its def's blocks), in its part: the animals,
-// which live with a herd (animals.ts: their life, hunting and ropes), and the monsters, which fight from where they
-// keep (monsters.ts: the camps, the dungeons' guards, the bosses, the bees). Each part is lent the set (a MobStore) and
-// goes through its own kind of mob; the rest of the room (combat, the pets, the pages' news) sees one set.
+// The mobs: every creature the server runs but the pets and the bugs (see data/creatures/mobs), kept as one set, by one
+// ID each (see mob.ts for what one is). What each does is by what its kind does (its def's blocks), in its part: the
+// animals, which live with a herd (animals.ts: their life, hunting and ropes), and the monsters, which fight from where
+// they keep (monsters.ts: the camps, the dungeons' guards, the bosses, the bees). Each part is lent the set (a
+// MobStore) and goes through its own kind of mob; the rest of the room (combat, the pets, the pages' news) sees one
+// set.
 
 // What the mobs need from the room on a tick: what each part does (see AnimalContext and MonsterContext).
 export type MobContext = AnimalContext & MonsterContext

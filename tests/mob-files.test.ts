@@ -3,8 +3,8 @@ import { readdirSync } from 'node:fs'
 import test from 'node:test'
 import { ANIMALS, MOBS, MONSTERS } from '@factory/shared'
 
-test("every mob's file in data/mobs is read (listed in mob-files.ts), and nothing listed there is missing from the folder", () => {
-  const files = readdirSync('data/mobs')
+test("every mob's file in data/creatures/mobs is read (listed in mob-files.ts), and nothing listed there is missing from the folder", () => {
+  const files = readdirSync('data/creatures/mobs')
     .filter((file) => file.endsWith('.json'))
     .map((file) => file.slice(0, -'.json'.length))
     .sort()

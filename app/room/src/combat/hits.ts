@@ -12,6 +12,8 @@ import {
   getItem,
   DROP_TABLES,
   type DropList,
+  dropToState,
+  chunkOfTile,
   hashInts,
   hasInventory,
   resourceDamage,
@@ -30,6 +32,7 @@ import {
   isHammered,
   WEAPONS,
   tileMiddle,
+  tileOfUnits,
   isFoggedAt,
   type HiveEntity,
 } from '@factory/shared'
@@ -40,8 +43,8 @@ import { giveDrops, type Dropped } from './drops.ts'
 // drops.ts for where that lands). The `punch` command, the building hammer, and every attack that reaches a tile
 // (combat.ts) come here.
 
-// What hitting things drops, and when (what each plant and rock drops is in data/drops.json: see DROP_TABLES). How
-// many is a hash of the seed and the plant or rock, so the same one always drops the same.
+// What hitting things drops, and when (what each plant and rock drops is in data/world/drops.json: see DROP_TABLES).
+// How many is a hash of the seed and the plant or rock, so the same one always drops the same.
 //
 // - A tree: a bare-handed punch does not hurt it, but every STICK_EVERY punches knock a stick loose, with a leaf, for
 //   as long as it is punched (it never runs out). A knife does the same but strips bark instead of a stick. Only an axe
@@ -64,9 +67,8 @@ import { giveDrops, type Dropped } from './drops.ts'
 // - On the meadow and in the desert: clay, a copper rock, a tin rock or a pocket of sand only breaks to a pickaxe, a
 //   little each hit; a cactus to anything; a sunflower at a hit. Each gives what drops.json says
 //   when it is gone.
-// - A beehive: a punch knocks a honeycomb out of it (if it has honey) without hurting it; anything else hurts it (a
-//   bee box only the building hammer, as anything put down), and broken it is gone (a bee box comes back as itself).
-//   Either way its bees are angered (see `onHive`), and broken, its queen leaves.
+// - A beehive: a punch knocks a honeycomb out of it (if it has honey) without hurting it; anything else hurts it, and
+//   broken it is gone. Either way its bees are angered (see `onHive`), and broken, its queen leaves.
 // - What keeps a camp (a skeletons' statue to a pickaxe, as rock; a goblins' lean-to or a mummies' tomb to the building
 //   hammer), a little each hit: broken, it gives what drops.json says, and the camp is gone with it (see the server's
 //   monsters.ts).
@@ -115,7 +117,6 @@ export function hit(context: CommandContext, target: Entity, tool: ToolKind | un
       fell()
       return { drops: [['mushroom', Math.max(1, target.bulbs)]] }
     case 'hive':
-    case 'beebox':
       return hitHive(context, target, damage, weapon)
     // A tree hit with anything but an axe: every STICK_EVERY punches give a stick (or bark), without end. (An axe fells
     // it, by its rule.)
@@ -165,6 +166,10 @@ export function hit(context: CommandContext, target: Entity, tool: ToolKind | un
         return { drops: [] }
       }
       return breakStructure(context, target, BUILDINGS[target.kind].maxHp)
+    // A pier: not from under anyone.
+    case 'pier':
+      if (damage > 0 && context.stoodOn?.(target.x, target.y)) return { refused: 'pierInUse' }
+      return breakStructure(context, target, damage)
     case 'bricks': {
       const { item, count } = target.inv.slots[BRICKS_SLOT]
       fell()
@@ -212,11 +217,6 @@ function hitHive(context: CommandContext, target: HiveEntity, damage: number, we
     context.emit({ t: 'set', entity: entityToState({ ...target, honey: target.honey - 1 }) })
     return { drops: [['honeycomb', 1]] }
   }
-  if (target.kind === 'beebox') {
-    const result = breakStructure(context, target, damage)
-    if ('drops' in result) context.onHive?.(target, context.world.entity(target.id) ? 'hit' : 'destroyed', by)
-    return result
-  }
   const broken = wearsOut(context, target, damage)
   if (broken) context.emit({ t: 'remove', id: target.id })
   context.onHive?.(target, broken ? 'destroyed' : 'hit', by)
@@ -224,8 +224,8 @@ function hitHive(context: CommandContext, target: HiveEntity, damage: number, we
 }
 
 // Takes a hit's `damage` off the hits a thing has left. Gives whether that was the last of them (it is still for the
-// caller to take away). (Never more hits left than its kind has now: one from before its hits in data/buildings.json
-// were lowered.)
+// caller to take away). (Never more hits left than its kind has now: one from before its hits in
+// data/buildings/buildings.json were lowered.)
 function wearsOut(context: CommandContext, target: Entity, damage: number): boolean {
   const hp = Math.min('hp' in target ? target.hp : 1, BUILDINGS[target.kind].maxHp) - damage
   if (hp > 0) context.emit({ t: 'hp', id: target.id, hp })
@@ -253,9 +253,8 @@ function breakStructure(context: CommandContext, target: Entity, damage: number)
   return { drops }
 }
 
-// The building hammer as a weapon: a fist's, with a key of its own, so a bee box is not punched for honeycomb (see
-// hitHive).
-const HAMMER: Weapon = { ...WEAPONS.get('hand')!, key: 'building-hammer' }
+// The building hammer as a weapon: as a fist is.
+const HAMMER: Weapon = WEAPONS.get('hand')!
 
 // A swing of the building hammer at a tile in reach: at what stands there, if it was built (or is a camp), else at the
 // floor under it once nothing stands on it. A hit a swing (see `resourceDamage`): what is broken comes down as a hit
@@ -270,6 +269,19 @@ export function hammerAt(context: CommandContext, x: number, y: number, slot: nu
   if (!target || !isHammered(target.kind)) return { ok: false, why: 'nothingBuilt' }
   const result = hit(context, target, 'building-hammer', HAMMER)
   if ('refused' in result) return { ok: false, why: result.refused }
-  const moved = giveDrops(context, tileMiddle(x, y), target.id, result.drops)
+  // (What a pier gives back, and what lay on it, comes to whoever took it up, not into the water.)
+  const pier = target.kind === 'pier' && !world.entity(target.id)
+  const moved = giveDrops(context, pier ? player.position : tileMiddle(x, y), target.id, result.drops)
+  if (pier) bringDrops(context, x, y)
   return { ok: true, moved }
+}
+
+// What lies on a tile, put at the player's feet.
+function bringDrops(context: CommandContext, x: number, y: number): void {
+  const { position } = context.player
+  for (const drop of context.world.dropsInChunk(chunkOfTile(x, y))) {
+    if (tileOfUnits(drop.x) !== x || tileOfUnits(drop.y) !== y) continue
+    context.emit({ t: 'dropRemove', id: drop.id })
+    context.emit({ t: 'dropAdd', drop: dropToState({ ...drop, x: position.x, y: position.y }) })
+  }
 }

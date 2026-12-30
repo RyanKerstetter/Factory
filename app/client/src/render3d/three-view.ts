@@ -218,6 +218,10 @@ export async function createThreeView(stage: HTMLElement, graphics: Readonly<Gra
       const at = raycaster.ray.intersectPlane(ground, new THREE.Vector3())
       return at ? { x: at.x, y: at.z } : { ...focus }
     },
+    project(at, up) {
+      const on = new THREE.Vector3(at.x, up, at.y).project(camera)
+      return { x: ((on.x + 1) / 2) * width, y: ((1 - on.y) / 2) * height }
+    },
     visible(): TileBounds {
       if (seen) return seen
       const corners = [

@@ -1,5 +1,4 @@
 import { statIndex, TPS, type AnimalDef, type GolemActKind, type LaserWay, type MobDef, type MonsterAct, type MonsterDef, type Sex } from '@factory/shared'
-import type { Windup } from './hunting.ts'
 import type { Path } from './steering.ts'
 
 // One mob (see mobs.ts for them all): what every one is, whatever it does, and what each part of what it does keeps,
@@ -28,8 +27,7 @@ export type BeeState = {
   // A queen looking for a home: the hive she is going to (0: none found yet), and the one she left (never back to it).
   to: number
   left: number
-  // Where it was angered (its leash is from there); where it drifts round. (Its sting goes by `stepBlow`, on the
-  // monster: a hit during its windup stops it, see Monsters.damage.)
+  // Where it was angered (its leash is from there); where it drifts round.
   fromX: number
   fromY: number
   driftX: number
@@ -60,12 +58,10 @@ export type Mob = {
   vy: number
   stunnedUntil: number
   // The player it is after (0 for none: a hunter's prey, an angry bull's, a monster's), and when it can strike again
-  // (see `stepBlow`).
+  // (see `bumps`).
   target: number
   readyAt: number
-  // Winding up a plain walk-up blow (a bite, a mummy's or a goblin's blow, a bee's sting: see `stepBlow`), from when
-  // until when (a hit stops it: see each kind's `damage`); and the tick of its last blow (for the pages to show it).
-  windup?: Windup
+  // The tick it last hurt a player by bumping into them (or brought down a slam).
   struckAt?: number
   // The way round something in its way (tile middles, in units, next first), what it leads to, and when it was found.
   path?: Path
@@ -94,7 +90,7 @@ export function isMonster(mob: Mob): mob is Monster {
 // An animal's life with its herd (see herd-life.ts), and the ropes it is on (see animal-ropes.ts).
 export type LifeState = {
   sex: Sex
-  // In the order of the kind's stats (see its kind's file in data/mobs).
+  // In the order of the kind's stats (see its kind's file in data/creatures/mobs).
   stats: number[]
   // Ticks since it was born; it is grown up once this reaches its growth stat.
   age: number
@@ -132,8 +128,8 @@ export type LifeState = {
 export type HuntState = {
   // A hunter on a chase: how far from its prey it is measured from (units), and when it last closed on them or bit them.
   chase?: { from: number; since: number }
-  // A bull angered by a player hurting its herd (see `guard` in its file in data/mobs; its `target` is that player):
-  // since when, and where it was then (it walks back there once it calms down).
+  // A bull angered by a player hurting its herd (see `guard` in its file in data/creatures/mobs; its `target` is that
+  // player): since when, and where it was then (it walks back there once it calms down).
   guarding?: { since: number; x: number; y: number }
   // A player a hunter could not get at, left alone until `until` (see UNREACHABLE_TICKS).
   ignoring?: { player: number; until: number }
@@ -185,7 +181,7 @@ export type FightState = {
   // the golem's attacks (see golem.ts: `way` which way its laser turns).
   chargeReadyAt?: number
   // A goblin's next attack, picked when it is ready (see `chance` in its `throw`), kept until it has done it.
-  next?: 'jab' | 'throw'
+  next?: 'bump' | 'throw'
   act?: {
     k: 'swing' | 'charge' | 'dash' | 'recover' | 'aim' | 'throw' | 'slam' | GolemActKind
     at: number

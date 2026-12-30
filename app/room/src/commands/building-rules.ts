@@ -149,10 +149,10 @@ const RULES: { readonly [K in BuildingKind]?: Rules<K> } = {
   oven: fire,
   kiln: fire,
   heater: fire,
-  // A fence: what is tied to it (an animal, a raft) is untied, the rope back in the player's things, however far off
+  // A fence: what is tied to it (an animal, a boat) is untied, the rope back in the player's things, however far off
   // the fence is (a rope wanders off with what is on it).
   fence: {
-    use: (context, fence) => (context.animals.untie(context, fence.id) || context.rafts.untie(fence.id) ? { ok: true } : { ok: false, why: 'notTied' }),
+    use: (context, fence) => (context.animals.untie(context, fence.id) || context.boats.untie(fence.id) ? { ok: true } : { ok: false, why: 'notTied' }),
     fromAfar: ['use'],
   },
   // A drying rack: a dried hide is taken off it (as a hit does: it pops off onto the ground); else what is held (a hide)

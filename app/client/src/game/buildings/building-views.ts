@@ -16,6 +16,7 @@ import {
   FENCE_N,
   FENCE_S,
   FENCE_W,
+  pierMask,
   fenceMask,
   gateIsOpen,
   gateRunsAcross,
@@ -65,6 +66,11 @@ function cropStage(cropId: number, growth: number): number | undefined {
 // A building as it is drawn: where it is, and what its kind is drawn from besides (see BuildingDetails).
 function drawn<K extends BuildingKind>(entity: { id: number; kind: K; x: number; y: number; dir: Direction }, details: BuildingDetails<K>): BuildingViewOf<K> {
   return { id: entity.id, kind: entity.kind, x: entity.x, y: entity.y, dir: entity.dir, ...(details as object) } as BuildingViewOf<K>
+}
+
+// The sides of a tile (as FENCE_N and the rest) with something that `joins` beside them.
+function sidesOf({ x, y }: { x: number; y: number }, joins: (x: number, y: number) => boolean): number {
+  return (joins(x, y - 1) ? FENCE_N : 0) | (joins(x + 1, y) ? FENCE_E : 0) | (joins(x, y + 1) ? FENCE_S : 0) | (joins(x - 1, y) ? FENCE_W : 0)
 }
 
 // What stands in view (buildings, plants, rocks: see BuildingView) and what lies on the ground (items), as drawn, with
@@ -178,6 +184,7 @@ export class BuildingViews {
         // one (the alchemy table).
         case 'stump':
         case 'oak-workbench':
+        case 'palm-workbench':
         case 'anvil':
         case 'carpenter':
         case 'pottery':
@@ -196,13 +203,12 @@ export class BuildingViews {
         // others; as a path it joins those: see `woodFloor`), and whether it is a path.
         case 'wood-floor':
         case 'stone-floor': {
-          const floored = (x: number, y: number): boolean => mirror.world.floorAt(x, y) !== undefined
-          const { x, y } = entity
-          return drawn(entity, {
-            connect:
-              (floored(x, y - 1) ? FENCE_N : 0) | (floored(x + 1, y) ? FENCE_E : 0) | (floored(x, y + 1) ? FENCE_S : 0) | (floored(x - 1, y) ? FENCE_W : 0),
-            path: entity.path !== 0,
-          })
+          return drawn(entity, { connect: sidesOf(entity, (x, y) => mirror.world.floorAt(x, y) !== undefined), path: entity.path !== 0 })
+        }
+        // A pier: which sides have a pier or land beside them, and which corners between two of those (see `pier`).
+        case 'pier': {
+          const { terrain, world } = mirror
+          return drawn(entity, { connect: terrain ? pierMask(world, terrain, entity.x, entity.y) : 0 })
         }
         case 'feeder': {
           // How full it is: each slot's share of a full stack of what is in it, taken together.

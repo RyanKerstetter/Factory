@@ -3,12 +3,12 @@ import type { IconStyle } from '../settings.ts'
 import { pixelImage } from './dom.ts'
 import { iconPath, isSmoothPicture } from './icon-files.ts'
 
-// Every item's picture: its `icon` in data/items.json (or icons/items/<key>.png), a PNG under res/. Vite gives each
-// file its address, in development and in a build, and a new file is found on reload. An item with no file yet is drawn
-// as a stand-in: a gem in its colour. A metal's item (`metal` in items.json) is its `icon`, a base picture, painted in
-// the metal's colours (see metals.ts) by `prepareIcons` before the game starts. In the high resolution icon style (see
-// the Graphics settings) each is the picture at the same path under res/high-res-icons/, where there is one (see
-// icon-files.ts); a picture bigger than pixel art is drawn smooth.
+// Every item's picture: its `icon` in data/items/items.json (or icons/items/<key>.png), a PNG under res/. Vite gives
+// each file its address, in development and in a build, and a new file is found on reload. An item with no file yet is
+// drawn as a stand-in: a gem in its colour. A metal's item (`metal` in items.json) is its `icon`, a base picture,
+// painted in the metal's colours (see metals.ts) by `prepareIcons` before the game starts. In the high resolution icon
+// style (see the Graphics settings) each is the picture at the same path under res/high-res-icons/, where there is one
+// (see icon-files.ts); a picture bigger than pixel art is drawn smooth.
 const files = import.meta.glob('../../../../res/**/*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>
 const RES_PREFIX = '../../../../res/'
 const fileUrls = new Map(Object.entries(files).map(([path, url]) => [path.slice(RES_PREFIX.length), url]))
