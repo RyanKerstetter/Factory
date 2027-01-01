@@ -12,15 +12,15 @@ Code: `isHammered` in `breaking.ts`, `hammerAt` in the room's `hits.ts`.
 
 ## Walls, doors and floors
 
-- **Walls** (wooden, stone or brick) all join the walls and doors beside them, whatever they're made of. They are equally thick and tall, and stop players and animals. Stone walls are drawn with battlements; brick walls are plain.
+- **Walls** (wooden, stone or brick) all join the walls and doors beside them, whatever they're made of. They are equally thick and tall, and stop players and animals. Each has its own top: uneven boards and corner posts on wood, battlements on stone, a stepped cap on brick.
 - **Doors** go in a wall of any kind and take their frame from the walls beside them. A door opens by itself for a player, and a right click holds it open or shut. Nothing runs across over a doorway.
 - **Floors** (wooden or stone) lie under whatever stands on their tile, so anything can be put down on a floor, and items lie on it. A floor reaches a little past its tile where there's no floor beside it, so it meets a wall cleanly. Nothing grows through a floor. The building hammer's first swing at a floor lays it as a **path** instead: a narrow strip down the middle of its tile that joins the floors and paths beside it. The next swing takes it up, whatever its hits, and gives it back; a path never mends back into a floor.
 
-- **Piers** (from the palm workbench) go in shallow water: the pale shelf by the coasts, rivers and ponds, never the deep ocean, and not where a boat lies. They are narrower than their tile, and join the piers and the land beside them (a block of them is one wide deck), and you walk on them as on land; so do animals and monsters. A pier is a floor over water: fences and anything else that goes on a floor goes on it, but no farmland. No boat floats under one, but one lies right up against its boards. The building hammer takes it up, once nothing stands on it, and refuses while a player, an animal, a monster or a pet is on it. What it gives back, and what lay on it, lands at the feet of whoever took it up.
+- **Piers** (from the oak workbench) go in shallow water: the pale shelf by the coasts, rivers and ponds, never the deep ocean, and not where a boat lies. They are narrower than their tile, and join the piers and the land beside them (a block of them is one wide deck), and you walk on them as on land; so do animals and monsters. A pier is a floor over water: fences and anything else that goes on a floor goes on it, but no farmland. No boat floats under one, but one lies right up against its boards. The building hammer takes it up, once nothing stands on it, and refuses while a player, an animal, a monster or a pet is on it. What it gives back, and what lay on it, lands at the feet of whoever took it up.
 
 Light doesn't pass walls or a shut door (see [world.md](world.md)).
 
-Code: `isWallKind` and `wallBoxes` in `fences.ts`, `masonryWall` in `models/structures.ts`, `app/shared/src/world/piers.ts` (what counts as open water).
+Code: `isWallKind` and `wallBoxes` in `fences.ts`, `render3d/models/walls.ts` and `floors.ts` (how they look), `app/shared/src/world/piers.ts` (what counts as open water).
 
 ## Fences and gates
 

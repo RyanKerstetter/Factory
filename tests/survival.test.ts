@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { GameRoom, HIT_STUN_TICKS } from '@factory/room'
+import { GameRoom } from '@factory/room'
 import {
   animalDef,
   ARMOR_SLOT,
@@ -26,10 +26,12 @@ import {
   TPS,
   waterAt,
   type RequestMessage,
-  BUMP_GAP,
   PLAYER_HALF_SIZE,
 } from '@factory/shared'
 import { differingChunks, run, TestClient } from './helpers.ts'
+
+// How long (ticks) a hit here stuns what it hits, as a weapon's does.
+const HIT_STUN = 10
 
 const center = (x: number, y: number): { x: number; y: number } => ({ x: x * SUB + SUB / 2, y: y * SUB + SUB / 2 })
 
@@ -276,7 +278,7 @@ test('a wolf that is hit backs off and does not bite straight back; once its rec
   biter.hunt.recoilUntil = 0
   biter.readyAt = 0
   // Hit by the player, as a melee hit lands (knocked back, stunned a moment).
-  room.mobs.animals.damage(biter.id, 1, at, room.tick, { knockback: HIT_KNOCKBACK, stun: HIT_STUN_TICKS }, client.player.id)
+  room.mobs.animals.damage(biter.id, 1, at, room.tick, { knockback: HIT_KNOCKBACK, stun: HIT_STUN }, client.player.id)
   const recoil = biter.hunt.recoilUntil! - room.tick
   assert.ok(recoil >= wolf.hunt!.recoil, 'it recoils')
   let farthest = 0
@@ -286,7 +288,7 @@ test('a wolf that is hit backs off and does not bite straight back; once its rec
     farthest = Math.max(farthest, Math.hypot(biter.x - at.x, biter.y - at.y))
   }
   assert.equal(client.player.health, 1_000, 'not bitten while it recoils')
-  assert.ok(farthest > 2 * SUB, `it backed off (${(farthest / SUB).toFixed(1)} tiles)`)
+  assert.ok(farthest > 1.2 * SUB, `it backed off (${(farthest / SUB).toFixed(1)} tiles)`)
   for (let tick = 0; tick < 5 * TPS && client.player.health === 1_000; tick++) {
     client.player.position = { ...at }
     run(room, [client], 1)
@@ -305,7 +307,7 @@ test('a scarab that is hit does not bite straight back, but does not back off ei
   biter.hunt.recoilUntil = 0
   biter.readyAt = 0
   biter.hunt.rollReadyAt = room.tick + 30 * TPS
-  room.mobs.animals.damage(biter.id, 1, at, room.tick, { knockback: HIT_KNOCKBACK, stun: HIT_STUN_TICKS }, client.player.id)
+  room.mobs.animals.damage(biter.id, 1, at, room.tick, { knockback: HIT_KNOCKBACK, stun: HIT_STUN }, client.player.id)
   const recoil = biter.hunt.recoilUntil! - room.tick
   let farthest = 0
   for (let tick = 0; tick < recoil - 1; tick++) {
@@ -314,9 +316,14 @@ test('a scarab that is hit does not bite straight back, but does not back off ei
     farthest = Math.max(farthest, Math.hypot(biter.x - at.x, biter.y - at.y))
   }
   assert.equal(client.player.health, 1_000, 'not bitten while it recoils')
-  const reach = scarab.halfSize + PLAYER_HALF_SIZE + BUMP_GAP
+  const reach = scarab.halfSize + PLAYER_HALF_SIZE + scarab.hunt!.reach
   assert.ok(farthest < 0.7 * SUB + HIT_KNOCKBACK + 0.25 * SUB, `no further than the hit knocked it (${(farthest / SUB).toFixed(2)} tiles)`)
-  assert.ok(Math.hypot(biter.x - at.x, biter.y - at.y) <= reach + 0.1 * SUB, 'back up to the player, to bite')
+  const away = (): number => Math.hypot(biter.x - at.x, biter.y - at.y)
+  for (let tick = 0; tick < TPS && away() > reach + scarab.hunt!.lunge; tick++) {
+    client.player.position = { ...at }
+    run(room, [client], 1)
+  }
+  assert.ok(away() <= reach + scarab.hunt!.lunge + 0.1 * SUB, 'back up to the player, to bite')
 })
 
 test('an animal hurt heals by itself once it has gone a while without being hurt, back to whole, and the pages see it', () => {

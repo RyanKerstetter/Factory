@@ -1,4 +1,5 @@
-import type { SoundId, Sounds } from '../../audio/sounds.ts'
+import type { Sounds } from '../../audio/sound-player.ts'
+import type { SoundId } from '../../audio/sounds.ts'
 import { dustBurst, frostBurst, poisonBurst, steamPuff } from './clouds.ts'
 import type { AttackView, PuffView, Swish } from '../../render3d/frame.ts'
 import { tilesOf } from '../context.ts'

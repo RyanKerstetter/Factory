@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { flicker, isPainted } from './painted.ts'
 
 // Models are built from many small parts, each a mesh of its own (a tree is a trunk and three blobs of leaves, a tuft of
 // grass eleven blades), and every mesh is a draw call, twice over with the sun's shadows: a forest in view would be
@@ -37,6 +38,7 @@ let flamesSurface: THREE.MeshBasicMaterial | undefined
 // Flickers every fire's flames to how they are at `now` (ms): once a frame.
 export function flickerFlames(now: number): void {
   flickerNow.value = (now * FLICKER_RATE) % (Math.PI * 2)
+  flicker(now)
 }
 
 // A model's flames as one mesh. Each is a part named `flame` glowing a plain colour, stood upright (it is stretched
@@ -152,7 +154,8 @@ export function unbake(model: THREE.Object3D): void {
 function surfaceKey(mesh: THREE.Mesh): string | undefined {
   const material = mesh.material
   if (!(material instanceof THREE.MeshStandardMaterial) && !(material instanceof THREE.MeshBasicMaterial)) return undefined
-  if (material.map || material.transparent || material.alphaTest > 0 || material.opacity < 1) return undefined
+  // (What is painted is one mesh already: see painted.ts.)
+  if (isPainted(material) || material.map || material.transparent || material.alphaTest > 0 || material.opacity < 1) return undefined
   if (!mesh.geometry.getAttribute('position')) return undefined
   const shadows = [mesh.castShadow, mesh.receiveShadow, material.side]
   if (material instanceof THREE.MeshBasicMaterial) return ['basic', ...shadows].join('|')

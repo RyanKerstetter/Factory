@@ -18,6 +18,7 @@ import {
   islandChunks,
   itemId,
   moveBox,
+  openWaterAtPoint,
   pipeFlow,
   PLAYER_HALF_SIZE,
   PLAYER_MASS,
@@ -27,6 +28,7 @@ import {
   slotsChanged,
   slowIn,
   solidIn,
+  stopsOnTile,
   SUBSCRIBE_RADIUS,
   terrainOf,
   tileOfUnits,
@@ -60,7 +62,6 @@ import { Bugs, type Bug } from '../creatures/bugs.ts'
 import type { Mob } from '../creatures/mob.ts'
 import { Mobs, type MobContext } from '../creatures/mobs.ts'
 import { Pets, type Pet } from '../creatures/pets.ts'
-import { Digging } from '../players/digging.ts'
 import { Fishing } from '../players/fishing.ts'
 import { PlayerMoves } from '../players/player-moves.ts'
 import { Boats } from '../players/boats.ts'
@@ -192,10 +193,8 @@ export class GameRoom {
   readonly combat: Combat
   // The players' pets (see pets.ts).
   readonly pets = new Pets()
-  // The bugs a spade turns up (see bugs.ts).
+  // The bugs that come out of broken grass and sand (see bugs.ts).
   readonly bugs: Bugs
-  // The tiles dug up with a spade (see digging.ts).
-  private readonly digging: Digging
   // The bees' colonies (see bees.ts).
   readonly bees: Bees
   // The copies of the dungeon players are in (see dungeons.ts).
@@ -263,7 +262,7 @@ export class GameRoom {
     const turnUp = (options.animals ?? plants) && (options.wildAnimals ?? true)
     this.mobs = new Mobs(seed, turnUp)
     this.bees = new Bees(this.mobs.monsters, seed)
-    // Random numbers for what the room does by itself (grass spreading, bugs turning up), shared by both.
+    // Random numbers for what the room does by itself (grass spreading).
     const rng = new Rng((seed ^ 0x6a55) >>> 0)
     this.wild = new WildGrowth(this.growth, rng)
     this.dungeons = new Dungeons(seed)
@@ -272,7 +271,6 @@ export class GameRoom {
     this.warps = new Warps(this.world, this.solid)
     this.fishing = new Fishing(seed)
     this.bugs = new Bugs(seed)
-    this.digging = new Digging(this.terrain, this.bugs, rng)
     const { mobs, pets, bugs, state } = this
     this.creatureNews = [
       new CreatureNews('mob', mobs, (mob: Mob) => mobs.info(mob)),
@@ -318,7 +316,6 @@ export class GameRoom {
       terrain: this.terrain,
       boats: this.boats,
       warps: this.warps,
-      digging: this.digging,
       upkeep: this.upkeep,
       sync: this.sync,
       combat: this.combat,
@@ -439,7 +436,7 @@ export class GameRoom {
 
   // The boats drift, sail and turn, and are pulled on their ropes, carrying whoever is aboard.
   private stepBoats(): void {
-    this.boats.step(this.moves.floats, windAt(this.terrain.seed, this.state.now), this.moves.manned(this.state.playerList))
+    this.boats.step(this.moves.ashore, windAt(this.terrain.seed, this.state.now), this.moves.manned(this.state.playerList))
     this.moves.towBoats(this.world, this.state.players, (anchor, boat) =>
       scatterAt(this.contexts.drops, this.contexts.drops.drops, anchor, boat, itemId('rope'), 1),
     )
@@ -456,7 +453,7 @@ export class GameRoom {
     this.separateBodies()
     this.stepCreatureEffects(tick)
     this.pets.step(this.contexts.pets)
-    this.bugs.step({ tick, blocked: (x, y) => this.solid(x, y) !== false })
+    this.bugs.step({ tick, blocked: (x, y) => stopsOnTile(this.solid(x, y)) })
     this.mobs.remember(tick)
     this.pets.remember(tick)
     this.bugs.remember(tick)
@@ -505,7 +502,7 @@ export class GameRoom {
     const { state } = this
     const tick = state.now
     const dropAt = (item: ItemId, count: number, x: number, y: number): void => {
-      if (openWaterAt(this.world, this.terrain, tileOfUnits(x), tileOfUnits(y))) return
+      if (openWaterAtPoint(this.world, this.terrain, x, y)) return
       this.logWorldEvent({ t: 'dropAdd', drop: dropToState({ id: state.ids.drop++, item, count, x, y, born: tick }) }, tick)
     }
     const striking = new Map<ServerPlayer, SlotsCopy>()
@@ -536,6 +533,7 @@ export class GameRoom {
         if (!striking.has(player)) striking.set(player, copySlots(player.inventory))
         return this.contexts.command(player)
       },
+      played: (id) => state.players.get(id)?.input.lastPlayed ?? 0,
     })
     for (const [player, before] of striking) if (slotsChanged(before, player.inventory)) player.page.outbox.push(inventoryEvent(player.inventory, tick))
   }
@@ -631,7 +629,7 @@ export class GameRoom {
     if (openWaterAt(this.world, this.terrain, tx, ty) || !this.growth.isGrown(chunkOfTile(tx, ty))) return false
     const bug = bugOfItem(item)
     if (bug) {
-      if (this.solid(tx, ty) !== false) return false
+      if (stopsOnTile(this.solid(tx, ty))) return false
       this.bugs.spawn(bug, x, y, tick)
       return true
     }
@@ -691,11 +689,11 @@ export class GameRoom {
       mobs: this.mobs,
       pets: this.pets,
       bees: this.bees,
+      bugs: this.bugs,
       combat: this.combat,
       growth: this.growth,
       boats: this.boats,
       moves: this.moves,
-      digging: this.digging,
       upkeep: this.upkeep,
       warps: this.warps,
       sync: this.sync,
@@ -751,7 +749,6 @@ export class GameRoom {
       bees: this.bees,
       boats: this.boats,
       pipes: this.pipes,
-      digging: this.digging,
       dungeons: this.dungeons,
       players: this.players,
       loadWarnings: this.loadWarnings,

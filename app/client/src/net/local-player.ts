@@ -10,8 +10,11 @@ import {
   ropeForce,
   ropeMove,
   ropeStep,
+  STANDING,
   stepAboard,
+  stepMoving,
   stepPlayer,
+  KEY_GLIDE,
   RISE_TICKS,
   stepSeated,
   SUB,
@@ -20,6 +23,7 @@ import {
   type BoatPose,
   type IsSlow,
   type IsSolid,
+  type Moving,
   type PlayerPosition,
   type Seat,
 } from '@factory/shared'
@@ -35,8 +39,12 @@ import {
 //
 // What is round the player, as the page knows it, is handed to it when it is made (see Surroundings).
 const MAX_UNANSWERED = 120
-// Where the player is, on which boat, and how fast a rope is pulling them along, as one input leaves them.
-type PlayState = { position: PlayerPosition; aboard: Aboard | undefined; rope: { x: number; y: number }; seat?: Seat; rising?: number }
+// Where the player is and how they are going, on which boat, how fast a rope is pulling them along, the seat they sit in,
+// and how many more ticks they are held still, just up from one, as one input leaves them.
+type PlayState = { position: PlayerPosition; moving: Moving; aboard?: Aboard; rope: { x: number; y: number }; seat?: Seat; rising?: number }
+// What the server says of the player after an input, besides where they are (see StateMessage; what it leaves out is
+// none of it: standing, on their feet on land).
+export type ServerWord = Partial<Omit<PlayState, 'position'>>
 // How many of the latest inputs go in each message, so a lost message does not lose its input.
 const REDUNDANT_INPUTS = 12
 // When the server puts the player right, they are not drawn jumping there: they are drawn where they were, and eased
@@ -95,6 +103,8 @@ export class LocalPlayer {
   // The boat the player is aboard, and where on it they stand (and stood a tick ago), if they are on one.
   aboard: Aboard | undefined
   previousAboard: Aboard | undefined
+  // How they are going, on their feet (see `stepMoving`).
+  moving: Moving = STANDING
   // How fast the ropes the player holds are pulling them along (units a tick: see `ropeStep`).
   rope = { x: 0, y: 0 }
   // The seat the player sits in, if they do (see seats.ts); just stood up from one, how many more ticks they are held
@@ -121,27 +131,28 @@ export class LocalPlayer {
     if (this.unanswered.length > MAX_UNANSWERED) this.unanswered.shift()
     this.previous = this.position
     this.previousAboard = this.aboard
-    const next = this.play({ position: this.position, aboard: this.aboard, rope: this.rope, seat: this.seat, rising: this.rising }, keys)
-    this.position = next.position
-    this.aboard = next.aboard
-    this.rope = next.rope
-    this.seat = next.seat
-    this.rising = next.rising
-    const { dx, dy } = keysDirection(this.around.rooted?.() ? 0 : keys)
+    const { position, moving, aboard, rope, seat, rising } = this
+    this.leave(this.play({ position, moving, aboard, rope, seat, rising }, keys))
+    // (Making an attack, they face where it is aimed.)
+    const { dx, dy } = keysDirection(this.around.rooted?.() || keys & KEY_GLIDE ? 0 : keys)
     if (dx !== 0 || dy !== 0) this.facing = Math.atan2(dy, dx)
     return this.unanswered.slice(-REDUNDANT_INPUTS)
   }
 
-  // The server's word: where the player was after it played input `played`, the boat they were aboard then, and where
-  // on it, how fast a rope was pulling them along (`rope`), the seat they sat in (`seat`), and how many more ticks
-  // they were held still, just up from one (`rising`).
-  reconcile(server: PlayerPosition, played: number, aboard?: Aboard, rope?: { x: number; y: number }, seat?: Seat, rising?: number): void {
-    while (this.unanswered.length > 0 && this.unanswered[0][0] <= played) this.unanswered.shift()
-    let state: PlayState = { position: server, aboard, rope: rope ?? { x: 0, y: 0 }, seat, rising }
-    for (const [, keys] of this.unanswered) state = this.play(state, keys)
+  private leave(state: PlayState): void {
+    this.position = state.position
+    this.moving = state.moving
+    this.aboard = state.aboard
     this.rope = state.rope
     this.seat = state.seat
     this.rising = state.rising
+  }
+
+  // The server's word: where the player was after it played input `played`, and the rest of how they were then.
+  reconcile(server: PlayerPosition, played: number, word: ServerWord = {}): void {
+    while (this.unanswered.length > 0 && this.unanswered[0][0] <= played) this.unanswered.shift()
+    let state: PlayState = { moving: STANDING, rope: { x: 0, y: 0 }, ...word, position: server }
+    for (const [, sent] of this.unanswered) state = this.play(state, sent)
     const position = state.position
     // Move where it was drawn from by the same amount, so a correction does not make it jump back and forth.
     const dx = position.x - this.position.x
@@ -172,8 +183,7 @@ export class LocalPlayer {
       if (Math.hypot(this.offset.x, this.offset.y) > SMOOTHING_SNAP) this.offset = { x: 0, y: 0 }
     }
     if (state.aboard?.boat !== this.aboard?.boat) this.previousAboard = state.aboard
-    this.position = position
-    this.aboard = state.aboard
+    this.leave(state)
   }
 
   // Where the player is, aboard a boat, as the boat is drawn now (and where they were a tick ago, on it as it is now, to
@@ -204,60 +214,58 @@ export class LocalPlayer {
     // (Rooted, the keys move nothing, as the server plays them.)
     const keys = this.around.rooted?.() ? 0 : sent
     const fly = this.around.flying?.() ?? 0
-    if (fly > 0) return { position: stepPlayer(state.position, keys, undefined, undefined, fly), aboard: undefined, rope: { x: 0, y: 0 } }
+    // Off their feet, going nowhere of their own, on no rope: only where they are, and what they are on.
+    const off = { moving: STANDING, rope: { x: 0, y: 0 } }
+    if (fly > 0) return { ...off, position: stepPlayer(state.position, keys, undefined, undefined, fly) }
     // Just up from a seat, held still; sitting, as on the server (see PlayerMoves.move): a seat gone is standing where
     // it was.
-    if (state.rising) return { ...state, rope: { x: 0, y: 0 }, rising: state.rising > 1 ? state.rising - 1 : undefined }
+    if (state.rising) return { ...state, ...off, rising: state.rising > 1 ? state.rising - 1 : undefined }
     const seat = state.seat ? this.around.seatAt?.(state.seat.id) : undefined
     if (state.seat && seat) {
       const next = stepSeated(state.seat, seat, keys, this.around.canLand ?? (() => false))
-      if ('off' in next) return { position: next.off, aboard: undefined, rope: { x: 0, y: 0 }, rising: RISE_TICKS }
-      return { position: tileMiddle(seat.x, seat.y), aboard: undefined, rope: { x: 0, y: 0 }, seat: next.seat }
+      if ('off' in next) return { ...off, position: next.off, rising: RISE_TICKS }
+      return { ...off, position: tileMiddle(seat.x, seat.y), seat: next.seat }
     }
     const speed = this.around.speedPercent?.(state.position) ?? 100
     // Aboard a boat, no rope pulls them (they keep to its deck, as on the server).
     if (state.aboard) {
       const pose = this.boatPose(state.aboard.boat)
       // A boat the page has not been told of yet: stay put on it until it has.
-      if (!pose) return { ...state, rope: { x: 0, y: 0 }, seat: undefined }
+      if (!pose) return { ...state, ...off, seat: undefined }
       const others = (this.around.boats?.() ?? []).filter((other) => other.id !== state.aboard!.boat)
       const next = stepAboard(state.aboard, keys, pose, this.around.canLand ?? (() => false), speed, others)
-      if ('off' in next) return { position: next.off, aboard: undefined, rope: { x: 0, y: 0 } }
+      if ('off' in next) return { ...off, position: next.off }
       if ('board' in next) {
         const onto = this.boatPose(next.board.boat)
-        return onto ? { position: fromBoat(onto, next.board), aboard: next.board, rope: { x: 0, y: 0 } } : { ...state, rope: { x: 0, y: 0 }, seat: undefined }
+        return onto ? { ...off, position: fromBoat(onto, next.board), aboard: next.board } : { ...state, ...off, seat: undefined }
       }
       const aboard = { ...state.aboard, x: next.x, y: next.y }
-      return { position: fromBoat(pose, aboard), aboard, rope: { x: 0, y: 0 } }
+      return { ...off, position: fromBoat(pose, aboard), aboard }
     }
     const boarding = boardingBoat(state.position, keys, this.around.boats?.() ?? [], speed)
     const boarded = boarding ? this.boatPose(boarding.boat) : undefined
-    if (boarding && boarded) return { position: fromBoat(boarded, boarding), aboard: boarding, rope: { x: 0, y: 0 } }
-    return { ...this.walk(state.position, keys, speed, state.rope), aboard: undefined }
+    if (boarding && boarded) return { ...off, position: fromBoat(boarded, boarding), aboard: boarding }
+    return this.walk(state, keys, speed)
   }
 
-  // A tick of walking on land, and then the pull of any rope (a spring: see `ropeStep`) and the shove of anyone in
+  // A tick on their feet on land, and then the pull of any rope (a spring: see `ropeStep`) and the shove of anyone in
   // the way.
-  private walk(
-    position: PlayerPosition,
-    keys: number,
-    speed: number,
-    rope: { x: number; y: number },
-  ): { position: PlayerPosition; rope: { x: number; y: number } } {
-    let next = stepPlayer(position, keys, this.around.solid, this.around.slow, speed)
+  private walk(state: PlayState, keys: number, speed: number): PlayState {
+    const { position, moving } = stepMoving(state.position, state.moving, keys, this.around.solid, this.around.slow, speed)
+    let next = position
     const force = { x: 0, y: 0 }
     for (const animal of this.around.tethers?.() ?? []) {
       const pull = ropeForce(next, animal)
       force.x += pull.x
       force.y += pull.y
     }
-    const pulled = ropeMove(next, ropeStep(rope, force, PLAYER_MASS), (dx, dy) => this.nudge(next, dx, dy))
+    const pulled = ropeMove(next, ropeStep(state.rope, force, PLAYER_MASS), (dx, dy) => this.nudge(next, dx, dy))
     next = pulled.position
     for (const other of this.around.crowd?.() ?? []) {
       const push = pushApart(next, PLAYER_HALF_SIZE, PLAYER_MASS, other, other.half, other.mass)
       if (push) next = this.nudge(next, push.a.x, push.a.y)
     }
-    return { position: next, rope: pulled.speed }
+    return { position: next, moving, rope: pulled.speed }
   }
 
   private nudge(position: PlayerPosition, dx: number, dy: number): PlayerPosition {
@@ -278,12 +286,8 @@ export class LocalPlayer {
   // Puts the player where the server first says it is (and on the boat it says they are aboard).
   place(position: PlayerPosition, aboard?: Aboard): void {
     this.offset = { x: 0, y: 0 }
-    this.rope = { x: 0, y: 0 }
-    this.seat = undefined
-    this.rising = undefined
-    this.position = { ...position }
+    this.leave({ position: { ...position }, moving: STANDING, aboard, rope: { x: 0, y: 0 } })
     this.previous = { ...position }
-    this.aboard = aboard
     this.previousAboard = aboard
   }
 }

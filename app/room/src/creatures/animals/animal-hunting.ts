@@ -1,16 +1,17 @@
-import { BUMP_GAP, moveBox, PLAYER_HALF_SIZE, SUB, TPS, type Hunt, type PlayerPosition, type Roll } from '@factory/shared'
+import { moveBox, PLAYER_HALF_SIZE, SUB, TPS, type Flank, type Hunt, type PlayerPosition, type Roll } from '@factory/shared'
 import { isAdult, onRope, type Animal } from '../mob.ts'
-import { bumps, callOthers, lookRound, type LookRules } from '../hunting.ts'
+import { callOthers, flockPlace, lookRound, readyAfterHit, stepBlow, strays, strikesFrom, type LookRules } from '../hunting.ts'
 import { sightClear, straightClear } from '../steering.ts'
 import type { AnimalContext, Herd } from './animal-context.ts'
 
 // How the hostile animals hunt players (a wolf, a scarab: see `hunt` in its file in data/creatures/mobs), as every
 // hunter does (see hunting.ts), their own way: a hostile one goes for a player who comes onto its ground (one it can
 // see, within its `aggroRadius`) or hurts it, and its pack with it, and bites them until they are knocked out, have
-// gone, or it cannot get at them (see UNREACHABLE_TICKS). A pack that flanks (wolves) spreads out round its prey and
-// darts in from different sides, falling back between bites and when hit; a roller (a scarab) curls up now and then and
-// rolls through its prey. A hunter whose straight way to where it is going is blocked (a wall, a fence, a tree) finds a
-// way round (see steering.ts). And the bulls of a herd with them (see `guard`) go for a player who hurts one of it.
+// gone, or it cannot get at them (see UNREACHABLE_TICKS). A pack that flanks (wolves) keeps off its prey a little,
+// fanned out beside each other, and darts in one after another, falling back between bites; any other bunches together
+// as it goes for them (its `flock`: see hunting.ts); a roller (a scarab) curls up now and then and rolls through its
+// prey. A hunter whose straight way to where it is going is blocked (a wall, a fence, a tree) finds a way round (see
+// steering.ts). And the bulls of a herd with them (see `guard`) go for a player who hurts one of it.
 
 // A hunter that cannot get at its prey (behind a fence, over water) gives up: one that has not closed on them (come
 // CLOSER_BY nearer than it was, counting from where they got to if they got further away) and not bitten them for
@@ -21,11 +22,6 @@ const IGNORE_TICKS = 30 * TPS
 const CLOSER_BY = SUB / 2
 // How far a bite knocks a player back (units).
 const BITE_KNOCKBACK = SUB / 3
-// Flanking: the pack spreads round its prey FLANK_RING tiles out, at least FLANK_SPREAD radians apart (or evenly all
-// the way round, for a big pack), and one darts in to bite once it is within FLANK_LUNGE tiles of its place there.
-const FLANK_RING = 3.2
-const FLANK_SPREAD = 1.25
-const FLANK_LUNGE = 1.6
 
 export class AnimalHunting {
   constructor(private readonly herd: Herd) {}
@@ -105,9 +101,7 @@ export class AnimalHunting {
       // but it does not bite again until its recoil is over (after any stun), and a flanker backs off meanwhile.
       if (by !== 0) this.rouse(animal, by, tick, true)
       animal.hunt.roll = undefined
-      const until = Math.max(tick, animal.stunnedUntil) + hunt.recoil
-      animal.hunt.recoilUntil = until
-      animal.readyAt = Math.max(animal.readyAt, until)
+      animal.hunt.recoilUntil = animal.readyAt = readyAfterHit(animal, tick, hunt.recoil, this.herd.rng.next())
       return true
     }
     // Hurt by a player, a cow calls its herd's bulls on them; a bull so angered (one hurt itself) does not run.
@@ -146,17 +140,23 @@ export class AnimalHunting {
       this.rolling(context, animal, hunt, hunt.roll)
       return
     }
+    // Drawing back to bite, it goes through with it, whatever it would do next.
+    if (animal.windup) {
+      this.closeAndBite(context, animal, target, hunt, hunt.pace)
+      return
+    }
     // Chase, and bite when close enough; but not for ever at what it cannot get at (see UNREACHABLE_TICKS). A flanker
     // goes to its place round the prey first, and darts in from there when it can bite, falling back to it after.
     animal.life.stuck = 0
     if (this.giveUpIfStuck(animal, target.position, context.tick)) return
     // Just hit, a flanker (a wolf) backs away from the prey, out to the flanking ring on its own side, until its recoil
     // is over. Anything else (a scarab) keeps coming, only not biting until then (see `damage`).
-    if (hunt.flank && context.tick < (animal.hunt.recoilUntil ?? 0)) {
+    const flank = hunt.flank
+    if (flank && context.tick < (animal.hunt.recoilUntil ?? 0)) {
       const away = Math.atan2(animal.y - target.position.y, animal.x - target.position.x)
       const back = {
-        x: Math.round(target.position.x + Math.cos(away) * FLANK_RING * SUB),
-        y: Math.round(target.position.y + Math.sin(away) * FLANK_RING * SUB),
+        x: Math.round(target.position.x + Math.cos(away) * flank.ring),
+        y: Math.round(target.position.y + Math.sin(away) * flank.ring),
       }
       this.herd.pursue(context, animal, back.x, back.y, hunt.pace, 0.25 * SUB)
       animal.life.stuck = 0
@@ -172,18 +172,18 @@ export class AnimalHunting {
       }
     }
     // Flanking only in the open: with something in the way, it finds its way to the prey first.
-    if (hunt.flank && straightClear(animal, target.position.x, target.position.y, this.herd.blockedFor(animal, context))) {
-      const place = this.flankPlace(animal, target.position)
+    if (flank && straightClear(animal, target.position.x, target.position.y, this.herd.blockedFor(animal, context))) {
+      const place = this.flankPlace(animal, target.position, flank)
       const fromPlace = Math.hypot(place.x - animal.x, place.y - animal.y)
       const ready = context.tick >= animal.readyAt
-      const close = Math.hypot(target.position.x - animal.x, target.position.y - animal.y) <= (FLANK_RING + FLANK_LUNGE) * SUB
-      if (!ready || (fromPlace > FLANK_LUNGE * SUB && !close)) {
+      const close = Math.hypot(target.position.x - animal.x, target.position.y - animal.y) <= flank.ring + flank.dart
+      if (!ready || (fromPlace > flank.dart && !close)) {
         this.herd.pursue(context, animal, place.x, place.y, hunt.pace, 0.25 * SUB)
         animal.life.stuck = 0
         return
       }
     }
-    this.closeIn(context, animal, target, hunt, hunt.pace)
+    this.closeAndBite(context, animal, target, hunt, hunt.pace)
   }
 
   // A bull after whoever hurt its herd (its goal `guard`): fast at first, then slower; it calms down and walks back once
@@ -197,20 +197,33 @@ export class AnimalHunting {
       return
     }
     animal.life.stuck = 0
-    this.closeIn(context, animal, target, guard, context.tick - since < guard.fast ? guard.pace : guard.slowPace)
+    this.closeAndBite(context, animal, target, guard, context.tick - since < guard.fast ? guard.pace : guard.slowPace)
   }
 
-  // Goes after a player at `pace`, right up to them, and hurts them by bumping into them (see `bumps`).
-  private closeIn(
+  // Goes after a player at `pace` (a hunter keeping with its pack: see `flockPlace`), and bites (or butts) them from up
+  // close: its own size, the player's, and its reach between them, drawing back first and then throwing itself at them
+  // (see `stepBlow`). A hit while it draws back stops it (see `damage`).
+  private closeAndBite(
     context: AnimalContext,
     animal: Animal,
     target: AnimalContext['players'][number],
-    attack: { cooldown: number; damage: number },
+    attack: { reach: number; cooldown: number; damage: number; windup: number; lunge: number; flock?: number },
     pace: number,
   ): void {
-    const touching = this.herd.pursue(context, animal, target.position.x, target.position.y, pace, animal.def.halfSize + PLAYER_HALF_SIZE + BUMP_GAP)
-    if (touching) animal.life.stuck = 0
-    if (!bumps(animal, context.tick, attack.cooldown, touching)) return
+    const biteRange = animal.def.halfSize + PLAYER_HALF_SIZE + attack.reach
+    const { x, y } = target.position
+    const blocked = this.herd.blockedFor(animal, context)
+    if (!animal.windup) {
+      const near = strikesFrom(biteRange, attack.lunge)
+      const flock = attack.flock ?? 0
+      const pack = flock > 0 ? this.herd.list().filter((other) => other.def === animal.def && other.target === animal.target) : []
+      const place = flockPlace(animal, target.position, pack, flock, near, blocked)
+      const straight = place.x === x && place.y === y
+      if (straight ? this.herd.pursue(context, animal, x, y, pace, near) : Math.hypot(x - animal.x, y - animal.y) <= near && !strays(place))
+        animal.life.stuck = 0
+      else if (!straight) this.herd.pursue(context, animal, place.x, place.y, pace, 4)
+    }
+    if (stepBlow(animal, animal.def.halfSize, context.tick, attack, target.position, biteRange, blocked) !== 'land') return
     animal.struckAt = context.tick
     if (animal.hunt.chase) animal.hunt.chase.since = context.tick
     context.hurtPlayer(target.id, attack.damage, { x: animal.x, y: animal.y }, BITE_KNOCKBACK)
@@ -306,9 +319,9 @@ export class AnimalHunting {
     animal.hunt.rollReadyAt = from + roll.chaseMin + Math.round(this.herd.rng.next() * (roll.chaseMax - roll.chaseMin))
   }
 
-  // Where a flanker keeps round its prey: its pack (every one of its kind after the same player) spread round the prey
-  // in the order they stand round it, centred on the side they came from, FLANK_RING tiles out.
-  private flankPlace(animal: Animal, prey: PlayerPosition): PlayerPosition {
+  // Where a flanker keeps round its prey: its pack (every one of its kind after the same player) side by side in the
+  // order they stand round it, centred on the side they came from, its `ring` out and its `spread` apart.
+  private flankPlace(animal: Animal, prey: PlayerPosition, { ring, spread }: Flank): PlayerPosition {
     const pack = this.herd.list().filter((other) => other.def === animal.def && other.target === animal.target)
     const angleOf = (other: Animal): number => Math.atan2(other.y - prey.y, other.x - prey.x)
     let sx = 0
@@ -325,8 +338,8 @@ export class AnimalHunting {
     }
     pack.sort((a, b) => offset(a) - offset(b) || a.id - b.id)
     const n = pack.length
-    const step = Math.min(FLANK_SPREAD, (Math.PI * 2) / n)
+    const step = Math.min(spread, (Math.PI * 2) / n)
     const angle = middle + (pack.indexOf(animal) - (n - 1) / 2) * step
-    return { x: Math.round(prey.x + Math.cos(angle) * FLANK_RING * SUB), y: Math.round(prey.y + Math.sin(angle) * FLANK_RING * SUB) }
+    return { x: Math.round(prey.x + Math.cos(angle) * ring), y: Math.round(prey.y + Math.sin(angle) * ring) }
   }
 }

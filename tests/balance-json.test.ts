@@ -10,9 +10,9 @@ import { formatNumber, numberSpans, objectSpans, withNumbers } from '../app/bala
 // A file laid out by hand, as the data files are: objects on one line, a list, decimals, a negative number, and a key
 // with a slash-free dash.
 const HAND_LAID = `{
-  "comboSteps": 1,
-  "club": { "harvest": 4, "attacks": [
-    { "basic": "swing", "damage": 24, "range": 1.6, "arc": 120 }
+  "version": 1,
+  "club": { "harvest": 4, "combo": [
+    { "style": "swing", "damage": 24, "range": 1.6, "arc": 120 }
   ], "charged": { "kind": "slam", "damage": 40, "cooldown": 1 } },
   "odd-one": {"spread": [1, -2.5, 3e2], "note": "a \\"quoted\\" 7, not a number"}
 }
@@ -47,22 +47,22 @@ function dataFiles(dir = 'data'): string[] {
 test('a number changed in a file changes only its own characters', () => {
   const spans = numberSpans(HAND_LAID)
   assert.deepEqual(new Set(spans.keys()), new Set(numbersIn(JSON.parse(HAND_LAID)).keys()), 'every number found, by its path')
-  const changed = withNumbers(HAND_LAID, new Map([['club/attacks/0/damage', 31]]))
+  const changed = withNumbers(HAND_LAID, new Map([['club/combo/0/damage', 31]]))
   assert.equal(changed, HAND_LAID.replace('"damage": 24', '"damage": 31'), 'only those characters')
-  assert.deepEqual(JSON.parse(changed), setAt(JSON.parse(HAND_LAID), 'club/attacks/0/damage', 31))
+  assert.deepEqual(JSON.parse(changed), setAt(JSON.parse(HAND_LAID), 'club/combo/0/damage', 31))
   // Several at once, of different lengths, one in a list.
   const many = withNumbers(
     HAND_LAID,
     new Map([
       ['club/charged/cooldown', 0.75],
       ['odd-one/spread/1', 12],
-      ['comboSteps', 2],
+      ['version', 2],
     ]),
   )
   let expected = JSON.parse(HAND_LAID) as unknown
   expected = setAt(expected, 'club/charged/cooldown', 0.75)
   expected = setAt(expected, 'odd-one/spread/1', 12)
-  expected = setAt(expected, 'comboSteps', 2)
+  expected = setAt(expected, 'version', 2)
   assert.deepEqual(JSON.parse(many), expected)
   assert.equal(many.split('\n').length, HAND_LAID.split('\n').length, 'the lines stay as they were')
   assert.ok(many.includes('"note": "a \\"quoted\\" 7, not a number"'), 'a number in a string is left be')
@@ -96,9 +96,9 @@ test("a number a file leaves out goes into the object it belongs in, on that obj
 })
 
 test('a path with no number is refused', () => {
-  assert.throws(() => withNumbers(HAND_LAID, new Map([['club/attacks/0/basic', 3]])), 'a string there')
+  assert.throws(() => withNumbers(HAND_LAID, new Map([['club/combo/0/style', 3]])), 'a string there')
   assert.throws(() => withNumbers(HAND_LAID, new Map([['nowhere/at/all', 3]])), 'no object for it to go in')
-  assert.throws(() => withNumbers(HAND_LAID, new Map([['club/attacks/7', 3]])), 'not into a list')
+  assert.throws(() => withNumbers(HAND_LAID, new Map([['club/combo/7', 3]])), 'not into a list')
 })
 
 test('numbers are written as short as they read', () => {

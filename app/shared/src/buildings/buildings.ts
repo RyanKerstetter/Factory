@@ -313,7 +313,7 @@ const DEFS: Record<BuildingKind, Omit<BuildingDef, 'kind' | 'code'>> = {
     ...MACHINE,
     name: 'Bee box',
     description: 'Its workers use up sunflowers nearby: each makes another worker while a queen is in it and there is room for one, or else a honeycomb.',
-    bounds: [FOOTPRINT.small],
+    bounds: [FOOTPRINT.block],
   },
   extractor: {
     ...FACTORY,
@@ -410,7 +410,7 @@ const DEFS: Record<BuildingKind, Omit<BuildingDef, 'kind' | 'code'>> = {
     bounds: [FOOTPRINT.block],
   },
   plot: {
-    ...PLACED,
+    ...JOINED,
     name: 'Farmland',
     description: 'Plant a seed in it with a left click. Break the crop when it is grown for the harvest and more seeds.',
   },
@@ -418,12 +418,6 @@ const DEFS: Record<BuildingKind, Omit<BuildingDef, 'kind' | 'code'>> = {
     ...MACHINE,
     name: 'Oak workbench',
     description: 'Pick a recipe at the side and press Craft: what it takes goes in, and it works by itself until that runs out.',
-    bounds: [FOOTPRINT.block],
-  },
-  'palm-workbench': {
-    ...MACHINE,
-    name: 'Palm workbench',
-    description: 'Makes all an oak workbench does, faster, and what is built of palm planks and bronze: the boiler, the loom, piers, a sailboat.',
     bounds: [FOOTPRINT.block],
   },
   campfire: {

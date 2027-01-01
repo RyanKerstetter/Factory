@@ -5,13 +5,15 @@
   "speed": 3.2,
   "size": 1.0,
   "halfSize": 0.3,
-  "unclump": 3,
+  "unclump": 1.5,
   "mass": 1.2,
   "aggroRadius": 6,
   "leash": 30,
+  "flock": 0.6,
+  "recoil": 0.05,
   "attack": {
-    "kind": "melee", "damage": 52, "cooldown": 1.5, "knockback": 0.8,
-    "slam": { "windup": 0.7, "ahead": 1.1, "radius": 1.4, "damage": 55, "knockback": 0.7, "cooldown": 6 }
+    "kind": "melee", "reach": 0.5, "windup": 0.4, "lunge": 0.8, "damage": 52, "cooldown": 1.2, "knockback": 0.8,
+    "slam": { "windup": 0.6, "ahead": 1.1, "radius": 1.4, "damage": 55, "knockback": 0.7, "cooldown": 6 }
   },
   "drops": [{ "item": "mummy-bandages", "min": 1, "max": 2 }]
 }

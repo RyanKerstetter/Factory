@@ -83,10 +83,9 @@ export type ArmorSlot = (typeof ARMOR_SLOTS)[number]
 // A "projectile" is only drawn flying (a staff's icicle, the frost lich's ice, a goblin shaman's hex): never had.
 const CATEGORIES = ['plant', 'mineral', 'tool', 'weapon', 'food', 'material', 'animal', 'structure', 'armor', 'projectile', 'pet', 'accessory'] as const
 export type ItemCategory = (typeof CATEGORIES)[number]
-// (A hammer is what an anvil works with, in its tool slot; a wrench sets a pipe's ends: see pipes.ts; a spade digs up
-// the top of the ground: see bugs.ts; the building hammer is all that takes down what was built, and the camps: see
+// (A hammer is what an anvil works with, in its tool slot; a wrench sets a pipe's ends: see pipes.ts; the building hammer is all that takes down what was built, and the camps: see
 // `resourceDamage` in weapons.ts.)
-export const TOOL_KINDS = ['axe', 'pickaxe', 'knife', 'mortar', 'hammer', 'wrench', 'spade', 'building-hammer'] as const
+export const TOOL_KINDS = ['axe', 'pickaxe', 'knife', 'mortar', 'hammer', 'wrench', 'building-hammer'] as const
 export type ToolKind = (typeof TOOL_KINDS)[number]
 
 // Every item, from data/items/items.json. An item's number is its place in the file (the first is 1), worked out alike

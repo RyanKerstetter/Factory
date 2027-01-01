@@ -90,7 +90,7 @@ test('stood up, the player is held still for a moment (RISE_TICKS) before they w
   // The page the same.
   const local = new LocalPlayer({ seatAt: (id) => (id === CHAIR ? { x: 2, y: 0 } : undefined), canLand: () => true })
   local.place(middle(2, 0))
-  local.reconcile(middle(2, 0), local.lastInput, undefined, undefined, { id: CHAIR, held: 0 })
+  local.reconcile(middle(2, 0), local.lastInput, { seat: { id: CHAIR, held: 0 } })
   local.step(KEY_RIGHT)
   for (let i = 0; i < RISE_TICKS; i++) local.step(KEY_RIGHT)
   assert.deepEqual(local.position, middle(3, 0), 'the page holds them still as long')
@@ -98,7 +98,7 @@ test('stood up, the player is held still for a moment (RISE_TICKS) before they w
   assert.ok(local.position.x > middle(3, 0).x)
   // The server's word two ticks before the end of it: played on from there, they land where the page had them.
   const before = { ...local.position }
-  local.reconcile(middle(3, 0), local.lastInput - 3, undefined, undefined, undefined, 2)
+  local.reconcile(middle(3, 0), local.lastInput - 3, { rising: 2 })
   assert.deepEqual(local.position, before)
 })
 
@@ -173,7 +173,7 @@ test('a player who leaves seated comes back standing, beside the chair', () => {
 test('the page stands its player up where the server does, from the seat the server says they are in', () => {
   const local = new LocalPlayer({ seatAt: (id) => (id === CHAIR ? { x: 2, y: 0 } : undefined), canLand: () => true })
   local.place(middle(2, 0))
-  local.reconcile(middle(2, 0), local.lastInput, undefined, undefined, { id: CHAIR, held: KEY_RIGHT })
+  local.reconcile(middle(2, 0), local.lastInput, { seat: { id: CHAIR, held: KEY_RIGHT } })
   local.step(KEY_RIGHT)
   assert.deepEqual(local.position, middle(2, 0), 'held since before sitting: still seated')
   local.step(0)
@@ -181,6 +181,6 @@ test('the page stands its player up where the server does, from the seat the ser
   assert.deepEqual(local.position, middle(3, 0), 'pressed again: up, onto the tile to the right')
   assert.equal(local.seat, undefined)
   // The server, a tick behind, still has them seated: played again on top, they stand up the same.
-  local.reconcile(middle(2, 0), local.lastInput - 2, undefined, undefined, { id: CHAIR, held: KEY_RIGHT })
+  local.reconcile(middle(2, 0), local.lastInput - 2, { seat: { id: CHAIR, held: KEY_RIGHT } })
   assert.deepEqual(local.position, middle(3, 0))
 })

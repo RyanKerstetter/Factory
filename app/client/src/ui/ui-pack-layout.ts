@@ -3,8 +3,8 @@
 // border-image numbers for each: ui-pack.ts loads the pieces and hands both to the page, and the ui-pack classes in
 // style.css draw with them. A piece is known by its file name, wherever it is in its pack's folder (see PACK_PIECES),
 // and every part is worked out from its pieces' own sizes, so a piece redrawn at another size still fits. A pack draws
-// each part it has every piece of, and leaves the rest as the stylesheet draws them without a pack, so packs can be
-// mixed and matched. (No import.meta here: the tests load this in node.)
+// each part it has every piece of; the rest are the default pack's (see `pieceSource`), so one can be made a part at a
+// time. (No import.meta here: the tests load this in node.)
 
 // CSS pixels to an art pixel: the inventory icons' size, so every interface size the Graphics tab offers keeps the art
 // on whole screen pixels (see interfaceSteps in settings.ts).
@@ -69,6 +69,13 @@ const cut = (sides: number[]): string => sides.join(' ')
 const edge = (sides: number[]): string => sides.map(length).join(' ')
 // A picture of one piece, drawn whole.
 const whole = (property: string, file: string, size: PieceSize): PackPicture => ({ property, ...size, pieces: [{ file, x: 0, y: 0 }] })
+
+// Where each piece a pack is drawn with comes from: the pack itself for the parts it has every piece of, the default
+// pack for the rest (each part whole, so no part is a mix of two packs' pieces). Neither: undefined.
+export function pieceSource<T>(piece: string, own: (file: string) => T | undefined, fallback: (file: string) => T | undefined): T | undefined {
+  const part = Object.values(PACK_PIECES).find((pieces) => pieces.includes(piece))
+  return part?.every((file) => own(file) !== undefined) ? own(piece) : fallback(piece)
+}
 
 // How a pack's pieces are joined, given each one's size by its file name (undefined for one the pack does not have).
 export function uiPackLayout(sizeOf: (file: string) => PieceSize | undefined): PackLayout {

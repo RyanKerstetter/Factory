@@ -7,6 +7,7 @@ import {
   MARKED_SLOTS,
   PACK_PIECES,
   PACK_SCALE,
+  pieceSource,
   uiPackLayout,
   type PackLayout,
   type PackPart,
@@ -70,7 +71,20 @@ test('the pack the interface is drawn in until another is chosen is one of them'
   assert.ok(PACKS.includes(DEFAULT_UI_PACK), DEFAULT_UI_PACK)
 })
 
-test('a part is drawn only with all its pieces: a pack without one keeps the Default look for that part alone', () => {
+test("a part a pack has not every piece of is the default pack's, whole; the rest are its own", () => {
+  const [one, two] = PACK_PIECES.health
+  const own = (file: string): string | undefined => (file === one ? undefined : 'own')
+  assert.equal(
+    pieceSource(two, own, () => 'default'),
+    'default',
+  )
+  assert.equal(
+    pieceSource(PACK_PIECES.close[0], own, () => 'default'),
+    'own',
+  )
+})
+
+test('a part is laid out only with all its pieces', () => {
   for (const pack of PACKS) {
     const sizeOf = sizesOf(pack)
     const made = uiPackLayout(sizeOf)
@@ -225,7 +239,7 @@ test('the close button and the switch are drawn whole, at PACK_SCALE', () => {
   }
 })
 
-test('everything a layout sets is named --pack-…, so the Default look is left as it is', () => {
+test('everything a layout sets is named --pack-…', () => {
   for (const pack of PACKS) {
     const made = uiPackLayout(sizesOf(pack))
     for (const name of [...Object.keys(made.properties), ...made.pictures.map((each) => each.property)]) assert.match(name, /^--pack-/, pack)

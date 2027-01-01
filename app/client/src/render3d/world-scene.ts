@@ -14,7 +14,6 @@ import {
   pyramidSite,
   getItem,
   isDeepSeaAt,
-  smooth,
   type BuildingKind,
   type CryptPiece,
   type Direction,
@@ -31,13 +30,13 @@ import {
   type OverlayView,
   type PetView,
   type PlayerView,
-  type Swish,
   type TrapView,
   type WorldFrame,
 } from './frame.ts'
 import { bake, flickerFlames, unbake } from './bake.ts'
 import { Fog } from './fog.ts'
-import { Ground, WALL_SPIKES } from './ground.ts'
+import { WALL_SPIKES } from './dungeon-walls.ts'
+import { Ground } from './ground.ts'
 import { floatingAt, itemMaterial } from './item-pictures.ts'
 import * as models from './models.ts'
 import { buildingKey, buildingModel, newBuildingView } from './building-looks.ts'
@@ -66,7 +65,8 @@ import {
   poseMonster,
   posePet,
 } from './creature-poses.ts'
-import { dressPlayer, type KeptPlayer, posePlayer } from './player-pose.ts'
+import { drawSwish, makeSwish } from './swings.ts'
+import { dressPlayer, type KeptPlayer, posePlayer, unposed } from './player-pose.ts'
 
 // What is in the 3D scene, frame by frame (see three-view.ts for the renderer, the camera and the light): the ground
 // and the fog, the buildings, creatures and players, what lies on the ground and what flies, the effects, and what
@@ -117,7 +117,7 @@ export class WorldScene {
   private readonly ghosts = new THREE.Group()
   // The boats, and the one about to be put down.
   private readonly boats = new THREE.Group()
-  private readonly keptBoats = new KeptById<{ object: THREE.Object3D }>(this.boats, (kept) => models.forgetSails(kept.object))
+  private readonly keptBoats = new KeptById<{ object: THREE.Object3D }>(this.boats, (kept) => unbake(kept.object))
   private boatGhost: { object: THREE.Object3D; key: string } | undefined
   // The foam the boats leave, and the wind blowing by (see wakes.ts).
   private readonly wakes = new Wakes()
@@ -150,6 +150,7 @@ export class WorldScene {
   private readonly keptPlayers = new KeptById<KeptPlayer>(this.players, (kept) => {
     this.labels.remove(kept.name.sprite)
     kept.name.dispose()
+    unbake(kept.object)
   })
   // The health bars of the animals and monsters hurt, this frame (drawn with the rest: see updateEffects).
   private creatureBars: Array<{ x: number; y: number; height: number; fraction: number }> = []
@@ -159,14 +160,9 @@ export class WorldScene {
   private readonly keptGhosts: Array<{ object: THREE.Object3D; key: string }> = []
   // The spikes of the dungeon's traps going off, as one mesh of many spikes (see updateTraps).
   private readonly spikes: THREE.InstancedMesh
-  // The swishes in the air behind swinging weapons (see Swish), a mesh each, its buffers big enough for any.
+  // The swishes in the air behind swinging weapons (see swings.ts), a mesh each.
   private readonly swishMeshes = new Pool(() => {
-    const geometry = new THREE.BufferGeometry()
-    geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SWISH_VERTICES * 3), 3))
-    geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(SWISH_VERTICES * 4), 4))
-    const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }))
-    mesh.renderOrder = 7
-    mesh.frustumCulled = false
+    const mesh = makeSwish()
     this.effects.add(mesh)
     return mesh
   }, showObject)
@@ -318,7 +314,7 @@ export class WorldScene {
     const here = frame.players.find((player) => player.local)
     ;(this.ropes.material as THREE.LineBasicMaterial).color.setHex(ROPE).multiply(here ? light(here.x, here.y) : WHITE)
     ;(this.fishingLines.material as THREE.LineBasicMaterial).color.setHex(FISHING_LINE).multiply(here ? light(here.x, here.y) : WHITE)
-    this.ground.update(frame.terrain, bounds, !frame.fogLifted, frame.dug)
+    this.ground.update(frame.terrain, bounds, !frame.fogLifted, frame.oreTiles)
     this.snowfall.update(frame.terrain, bounds, frame.now, frame.hallAir)
     this.fog.update(frame.terrain, bounds, !frame.fogLifted, here, camera)
     this.updateLandmarks(frame.terrain, frame.fogLifted)
@@ -525,7 +521,7 @@ export class WorldScene {
       const scale = monster.size / (MONSTER_MODEL_SIZE[monster.kind] ?? 1)
       // A wisp floats, and so do bees, their wings a blur.
       placeCreature(kept, monster, scale, now, FLOATS.has(monster.kind))
-      poseMonster(kept, monster, now)
+      poseMonster(kept, monster, scale, now)
       const core = monster.kind === 'golem' ? kept.object.getObjectByName('core') : undefined
       if (core) this.cores.set(monster.id, core.getWorldPosition(new THREE.Vector3()))
       if (monster.angry) this.markAngry(monster, 1.35 * scale, now, pxPerTile)
@@ -633,6 +629,7 @@ export class WorldScene {
           hurt: false,
           dressed: '',
           holding: '',
+          posed: unposed(),
         }
       })
       dressPlayer(kept, player)
@@ -697,18 +694,8 @@ export class WorldScene {
     }
   }
 
-  // The swishes in the air behind swinging weapons: pale, see-through ribbons at the height a weapon swings, tracing
-  // what each attack covers as it goes, the tail fading behind the weapon's edge.
   private updateSwishes(frame: WorldFrame): void {
-    for (const swish of frame.attacks.swishes) {
-      const geometry = this.swishMeshes.next().geometry
-      const position = geometry.getAttribute('position') as THREE.BufferAttribute
-      const color = geometry.getAttribute('color') as THREE.BufferAttribute
-      const vertices = swishGeometry(swish, position.array as Float32Array, color.array as Float32Array)
-      position.needsUpdate = true
-      color.needsUpdate = true
-      geometry.setDrawRange(0, vertices)
-    }
+    for (const swish of frame.attacks.swishes) drawSwish(this.swishMeshes.next(), swish)
     this.swishMeshes.finish()
   }
 
@@ -742,7 +729,7 @@ export class WorldScene {
       const kind = projectileKind(shot.item)
       // Each a model, pointing the way it flies.
       const { object } = this.keptShots.keep(shot.id, kind, () => {
-        return { object: models.projectile(kind) }
+        return { object: creatureModel(`shot|${kind}`, () => models.projectile(kind)) }
       })
       // An icicle falls from high above, faster and faster; something lobbed goes up and over as high as it is; anything
       // else flies at about head height.
@@ -992,90 +979,6 @@ function smokePuff(puff: THREE.Mesh, now: number): void {
   puff.position.set(Math.sin(t * 5 + offset * 9) * 0.12 * t + t * 0.15, 0.45 + t * 1.7, Math.cos(t * 4 + offset * 7) * 0.1 * t)
   puff.scale.setScalar(0.14 + t * 0.4)
   ;(puff.material as THREE.MeshStandardMaterial).opacity = 0.55 * (1 - t) * Math.min(1, t * 6)
-}
-
-// The height (tiles) a swish is drawn at: about where a weapon swings; how many steps a swing's arc and a strike's ring
-// are drawn in; and so the most corners of triangles a swish has (two triangles a step).
-const SWISH_HEIGHT = 0.55
-const ARC_STEPS = 16
-const RING_STEPS = 24
-const SWISH_VERTICES = Math.max(ARC_STEPS, RING_STEPS) * 6
-
-// A swish's ribbon as triangles (positions, and colours with alpha), in the world, written into `positions` and
-// `colors` (room for SWISH_VERTICES corners): the swept part of a swing's arc (brightest at the leading edge, fading
-// back along it), a thrust's streak growing out, or a strike's ring spreading. Gives how many corners it wrote.
-function swishGeometry(swish: Swish, positions: Float32Array, colors: Float32Array): number {
-  let vertices = 0
-  const fade = Math.max(0, 1 - swish.progress)
-  const at = (angle: number, distance: number): [number, number, number] => [
-    swish.x + Math.cos(angle) * distance,
-    SWISH_HEIGHT,
-    swish.y + Math.sin(angle) * distance,
-  ]
-  const tint = swish.tint ?? 0xffffff
-  const r = ((tint >> 16) & 255) / 255
-  const g = ((tint >> 8) & 255) / 255
-  const b = (tint & 255) / 255
-  const tri = (a: [number, number, number], b2: [number, number, number], c: [number, number, number], alphas: [number, number, number]): void => {
-    ;[a, b2, c].forEach((point, i) => {
-      positions.set(point, vertices * 3)
-      colors.set([r, g, b, alphas[i]], vertices * 4)
-      vertices++
-    })
-  }
-  if (swish.shape === 'arc') {
-    // How far round the sweep has come (eased as the arm is), and a tail behind it.
-    const sweep = Math.min(1, swish.progress / 0.75)
-    const eased = smooth(sweep)
-    const start = swish.angle + swish.arc / 2
-    const edge = start - swish.arc * eased
-    const steps = ARC_STEPS
-    for (let i = 0; i < steps; i++) {
-      const a0 = start + (edge - start) * (i / steps)
-      const a1 = start + (edge - start) * ((i + 1) / steps)
-      // Brighter towards the leading edge.
-      const b0 = (0.15 + 0.55 * (i / steps)) * fade
-      const b1 = (0.15 + 0.55 * ((i + 1) / steps)) * fade
-      tri(at(a0, swish.inner), at(a0, swish.outer), at(a1, swish.outer), [b0 * 0.3, b0, b1])
-      tri(at(a0, swish.inner), at(a1, swish.outer), at(a1, swish.inner), [b0 * 0.3, b1, b1 * 0.3])
-    }
-  } else if (swish.shape === 'band') {
-    // A streak straight out, as long as the thrust has reached; or, pulled (an oar), from its far end back in towards
-    // the player as far as the pull has come, brightest where the oar is.
-    const reach = swish.outer * Math.min(1, swish.progress / (swish.pull ? 0.85 : 0.5))
-    const side = swish.angle + Math.PI / 2
-    const half = Math.max(0.08, swish.width / 2)
-    const point = (along: number, across: number): [number, number, number] => [
-      swish.x + Math.cos(swish.angle) * along + Math.cos(side) * across,
-      SWISH_HEIGHT,
-      swish.y + Math.sin(swish.angle) * along + Math.sin(side) * across,
-    ]
-    const a = 0.6 * fade
-    if (swish.pull) {
-      const near = swish.outer - reach
-      tri(point(swish.outer, -half), point(near, -half), point(near, half), [0.05, a, a])
-      tri(point(swish.outer, -half), point(near, half), point(swish.outer, half), [0.05, a, 0.05])
-    } else {
-      tri(point(0, -half), point(reach, -half), point(reach, half), [0.05, a, a])
-      tri(point(0, -half), point(reach, half), point(0, half), [0.05, a, 0.05])
-    }
-  } else {
-    // A ring at the spot, spreading out to the strike's reach as it lands.
-    const middle = { x: swish.x + Math.cos(swish.angle) * swish.distance, y: swish.y + Math.sin(swish.angle) * swish.distance }
-    const grow = Math.min(1, swish.progress / 0.6)
-    const outer = swish.outer * (0.4 + 0.6 * grow)
-    const inner = outer * 0.6
-    const steps = RING_STEPS
-    const ring = (angle: number, r: number): [number, number, number] => [middle.x + Math.cos(angle) * r, 0.08, middle.y + Math.sin(angle) * r]
-    const a = 0.65 * fade * (swish.progress > 0.3 ? 1 : swish.progress / 0.3)
-    for (let i = 0; i < steps; i++) {
-      const a0 = (i / steps) * Math.PI * 2
-      const a1 = ((i + 1) / steps) * Math.PI * 2
-      tri(ring(a0, inner), ring(a0, outer), ring(a1, outer), [0, a, a])
-      tri(ring(a0, inner), ring(a1, outer), ring(a1, inner), [0, a, 0])
-    }
-  }
-  return vertices
 }
 
 // Scratch objects for working out where things go, reused rather than made anew each time.

@@ -1,3 +1,4 @@
+import { Ambience } from './ambience.ts'
 import { Animals } from './creatures/animals.ts'
 import { Attacks } from './combat/attacks.ts'
 import { BoatViews } from './player/boat-views.ts'
@@ -38,6 +39,7 @@ export type GameParts = {
   readonly buildingViews: BuildingViews
   readonly playerViews: PlayerViews
   readonly footsteps: Footsteps
+  readonly ambience: Ambience
   readonly use: Use
   readonly crafting: Crafting
   readonly crucible: Crucible
@@ -70,6 +72,7 @@ export function makeParts(game: Game, stage: HTMLElement): GameParts {
     buildingViews: new BuildingViews(game, effects),
     playerViews: new PlayerViews(game, attacks, reeling),
     footsteps: new Footsteps(game),
+    ambience: new Ambience(game),
     use: new Use(game, stage),
     crafting: new Crafting(game),
     crucible: new Crucible(game),

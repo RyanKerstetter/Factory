@@ -18,7 +18,7 @@ import {
   ROPE_MAX_SPEED,
   LEAD_BREAK,
   PLAYER_MASS,
-  PLAYER_SPEED,
+  WALK_SPEED,
   SUB,
   TPS,
   FactoryWorld,
@@ -380,7 +380,7 @@ test('on a rope, a running deer drags a standing player along faster than they w
   const deer = animalDef('deer')
   const fleeing = Math.round(deer.speed * deer.life.fleePace)
   const dragged = together(LEAD_LENGTH, deer.mass, fleeing, 4 * TPS)
-  assert.ok(dragged.va.x > PLAYER_SPEED, `dragged along at ${dragged.va.x.toFixed(0)} units a tick, walking is ${PLAYER_SPEED}`)
+  assert.ok(dragged.va.x > WALK_SPEED, `dragged along at ${dragged.va.x.toFixed(0)} units a tick, walking is ${WALK_SPEED}`)
   assert.ok(dragged.b.x - dragged.a.x < LEAD_BREAK, 'without the rope snapping')
   for (const kind of ['chicken', 'cow', 'deer']) {
     const drawn = together(8 * SUB, animalDef(kind).mass, 0, 3 * TPS)

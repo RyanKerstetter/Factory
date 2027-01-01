@@ -1,44 +1,18 @@
 import * as THREE from 'three'
-import {
-  CHUNK_SIZE,
-  chunkCoords,
-  chunkId,
-  dugGroundAt,
-  DUNGEON_TRAPS,
-  dungeonTrapAt,
-  floorDiv,
-  isDeepSeaAt,
-  isFoggedAt,
-  tileOfKey,
-  type Terrain,
-} from '@factory/shared'
-import { DUNGEON_WALLS, groundChunk, paintDug, PIXELS_PER_TILE_3D, SEA_SHELF_COLOR, type GroundKind } from './ground-colors.ts'
+import { CHUNK_SIZE, chunkCoords, chunkId, floorDiv, isDeepSeaAt, tileOfKey, type Terrain } from '@factory/shared'
+import { isSteep, STEEP_LEVEL, wallFaces, wallTopAt, withThinLips } from './dungeon-walls.ts'
+import { groundChunk, ORE_REACH, SEA_SHELF_COLOR, type GroundKind } from './ground-colors.ts'
 import type { TileBounds } from '../camera.ts'
-import type { DugTiles } from './frame.ts'
+import { sharpPixels } from './sharp-pixels.ts'
 import { withTileLight } from './tile-light.ts'
 import { makeWhitecaps, SEA, whitecapsOf } from './sea.ts'
-import { landDistance, SURF_REACH, waveMaterial, wavesOf } from './waves.ts'
+import { landDistance } from './shoreline.ts'
+import { wavesOf } from './waves.ts'
 import { FOG_DEPTH_GLSL, FOG_RAMP, FOG_REACH, fogDepth, fogDepthAt, fogDepthTexture } from './fog-depth.ts'
 
-// How high the ice crypt's walls stand, in tiles; and the colour of the holes spikes come out of.
-const WALL_HEIGHT = 0.9
-// How far below the ground the water of the sea and the ponds lies, in tiles, and its banks' colours: earth by a pond or
-// the forest's sand by the sea, and rock in the mountains (lighter at the top, darker at the water).
+// How far below the ground the water of the sea and the ponds lies, in tiles: the ground slopes down to it over the
+// first tile of water by the land, under the painted waterline, so no step shows at the tiles' edges.
 export const WATER_DEPTH = 0.14
-const BANK_EARTH = [0x7a5a3c, 0x4e3826] as const
-const BANK_SAND = [0xc9b682, 0x8f7f55] as const
-// A far island's banks under its fog: as pale as the fog (paler than the ground, being in shadow more), so its coast
-// does not show through it (see fog.ts).
-const BANK_FOG = [0xffffff, 0xf2f6f9] as const
-const BANK_ROCK = [0x80858d, 0x575c64] as const
-const CRYPT_HOLE = 0x1a222c
-// Where on a wall's face the spikes of a trap in it come out (and so where its holes are): how far to the side of the
-// face's middle, and how high, in tiles (see the view's updateTraps).
-export const WALL_SPIKES: ReadonlyArray<readonly [side: number, height: number]> = [
-  [-0.25, 0.3],
-  [0.2, 0.55],
-  [0, 0.8],
-]
 
 const isWater = (tile: GroundKind): boolean => tile.kind === 'sea' || tile.kind === 'pond'
 
@@ -50,30 +24,39 @@ const isWater = (tile: GroundKind): boolean => tile.kind === 'sea' || tile.kind 
 const SEA_MIST = 0xb4ccd9
 const seaShelf = new THREE.Color(SEA_SHELF_COLOR)
 const seaMist = new THREE.Color(SEA_MIST)
-function seaUnderFog(material: THREE.MeshStandardMaterial, depths: THREE.Texture, left: number, top: number): void {
-  material.userData.fogDepths = depths
-  // (The same code for every chunk's material, so they share one program, each with its own depths.)
+
+// What a chunk's sheet of ground is drawn with: its picture (`size` pixels a side), its pixels sharp; and over it, for
+// a chunk the fog comes near (`fog`: its depths, and the chunk's top left tile), the sea under the fog.
+function groundMaterial(map: THREE.Texture, size: number, fog?: { depths: THREE.Texture; left: number; top: number }): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial({ map, roughness: 1, metalness: 0 })
+  material.userData.ownPicture = true
+  if (fog) material.userData.fogDepths = fog.depths
+  // (The same code for every chunk's material, or every one by the fog, so they share a program, each with its own
+  // depths.)
+  material.customProgramCacheKey = () => (fog ? 'ground by the fog' : 'ground')
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.fogDepths = { value: depths }
-    shader.uniforms.fogCorner = { value: new THREE.Vector2(left, top) }
-    shader.uniforms.seaShelf = { value: seaShelf }
-    shader.uniforms.seaMist = { value: seaMist }
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-        uniform vec2 fogCorner;
-        varying vec2 vFogAt;
-        varying float vSea;`,
-      )
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-        vFogAt = position.xz - fogCorner;
-        vSea = step(position.y, ${(-WATER_DEPTH / 2).toFixed(3)});`,
-      )
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
+    let picture = sharpPixels(size, size)
+    if (fog) {
+      shader.uniforms.fogDepths = { value: fog.depths }
+      shader.uniforms.fogCorner = { value: new THREE.Vector2(fog.left, fog.top) }
+      shader.uniforms.seaShelf = { value: seaShelf }
+      shader.uniforms.seaMist = { value: seaMist }
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          uniform vec2 fogCorner;
+          attribute float sea;
+          varying vec2 vFogAt;
+          varying float vSea;`,
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          vFogAt = position.xz - fogCorner;
+          vSea = sea;`,
+        )
+      shader.fragmentShader = shader.fragmentShader.replace(
         '#include <common>',
         `#include <common>
         uniform sampler2D fogDepths;
@@ -83,18 +66,28 @@ function seaUnderFog(material: THREE.MeshStandardMaterial, depths: THREE.Texture
         varying float vSea;
         ${FOG_DEPTH_GLSL}`,
       )
-      .replace(
-        '#include <map_fragment>',
-        `#include <map_fragment>
+      picture += `
         {
           float inside = fogDepthIn(fogDepths, vFogAt);
           vec3 under = mix(seaShelf, seaMist, smoothstep(${(FOG_REACH - 6).toFixed(1)}, ${(FOG_REACH - 1).toFixed(1)}, inside));
           diffuseColor.rgb = mix(diffuseColor.rgb, under, vSea * smoothstep(-1.0, ${(FOG_RAMP - 1).toFixed(1)}, inside));
-        }`,
-      )
+        }`
+    }
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', picture)
+    // The tops of the dungeons' walls (all that is raised over the ground) have no shadow on them: they stand as high
+    // as what throws them, but for where they are drawn lower than they are (see `wallTopAt`).
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <shadowmap_vertex>',
+      `#ifdef USE_SHADOWMAP
+        if (position.y > 0.5) worldPosition.y += 50.0;
+      #endif
+      #include <shadowmap_vertex>`,
+    )
+    withThinLips(shader)
     // The light of fires and torches, as every lit surface has (see tile-light.ts).
     withTileLight(shader)
   }
+  return material
 }
 
 // The crests out on the open sea (see sea.ts).
@@ -105,38 +98,36 @@ const BUILD_BUDGET_MS = 4
 // The two triangles of a tile's square, as its corners (top left, top right, bottom left, bottom right).
 const QUAD = [0, 2, 1, 1, 2, 3] as const
 
-const wallMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0, side: THREE.DoubleSide })
-
 // The ground: a mesh for each chunk in view, worked out from the world's terrain as it comes into view and let go of
-// well after it leaves. Each chunk is one sheet, painted with its picture (see ground-colors.ts): the land level, and the
-// sea and the ponds a little lower (WATER_DEPTH), set into the ground with a bank down to them. The ice crypt's walls
-// stand up from it as blocks.
+// well after it leaves. Each chunk is one sheet, painted with its picture (see ground-colors.ts): the land level, and
+// the sea and the ponds a little lower (WATER_DEPTH), and the tops of the dungeons' walls raised (see
+// dungeon-walls.ts).
 export class Ground {
   readonly view = new THREE.Group()
   private readonly chunks = new Map<number, THREE.Group>()
   private terrain: Terrain | undefined
   private fogged = false
-  // The tiles dug up with a spade as the chunks were last painted with them.
-  private dug: DugTiles = { version: -1, tiles: new Set() }
+  private ores: ReadonlySet<number> | undefined
+  // The chunks to be painted afresh, the old one shown until then.
+  private readonly stale = new Set<number>()
 
-  // `fogged`: the far islands are under their fog (the player has no truesight), and painted so. `dug`: the tiles dug
-  // up with a spade, painted over the ground (see paintDug), the chunks repainted whenever they change.
-  update(terrain: Terrain | undefined, bounds: TileBounds, fogged = false, dug?: DugTiles): void {
+  // `fogged`: the far islands are under their fog (the player has no truesight), and painted so. `ores`: the tiles with ore
+  // on them besides the camps' own (see WorldFrame.oreTiles).
+  update(terrain: Terrain | undefined, bounds: TileBounds, fogged = false, ores?: ReadonlySet<number>): void {
     SEA.time.value = (performance.now() / 1000) % 100_000
     if (terrain !== this.terrain || fogged !== this.fogged) {
       this.terrain = terrain
       this.fogged = fogged
       for (const made of this.chunks.values()) this.drop(made)
       this.chunks.clear()
+      this.stale.clear()
+    }
+    if (ores !== this.ores) {
+      for (const key of ores ?? []) if (!this.ores?.has(key)) this.repaintRound(key)
+      for (const key of this.ores ?? []) if (!ores?.has(key)) this.repaintRound(key)
+      this.ores = ores
     }
     if (!terrain) return
-    if (dug && dug.version !== this.dug.version) {
-      this.dug = { version: dug.version, tiles: dug.tiles }
-      for (const [id, made] of this.chunks) {
-        const { cx, cy } = chunkCoords(id)
-        this.paintDugOn(made, terrain, cx, cy)
-      }
-    }
     const left = floorDiv(bounds.left, CHUNK_SIZE)
     const right = floorDiv(bounds.right, CHUNK_SIZE)
     const top = floorDiv(bounds.top, CHUNK_SIZE)
@@ -144,16 +135,20 @@ export class Ground {
     // New chunks nearest the middle first, for at most BUILD_BUDGET_MS a frame (but always one), so walking into new
     // ground never stalls a frame, however slow the computer. With nothing shown yet, all at once.
     const missing: Array<{ cx: number; cy: number }> = []
-    for (let cy = top; cy <= bottom; cy++) for (let cx = left; cx <= right; cx++) if (!this.chunks.has(chunkId(cx, cy))) missing.push({ cx, cy })
+    for (let cy = top; cy <= bottom; cy++)
+      for (let cx = left; cx <= right; cx++) if (!this.chunks.has(chunkId(cx, cy)) || this.stale.has(chunkId(cx, cy))) missing.push({ cx, cy })
     const midX = (left + right) / 2
     const midY = (top + bottom) / 2
     missing.sort((a, b) => Math.hypot(a.cx - midX, a.cy - midY) - Math.hypot(b.cx - midX, b.cy - midY))
     const all = this.chunks.size === 0
     const started = performance.now()
     for (const { cx, cy } of missing) {
-      const made = buildChunk(terrain, cx, cy, fogged)
-      this.paintDugOn(made, terrain, cx, cy)
-      this.chunks.set(chunkId(cx, cy), made)
+      const id = chunkId(cx, cy)
+      const made = buildChunk(terrain, cx, cy, fogged, ores)
+      const old = this.chunks.get(id)
+      if (old) this.drop(old)
+      this.stale.delete(id)
+      this.chunks.set(id, made)
       this.view.add(made)
       if (!all && performance.now() - started >= BUILD_BUDGET_MS) break
     }
@@ -162,31 +157,19 @@ export class Ground {
       if (cx < left - 1 || cx > right + 1 || cy < top - 1 || cy > bottom + 1) {
         this.drop(made)
         this.chunks.delete(id)
+        this.stale.delete(id)
       }
     }
   }
 
-  // A chunk's picture with the tiles dug up in it (and round it, whose edges fade into it) painted over it: from its
-  // picture as it was made, so a tile put back is as it was. Only a chunk with any, or that had some, is painted again.
-  private paintDugOn(made: THREE.Group, terrain: Terrain, cx: number, cy: number): void {
-    const picture = made.userData.picture as ChunkPicture | undefined
-    if (!picture) return
-    const left = cx * CHUNK_SIZE
-    const top = cy * CHUNK_SIZE
-    const tiles: Array<{ x: number; y: number; sand: boolean }> = []
-    for (const key of this.dug.tiles) {
-      const { x, y } = tileOfKey(key)
-      if (x < left - 1 || x > left + CHUNK_SIZE || y < top - 1 || y > top + CHUNK_SIZE) continue
-      if (this.fogged && isFoggedAt(terrain, x, y)) continue
-      const ground = dugGroundAt(terrain, x, y)
-      if (ground) tiles.push({ x, y, sand: ground === 'sand' })
+  // Has the chunks a tile's ore shows in painted afresh.
+  private repaintRound(key: number): void {
+    const { x, y } = tileOfKey(key)
+    for (let cy = floorDiv(y - ORE_REACH, CHUNK_SIZE); cy <= floorDiv(y + ORE_REACH, CHUNK_SIZE); cy++) {
+      for (let cx = floorDiv(x - ORE_REACH, CHUNK_SIZE); cx <= floorDiv(x + ORE_REACH, CHUNK_SIZE); cx++) {
+        if (this.chunks.has(chunkId(cx, cy))) this.stale.add(chunkId(cx, cy))
+      }
     }
-    if (tiles.length === 0 && !picture.base) return
-    if (!picture.base) picture.base = picture.pixels.slice()
-    else picture.pixels.set(picture.base)
-    if (tiles.length > 0)
-      paintDug(terrain.seed, picture.pixels, picture.size, PIXELS_PER_TILE_3D, left, top, tiles, (x, y) => dugGroundAt(terrain, x, y) !== undefined)
-    picture.texture.needsUpdate = true
   }
 
   private drop(made: THREE.Group): void {
@@ -194,213 +177,133 @@ export class Ground {
     made.traverse((part) => {
       if (!(part instanceof THREE.Mesh)) return
       part.geometry.dispose()
-      if (part.material !== wallMaterial && part.material !== waveMaterial && part.material !== whitecapMaterial) {
-        const material = part.material as THREE.MeshStandardMaterial
-        material.map?.dispose()
-        ;(material.userData.fogDepths as THREE.Texture | undefined)?.dispose()
-        material.dispose()
-      }
+      // (Only its sheet's picture and material are its own: every chunk's walls, waves and whitecaps share theirs.)
+      const material = part.material as THREE.MeshStandardMaterial
+      if (!material.userData.ownPicture) return
+      material.map?.dispose()
+      ;(material.userData.fogDepths as THREE.Texture | undefined)?.dispose()
+      material.dispose()
     })
   }
 }
 
-// A chunk's picture, kept to paint the tiles dug up over it (see Ground.paintDugOn): its pixels (as the texture shows
-// them), and, once anything has been painted over them, how they were made.
-type ChunkPicture = { pixels: Uint8ClampedArray; size: number; texture: THREE.DataTexture; base?: Uint8ClampedArray }
+// How far over the water what lies on it is.
+const ON_WATER = 0.01
+// The squares a tile of the sheet is made of, from the north: from and to how far over it, and which of its edges (0 the
+// north, 1 the south) each side of it is as high as.
+const ONE_SQUARE = [[0, 1, 0, 1]] as const
+const STEEP_SQUARES = [
+  [0, STEEP_LEVEL, 0, 0],
+  [STEEP_LEVEL, 1, 0, 1],
+] as const
 
-function buildChunk(terrain: Terrain, cx: number, cy: number, fogged: boolean): THREE.Group {
-  const ground = groundChunk(terrain, cx, cy, PIXELS_PER_TILE_3D, fogged)
+function buildChunk(terrain: Terrain, cx: number, cy: number, fogged: boolean, ores?: ReadonlySet<number>): THREE.Group {
+  const ground = groundChunk(terrain, cx, cy, fogged, ores)
   const left = cx * CHUNK_SIZE
   const top = cy * CHUNK_SIZE
   const tileAt = ground.tileAt
-  // A square for each tile, the water's a little lower than the land's, so the picture lies on it unstretched and every
-  // edge stays hard. Every square is flat, so every normal is straight up.
-  const tiles = CHUNK_SIZE * CHUNK_SIZE
+  // How high the ground is at each corner of the chunk's tiles: down at the water where there is nothing but water
+  // round it.
+  const side = CHUNK_SIZE + 1
+  const heights = new Float32Array(side * side)
+  for (let y = 0; y < side; y++) {
+    for (let x = 0; x < side; x++) {
+      const [tx, ty] = [left + x, top + y]
+      const wet = isWater(tileAt(tx, ty)) && isWater(tileAt(tx - 1, ty)) && isWater(tileAt(tx, ty - 1)) && isWater(tileAt(tx - 1, ty - 1))
+      heights[y * side + x] = wet ? -WATER_DEPTH : 0
+    }
+  }
+  const heightAt = (x: number, y: number): number => heights[(y - top) * side + (x - left)]
+  const isDungeonFloor = (x: number, y: number): boolean => {
+    const tile = tileAt(x, y)
+    return tile.kind === 'dungeon' && tile.part === 'floor'
+  }
+  // A square for each tile (two for a dungeon's wall that goes up over part of it: see STEEP_LEVEL). Every normal is
+  // straight up, even on the slopes by the water: the light on them is the light on the ground, so the squares do not
+  // show.
+  const isSteepWall = (x: number, y: number): boolean => tileAt(x, y).kind === 'dungeon' && isSteep(x, y, isDungeonFloor)
+  let tiles = CHUNK_SIZE * CHUNK_SIZE
+  for (let y = top; y < top + CHUNK_SIZE; y++) for (let x = left; x < left + CHUNK_SIZE; x++) if (isSteepWall(x, y)) tiles++
   const positions = new Float32Array(tiles * 4 * 3)
   const normals = new Float32Array(tiles * 4 * 3)
   const uvs = new Float32Array(tiles * 4 * 2)
+  // (1 on the sea and the ponds, for what is done to the sea under the fog.)
+  const sea = new Float32Array(tiles * 4)
+  // (1 along the lip of a dungeon's wall a tile thick: see withThinLips.)
+  const lips = new Float32Array(tiles * 4)
   const indices = new Uint16Array(tiles * 6)
   let vertex = 0
   let index = 0
   for (let y = 0; y < CHUNK_SIZE; y++) {
     for (let x = 0; x < CHUNK_SIZE; x++) {
-      const h = isWater(tileAt(left + x, top + y)) ? -WATER_DEPTH : 0
-      const a = vertex
-      for (let corner = 0; corner < 4; corner++) {
-        const dx = corner & 1
-        const dy = corner >> 1
-        positions[vertex * 3] = left + x + dx
-        positions[vertex * 3 + 1] = h
-        positions[vertex * 3 + 2] = top + y + dy
-        normals[vertex * 3 + 1] = 1
-        uvs[vertex * 2] = (x + dx) / CHUNK_SIZE
-        uvs[vertex * 2 + 1] = (y + dy) / CHUNK_SIZE
-        vertex++
+      const tile = tileAt(left + x, top + y)
+      const water = isWater(tile) ? 1 : 0
+      const isWallTop = tile.kind === 'dungeon' && tile.part !== 'floor'
+      // Its squares, from the north: how far over the tile each starts and stops, and the edges they are as high as.
+      const squares = isWallTop && isSteepWall(left + x, top + y) ? STEEP_SQUARES : ONE_SQUARE
+      const isThin = isWallTop && isDungeonFloor(left + x, top + y - 1) && isDungeonFloor(left + x, top + y + 1)
+      for (const [from, to, high, low] of squares) {
+        const a = vertex
+        for (let corner = 0; corner < 4; corner++) {
+          const dx = corner & 1
+          const dy = corner >> 1 ? to : from
+          const edge = top + y + (corner >> 1 ? low : high)
+          positions[vertex * 3] = left + x + dx
+          positions[vertex * 3 + 1] = isWallTop ? wallTopAt(left + x, edge, isDungeonFloor) : heightAt(left + x + dx, edge)
+          positions[vertex * 3 + 2] = top + y + dy
+          normals[vertex * 3 + 1] = 1
+          uvs[vertex * 2] = (x + dx) / CHUNK_SIZE
+          uvs[vertex * 2 + 1] = (y + dy) / CHUNK_SIZE
+          sea[vertex] = water
+          lips[vertex] = isThin && edge > top + y ? 1 : 0
+          vertex++
+        }
+        for (const offset of QUAD) indices[index++] = a + offset
       }
-      for (const offset of QUAD) indices[index++] = a + offset
     }
   }
   const sheet = new THREE.BufferGeometry()
   sheet.setAttribute('position', new THREE.BufferAttribute(positions, 3))
   sheet.setAttribute('normal', new THREE.BufferAttribute(normals, 3))
   sheet.setAttribute('uv', new THREE.BufferAttribute(uvs, 2))
+  sheet.setAttribute('sea', new THREE.BufferAttribute(sea, 1))
+  sheet.setAttribute('thinLip', new THREE.BufferAttribute(lips, 1))
   sheet.setIndex(new THREE.BufferAttribute(indices, 1))
   const texture = new THREE.DataTexture(ground.pixels, ground.size, ground.size, THREE.RGBAFormat)
   texture.colorSpace = THREE.SRGBColorSpace
-  // Its pixels drawn sharp: every edge between grounds is a hard line, never smeared.
-  texture.magFilter = THREE.NearestFilter
-  texture.minFilter = THREE.NearestMipmapNearestFilter
+  // (Its pixels are kept sharp by the material: see groundMaterial.)
+  texture.magFilter = THREE.LinearFilter
+  texture.minFilter = THREE.LinearMipmapLinearFilter
   texture.generateMipmaps = true
   texture.wrapS = THREE.ClampToEdgeWrapping
   texture.wrapT = THREE.ClampToEdgeWrapping
   texture.anisotropy = 4
   texture.needsUpdate = true
-  const material = new THREE.MeshStandardMaterial({ map: texture, roughness: 1, metalness: 0 })
   const depth = fogged ? fogDepth(terrain, cx, cy) : undefined
-  if (depth) seaUnderFog(material, fogDepthTexture(depth), left, top)
+  const material = groundMaterial(texture, ground.size, depth && { depths: fogDepthTexture(depth), left, top })
   const mesh = new THREE.Mesh(sheet, material)
   mesh.receiveShadow = true
   const made = new THREE.Group()
-  made.userData.picture = { pixels: ground.pixels, size: ground.size, texture } satisfies ChunkPicture
   made.add(mesh)
-  const walls = cryptWalls(left, top, tileAt)
+  const walls = wallFaces(
+    left,
+    top,
+    (x, y) => {
+      const tile = tileAt(x, y)
+      return tile.kind === 'dungeon' && tile.part !== 'floor' ? tile.look : undefined
+    },
+    isDungeonFloor,
+  )
   if (walls) made.add(walls)
-  const banks = banksOf(left, top, tileAt)
-  if (banks) made.add(banks)
-  // (No waves break on a far island's coast under its fog: they would show through where the coast is.)
-  const fogCoast = depth ? (x: number, y: number) => fogDepthAt(depth, x - left + 0.5, y - top + 0.5) > FOG_REACH - SURF_REACH - 2 : () => false
-  const onWater = 0.01 - WATER_DEPTH
+  // (No waves run on in under a far island's fog: they would show through where its coast is.)
+  const inFog = depth ? (x: number, y: number) => fogDepthAt(depth, x - left + 0.5, y - top + 0.5) > FOG_RAMP : () => false
   const distance = landDistance(terrain, left, top)
-  const waves = distance && wavesOf(left, top, onWater, distance, (x, y) => tileAt(x, y).kind === 'sea', fogCoast)
+  const isSea = (x: number, y: number): boolean => tileAt(x, y).kind === 'sea'
+  const byTheSea = (x: number, y: number): boolean =>
+    isSea(x, y) || (tileAt(x, y).kind === 'land' && [-1, 0, 1].some((dy) => [-1, 0, 1].some((dx) => isSea(x + dx, y + dy))))
+  const waves = distance && wavesOf(left, top, (x, y) => heightAt(x, y) + ON_WATER, distance, byTheSea, inFog)
   if (waves) made.add(waves)
-  const whitecaps = whitecapsOf(left, top, onWater, whitecapMaterial, distance, (x, y) => isDeepSeaAt(terrain, x, y) && !fogCoast(x, y))
+  const whitecaps = whitecapsOf(left, top, ON_WATER - WATER_DEPTH, whitecapMaterial, distance, (x, y) => isDeepSeaAt(terrain, x, y) && !inFog(x, y))
   if (whitecaps) made.add(whitecaps)
   return made
-}
-
-// Faces coloured corner by corner, built up into one mesh (lit, both sides showing): the banks, the crypt's walls.
-class ColoredFaces {
-  private readonly positions: number[] = []
-  private readonly colors: number[] = []
-  private readonly shade = new THREE.Color()
-
-  // A face of four corners, in order round it, each with its colour.
-  add(corners: ReadonlyArray<readonly [number, number, number]>, cornerColors: readonly number[]): void {
-    for (const i of [0, 1, 2, 0, 2, 3]) {
-      this.positions.push(...corners[i])
-      this.shade.setHex(cornerColors[i])
-      this.colors.push(this.shade.r, this.shade.g, this.shade.b)
-    }
-  }
-
-  // The mesh of every face added, if any were.
-  mesh(castShadow: boolean): THREE.Mesh | undefined {
-    if (this.positions.length === 0) return undefined
-    const geometry = new THREE.BufferGeometry()
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.positions, 3))
-    geometry.setAttribute('color', new THREE.Float32BufferAttribute(this.colors, 3))
-    geometry.computeVertexNormals()
-    const mesh = new THREE.Mesh(geometry, wallMaterial)
-    mesh.receiveShadow = true
-    mesh.castShadow = castShadow
-    return mesh
-  }
-}
-
-// The banks down to the water in a chunk: a face on each edge of a water tile where land is beside it, from the
-// ground down to the water, in the colour of the land it is cut into.
-function banksOf(left: number, top: number, tileAt: (x: number, y: number) => GroundKind): THREE.Mesh | undefined {
-  const faces = new ColoredFaces()
-  for (let y = top; y < top + CHUNK_SIZE; y++) {
-    for (let x = left; x < left + CHUNK_SIZE; x++) {
-      const tile = tileAt(x, y)
-      if (!isWater(tile)) continue
-      // Each side: the land tile beside it, and the edge (from a to b, so the face looks out over the water).
-      const sides: Array<[number, number, number, number, number, number]> = [
-        [x, y - 1, x + 1, y, x, y],
-        [x + 1, y, x + 1, y + 1, x + 1, y],
-        [x, y + 1, x, y + 1, x + 1, y + 1],
-        [x - 1, y, x, y, x, y + 1],
-      ]
-      for (const [nx, ny, ax, ay, bx, by] of sides) {
-        const beside = tileAt(nx, ny)
-        if (beside.kind !== 'land') continue
-        const [upper, lower] = beside.fogged ? BANK_FOG : beside.rocky ? BANK_ROCK : tile.kind === 'sea' ? BANK_SAND : BANK_EARTH
-        faces.add(
-          [
-            [ax, 0, ay],
-            [ax, -WATER_DEPTH, ay],
-            [bx, -WATER_DEPTH, by],
-            [bx, 0, by],
-          ],
-          [upper, lower, lower, upper],
-        )
-      }
-    }
-  }
-  return faces.mesh(false)
-}
-
-// The dungeons' walls in a chunk, as blocks: a dark top, and faces towards the floor (pale ice in the crypt, sandstone
-// in the pyramid).
-function cryptWalls(left: number, top: number, tileAt: (x: number, y: number) => GroundKind): THREE.Mesh | undefined {
-  const faces = new ColoredFaces()
-  const isFloor = (tile: GroundKind): boolean => tile.kind === 'dungeon' && tile.part === 'floor'
-  for (let y = top; y < top + CHUNK_SIZE; y++) {
-    for (let x = left; x < left + CHUNK_SIZE; x++) {
-      const tile = tileAt(x, y)
-      if (tile.kind !== 'dungeon' || tile.part === 'floor') continue
-      const colors = DUNGEON_WALLS[tile.look]
-      const lid = tile.part === 'wall' ? colors.wall : colors.void
-      const h = WALL_HEIGHT
-      faces.add(
-        [
-          [x, h, y],
-          [x, h, y + 1],
-          [x + 1, h, y + 1],
-          [x + 1, h, y],
-        ],
-        [lid, lid, lid, lid],
-      )
-      const face = (ax: number, ay: number, bx: number, by: number): void =>
-        faces.add(
-          [
-            [ax, h, ay],
-            [ax, 0, ay],
-            [bx, 0, by],
-            [bx, h, by],
-          ],
-          [colors.face, colors.foot, colors.foot, colors.face],
-        )
-      if (isFloor(tileAt(x, y - 1))) face(x, y, x + 1, y)
-      if (isFloor(tileAt(x + 1, y))) face(x + 1, y, x + 1, y + 1)
-      if (isFloor(tileAt(x, y + 1))) face(x + 1, y + 1, x, y + 1)
-      if (isFloor(tileAt(x - 1, y))) face(x, y + 1, x, y)
-      // Spikes hidden in the wall: the dark holes they shoot from, on the face they shoot out of (as the view draws
-      // them coming out: see updateTraps), there to be seen by whoever looks.
-      const trap = tile.part === 'wall' ? dungeonTrapAt(x, y) : undefined
-      const dir = trap !== undefined ? DUNGEON_TRAPS[trap].wall?.dir : undefined
-      if (dir) {
-        const fx = x + 0.5 + dir.x * 0.505
-        const fz = y + 0.5 + dir.y * 0.505
-        for (const [side, height] of WALL_SPIKES) {
-          const sx = dir.y !== 0 ? side : 0
-          const sz = dir.x !== 0 ? side : 0
-          const across = dir.x !== 0 ? [0, 0.05] : [0.05, 0]
-          const cx = fx + sx
-          const cz = fz + sz
-          faces.add(
-            [
-              [cx - across[0], height + 0.05, cz - across[1]],
-              [cx - across[0], height - 0.05, cz - across[1]],
-              [cx + across[0], height - 0.05, cz + across[1]],
-              [cx + across[0], height + 0.05, cz + across[1]],
-            ],
-            [CRYPT_HOLE, CRYPT_HOLE, CRYPT_HOLE, CRYPT_HOLE],
-          )
-        }
-      }
-    }
-  }
-  return faces.mesh(true)
 }

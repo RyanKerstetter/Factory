@@ -1,5 +1,5 @@
 import { DEFAULT_UI_PACK, interfaceScaleOn, type Graphics, type UiPack } from '../settings.ts'
-import { PACK_PIECES, uiPackLayout, type PackPart } from './ui-pack-layout.ts'
+import { PACK_PIECES, pieceSource, uiPackLayout, type PackPart } from './ui-pack-layout.ts'
 
 // The UI pack the interface is drawn in (the Graphics settings): a folder under res/ui/ (its name the folder's). The
 // first time one is chosen its pieces are loaded, joined into one picture each (see ui-pack-layout.ts) and set on the
@@ -143,7 +143,11 @@ async function loadPack(key: UiPack): Promise<{ parts: PackPart[]; properties: R
   const images = new Map<string, HTMLImageElement>()
   await Promise.all(
     [...KNOWN].map(async (name) => {
-      const url = urls.get(name)
+      const url = pieceSource(
+        name,
+        (file) => urls.get(file),
+        (file) => PACK_FILES.get(DEFAULT_UI_PACK)?.get(file),
+      )
       if (url) images.set(name, await loadImage(url))
     }),
   )
@@ -202,7 +206,7 @@ export async function setUiPack(chosen: UiPack): Promise<void> {
 
 // The interface's size and UI pack, as the Graphics settings have them: the size the screen offers nearest the one
 // chosen (see interfaceScaleOn), which the game's interface and the main menu are zoomed by.
-export function applyInterfaceLook(graphics: Graphics): void {
+export function applyInterfaceLook(graphics: Graphics): Promise<void> {
   document.documentElement.style.setProperty('--ui-scale', String(interfaceScaleOn(graphics.interfaceScale, window.devicePixelRatio)))
-  void setUiPack(graphics.uiPack)
+  return setUiPack(graphics.uiPack)
 }

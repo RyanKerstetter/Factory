@@ -1,8 +1,39 @@
 import * as THREE from 'three'
 import { WARP_LIGHT_LEVELS } from '@factory/shared'
-import { ball, box, cone, cylinder, geometry, group, lump, PALETTE, part, SANDSTONE, stick } from './parts.ts'
+import { column, rounded, type Facing } from '../rounds.ts'
+import { mottled, tone } from '../brushes.ts'
+import { BONE, CARVED, COAT, COURSES, covered, RAGS } from '../hides.ts'
+import { paintOver } from '../paint-over.ts'
+import { shades } from '../stuffs.ts'
+import { ball, box, cone, cylinder, geometry, group, PALETTE, part, SANDSTONE, stick } from './parts.ts'
 
-// What the world has in it already: camps, tombs, the mausoleum and what is in it, the pyramid, and waystones.
+// What the world has in it already: camps, tombs, the mausoleum and what is in it, the pyramid, and waystones: built of
+// plain parts and painted over (see paint-over.ts), what is round of them (statues, columns, urns) turned or
+// in lumps (see rounds.ts), in the ground's own pixels.
+
+type Vector = [number, number, number]
+const GROUND = { fine: 1 }
+// How light a face of something round is, by how high up it (-1 to 1), a little worn.
+const worn = (face: Facing, up: number, x: number, y: number, z: number): number =>
+  (face === 'top' ? 5 : 3.5) + up * 0.6 + 0.7 * mottled(x * 5 + z * 3 + 60, y * 5 + z * 2 + 60)
+// A rounded lump of stone; and an upright round one (a column), fluted.
+const lumpOf = (color: number, at: Vector, size: Vector): THREE.Object3D => {
+  const own = shades(color)
+  return rounded([[at, size]], (_, face, on, { x, y, z }) => tone(own, worn(face, on.y, x, y, z)), GROUND)
+}
+const roundOf = (color: number, [x, y, z]: Vector, wide: number, high: number): THREE.Object3D => {
+  const own = shades(color)
+  return column(
+    [x, y - high / 2, z],
+    high,
+    () => wide / 2,
+    (face, _, round, block) => tone(own, worn(face, 0, block.x, block.y, block.z) - (Math.floor(round * 12) % 2)),
+    GROUND,
+  )
+}
+
+const SAND_COURSE = 0xcaab70
+const SANDSTONES = covered([COURSES, SANDSTONE.main, SANDSTONE.light, SAND_COURSE], [CARVED, SANDSTONE.dark, SANDSTONE.deep])
 
 // A smaller pyramid by the great one (see PYRAMID_GROUNDS): `size` tiles each way, stepped courses of sandstone as
 // the great one's are, in the same shades, to a gilded capstone; no way in.
@@ -14,12 +45,12 @@ export function smallPyramid(size: number): THREE.Group {
   for (let i = 0; i < courses; i++) {
     const half = size / 2 - (i * (size / 2) * 0.9) / courses
     const y = i * course + course / 2
-    const shade = i % 3 === 0 ? SANDSTONE.main : i % 3 === 1 ? SANDSTONE.light : 0xcaab70
+    const shade = i % 3 === 0 ? SANDSTONE.main : i % 3 === 1 ? SANDSTONE.light : SAND_COURSE
     made.add(part(box(), shade, [0, y, 0], [half * 2, course, half * 2]))
     made.add(part(box(), SANDSTONE.dark, [0, i * course + 0.01, 0], [half * 2 + 0.02, 0.02, half * 2 + 0.02]))
   }
   made.add(part(cone(4), 0xe8c050, [0, height + 0.1 * size, 0], [0.14 * size, 0.13 * size, 0.14 * size], [0, Math.PI / 4, 0]))
-  return made
+  return paintOver(made, 1, SANDSTONES)
 }
 
 // A waystone: a squat block of blue-grey stone with a flat top, narrowing a little as it rises (WAYSTONE_TAPER), on a
@@ -68,10 +99,19 @@ export function waystone(): THREE.Group {
     made.add(part(box(), WAYSTONE.rim, [light.x, light.y, light.z + 0.002], [light.w + 0.024, light.h + 0.024, 0.008], [-WAYSTONE_LEAN, 0, 0]))
     made.add(part(box(), WAYSTONE.mark, [light.x, light.y, light.z + 0.004], [light.w, light.h, 0.008], [-WAYSTONE_LEAN, 0, 0]))
   }
-  return made
+  return paintOver(made)
 }
 
 // ---- camps
+
+const MAUSOLEUM = { stone: 0x9a9ea6, light: 0xb3b7be, dark: 0x6c7078, deep: 0x4a4e56, roof: 0x5e626b, iron: 0x34343a }
+const WEATHERED = covered(
+  [COURSES, MAUSOLEUM.stone, MAUSOLEUM.roof],
+  [BONE, PALETTE.bone],
+  [CARVED, PALETTE.stone, PALETTE.stoneDark],
+  [COAT, PALETTE.hide],
+  [RAGS, 0x7a6a3a, 0x6a5a30],
+)
 
 // The camps (see `isCampKind`): what keeps each stands on its own tile (and only that tile stands in the way), and
 // the rest of the camp lies round it, flat or small enough to walk over: the fire in front of it (towards the camera),
@@ -88,10 +128,10 @@ function campFire(x: number, z: number): THREE.Group {
   const made = group()
   for (let i = 0; i < 8; i++) {
     const angle = (i / 8) * Math.PI * 2
-    made.add(part(lump(), i % 2 ? PALETTE.stone : PALETTE.stoneDark, [Math.cos(angle) * 0.42, 0.07, Math.sin(angle) * 0.42], [0.18, 0.14, 0.18]))
+    made.add(lumpOf(i % 2 ? PALETTE.stone : PALETTE.stoneDark, [Math.cos(angle) * 0.42, 0.08, Math.sin(angle) * 0.42], [0.22, 0.17, 0.22]))
   }
-  made.add(part(cylinder(8), PALETTE.ash, [0, 0.02, 0], [0.66, 0.04, 0.66]))
-  for (const angle of [0.3, 1.4, 2.5]) made.add(part(cylinder(5), PALETTE.char, [0, 0.08, 0], [0.08, 0.56, 0.08], [Math.PI / 2, angle, 0]))
+  made.add(roundOf(PALETTE.ash, [0, 0.03, 0], 0.7, 0.06))
+  for (const angle of [0.3, 1.4, 2.5]) made.add(part(box(), PALETTE.char, [0, 0.1, 0], [0.08, 0.08, 0.56], [0, angle, 0]))
   made.position.set(x, 0, z)
   return made
 }
@@ -113,7 +153,7 @@ export function camp(): THREE.Group {
   ]) {
     made.add(part(box(), PALETTE.bone, [bx, 0.04, bz], [0.36, 0.05, 0.06], [0, turn, 0]))
   }
-  return made
+  return paintOver(made, 1, WEATHERED)
 }
 
 // A goblins' camp on the meadow: a lean-to of patched hides (what keeps it), its roof sloping from two poles at the
@@ -147,15 +187,14 @@ export function goblinCamp(): THREE.Group {
     [-1.0, 2.5, 2.8],
   ])
     made.add(part(box(), PALETTE.bone, [bx, 0.04, bz], [0.32, 0.05, 0.06], [0, turn, 0]))
-  return made
+  return paintOver(made, 1, WEATHERED)
 }
 
 // A mummies' tomb in the desert (what keeps it): a squat sandstone tomb on a low plinth, a heavy capstone on it, its
 // doorway a dark hole between two pillars under a lintel (facing south, as the camera looks), a step before it, and
 // blocks fallen from it lying in the sand.
 export function tomb(): THREE.Group {
-  const sandstone = 0xd2b47a
-  const sandstoneDark = 0xa98a55
+  const [sandstone, sandstoneDark] = [SANDSTONE.main, SANDSTONE.dark]
   const made = group(
     campBuilding(
       part(box(), sandstoneDark, [0, 0.05, 0], [1.08, 0.1, 1.08]),
@@ -175,14 +214,13 @@ export function tomb(): THREE.Group {
     [0.3, 1.8, 2.0],
   ])
     made.add(part(box(), sandstoneDark, [bx, 0.11, bz], [0.32, 0.22, 0.24], [0, turn, 0]))
-  return made
+  return paintOver(made, 1, SANDSTONES)
 }
 
 // The way into the ice crypt: a mausoleum of grey stone, 3 tiles across and 3 deep (see MAUSOLEUM_HALF in terrain.ts),
 // its doorway the middle of its front (south) side, on the entrance's own tile (the model's middle): a dark doorway
 // under a portico of four columns and a pediment with a skull carved in it, steps up to it, a pitched roof, urns at the
 // corners of its base, and an iron gate standing open at either side of the doorway.
-const MAUSOLEUM = { stone: 0x9a9ea6, light: 0xb3b7be, dark: 0x6c7078, deep: 0x4a4e56, roof: 0x5e626b, iron: 0x34343a }
 export function mausoleum(): THREE.Group {
   const made = group()
   // The base it stands on, the whole of it, and two steps up to the doorway.
@@ -208,7 +246,7 @@ export function mausoleum(): THREE.Group {
   // The portico: four columns before the front wall, on bases, under capitals.
   for (const x of [-1.1, -0.62, 0.62, 1.1]) {
     made.add(part(box(), MAUSOLEUM.light, [x, 0.27, 0.22], [0.24, 0.1, 0.24]))
-    made.add(part(cylinder(10), MAUSOLEUM.stone, [x, 0.98, 0.22], [0.16, 1.32, 0.16]))
+    made.add(roundOf(MAUSOLEUM.stone, [x, 0.98, 0.22], 0.2, 1.32))
     made.add(part(box(), MAUSOLEUM.light, [x, 1.68, 0.22], [0.24, 0.08, 0.24]))
   }
   // Over the columns, the entablature right across the front, and on it the pediment, a skull carved in it.
@@ -239,50 +277,86 @@ export function mausoleum(): THREE.Group {
     [-1.35, -2.35],
     [1.35, -2.35],
   ] as const) {
-    made.add(part(cylinder(8), MAUSOLEUM.dark, [x, 0.3, z], [0.16, 0.18, 0.16]))
-    made.add(part(ball(), MAUSOLEUM.stone, [x, 0.44, z], [0.22, 0.2, 0.22]))
-    made.add(part(cylinder(8), MAUSOLEUM.dark, [x, 0.56, z], [0.14, 0.05, 0.14]))
+    made.add(part(box(), MAUSOLEUM.dark, [x, 0.27, z], [0.2, 0.12, 0.2]))
+    made.add(lumpOf(MAUSOLEUM.light, [x, 0.45, z], [0.3, 0.3, 0.3]))
+    made.add(part(box(), MAUSOLEUM.dark, [x, 0.61, z], [0.18, 0.06, 0.18]))
   }
   made.add(part(box(), MAUSOLEUM.stone, [0, 2.72, -2.3], [0.07, 0.4, 0.07]))
   made.add(part(box(), MAUSOLEUM.stone, [0, 2.8, -2.3], [0.24, 0.07, 0.07]))
-  return made
+  return paintOver(made, 1, WEATHERED)
 }
 
 // A statue in the ice crypt's graveyard, on a plinth, weathered grey: a hooded mourner with its head bowed and its hands
 // together (`look` 0), or an angel with folded wings, one of them broken off short (1).
 const STATUE = { stone: 0x8e9298, light: 0xa9adb3, dark: 0x6a6e75, moss: 0x5d6b52 }
+const [STATUE_STONE, STATUE_LIGHT, STATUE_DARK] = [shades(STATUE.stone), shades(STATUE.light), shades(STATUE.dark)]
 export function cryptStatue(look: number): THREE.Group {
   const made = group(
     part(box(), STATUE.dark, [0, 0.12, 0], [0.62, 0.24, 0.62]),
     part(box(), STATUE.stone, [0, 0.32, 0], [0.5, 0.16, 0.5]),
-    part(box(), STATUE.light, [0, 0.41, 0], [0.54, 0.03, 0.54]),
+    part(box(), STATUE.light, [0, 0.42, 0], [0.56, 0.06, 0.56]),
     // Moss in the cracks of its plinth.
-    part(box(), STATUE.moss, [0.18, 0.2, 0.31], [0.16, 0.05, 0.01]),
+    part(box(), STATUE.moss, [0.18, 0.2, 0.31], [0.19, 0.07, 0.02]),
+    part(box(), STATUE.moss, [-0.2, 0.44, 0.24], [0.13, 0.07, 0.1]),
+    // The robe, in folds, wide at its foot and drawn in at its waist.
+    column(
+      [0, 0.44, 0],
+      0.62,
+      (up) => 0.24 - 0.09 * Math.sin(Math.min(1, up * 1.4) * (Math.PI / 2)) + (up > 0.8 ? 0.03 : 0),
+      (face, up, round, { x, y, z }) => tone(STATUE_STONE, worn(face, up - 0.4, x, y, z) + [0.6, 0, -1.3][Math.floor(round * 15) % 3]),
+      GROUND,
+    ),
   )
-  // The robe, wide at its foot, and its body.
-  made.add(part(cylinder(10), STATUE.stone, [0, 0.72, 0], [0.34, 0.6, 0.3]))
-  made.add(part(cone(10), STATUE.stone, [0, 0.62, 0], [0.42, 0.42, 0.36]))
-  made.add(part(box(), STATUE.dark, [0, 0.68, 0.15], [0.025, 0.5, 0.02]))
+  // Its arms, and its hands together before it.
+  made.add(part(box(), STATUE.light, [0, 0.88, 0.2], [0.13, 0.16, 0.1]))
+  for (const side of [-1, 1]) made.add(part(box(), STATUE.stone, [side * 0.13, 0.93, 0.12], [0.1, 0.26, 0.1], [0.6, 0, side * 0.3]))
   if (look === 0) {
-    // Hooded, its head bowed, its hands together before it.
-    made.add(part(ball(), STATUE.stone, [0, 1.1, 0.04], [0.26, 0.28, 0.26]))
-    made.add(part(ball(), STATUE.dark, [0, 1.06, 0.14], [0.14, 0.16, 0.06]))
-    made.add(part(cone(10), STATUE.light, [0, 1.22, -0.02], [0.28, 0.22, 0.28]))
-    made.add(part(box(), STATUE.light, [0, 0.86, 0.17], [0.12, 0.14, 0.08]))
-    for (const side of [-1, 1]) made.add(part(box(), STATUE.stone, [side * 0.11, 0.9, 0.12], [0.08, 0.26, 0.08], [0.6, 0, side * 0.3]))
-    return made
+    // Hooded, its head bowed, its face in the dark of the hood.
+    made.add(
+      rounded(
+        [
+          [
+            [0, 1.05, -0.01],
+            [0.4, 0.22, 0.34],
+          ],
+          [
+            [0, 1.2, 0.02],
+            [0.34, 0.38, 0.36],
+          ],
+        ],
+        (k, face, on, { x, y, z }) =>
+          k === 1 && face === 'south' && on.z > 0.4 && on.y < 0.3 && Math.abs(on.x) < 0.5
+            ? tone(STATUE_DARK, 1)
+            : tone(k ? STATUE_LIGHT : STATUE_STONE, worn(face, on.y, x, y, z)),
+        GROUND,
+      ),
+    )
+    return paintOver(made)
   }
-  // An angel: a head bowed a little, hands together, and its wings folded behind it, the right one broken off short.
-  made.add(part(ball(), STATUE.light, [0, 1.12, 0.03], [0.2, 0.22, 0.2]))
-  made.add(part(box(), STATUE.light, [0, 0.88, 0.17], [0.1, 0.14, 0.08]))
-  for (const side of [-1, 1]) made.add(part(box(), STATUE.stone, [side * 0.1, 0.92, 0.12], [0.07, 0.24, 0.07], [0.6, 0, side * 0.3]))
-  made.add(part(box(), STATUE.light, [-0.2, 1.0, -0.16], [0.06, 0.62, 0.3], [0.25, 0, 0.18]))
-  made.add(part(box(), STATUE.light, [-0.25, 0.7, -0.22], [0.05, 0.3, 0.22], [0.1, 0, 0.1]))
-  made.add(part(box(), STATUE.light, [0.19, 0.98, -0.12], [0.06, 0.26, 0.2], [0.25, 0, -0.18]))
-  made.add(part(lump(), STATUE.dark, [0.23, 1.12, -0.13], [0.07, 0.06, 0.16]))
-  // The broken-off piece, lying at its foot.
-  made.add(part(box(), STATUE.light, [0.22, 0.45, 0.2], [0.05, 0.26, 0.16], [Math.PI / 2, 0.6, 0]))
-  return made
+  // An angel: a head bowed a little, and its wings folded behind it, feather over feather, the right one broken off
+  // short, the piece lying at its foot.
+  made.add(
+    rounded(
+      [
+        [
+          [0, 1.16, 0.02],
+          [0.27, 0.32, 0.27],
+        ],
+        [
+          [0, 1.22, -0.03],
+          [0.31, 0.26, 0.27],
+        ],
+      ],
+      (k, face, on, { x, y, z }) => tone(k ? STATUE_STONE : STATUE_LIGHT, worn(face, on.y, x, y, z)),
+      GROUND,
+    ),
+  )
+  for (const [k, high] of [0.7, 0.56, 0.4].entries())
+    made.add(part(box(), k % 2 ? STATUE.stone : STATUE.light, [-0.16 - k * 0.075, 1.02 - k * 0.09, -0.19 - k * 0.02], [0.08, high, 0.1], [0.1, 0, 0.14]))
+  for (const [k, high] of [0.3, 0.2].entries())
+    made.add(part(box(), k % 2 ? STATUE.stone : STATUE.light, [0.16 + k * 0.075, 0.95 - k * 0.05, -0.19], [0.08, high, 0.1], [0.1, 0, -0.14]))
+  made.add(part(box(), STATUE.light, [0.2, 0.48, 0.2], [0.08, 0.08, 0.28], [0, 0.6, 0]))
+  return paintOver(made)
 }
 
 // A coffin lying in the ice crypt's graveyard, along z (its head north), of dark old wood, wider at the shoulders: shut,
@@ -317,7 +391,7 @@ export function coffin(open: boolean): THREE.Group {
     made.add(part(coffinShape('lid', 0.05, 1.04), COFFIN.light, [0, 0.22, 0]))
     made.add(part(box(), COFFIN.brass, [0, 0.28, -0.05], [0.04, 0.01, 0.34]))
     made.add(part(box(), COFFIN.brass, [0, 0.28, -0.14], [0.2, 0.01, 0.04]))
-    return made
+    return paintOver(made, 1, WEATHERED)
   }
   // Open: the dark inside, a skull lying in it, and the lid slid off to one side, its edge down on the ground.
   made.add(part(coffinShape('inside', 0.01, 0.82), COFFIN.inside, [0, 0.215, 0]))
@@ -330,7 +404,7 @@ export function coffin(open: boolean): THREE.Group {
   slid.position.set(0.3, 0.13, 0.08)
   slid.rotation.set(0, 0.35, -0.5)
   made.add(slid)
-  return made
+  return paintOver(made, 1, WEATHERED)
 }
 
 // Broken iron railings round the ice crypt's graveyard, along x across a tile: still standing but bent and missing bars
@@ -359,7 +433,7 @@ export function brokenRailing(look: number): THREE.Group {
     bar(-0.15, 0.64, 0, true)
     bar(0.15, 0.6, 0.5)
     bar(0.3, 0.64, 0)
-    return made
+    return paintOver(made)
   }
   if (look === 1) {
     // Fallen flat: its bars and rails lying on the ground, a little askew.
@@ -370,14 +444,14 @@ export function brokenRailing(look: number): THREE.Group {
     lying.position.set(0, 0.03, 0.3)
     made.add(lying)
     made.add(part(box(), RAILING.iron, [-0.46, 0.3, 0], [0.06, 0.6, 0.06]))
-    return made
+    return paintOver(made)
   }
   // A post on its own, a stub of rail hanging down from it, and a bar lying in the snow.
   made.add(part(box(), RAILING.iron, [0, 0.36, 0], [0.06, 0.72, 0.06]))
   made.add(part(cone(4), RAILING.iron, [0, 0.76, 0], [0.08, 0.1, 0.08]))
   made.add(part(box(), RAILING.rust, [0.14, 0.44, 0], [0.3, 0.03, 0.03], [0, 0, -0.7]))
   made.add(part(cylinder(4), RAILING.iron, [0.25, 0.02, 0.18], [0.025, 0.6, 0.025], [Math.PI / 2, 0.8, 0]))
-  return made
+  return paintOver(made)
 }
 
 // The stairs out of the dungeon: steps going up, lit from above.
@@ -389,7 +463,7 @@ export function dungeonExit(): THREE.Group {
   light.position.set(0, 1.2, 0)
   light.scale.set(1, 2.4, 1)
   made.add(light)
-  return made
+  return paintOver(made, 1, WEATHERED)
 }
 const PYRAMID_COURSES = 9
 const PYRAMID_HEIGHT = 2.4
@@ -400,7 +474,7 @@ export function pyramid(): THREE.Group {
   for (let i = 0; i < PYRAMID_COURSES; i++) {
     const half = 1.5 - (i * 1.35) / PYRAMID_COURSES
     const y = i * course + course / 2
-    const shade = i % 3 === 0 ? SANDSTONE.main : i % 3 === 1 ? SANDSTONE.light : 0xcaab70
+    const shade = i % 3 === 0 ? SANDSTONE.main : i % 3 === 1 ? SANDSTONE.light : SAND_COURSE
     // Below the lintel, the course is cut round the doorway: the part behind it, and the parts either side of it. And a
     // dark seam under each course (a little wider, so it shows as a line round it), cut round the doorway the same way,
     // so none of it lies across the opening.
@@ -435,5 +509,5 @@ export function pyramid(): THREE.Group {
   made.add(part(box(), SANDSTONE.main, [0, high + 0.08, 1.4], [half * 2 + 0.42, 0.18, 0.24]))
   // The passage's roof, from the lintel back to the courses over it.
   made.add(part(box(), SANDSTONE.dark, [0, high + 0.08, (back + 1.3) / 2], [half * 2, 0.18, 1.3 - back]))
-  return made
+  return paintOver(made, 1, SANDSTONES)
 }

@@ -1,12 +1,12 @@
 // The map and quests check (npm run browser:quests): in the gear scenario's world (see gear-scenario.ts: the player
 // holds a makeshift axe, and there is a chest beside them). The quest that makes done is told of at the top right. The
 // map (M) is a square, filled to its frame, with nothing painted where it is unexplored; at every interface size it is
-// clear of the hotbar and the health bar, is dragged as far as the mouse goes, and at every zoom has a pixel for each
-// of the screen's, none blended at the edge of what is explored. Only one of the map, the quests, the inventory and a
-// chest is open at a time, the world shaded behind it. The quests (L): the axe's is done; they open at the one done
-// last, which, clicked, opens its panel, which its X closes; dragging looks around, begun on a quest too, without
-// opening it; a double click brings the tree back; Escape closes it. Of the areas beside them, past a bar like the
-// card's frame, only the first is to be picked, until its last quest is done: then the quests open at the next, and
+// clear of the hotbar and of the health bar over it, is dragged as far as the mouse goes, and at every zoom has a pixel
+// for each of the screen's, none blended at the edge of what is explored. Only one of the map, the quests, the
+// inventory and a chest is open at a time, the world shaded behind it. The quests (L): the axe's is done; they open at
+// the one done last, which, clicked, opens its panel, which its X closes; dragging looks around, begun on a quest too,
+// without opening it; a double click brings the tree back; Escape closes it. Of the areas beside them, past a bar like
+// the card's frame, only the first is to be picked, until its last quest is done: then the quests open at the next, and
 // either can be. The pause menu is over all of the hotbar, its numbers too. Screenshots are kept.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -55,7 +55,7 @@ await check('quests', async ({ expect, keep }) => {
         ground: inner.left + left / devicePixelRatio,
         others: card.children.length,
         top: outer.top,
-        clear: Math.min(box(document.querySelector('.health-bar')).top, box(document.querySelector('.hotbar-panel')).top) - outer.bottom,
+        clear: box(document.querySelector('.health-bar')).top - outer.bottom,
       }
     })()`)
   const wheel = (dy) =>
@@ -80,12 +80,15 @@ await check('quests', async ({ expect, keep }) => {
     await chrome.evaluate("document.querySelector('.map-canvas').dispatchEvent(new MouseEvent('dblclick')), 1")
     const from = await mapNow()
     const at = `the interface at ${scale * 100}%`
-    expect(from.clear >= 0 && from.top >= 0, `${at}: the map is clear of the hotbar and the health bar (by ${from.clear} px)`)
+    expect(from.clear >= 0 && from.top >= 0, `${at}: the map is clear of the hotbar and of the health bar (by ${from.clear} px)`)
     expect(from.gap <= 0.5, `${at}: filled to its frame (${from.gap} px short)`)
     const middle = { x: 692, y: from.top + from.height / 2 }
+    // (Once first, so the edge of the ground explored is in sight, however small the map is.)
+    await chrome.drag(middle, { x: middle.x + 40, y: middle.y })
+    const seenFrom = await mapNow()
     await chrome.drag(middle, { x: middle.x + 40, y: middle.y })
     const to = await mapNow()
-    expect(Math.abs(to.ground - from.ground - 40) <= 2, `${at}: dragged with the mouse (40 px: ${to.ground - from.ground})`)
+    expect(Math.abs(to.ground - seenFrom.ground - 40) <= 2, `${at}: dragged with the mouse (40 px: ${to.ground - seenFrom.ground})`)
     // (Not all the way out, where the player's arrow is bigger than the ground explored.)
     const seen = []
     for (const turn of [0, -100, -100, 100, 100, 100]) {
@@ -173,9 +176,9 @@ await check('quests', async ({ expect, keep }) => {
       `the bar beside the areas is the card's frame again, joined to it at both ends (${bar.into.map((by) => by.toFixed(1))} of ${bar.frame} px)`,
     )
     const clear = await chrome.evaluate(
-      "document.querySelector('.health-bar').getBoundingClientRect().top - document.querySelector('.quest-card').getBoundingClientRect().bottom",
+      "(() => { const box = (what) => document.querySelector(what).getBoundingClientRect(), card = box('.quest-card'); return Math.min(card.top, box('.health-bar').top - card.bottom) })()",
     )
-    expect(clear >= 0, `the quests are clear of the health bar, the interface at ${scale * 100}% (by ${clear} px)`)
+    expect(clear >= 0, `the quests are clear of the hotbar and of the health bar, the interface at ${scale * 100}% (by ${clear} px)`)
   }
   const tree = await questsNow()
   const areas = ['lich', 'golem'].map((area) => JSON.parse(readFileSync(join(repo, `data/quests/${area}.json`), 'utf8')))

@@ -4,6 +4,7 @@ import {
   barrelPlan,
   BRICKS_SLOT,
   bricksFired,
+  biomeSiteAt,
   castingStage,
   CHUNK_SIZE,
   chunkCoords,
@@ -16,6 +17,7 @@ import {
   FENCE_N,
   FENCE_S,
   FENCE_W,
+  pierLand,
   pierMask,
   fenceMask,
   gateIsOpen,
@@ -37,6 +39,8 @@ import {
   RACK_INPUT,
   RACK_OUTPUT,
   ritualFraction,
+  snowReaches,
+  type Terrain,
   stackLimit,
   STATION_LAYOUT,
   SUB,
@@ -46,8 +50,8 @@ import {
   type Entity,
 } from '@factory/shared'
 import { machineProgress } from './machine-views.ts'
-import type { BuildingDetails, BuildingView, BuildingViewOf, DropView, RitualView } from '../../render3d/frame.ts'
-import { CROP_GROWTH_STAGES } from '../../render3d/models.ts'
+import type { BuildingDetails, BuildingView, BuildingViewOf, DropView, RitualView, RockGround } from '../../render3d/frame.ts'
+import { CROP_GROWTH_STAGES, PIER_LAND } from '../../render3d/models.ts'
 import { drawnAt, offeringWindows } from '../../render3d/ritual-timeline.ts'
 import type { Game } from '../context.ts'
 import type { Effects } from '../combat/effects.ts'
@@ -71,6 +75,13 @@ function drawn<K extends BuildingKind>(entity: { id: number; kind: K; x: number;
 // The sides of a tile (as FENCE_N and the rest) with something that `joins` beside them.
 function sidesOf({ x, y }: { x: number; y: number }, joins: (x: number, y: number) => boolean): number {
   return (joins(x, y - 1) ? FENCE_N : 0) | (joins(x + 1, y) ? FENCE_E : 0) | (joins(x, y + 1) ? FENCE_S : 0) | (joins(x - 1, y) ? FENCE_W : 0)
+}
+
+// What a rock lies on: rock, with snow in reach of it or not, or the desert's sandstone (see ground-colors.ts).
+function rockGround(terrain: Terrain | undefined, x: number, y: number): RockGround {
+  if (!terrain) return 'bare'
+  if (snowReaches(terrain, x, y)) return 'snowy'
+  return biomeSiteAt(terrain, x, y)?.biome.ground === 'sand' ? 'sandy' : 'bare'
 }
 
 // What stands in view (buildings, plants, rocks: see BuildingView) and what lies on the ground (items), as drawn, with
@@ -144,6 +155,10 @@ export class BuildingViews {
         case 'kiln':
         case 'heater':
           return drawn(entity, { lit: isBurning(entity), ...(isSmoking(entity) ? { smoking: true } : {}) })
+        case 'rock':
+        case 'copper-rock':
+        case 'tin-rock':
+          return drawn(entity, { ground: rockGround(mirror.terrain, entity.x, entity.y) })
         // A torch is always alight.
         case 'torch':
           return drawn(entity, { lit: true })
@@ -184,7 +199,6 @@ export class BuildingViews {
         // one (the alchemy table).
         case 'stump':
         case 'oak-workbench':
-        case 'palm-workbench':
         case 'anvil':
         case 'carpenter':
         case 'pottery':
@@ -205,10 +219,11 @@ export class BuildingViews {
         case 'stone-floor': {
           return drawn(entity, { connect: sidesOf(entity, (x, y) => mirror.world.floorAt(x, y) !== undefined), path: entity.path !== 0 })
         }
-        // A pier: which sides have a pier or land beside them, and which corners between two of those (see `pier`).
+        // A pier: which sides have a pier or land beside them, and which corners between two of those; and which are land
+        // (see `pier`).
         case 'pier': {
           const { terrain, world } = mirror
-          return drawn(entity, { connect: terrain ? pierMask(world, terrain, entity.x, entity.y) : 0 })
+          return drawn(entity, { connect: terrain ? pierMask(world, terrain, entity.x, entity.y) | (pierLand(terrain, entity.x, entity.y) << PIER_LAND) : 0 })
         }
         case 'feeder': {
           // How full it is: each slot's share of a full stack of what is in it, taken together.
@@ -219,7 +234,8 @@ export class BuildingViews {
         case 'plot': {
           const stage = entity.crop !== 0 ? cropStage(entity.crop, entity.growth) : undefined
           const soil = entity.fertility > 0 ? 'composted' : entity.water > 0 ? 'watered' : 'plain'
-          return drawn(entity, stage !== undefined ? { soil, cropStage: stage, cropKind: getCrop(entity.crop)?.key } : { soil })
+          const connect = sidesOf(entity, (x, y) => mirror.world.entityAt(x, y)?.kind === 'plot')
+          return drawn(entity, { connect, soil, ...(stage !== undefined && { cropStage: stage, cropKind: getCrop(entity.crop)?.key }) })
         }
         // A loom weaving on its steam: it moves.
         case 'loom':

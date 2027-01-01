@@ -11,6 +11,7 @@ import {
   type CreatureKind,
   type Sighting,
 } from '@factory/shared'
+import { changeSound } from '../audio/item-sounds.ts'
 import type { ConnectionHandlers } from '../net/connection.ts'
 import type { DesyncDumps } from '../net/desync-diff.ts'
 import { tilesOf, type Game } from './context.ts'
@@ -33,7 +34,7 @@ export type NewsPage = {
 // each tick: where everyone is), in the handlers given back, for the connection to be started with.
 export function listenToServer(game: Game, parts: GameParts, page: NewsPage): ConnectionHandlers {
   const { connection, hud, local, mirror, prediction, boatTracks, remotes, session, sounds } = game
-  const { attacks, bugs, crafting, effects, fishingSounds, monsters, playerViews, reeling, shots, traps, travel } = parts
+  const { attacks, crafting, effects, fishingSounds, monsters, playerViews, reeling, shots, traps, travel } = parts
   const { roomListeners, desyncs, leave } = page
   const creatures = creatureParts(game, parts)
 
@@ -99,7 +100,6 @@ export function listenToServer(game: Game, parts: GameParts, page: NewsPage): Co
         attacks.swung(swing)
         playerViews.turn(swing.id, swing.angle)
       },
-      dug: ({ tiles, on }) => bugs.dug(tiles, on),
       trap: (trap) => traps.heard(trap),
       spell: (spell) => monsters.spell(spell),
       waystones: ({ list }) => {
@@ -127,9 +127,10 @@ export function listenToServer(game: Game, parts: GameParts, page: NewsPage): Co
       else if (!result.ok && result.why && result.why !== 'tooSoon') hud.toast(REFUSALS[result.why], 'error')
     },
     onPlayerInventory: (inventory) => {
-      const gained = session.setInventory(inventory)
+      const { gained, lost } = session.setInventory(inventory)
       for (const { item, count } of gained) hud.pickup(`+${count} ${getItem(item).name}`)
-      if (gained.length > 0) sounds.play('pickup')
+      const sound = changeSound(gained, lost)
+      if (sound) sounds.play(sound)
     },
     onDesync: (report, snapshot) => {
       connection.sendDesync(report)
@@ -160,7 +161,14 @@ export function listenToServer(game: Game, parts: GameParts, page: NewsPage): Co
         } else {
           const [ropeX, ropeY] = state.rope ?? [0, 0]
           const seat = state.sittingIn ? { id: state.sittingIn[0], held: state.sittingIn[1] } : undefined
-          local.reconcile(at, state.lastInput, aboard, state.rope ? { x: ropeX, y: ropeY } : undefined, seat, state.rising)
+          const [movingX, movingY] = state.moving ?? [0, 0]
+          local.reconcile(at, state.lastInput, {
+            moving: { x: movingX, y: movingY },
+            aboard,
+            rope: { x: ropeX, y: ropeY },
+            seat,
+            rising: state.rising,
+          })
         }
       }
       remotes.update(state.tick, state.players, mirror.playerId)

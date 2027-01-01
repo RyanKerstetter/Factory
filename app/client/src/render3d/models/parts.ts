@@ -5,7 +5,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 
 // What every model is built of: the palette, the shared materials and shapes (made once, shared by every copy), and
 // the kits a few kinds of model share: models of many small parts merged into one mesh, metal (bronze and copper), and
-// smooth polished wood (furniture). See models.ts.
+// smooth rounded and turned shapes. See models.ts.
 
 export const PALETTE = {
   bark: 0x6b4a2c,
@@ -14,30 +14,18 @@ export const PALETTE = {
   woodLight: 0xc49562,
   leaf: 0x3f7a35,
   leafDark: 0x2c5a2a,
-  leafLight: 0x5a9a44,
-  grass: 0x6aa84f,
-  berry: 0xc8324f,
   stone: 0x8d8f94,
   stoneDark: 0x6c6f75,
   soil: 0x4a3220,
-  soilDark: 0x3a2616,
   straw: 0xd8c27a,
   // A feed trough's boards, its pale rim, its dark inside and legs, and the food in it.
   trough: 0xa7773f,
   troughRim: 0xe2b46e,
-  // The trim along the top of a wooden wall.
-  wallTrim: 0x7a5432,
   troughInside: 0x3a2414,
   troughDark: 0x5a3a20,
   feed: 0xc9a84e,
   feedLight: 0xe0c46a,
-  wheat: 0xd9b94a,
-  sprout: 0x6fbf4a,
   hide: 0xa87a4f,
-  fur: 0x7a5233,
-  furLight: 0x9a7048,
-  skin: 0xd8a27a,
-  hair: 0x3a2616,
   cowWhite: 0xece8df,
   cowPatch: 0x3a2e28,
   horn: 0xe8dcc0,
@@ -53,9 +41,7 @@ export const PALETTE = {
   bullDark: 0x3a2418,
   ring: 0xd8c070,
   hen: 0xb07a48,
-  rooster: 0xc0662a,
   roosterTail: 0x23262e,
-  roosterTailGreen: 0x2f5a3a,
   deerDark: 0x6e4a2c,
   wolfDark: 0x4f535b,
   wolfPale: 0xc9ccd2,
@@ -82,10 +68,9 @@ export const PALETTE = {
   flame: 0xff8a2a,
   flameCore: 0xffe08a,
   rope: 0xb9a26a,
-  water: 0x3a78b8,
 }
 
-// Palm wood, lighter than oak: what is built of palm planks (the alchemy table, the palm workbench, the pier).
+// Palm wood, lighter than oak: what is built of palm planks (the alchemy table, the pier).
 export const PALM_WOOD = {
   plank: 0xc99a64,
   plankLight: 0xd8ad78,
@@ -149,7 +134,6 @@ export const cone = (sides = 5): THREE.BufferGeometry => geometry(`cone${sides}`
 export const blob = (): THREE.BufferGeometry => geometry('blob', () => new THREE.IcosahedronGeometry(0.5, 0))
 export const lump = (): THREE.BufferGeometry => geometry('lump', () => new THREE.DodecahedronGeometry(0.5, 0))
 export const ball = (): THREE.BufferGeometry => geometry('ball', () => new THREE.SphereGeometry(0.5, 8, 6))
-export const capsule = (): THREE.BufferGeometry => geometry('capsule', () => new THREE.CapsuleGeometry(0.5, 0.5, 4, 10).scale(1, 0.667, 1))
 export const roundBall = (): THREE.BufferGeometry => geometry('roundBall', () => new THREE.SphereGeometry(0.5, 16, 12))
 
 // A number from 0 to 1 for a tile and a salt, so each tree and rock is a little different, and the same every time.
@@ -198,6 +182,7 @@ export function merged(key: string, make: () => Piece[]): THREE.Mesh[] {
   let made = mergedModels.get(key)
   if (!made) {
     const byColor = new Map<number, THREE.BufferGeometry[]>()
+    const pieces = new Map<number, Piece[]>()
     const placer = new THREE.Object3D()
     for (const piece of make()) {
       placer.position.set(...piece.at)
@@ -210,8 +195,14 @@ export function merged(key: string, make: () => Piece[]): THREE.Mesh[] {
       const list = byColor.get(piece.color) ?? []
       list.push(shape)
       byColor.set(piece.color, list)
+      pieces.set(piece.color, [...(pieces.get(piece.color) ?? []), piece])
     }
-    made = [...byColor].map(([color, list]) => [color, mergeGeometries(list) ?? new THREE.BufferGeometry()] as const)
+    made = [...byColor].map(([color, list]) => {
+      const shape = mergeGeometries(list) ?? new THREE.BufferGeometry()
+      // (What it is made of, to be painted over: see paint-over.ts.)
+      shape.userData.pieces = pieces.get(color)
+      return [color, shape] as const
+    })
     mergedModels.set(key, made)
   }
   return made.map(([color, shape]) => {
@@ -222,16 +213,6 @@ export function merged(key: string, make: () => Piece[]): THREE.Mesh[] {
   })
 }
 
-// A radius along a profile (pairs of radius and height, bottom to top) at a height, and how fast it changes there.
-export function profileAt(profile: ReadonlyArray<readonly [number, number]>, y: number): { r: number; slope: number } {
-  for (let i = 0; i + 1 < profile.length; i++) {
-    const [r0, y0] = profile[i]
-    const [r1, y1] = profile[i + 1]
-    if (y >= y0 && y <= y1 && y1 > y0) return { r: r0 + ((r1 - r0) * (y - y0)) / (y1 - y0), slope: (r1 - r0) / (y1 - y0) }
-  }
-  const last = y < profile[0][1] ? profile[0] : profile[profile.length - 1]
-  return { r: last[0], slope: 0 }
-}
 // Which way the surface of a turned shape faces at an angle round it, from its slope there.
 export function outward(angle: number, slope: number): THREE.Vector3 {
   return new THREE.Vector3(Math.cos(angle), -slope, Math.sin(angle)).normalize()
@@ -271,29 +252,8 @@ export function pointing(
   return mesh
 }
 
-// ---- furniture: smooth, polished wood (not the flat facets of everything else), tops in one piece with softly rounded
-// edges and a moulding under them, turned legs with bulbs and rings, and the ornament of their icons.
-// The same browns as the walls' boards and the wooden floor (PALETTE.wood and its shades), not brighter or redder.
-export const FURNITURE = {
-  top: 0x8c6a45,
-  edge: 0x563c22,
-  leg: 0x5c4026,
-  ring: 0x7a5a38,
-  dark: 0x3a2818,
-}
+// ---- smooth things: tops in one piece with softly rounded edges, turned shapes.
 const polished = perColor((color) => new THREE.MeshStandardMaterial({ color, flatShading: false, roughness: 0.8, metalness: 0 }))
-// A part of a piece of furniture, in its smooth wood.
-export function wood(
-  shape: THREE.BufferGeometry,
-  color: number,
-  at: [number, number, number],
-  scale: [number, number, number] = [1, 1, 1],
-  turn: [number, number, number] = [0, 0, 0],
-): THREE.Mesh {
-  const mesh = part(shape, color, at, scale, turn)
-  mesh.material = polished(color)
-  return mesh
-}
 // A slab with softly rounded edges, of a size (cached by it).
 export function roundedSlab(width: number, height: number, depth: number, radius: number): THREE.BufferGeometry {
   return geometry(`slab${width}|${height}|${depth}|${radius}`, () => new RoundedBoxGeometry(width, height, depth, 3, radius))
@@ -310,7 +270,7 @@ export function turned(key: string, profile: ReadonlyArray<readonly [number, num
   )
 }
 
-// A part of something soft (a mattress, a pillow, a mat of straw): smooth, as the furniture's wood is.
+// A part of something soft (a mattress, a pillow, a mat of straw): smooth.
 export function soft(shape: THREE.BufferGeometry, color: number, at: [number, number, number], scale: [number, number, number] = [1, 1, 1]): THREE.Mesh {
   const mesh = part(shape, color, at, scale)
   mesh.material = polished(color)

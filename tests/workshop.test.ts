@@ -691,15 +691,17 @@ test('a well, made at the oak workbench with no tool, fills an empty bucket with
   assert.equal(client.player.inventory.slots[1].item, itemId('water-bucket'))
 })
 
-test('what is built of palm planks and bronze takes a palm workbench, which is made at the oak one', () => {
-  const makes = (kind: StationKind, key: string): boolean => STATION_RECIPES[kind].some((recipe) => recipe.output === itemId(key))
-  for (const key of ['bronze-heater', 'bronze-boiler', 'mechanical-loom', 'alchemy-table']) {
-    assert.ok(makes('palm-workbench', key), key)
-    for (const kind of STATION_KINDS) if (kind !== 'palm-workbench') assert.ok(!makes(kind, key), `${key} not at the ${kind}`)
+test('what is built of bronze is made at the anvil, and what is built of palm planks alone at the oak workbench; nowhere else', () => {
+  const made: ReadonlyArray<readonly [StationKind, string[]]> = [
+    ['anvil', ['bronze-heater', 'bronze-boiler', 'mechanical-loom', 'sailboat']],
+    ['oak-workbench', ['alchemy-table', 'pier']],
+  ]
+  for (const [station, keys] of made) {
+    for (const key of keys) {
+      const where = STATION_KINDS.filter((kind) => STATION_RECIPES[kind].some((recipe) => recipe.output === itemId(key)))
+      assert.deepEqual(where, [station], key)
+    }
   }
-  assert.ok(makes('oak-workbench', 'palm-workbench'))
-  // It does all the oak one does.
-  for (const recipe of STATION_RECIPES['oak-workbench']) assert.ok(makes('palm-workbench', getItem(recipe.output).key), getItem(recipe.output).key)
 })
 
 test("a station makes what it includes faster by its speed, but its own recipes take their own time; hand recipes are the player's", () => {
@@ -825,16 +827,14 @@ test('meat in the potion slot does not count towards a station recipe: the kind 
   assert.equal(client.player.inventory.slots[FOOD_SLOT].count, steaks, 'the potion slot keeps its steak')
 })
 
-test('a station knows how far up the stations each of its recipes first comes: by hand 0, the stump 1, the oak workbench 2, the palm workbench 3', () => {
-  const level = (kind: 'stump' | 'oak-workbench' | 'palm-workbench', key: string): number | undefined =>
+test('a station knows how far up the stations each of its recipes first comes: by hand 0, the stump 1, the oak workbench 2', () => {
+  const level = (kind: 'stump' | 'oak-workbench', key: string): number | undefined =>
     STATION_RECIPES[kind].find((recipe) => recipe.output === itemId(key))?.level
   assert.equal(level('stump', 'stump'), 0, 'made by hand')
   assert.equal(level('stump', 'oak-workbench'), 1, 'new at the stump')
   assert.equal(level('oak-workbench', 'stump'), 0)
   assert.equal(level('oak-workbench', 'oak-workbench'), 1)
   assert.equal(level('oak-workbench', 'beebox'), 2, 'new at the oak workbench')
-  assert.equal(level('palm-workbench', 'beebox'), 2)
-  assert.equal(level('palm-workbench', 'alchemy-table'), 3, 'new at the palm workbench')
 })
 
 test('making something by hand never uses what the player wears: worn, it does not count towards a recipe, and is not taken', () => {

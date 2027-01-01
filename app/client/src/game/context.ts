@@ -18,7 +18,7 @@ import {
   type WaystoneInfo,
   type PetInfo,
 } from '@factory/shared'
-import type { Sounds } from '../audio/sounds.ts'
+import type { Sounds } from '../audio/sound-player.ts'
 import type { Connection } from '../net/connection.ts'
 import type { CreatureTracks } from '../net/creature-tracks.ts'
 import type { FactoryMirror, RoomSettings } from '../net/factory-mirror.ts'
@@ -94,6 +94,8 @@ function totalsByItem(inventory: Inventory): Map<ItemId, number> {
   return totals
 }
 
+export type ItemCount = { item: ItemId; count: number }
+
 // What the server has said about the player and the room they are in, as it last said it.
 export class Session {
   // Whether the server has welcomed the page (nothing is sent before it has), and whether the player has been put where
@@ -155,17 +157,15 @@ export class Session {
     }
   }
 
-  // The player's inventory now: gives how many more of each item there are than before (those there are more of). A
-  // crucible holding something else now is the same crucible, not one more.
-  setInventory(inventory: Inventory): Array<{ item: ItemId; count: number }> {
+  // The player's inventory now: gives how many more of each item there are than before, and how many fewer. A crucible
+  // holding something else now is the same crucible, not one more.
+  setInventory(inventory: Inventory): { gained: ItemCount[]; lost: ItemCount[] } {
     const before = totalsByItem(this.inventory)
+    const now = totalsByItem(inventory)
     this.inventory = inventory
-    const gained: Array<{ item: ItemId; count: number }> = []
-    for (const [item, count] of totalsByItem(inventory)) {
-      const more = count - (before.get(item) ?? 0)
-      if (more > 0) gained.push({ item, count: more })
-    }
-    return gained
+    const more = (than: Map<ItemId, number>, has: Map<ItemId, number>): ItemCount[] =>
+      [...has].map(([item, count]) => ({ item, count: count - (than.get(item) ?? 0) })).filter(({ count }) => count > 0)
+    return { gained: more(before, now), lost: more(now, before) }
   }
 }
 
@@ -221,6 +221,8 @@ export type Opened =
 
 export class OpenPanel {
   private opened: Opened | undefined
+  // Told what is open whenever that changes (see panel-sounds.ts).
+  onChange: ((opened: Opened | undefined) => void) | undefined
 
   // What is open: another object each time something is opened.
   get now(): Opened | undefined {
@@ -262,10 +264,13 @@ export class OpenPanel {
   // Opens one (closing whatever else was open).
   show(opened: Opened): void {
     this.opened = opened
+    this.onChange?.(opened)
   }
 
   close(): void {
+    if (!this.opened) return
     this.opened = undefined
+    this.onChange?.(undefined)
   }
 }
 

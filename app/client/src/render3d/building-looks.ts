@@ -11,7 +11,7 @@ import {
   type Direction,
   type ItemId,
 } from '@factory/shared'
-import type { BuildingDetails, BuildingView, BuildingViewOf } from './frame.ts'
+import type { BuildingDetails, BuildingView, BuildingViewOf, RockGround } from './frame.ts'
 import { itemPlane } from './item-pictures.ts'
 import * as models from './models.ts'
 
@@ -23,9 +23,9 @@ import * as models from './models.ts'
 type Look<V extends BuildingView = BuildingView> = {
   key?: (building: V) => string | number | boolean
   make: (building: V) => THREE.Object3D
-  // What it is like to hit: stone (it knocks like a rock), soft (green or loose: it rustles), or else wood; and the
-  // colour it sparks (by what it is made of, if not given). See `hitLook`.
-  hit?: 'stone' | 'soft'
+  // What it is made of, for how it sounds hit and set down: stone (or fired clay), metal, soft (green or loose, or
+  // cloth: it rustles), or else wood; and the colour it sparks (by what it is made of, if not given). See `hitLook`.
+  hit?: 'stone' | 'metal' | 'soft'
   sparks?: number
   // Something to lie on (a bed): how high on its model a sleeper lies, in tiles. Something to sit on (a seat: see
   // seats.ts): how high its seat is, in tiles.
@@ -65,8 +65,8 @@ const ESSENCE: Rgb = [0x8f, 0xd6, 0xff]
 const PETAL: Rgb = [0xf2, 0xc4, 0x1c]
 const SEED: Rgb = [0x5a, 0x3a, 0x1c]
 const STEM: Rgb = [0x4f, 0x8a, 0x3a]
-const CLAY: Rgb = [0xa4, 0x9a, 0x9a]
-const CLAY_DARK: Rgb = [0x84, 0x7d, 0x7d]
+const CLAY: Rgb = [0xba, 0x89, 0x76]
+const CLAY_DARK: Rgb = [0x89, 0x5d, 0x4f]
 const BRICK: Rgb = [0xc1, 0x4e, 0x2f]
 const BRICK_DARK: Rgb = [0x8a, 0x32, 0x20]
 const COPPER: Rgb = [0xd2, 0x7a, 0x3c]
@@ -100,7 +100,7 @@ function pipedReach(kind: string): number {
 }
 
 // How a hit on a kind of building looks and sounds (see game/combat/attack-feedback.ts): what it is made of, and its sparks.
-export function hitLook(kind: BuildingKind): { material: 'stone' | 'soft' | 'wood'; sparks: number } {
+export function hitLook(kind: BuildingKind): { material: 'stone' | 'metal' | 'soft' | 'wood'; sparks: number } {
   const look = lookOf(kind)
   const material = look.hit ?? 'wood'
   return { material, sparks: look.sparks ?? (material === 'soft' ? 0x6fbf4a : 0xc49562) }
@@ -140,6 +140,9 @@ const FRESH: { readonly [K in Detailed]: BuildingDetails<K> } = {
   sprout: { stage: 0 },
   'young-cactus': { stage: 0 },
   'young-palm': { stage: 0 },
+  rock: { ground: 'bare' },
+  'copper-rock': { ground: 'bare' },
+  'tin-rock': { ground: 'bare' },
   mushroom: { bulbs: 1 },
   loose: { item: 0 },
   fence: { connect: 0 },
@@ -151,7 +154,7 @@ const FRESH: { readonly [K in Detailed]: BuildingDetails<K> } = {
   'wood-floor': { connect: 0, path: false },
   'stone-floor': { connect: 0, path: false },
   pier: { connect: 0 },
-  plot: { soil: 'plain' },
+  plot: { connect: 0, soil: 'plain' },
   campfire: unlit,
   oven: unlit,
   kiln: unlit,
@@ -159,7 +162,6 @@ const FRESH: { readonly [K in Detailed]: BuildingDetails<K> } = {
   torch: { lit: true },
   stump: {},
   'oak-workbench': {},
-  'palm-workbench': {},
   anvil: {},
   carpenter: {},
   pottery: {},
@@ -212,6 +214,11 @@ const toolOf = (building: { tool?: ItemId }): string | undefined => (building.to
 
 // One a kind, needing nothing but where it is (a tree's shape varies from tile to tile, the same every time).
 const placed = <V extends BuildingView>(make: (x: number, y: number) => THREE.Object3D): Look<V> => ({ make: ({ x, y }) => make(x, y) })
+// A rock: the same, and what it lies on.
+const stony = <V extends BuildingView & { ground: RockGround }>(make: (x: number, y: number, ground: RockGround) => THREE.Object3D): Look<V> => ({
+  key: ({ ground }) => ground,
+  make: ({ x, y, ground }) => make(x, y, ground),
+})
 // One a kind.
 const plain = <V extends BuildingView>(make: () => THREE.Object3D): Look<V> => ({ make: () => make() })
 // A wall or floor: joined to the like of it round it (`connect`).
@@ -241,8 +248,8 @@ const LOOKS: { readonly [K in BuildingKind]: Look<BuildingViewOf<K>> } = {
   // Plants, rocks and what grows wild.
   tree: { ...placed(models.tree), glyph: { rows: ['.ll.', 'lLLL', 'LLLL', '.tt.'], colors: { l: LEAF_LIGHT, L: LEAF, t: TRUNK } } },
   'palm-tree': { ...placed(models.palmTree), glyph: { rows: ['f.f.', '.ff.', '.t..', 'tt..'], colors: { f: PALM_FROND, t: PALM_TRUNK } } },
-  bush: { glyph: { rows: ['....', '.bb.', 'brrb', '.bb.'], colors: { b: BUSH, r: BERRY } }, ...plain(models.bush), hit: 'soft' },
-  rock: { glyph: { rows: ['....', '.ss.', 'sSSS', 'SSSS'], colors: { s: STONE_LIGHT, S: STONE } }, ...placed(models.rock), hit: 'stone', sparks: 0xb9bcc2 },
+  bush: { glyph: { rows: ['....', '.bb.', 'brrb', '.bb.'], colors: { b: BUSH, r: BERRY } }, ...placed(models.bush), hit: 'soft' },
+  rock: { glyph: { rows: ['....', '.ss.', 'sSSS', 'SSSS'], colors: { s: STONE_LIGHT, S: STONE } }, ...stony(models.rock), hit: 'stone', sparks: 0xb9bcc2 },
   grass: { glyph: 'none', ...placed(models.grass), hit: 'soft' },
   sunflower: {
     glyph: { rows: ['.pp.', 'pssp', '.pp.', '.g..'], colors: { p: PETAL, s: SEED, g: STEM } },
@@ -251,16 +258,16 @@ const LOOKS: { readonly [K in BuildingKind]: Look<BuildingViewOf<K>> } = {
     sparks: 0xf2c41c,
   },
   frostgrass: { glyph: { rows: ['f.f.', '.ff.', 'f.ff', '.ff.'], colors: { f: FROSTGRASS } }, ...placed(models.frostgrass), hit: 'soft', sparks: 0xd8eef6 },
-  clay: { glyph: { rows: ['....', '.cc.', 'cCCc', 'CCCC'], colors: { c: CLAY, C: CLAY_DARK } }, ...placed(models.clay), hit: 'stone', sparks: 0xa49a9a },
+  clay: { glyph: { rows: ['....', '.cc.', 'cCCc', 'CCCC'], colors: { c: CLAY, C: CLAY_DARK } }, ...placed(models.clay), hit: 'stone', sparks: 0xba8976 },
   'copper-rock': {
     glyph: { rows: ['....', '.so.', 'sSoS', 'SoSS'], colors: { s: STONE_LIGHT, S: STONE, o: COPPER } },
-    ...placed((x, y) => models.oreRock(x, y, 'copper')),
+    ...stony((x, y, ground) => models.oreRock(x, y, 'copper', ground)),
     hit: 'stone',
     sparks: 0xd27a3c,
   },
   'tin-rock': {
     glyph: { rows: ['....', '.so.', 'sSoS', 'SoSS'], colors: { s: STONE_LIGHT, S: STONE, o: TIN } },
-    ...placed((x, y) => models.oreRock(x, y, 'tin')),
+    ...stony((x, y, ground) => models.oreRock(x, y, 'tin', ground)),
     hit: 'stone',
     sparks: 0xdcdfd4,
   },
@@ -296,13 +303,13 @@ const LOOKS: { readonly [K in BuildingKind]: Look<BuildingViewOf<K>> } = {
   loose: { glyph: 'none', key: (b) => b.item, make: (b) => models.loose(b.item ? getItem(b.item).key : '', b.x, b.y) },
   hive: { glyph: { rows: ['.hh.', 'hcch', 'hcch', '.hh.'], colors: { h: HONEY, c: COMB } }, ...plain(models.beehive), hit: 'soft', sparks: 0xe8a020 },
   beebox: { ...plain(models.beeBox), glyph: { rows: ['wwww', 'whhw', 'whhw', 'wwww'], colors: { w: WOOD, h: HONEY } } },
-  // Farmland: how it was fertilised (see `plot` in models/plants.ts), and its crop.
+  // Farmland: what it runs on into, how it was fertilised (see `plot` in models/homestead.ts), and its crop.
   plot: {
     glyph: { rows: ['dddd', 'dgdg', 'dddd', 'dgdg'], colors: { d: SOIL, g: SPROUT } },
-    key: (b) => `${b.cropKind ?? ''}${b.cropStage ?? ''}|${b.soil}`,
+    key: (b) => `${b.cropKind ?? ''}${b.cropStage ?? ''}|${b.soil}|${b.connect}`,
     make: (b) => {
-      const made = models.plot(b.soil)
-      if (b.cropStage !== undefined) made.add(models.crop(b.cropStage, b.cropKind))
+      const made = models.plot(b.soil, b.connect, b.x, b.y)
+      if (b.cropStage !== undefined) made.add(models.crop(b.cropStage, b.cropKind, b.x, b.y))
       return made
     },
     hit: 'soft',
@@ -320,10 +327,12 @@ const LOOKS: { readonly [K in BuildingKind]: Look<BuildingViewOf<K>> } = {
   },
   'wood-wall': { ...joined((b) => models.woodWall(b.connect, b.x, b.y)), glyph: { rows: ['dddd', 'dddd', 'dddd', 'dddd'], colors: { d: WOOD_DARK } } },
   'stone-wall': {
+    hit: 'stone',
     ...joined((b) => models.stoneWall(b.connect, b.x, b.y)),
     glyph: { rows: ['SsSS', 'SSsS', 'SsSS', 'SSsS'], colors: { s: STONE_LIGHT, S: STONE } },
   },
   'brick-wall': {
+    hit: 'stone',
     ...joined((b) => models.brickWall(b.connect, b.x, b.y)),
     glyph: { rows: ['bbdb', 'dbbb', 'bbdb', 'dbbb'], colors: { b: BRICK, d: BRICK_DARK } },
   },
@@ -333,6 +342,7 @@ const LOOKS: { readonly [K in BuildingKind]: Look<BuildingViewOf<K>> } = {
     glyph: { rows: ['wwww', 'dddd', 'wwww', 'dddd'], colors: { w: WOOD, d: WOOD_DARK } },
   },
   'stone-floor': {
+    hit: 'stone',
     key: (b) => `${b.connect}${b.path ? 'p' : ''}`,
     make: (b) => models.stoneFloor(b.x, b.y, b.connect, b.path),
     glyph: { rows: ['sSss', 'ssSs', 'Ssss', 'ssSs'], colors: { s: STONE_LIGHT, S: STONE } },
@@ -352,8 +362,7 @@ const LOOKS: { readonly [K in BuildingKind]: Look<BuildingViewOf<K>> } = {
   // The stations: what is in a tool slot shows (in a stump, on a workbench or an anvil).
   stump: { key: toolKey, make: (b) => models.stump(toolOf(b)) },
   'oak-workbench': { key: toolKey, make: (b) => models.oakWorkbench(toolOf(b)) },
-  'palm-workbench': { key: toolKey, make: (b) => models.palmWorkbench(toolOf(b)) },
-  anvil: { key: toolKey, make: (b) => models.anvil(toolOf(b)) },
+  anvil: { hit: 'metal', key: toolKey, make: (b) => models.anvil(toolOf(b)) },
   carpenter: plain(models.carpentersBench),
   pottery: plain(models.potteryStation),
   // The alchemy table: the liquid in its basin, in steps of a quarter.
@@ -364,26 +373,24 @@ const LOOKS: { readonly [K in BuildingKind]: Look<BuildingViewOf<K>> } = {
   'disassembly-table': plain(models.disassemblyTable),
   // Fires.
   campfire: { ...fire(models.campfire), glyph: { rows: ['....', '.ff.', 'sffs', 'ssss'], colors: { f: FIRE, s: STONE } } },
-  oven: { ...fire(models.oven), glyph: { rows: ['.ss.', 'ssss', 'sffs', 'ssss'], colors: { f: FIRE, s: STONE } } },
-  kiln: fire(models.kiln),
-  heater: { key: (b) => b.lit, make: (b) => models.bronzeHeater(b.lit) },
+  oven: { hit: 'stone', ...fire(models.oven), glyph: { rows: ['.ss.', 'ssss', 'sffs', 'ssss'], colors: { f: FIRE, s: STONE } } },
+  kiln: { ...fire(models.kiln), hit: 'stone' },
+  heater: { hit: 'metal', key: (b) => b.lit, make: (b) => models.bronzeHeater(b.lit) },
   // The machines.
-  boiler: { ...plain(models.bronzeBoiler), pipedReach: 0.18 },
+  boiler: { hit: 'metal', ...plain(models.bronzeBoiler), pipedReach: 0.18 },
   loom: { ...plain(models.mechanicalLoom), pipedReach: 0.08 },
-  pipe: { key: (b) => `${b.ends}|${b.pipeTo.join(',')}`, make: (b) => models.pipe(b.ends, b.pipeTo.map(pipedReach)) },
-  well: { ...plain(models.well), glyph: { rows: ['wwww', '.ss.', 'sPPs', '.ss.'], colors: { w: WOOD, s: STONE, P: POND } }, pipedReach: 0.05 },
+  pipe: { hit: 'metal', key: (b) => `${b.ends}|${b.pipeTo.join(',')}`, make: (b) => models.pipe(b.ends, b.pipeTo.map(pipedReach)) },
+  well: { hit: 'stone', ...plain(models.well), glyph: { rows: ['wwww', '.ss.', 'sPPs', '.ss.'], colors: { w: WOOD, s: STONE, P: POND } }, pipedReach: 0.05 },
   barrel: {
     key: (b) => `${b.barrel.sealed}|${b.barrel.liquid}|${Math.round(b.barrel.fill * 8)}|${b.barrel.composting}`,
     make: (b) => models.barrel(b.barrel.sealed, b.barrel.liquid, b.barrel.fill, b.barrel.composting),
   },
   rack: { key: (b) => b.rack, make: (b) => models.rack(b.rack) },
   feeder: { key: (b) => feedStep(b.feed), make: (b) => models.feeder(feedStep(b.feed) / FEED_STEPS) },
-  bricks: {
-    key: (b) => `${b.bricks.count}${b.bricks.fired ? 'f' : ''}`,
-    make: (b) => models.brickStack(b.bricks.count, b.bricks.fired),
-  },
+  bricks: { hit: 'stone', key: (b) => `${b.bricks.count}${b.bricks.fired ? 'f' : ''}`, make: (b) => models.brickStack(b.bricks.count, b.bricks.fired) },
   // An ingot mold: the metal in steps, a tenth of its filling and a CAST_STEPS-th of its hardening (each a new model).
   mold: {
+    hit: 'stone',
     key: (b) => `${b.casting.ingot}|${Math.round(b.casting.fill * 10)}|${Math.round(b.casting.harden * models.CAST_STEPS)}`,
     make: (b) => {
       const mold = models.ingotMold()
@@ -394,27 +401,35 @@ const LOOKS: { readonly [K in BuildingKind]: Look<BuildingViewOf<K>> } = {
   },
   // What floats over a pedestal or an altar.
   altar: {
+    hit: 'stone',
     glyph: { rows: ['b..b', 'bRRb', 'sRRs', 'ssss'], colors: { b: BONE, R: BLOOD, s: DARK_STONE } },
     key: (b) => b.shown ?? '',
     make: (b) => withFloating(models.altar(), b.shown, models.ALTAR_HOLD_Y),
   },
   pedestal: {
+    hit: 'stone',
     glyph: { rows: ['ssss', '.s..', '.s..', 'ssss'], colors: { s: STONE } },
     key: (b) => b.shown ?? '',
     make: (b) => withFloating(models.pedestal(), b.shown, models.PEDESTAL_HOLD_Y),
   },
-  waystone: { ...plain(models.waystone), glyph: { rows: ['.ss.', 'sees', 'ssss', 'dddd'], colors: { s: WAYSTONE, e: ESSENCE, d: DARK_STONE } } },
+  waystone: { hit: 'stone', ...plain(models.waystone), glyph: { rows: ['.ss.', 'sees', 'ssss', 'dddd'], colors: { s: WAYSTONE, e: ESSENCE, d: DARK_STONE } } },
   // Furniture.
   chest: plain(models.chest),
   table: plain(models.table),
   chair: { ...plain(models.chair), seatTop: 0.385 },
   'low-table': plain(models.lowTable),
   'round-table': plain(models.roundTable),
-  bed: { ...plain(models.sleepingBag), bedTop: 0.14 },
-  'straw-mat': { glyph: { rows: ['....', 'hdhh', 'hhdh', '....'], colors: { h: STRAW, d: STRAW_DARK } }, ...plain(models.strawMat), bedTop: 0.06 },
+  bed: { hit: 'soft', sparks: 0xc49562, ...plain(models.sleepingBag), bedTop: 0.14 },
+  'straw-mat': {
+    hit: 'soft',
+    sparks: 0xd8c27a,
+    glyph: { rows: ['....', 'hdhh', 'hhdh', '....'], colors: { h: STRAW, d: STRAW_DARK } },
+    ...plain(models.strawMat),
+    bedTop: 0.06,
+  },
   'wood-bed': { glyph: { rows: ['dddd', 'dlld', 'dssd', 'dssd'], colors: { d: WOOD_DARK, l: WEB, s: LINEN } }, ...plain(models.bed), bedTop: 0.36 },
   torch: { ...plain(models.torch), glyph: { rows: ['.f..', '.f..', '.w..', '.w..'], colors: { f: FIRE, w: WOOD } } },
-  dummy: { ...plain(models.targetDummy), glyph: { rows: ['.hh.', 'hhhh', '.hh.', '.ww.'], colors: { h: STRAW, w: WOOD } } },
+  dummy: { hit: 'soft', sparks: 0xd8c27a, ...plain(models.targetDummy), glyph: { rows: ['.hh.', 'hhhh', '.hh.', '.ww.'], colors: { h: STRAW, w: WOOD } } },
   // An armour stand dressed in what is on it, each piece by its item (as a player is: see `wear`).
   'armor-stand': {
     glyph: { rows: ['.ww.', 'wwww', '.ww.', 'w..w'], colors: { w: WOOD } },

@@ -1,7 +1,7 @@
 import { element, interfaceScale } from './dom.ts'
 
-// The name of whatever is under the mouse, in a small label beside it: anything with a `data-tip` (the slots, the
-// hotbar, the recipes' items). One label for the whole page, moved about, rather than the browser's slow `title`.
+// The name of whatever is under the mouse, in a small label beside it: anything with a `data-tip` (the inventory's
+// slots, the recipes' items). One label for the whole page, moved about, rather than the browser's slow `title`.
 export function createTooltips(container: HTMLElement): () => void {
   const tip = element('div', 'tooltip')
   tip.hidden = true

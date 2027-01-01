@@ -12,6 +12,7 @@ import {
   PUNCH_COOLDOWN_TICKS,
   ReliableReceiver,
   ReliableSender,
+  STANDING,
   SUB,
   tileOfUnits,
   type Aboard,
@@ -19,6 +20,7 @@ import {
   type CreatureKind,
   type Inventory,
   type LogMessage,
+  type Moving,
   type PipeNetInfo,
   type PlayerPosition,
   type RequestMessage,
@@ -48,6 +50,8 @@ export type PlayerTransport = {
 export type PlayerState = {
   readonly id: number
   position: PlayerPosition
+  // How they are going, on their feet (see `stepMoving`).
+  moving: Moving
   inventory: Inventory
   health: number
   // The last tick this player punched on.
@@ -57,7 +61,7 @@ export type PlayerState = {
   // The tick the player can attack again (every weapon shares it), and when they started charging an attack.
   attackReadyAt: number
   chargeFrom?: number
-  // Where they are in their weapon's attack sequence (see `combo` in weapons.ts).
+  // Where they are in their weapon's combo (see weapons.ts).
   combo?: ComboState
   // Until when a hit does not hurt them, after one that did (see HURT_GRACE_TICKS).
   graceUntil: number
@@ -174,6 +178,7 @@ export function newPlayer(id: number, name: string, transport: PlayerTransport):
     id,
     name,
     position: { ...PLAYER_SPAWN },
+    moving: STANDING,
     inventory: playerInventory(),
     health: PLAYER_MAX_HEALTH,
     lastPunchTick: -PUNCH_COOLDOWN_TICKS,

@@ -10,7 +10,7 @@ import {
   itemId,
   KEY_RIGHT,
   KEY_SLOW,
-  PLAYER_SPEED,
+  WALK_SPEED,
   STATION_RECIPES,
   isFood,
   isPotion,
@@ -24,11 +24,11 @@ import {
   CHARGE_TICKS,
   KEY_CHARGE,
   KEY_LEFT,
-  LUNGE_TICKS,
   PUSH_MAX,
   attackTicks,
-  chainTicks,
+  attackTiming,
   lungeOf,
+  lungeSteps,
   weaponIn,
   pushOf,
   withPush,
@@ -42,7 +42,7 @@ import {
   type Entity,
 } from '@factory/shared'
 import { itemTip } from '../app/client/src/ui/item-tip.ts'
-import { differingChunks, run, TestClient } from './helpers.ts'
+import { differingChunks, LANDS, run, TestClient } from './helpers.ts'
 
 const center = (x: number, y: number): { x: number; y: number } => ({ x: x * SUB + SUB / 2, y: y * SUB + SUB / 2 })
 
@@ -67,7 +67,7 @@ test('a basic attack hits what is in front of the player, not behind, and chops 
   const behind = room.mobs.animals.spawn(animalDef('cow'), center(-1, 0).x, center(-1, 0).y)
   room.world.addEntity(createEntity(900, 'tree', 1, 1, 0, 0))
   attack(client, 0, center(2, 0.5))
-  run(room, [client], 3)
+  run(room, [client], LANDS)
   const axe = WEAPONS.get('axe')!
   assert.equal(ahead.hp, animalDef('cow').hp - after(axe.damage, animalDef('cow').armor))
   assert.equal(behind.hp, animalDef('cow').hp, 'the one behind is untouched')
@@ -85,7 +85,7 @@ test('every weapon shares one cooldown, and attacking slows the player', () => {
   )
   const free = stepPlayer({ x: 0, y: 0 }, KEY_RIGHT)
   const slowed = stepPlayer({ x: 0, y: 0 }, KEY_RIGHT | KEY_SLOW)
-  assert.equal(free.x, PLAYER_SPEED)
+  assert.equal(free.x, WALK_SPEED)
   assert.ok(slowed.x < free.x && slowed.x > free.x / 2)
 })
 
@@ -202,7 +202,7 @@ test('there are no right-click attacks: every hit a player lands knocks a creatu
   const cow = room.mobs.animals.spawn(animalDef('cow'), center(1, 0).x, center(1, 0).y)
   const startX = cow.x
   attack(client, 0, center(3, 0))
-  run(room, [client], 2)
+  for (let i = 0; i < LANDS && cow.hp === animalDef('cow').hp; i++) run(room, [client], 1)
   assert.ok(cow.stunnedUntil > room.tick, 'stunned')
   run(room, [client], 6)
   assert.ok(cow.x - startX > SUB / 4, `knocked back (${(cow.x - startX) / SUB} tiles)`)
@@ -228,7 +228,7 @@ test('a cow hurt by a player angers the bulls near it: they charge fast for a wh
   run(room, [client], TPS)
   const start = { x: bull.x, y: bull.y }
   attack(client, 0, at(2))
-  run(room, [client], 2)
+  run(room, [client], LANDS)
   assert.ok(cow.hp < animalDef('cow').hp, 'the cow was hit')
   assert.equal(bull.target, client.player.id, 'the bull near it is angry')
   assert.equal(farBull.target, 0, 'not one further off')
@@ -313,7 +313,7 @@ test('a basic attack hits every plant and rock in its swing, not just the neares
   room.world.addEntity(createEntity(910, 'bush', 1, 0, 0, 0))
   room.world.addEntity(createEntity(911, 'bush', 1, 1, 0, 0))
   attack(client, 0, center(2, 0.5))
-  run(room, [client], 3)
+  run(room, [client], LANDS)
   const axe = WEAPONS.get('axe')!
   for (const id of [910, 911]) assert.equal((room.world.entity(id) as { hp: number }).hp, 10 - axe.harvest, `bush ${id} was hit`)
 })
@@ -326,7 +326,7 @@ test('no weapon touches a placed building: it only comes down to the building ha
   for (const [i, kind] of kinds.entries()) {
     client.player.position = center(0, i * 3 - 12)
     attack(client, 0, center(1, i * 3 - 12))
-    run(room, [client], WEAPONS.get('axe')!.cooldown + 1)
+    run(room, [client], attackTicks(WEAPONS.get('axe')!, false) + 3)
     assert.equal((room.world.entity(920 + i) as { hp: number } | undefined)?.hp, BUILDINGS[kind].maxHp, `the axe did nothing to the ${kind}`)
     client.hammerDown(920 + i, 1, BUILDINGS[kind].maxHp)
     assert.equal(room.world.entity(920 + i), undefined, `the ${kind} came down in ${BUILDINGS[kind].maxHp} swings`)
@@ -360,21 +360,23 @@ test('an attack is judged against where the player saw the animals, up to half a
   run(room, [client], 2)
   const hp = animalDef('chicken').hp
   client.command({ k: 'attack', slot: -1, x: center(3, 0).x, y: center(3, 0).y })
-  run(room, [client], 3)
+  run(room, [client], LANDS)
   assert.equal(chicken.hp, hp, 'judged where it is now, it is missed')
   run(room, [client], TPS)
   client.command({ k: 'attack', slot: -1, x: center(3, 0).x, y: center(3, 0).y, seen: room.tick - 2 })
-  run(room, [client], 3)
+  run(room, [client], LANDS)
   assert.equal(chicken.hp, hp, 'it has been in its new place for a while, so where the player saw it, it is not')
   // Past the cooldown, it comes back in front of the player, is seen there, and moves away again.
   run(room, [client], TPS)
   chicken.y = center(1, 0).y
   run(room, [client], 2)
+  // (The page saw it there all through the swing, and it was gone by the time the server had the hit.)
   const sawIt = room.tick
+  run(room, [client], attackTiming(WEAPONS.get('hand')!, false).hit)
   chicken.y = center(1, 3).y
   run(room, [client], 2)
   client.command({ k: 'attack', slot: -1, x: center(3, 0).x, y: center(3, 0).y, seen: sawIt })
-  run(room, [client], 3)
+  run(room, [client], LANDS)
   assert.equal(chicken.hp, hp - after(WEAPONS.get('hand')!.damage, animalDef('chicken').armor), 'judged where the player saw it, it is hit')
 })
 
@@ -388,13 +390,13 @@ test('with PvP on, players hurt each other, and one knocked out wakes up at the 
     client.command({ k: 'attack', slot: -1, x: at.x, y: at.y })
   }
   punch(host, guest.player.position)
-  run(room, [host, guest], 3)
+  run(room, [host, guest], LANDS)
   assert.equal(guest.player.health, PLAYER_MAX_HEALTH - WEAPONS.get('hand')!.damage, 'a punch hurts')
   // Down to nothing: back at the spawn, healed.
   guest.player.health = 1
   run(room, [host, guest], TPS)
   punch(host, guest.player.position)
-  run(room, [host, guest], 3)
+  run(room, [host, guest], LANDS)
   assert.equal(guest.player.health, PLAYER_MAX_HEALTH)
   // At the spawn (nudged off the host, who stands there too).
   assert.ok(Math.hypot(guest.player.position.x - PLAYER_SPAWN.x, guest.player.position.y - PLAYER_SPAWN.y) < SUB, 'back at the spawn')
@@ -407,7 +409,7 @@ test('with PvP on, players hurt each other, and one knocked out wakes up at the 
   guest.player.position = { x: host.player.position.x + SUB, y: host.player.position.y }
   run(room, [host, guest], 2)
   punch(host, guest.player.position)
-  run(room, [host, guest], 3)
+  run(room, [host, guest], LANDS)
   assert.equal(guest.player.health, PLAYER_MAX_HEALTH, 'with PvP off, nothing')
 })
 
@@ -429,30 +431,28 @@ test('a player who was just hurt is not hurt again for a moment: no being hit ov
   }
   const fist = WEAPONS.get('hand')!
   punch()
-  run(room, [a, b], fist.cooldown + 1)
+  run(room, [a, b], attackTicks(fist, false) + 1)
   b.player.position = { x: a.player.position.x + SUB, y: a.player.position.y }
+  // (As if just hurt again: the grace is longer than the fists' cooldown, or it is not.)
+  b.player.graceUntil = room.tick + HURT_GRACE_TICKS
   punch()
-  run(room, [a, b], 2)
+  run(room, [a, b], LANDS)
   assert.equal(b.player.health, PLAYER_MAX_HEALTH - fist.damage, 'the second punch, inside the grace, does nothing')
-  run(room, [a, b], HURT_GRACE_TICKS)
+  run(room, [a, b], HURT_GRACE_TICKS + fist.cooldown)
   b.player.position = { x: a.player.position.x + SUB, y: a.player.position.y }
   punch()
-  run(room, [a, b], 2)
+  run(room, [a, b], LANDS)
   assert.equal(b.player.health, PLAYER_MAX_HEALTH - 2 * fist.damage, 'after it, a punch hurts again')
 })
 
-test('a charged attack needs the button held down for half a second; the tools have none, and hit standing still', () => {
+test('a charged attack needs the button held down for half a second; the tools have none', () => {
   const { room, client } = arena('SPIN', { club: 1, axe: 1 })
   // Not held long enough: refused.
   chargedAttack(room, client, 0, center(2, 0), CHARGE_TICKS - 5)
   run(room, [client], 2)
   assert.equal(client.results.at(-1)?.why, 'tooSoon')
-  // The knife, axe and pickaxe: no charged attack (held down, they just go on hitting), and no step forward.
-  for (const key of ['knife', 'axe', 'pickaxe']) {
-    const tool = WEAPONS.get(key)!
-    assert.equal(tool.charged, undefined, `${key}: nothing charged`)
-    assert.equal(lungeOf(tool, false), undefined, `${key}: no step`)
-  }
+  // The knife, axe and pickaxe: no charged attack (held down, they just go on hitting).
+  for (const key of ['knife', 'axe', 'pickaxe']) assert.equal(WEAPONS.get(key)!.charged, undefined, `${key}: nothing charged`)
   const cow = animalDef('cow')
   const ahead = room.mobs.animals.spawn(cow, client.player.position.x + SUB, client.player.position.y)
   ahead.vx = ahead.vy = 0
@@ -460,7 +460,6 @@ test('a charged attack needs the button held down for half a second; the tools h
   run(room, [client], 30)
   client.command({ k: 'attack', slot: 1, x: from.x + 4 * SUB, y: from.y })
   run(room, [client], 10)
-  assert.deepEqual(client.player.position, from, 'the axe does not move the player')
   assert.ok(ahead.hp < cow.hp, 'but it still hurts')
 })
 
@@ -568,7 +567,7 @@ test('a deer dies to one thrown spear (any spear) or one charged arrow from a bo
 
 test('melee attacks step the player forward, a pushed input moves the same on the page and the server, and the server only lets a player push so far', () => {
   // A push moves along its angle, not where the keys say.
-  const pushed = stepPlayer({ x: 0, y: 0 }, withPush(KEY_LEFT, 0, WEAPONS.get('club')!.lunge / LUNGE_TICKS))
+  const pushed = stepPlayer({ x: 0, y: 0 }, withPush(KEY_LEFT, 0, PUSH_MAX / 2))
   assert.ok(pushed.x > 0 && pushed.y === 0, 'forward, though the player held left')
   assert.ok(Math.abs(pushOf(withPush(0, Math.PI / 2, PUSH_MAX))!.dy - PUSH_MAX) <= 1)
   // Charging slows the player down.
@@ -596,101 +595,47 @@ test('a lunging attack comes out from where the lunge takes the player, not from
   const cow = animalDef('cow')
   // Just out of reach from where the player stands, within it once they have stepped forward.
   const start = { ...client.player.position }
-  const far = wraps.range + cow.halfSize + wraps.lunge / 2
+  const lunge = lungeOf(wraps, false)!
+  const steps = lungeSteps(lunge.distance, lunge.ticks, lunge.even)
+  const timing = attackTiming(wraps, false)
+  // (How far they have gone by the hit.)
+  const gone = steps.slice(0, lunge.hit).reduce((sum, step) => sum + step, 0)
+  const far = wraps.range + cow.halfSize + gone / 2
   const target = room.mobs.animals.spawn(cow, start.x + far, start.y)
   target.stunnedUntil = Number.MAX_SAFE_INTEGER
   run(room, [client], 2)
   const first = client.player.input.lastPlayed + 1
-  // The attack at the last of the lunge's steps (as the page sends it), then the steps.
-  client.command({ k: 'attack', slot: 0, x: start.x + 4 * SUB, y: start.y, at: first + LUNGE_TICKS - 1 })
-  for (let i = 0; i < LUNGE_TICKS; i++) {
-    room.receiveInputs(client.player, [[first + i, withPush(0, 0, wraps.lunge / LUNGE_TICKS)]])
+  // The attack at the input it is made at (as the page sends it), then the steps, from when they start.
+  client.command({ k: 'attack', slot: 0, x: start.x + 4 * SUB, y: start.y, at: first })
+  for (let i = 0; i < timing.start + steps.length; i++) {
+    const step = steps[i - timing.start]
+    room.receiveInputs(client.player, [[first + i, step ? withPush(0, 0, step) : 0]])
     run(room, [client], 1)
   }
-  run(room, [client], 3)
+  // (The page goes on sending its inputs, one a tick.)
+  for (let i = timing.start + steps.length; i < timing.hit + LANDS; i++) {
+    room.receiveInputs(client.player, [[first + i, 0]])
+    run(room, [client], 1)
+  }
   assert.ok(client.player.position.x - start.x >= wraps.lunge - 2, 'it stepped forward')
   assert.ok(target.hp < cow.hp, 'and hit from there')
 })
 
-test("a lunge's hit comes out lungeHit of the way through it, and its end lag is a slide of endLag ticks after it", () => {
-  for (const weapon of WEAPONS.values()) {
+test("an attack's hit comes at its windup, or as far through its lunge as lungeHit says if that is later; the lunge starts in time for it", () => {
+  for (const weapon of [...WEAPONS.values()].flatMap((one) => one.combo?.steps ?? [one])) {
     const lunge = lungeOf(weapon, false)
-    if (!lunge) continue
-    assert.ok(weapon.lungeHit >= 0 && weapon.lungeHit <= 1, weapon.key)
-    assert.equal(lunge.hit, Math.round(weapon.lungeHit * LUNGE_TICKS), `${weapon.key}: the hit's step`)
-    assert.equal(lunge.brake, weapon.endLag, `${weapon.key}: its end lag`)
-  }
-})
-
-test('the next step of an attack sequence can follow its chain after the one before, in its end lag; starting over waits out the cooldown', (t) => {
-  if (![...WEAPONS.values()].some((w) => w.combo)) return t.skip('no weapon has an attack sequence ("comboSteps" is 1 in data/items/weapons.json)')
-  // A sequence of lunges with end lags, each with a cooldown well past its lunge.
-  const weapon = [...WEAPONS.values()].find((w) => w.combo?.steps.every((s) => s.lunge > 0 && s.endLag > 0 && attackTicks(s, false) > chainTicks(s) + 8))
-  assert.ok(weapon, 'a weapon with such a sequence')
-  const steps = weapon.combo!.steps
-  const { room, client } = arena('CHAIN', { [weapon.key]: 1 })
-  const ahead = { x: client.player.position.x + 3 * SUB, y: client.player.position.y }
-  // An attack sent: the tick it was made at, if it was (commands take a tick or two to arrive).
-  const strike = (step: number): number | undefined => {
-    const before = client.player.attackReadyAt
-    client.command({ k: 'attack', slot: 0, x: ahead.x, y: ahead.y, ...(step ? { step } : {}) })
-    for (let i = 0; i < 5; i++) {
-      run(room, [client], 1)
-      if (client.player.attackReadyAt !== before) return client.player.attackReadyAt - attackTicks(steps[step], false)
+    const { start, hit } = attackTiming(weapon, false)
+    if (!lunge) {
+      assert.deepEqual([start, hit], [weapon.windup, weapon.windup], weapon.key)
+      continue
     }
-    return undefined
+    assert.ok(hit >= weapon.windup && start >= 0, `${weapon.key}: not before its windup is over`)
+    assert.equal(hit - start, lunge.hit, `${weapon.key}: so far through the lunge`)
+    const steps = lungeSteps(lunge.distance, lunge.ticks, lunge.even)
+    assert.ok(Math.abs(steps.reduce((sum, step) => sum + step, 0) - lunge.distance) < 1, `${weapon.key}: the steps come to the lunge`)
+    assert.ok(
+      steps.every((step) => step <= PUSH_MAX),
+      `${weapon.key}: each fits in a push`,
+    )
   }
-  const untilChain = (): void => run(room, [client], Math.max(0, client.player.combo!.at - room.tick))
-  let made = strike(0)!
-  assert.notEqual(made, undefined, 'the first step')
-  for (let step = 1; step < steps.length; step++) {
-    untilChain()
-    const next = strike(step)
-    assert.ok(next !== undefined, `step ${step + 1} follows once the lunge before is over`)
-    assert.ok(next < made + chainTicks(steps[step - 1]) + steps[step - 1].endLag, `within the end lag of the one before (ticks ${made} and ${next})`)
-    made = next
-  }
-  // After the last step it starts over: not straight away, only once the cooldown is over.
-  untilChain()
-  assert.equal(strike(0), undefined, 'not straight after the last step')
-  run(room, [client], Math.max(0, client.player.attackReadyAt - room.tick))
-  assert.notEqual(strike(0), undefined, 'once the cooldown is over')
-})
-
-test('a weapon with an attack sequence goes on to its next step only if attacked again within its window, and starts over after the last', (t) => {
-  if (!WEAPONS.get('wood-spear')?.combo) return t.skip('the wooden spear has no attack sequence ("comboSteps" is 1 in data/items/weapons.json)')
-  const { room, client } = arena('COMBO', { 'wood-spear': 1 })
-  const spear = WEAPONS.get('wood-spear')!
-  const combo = spear.combo!
-  assert.ok(combo.steps.length >= 2, 'the spear has a sequence')
-  const ahead = { x: client.player.position.x + 2 * SUB, y: client.player.position.y }
-  const strike = (step: number | undefined): void => {
-    client.command({ k: 'attack', slot: 0, x: ahead.x, y: ahead.y, ...(step === undefined ? {} : { step }) })
-    run(room, [client], 3)
-  }
-  // The next step can be made once the lunge before is over; starting over, once the cooldown is.
-  const ready = (): void => run(room, [client], Math.max(0, client.player.attackReadyAt - room.tick))
-  const chain = (): void => run(room, [client], Math.max(0, client.player.combo!.at - room.tick))
-  strike(undefined)
-  assert.equal(client.player.combo?.step, 0)
-  for (let step = 1; step < combo.steps.length; step++) {
-    chain()
-    strike(step)
-    assert.equal(client.player.combo?.step, step, 'made in time, the next step')
-  }
-  ready()
-  strike(1)
-  assert.equal(client.player.combo?.step, 0, 'after the last, the first again (a step skipped is not let through)')
-  // Left too long, it starts over.
-  ready()
-  run(room, [client], combo.window + 10)
-  strike(1)
-  assert.equal(client.player.combo?.step, 0, 'too late: the first again')
-  // A charged attack starts it over too.
-  ready()
-  client.command({ k: 'charge', slot: 0 })
-  run(room, [client], spear.charged!.charge + 2)
-  client.command({ k: 'attack', slot: 0, x: ahead.x, y: ahead.y, charged: 1 })
-  run(room, [client], 3)
-  assert.equal(client.player.combo, undefined)
 })

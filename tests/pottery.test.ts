@@ -18,7 +18,7 @@ import {
   type Entity,
   type StationKind,
 } from '@factory/shared'
-import { differingChunks, run, TestClient } from './helpers.ts'
+import { differingChunks, LANDS, run, TestClient } from './helpers.ts'
 
 // How long a lit fire on charcoal takes to get as hot as charcoal burns (a fire's heat rises 2 a tick).
 const charcoalWarmTicks = (): number => Math.ceil(getItem(itemId('charcoal')).fuel!.heat / 2)
@@ -116,7 +116,7 @@ test('unfired bricks stack on a tile, fire beside a campfire burning charcoal, t
 
   // A punch takes the whole stack back.
   client.command({ k: 'attack', slot: -1, ...middleOf(me.x + 1, me.y) })
-  run(room, [client], 3)
+  run(room, [client], LANDS)
   assert.equal(room.world.entity(pile.id), undefined, 'the stack is gone')
   client.gather()
   assert.equal(countOf(client.player.inventory, itemId('brick')), BRICK_FIRING.most, 'every brick, fired')
@@ -131,7 +131,7 @@ test('unfired bricks punched before they fire come back unfired; with no fire be
   run(room, [client], BRICK_FIRING.ticks + TPS)
   assert.equal(stack(room, pile.id).item, itemId('unfired-brick'), 'no fire, no firing')
   client.command({ k: 'attack', slot: -1, ...middleOf(me.x + 1, me.y) })
-  run(room, [client], 3)
+  run(room, [client], LANDS)
   assert.equal(room.world.entity(pile.id), undefined)
   client.gather()
   assert.equal(countOf(client.player.inventory, itemId('unfired-brick')), 3, 'both back, and the one never put down')

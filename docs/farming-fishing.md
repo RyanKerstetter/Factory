@@ -30,11 +30,10 @@ The fight runs on the server, so online a pull takes a round trip to show on the
 
 Code: `app/shared/src/player/fishing.ts` (the rules, including `stepFight`), the room's `fishing.ts`, `game/player/reeling.ts` (the mouse), `game/player/fishing-sounds.ts`, every number in `data/world/fishing.json`.
 
-## Spades and bugs
+## Bugs
 
-- **Digging:** holding a **bronze spade**, the tile under the mouse lights up when it can be dug: grass, or the desert's sand (not a beach), with nothing on it. Attacking digs it up; digging again puts it back. Digging only changes how the ground looks, and a freshly turned tile can't be turned again for a moment.
-- **Bugs:** digging a tile up may turn up a bug, depending on the ground: earthworms and beetles on forest grass, earthworms on the meadow, sand worms in the desert. A bug crawls about a little and goes away after a while. Nothing hurts it: every attack passes through except a bug net's. Each bug has a bait value, shown in its tooltip. Bugs aren't saved.
+- **Where they come from:** breaking long grass may turn up a bug: earthworms and beetles in the forest, earthworms on the meadow. Breaking a pocket of sand may turn up a sand worm. A bug crawls about a little and goes away after a while. Nothing hurts it: every attack passes through except a bug net's. Each bug has a bait value, shown in its tooltip. Bugs aren't saved.
 - **The bug net** swings in a small arc, doing no damage, and catches every bug or bee it covers, into your inventory.
 - **Letting go:** holding a bug, attacking releases one where the mouse is.
 
-Code: `app/shared/src/creatures/bugs.ts`, the room's `bugs.ts` and `digging.ts`, `data/creatures/bugs.json`.
+Code: `app/shared/src/creatures/bugs.ts`, the room's `bugs.ts`, `data/creatures/bugs.json`.

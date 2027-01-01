@@ -1,14 +1,17 @@
 import * as THREE from 'three'
 import { ball, blob, box, BRONZE, cone, cylinder, glowing, group, lump, metalPart, PALETTE, part, SANDSTONE } from './parts.ts'
-import { boulder, BOULDER_SIZE, dustMaterial } from './monsters.ts'
+import { CARVED, covered, ICE } from '../hides.ts'
+import { paintOver } from '../paint-over.ts'
+import { boulder, BOULDER_SIZE, whirl } from './monsters.ts'
 
 // What flies (projectiles) and the smoke off a fire.
 
 // An arrow, a crossbow's bolt, a thrown spear, a sling stone, a shard of ice or an icicle, the golem's boulder, a bit
 // of the gravel it flings, or one of the rocks it brings down, pointing along +x.
-export function projectile(
-  kind: 'arrow' | 'bolt' | 'spear' | 'stone' | 'shard' | 'icicle' | 'ice-spear' | 'hex' | 'twister' | 'boulder' | 'rock' | 'gravel',
-): THREE.Group {
+type Flying = 'arrow' | 'bolt' | 'spear' | 'stone' | 'shard' | 'icicle' | 'ice-spear' | 'hex' | 'twister' | 'boulder' | 'rock' | 'gravel'
+const FLYING = covered([ICE, PALETTE.ice, PALETTE.iceDeep], [CARVED, SANDSTONE.main, SANDSTONE.dark, SANDSTONE.deep])
+export const projectile = (kind: Flying): THREE.Group => paintOver(flying(kind), 2, FLYING)
+function flying(kind: Flying): THREE.Group {
   // A boulder the golem throws: a great rough lump of its stone, as wide as it hits (BOULDER_SIZE across), tumbling.
   if (kind === 'boulder') {
     const made = boulder()
@@ -30,24 +33,20 @@ export function projectile(
       part(lump(), SANDSTONE.main, [0.08, 0.3, 0.05], [0.4, 0.32, 0.38], [0.2, 1.3, 0.5]),
     )
   }
-  // A twister: a funnel of whirling dust standing on the ground, wide at its top, a few shades of sand.
-  if (kind === 'twister') {
-    const made = group()
-    const funnel: Array<[number, number, number]> = [
-      [0.15, 0.08, 0.16],
-      [0.4, 0.16, 0.2],
-      [0.68, 0.26, 0.24],
-      [0.98, 0.36, 0.26],
-    ]
-    funnel.forEach(([y, radius, height], i) => {
-      const ring = new THREE.Mesh(cylinder(7), dustMaterial(i % 2 === 0 ? 0xd9bf86 : 0xbfa06a, 0.7))
-      ring.position.set(0, y, 0)
-      ring.scale.set(radius * 2, height, radius * 2)
-      ring.rotation.y = i * 0.7
-      made.add(ring)
-    })
-    return made
-  }
+  // A twister: a funnel of whirling dust standing on the ground, wide at its top.
+  if (kind === 'twister')
+    return group(
+      whirl(
+        [
+          [0.12, 0.09, 0.2],
+          [0.33, 0.15, 0.22],
+          [0.56, 0.22, 0.24],
+          [0.8, 0.29, 0.24],
+          [1.02, 0.36, 0.2],
+        ],
+        [0xd9bf86, 0xbfa06a],
+      ),
+    )
   // A goblin shaman's hex: a glowing green ball.
   if (kind === 'hex') {
     const ball_ = new THREE.Mesh(ball(), glowing(0x8dff5a))
@@ -56,7 +55,7 @@ export function projectile(
   }
   // A staff's ice spear: an icicle, bigger, point down.
   if (kind === 'ice-spear') {
-    const made = projectile('icicle')
+    const made = flying('icicle')
     made.scale.setScalar(1.6)
     return made
   }

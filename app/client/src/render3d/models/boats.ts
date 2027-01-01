@@ -1,13 +1,19 @@
 import * as THREE from 'three'
-import { CANNON_MOUNTS, HULLS, SUB, type BoatKind, type SailPart } from '@factory/shared'
+import { CANNON_MOUNTS, HULLS, SUB, tiledChance, type BoatKind, type SailPart } from '@factory/shared'
+import { mottled, plank, RAMPS, tone, type Ramp } from '../brushes.ts'
 import type { SailsView } from '../frame.ts'
+import { PIXELS_PER_TILE_3D as TILE } from '../ground-textures.ts'
+import { paintOver } from '../paint-over.ts'
+import { paintedMesh, paintedSurface, painting, PaintedModel, type Painting } from '../painted.ts'
+import { BARK, LOG_END, ROPE } from '../stuffs.ts'
 import { bothSides, box, cylinder, geometry, group, PALETTE, PALM_WOOD, part, vary } from './parts.ts'
 
 // The boats (see boats.ts), each its middle at the model's and its bow along +x, floating with its deck at the ground's
-// level, so whoever stands on it stands as on land.
+// level, so whoever stands on it stands as on land. Built of plain parts and painted over (see paint-over.ts), all but
+// the sails, which have pictures of their own.
 
 export function boatModel(kind: BoatKind): THREE.Group {
-  return kind === 'raft' ? raft() : sailboat()
+  return paintOver(kind === 'raft' ? raft() : sailboat())
 }
 
 // Where a rope on a boat is tied: how far towards its bow, and how high (tiles).
@@ -16,38 +22,69 @@ export const ROPE_AT: Readonly<Record<BoatKind, { x: number; height: number }>> 
   sailboat: { x: 0.4, height: 0.5 },
 }
 
-// A raft, 1.5 tiles a side, its middle at the model's, floating with its deck just over the ground's
-// level (so whoever stands on it stands as on land) and its logs half under the water: seven logs side by side along
-// x, each a little different in shade, hewn flat on top so they lie flush with one another, all cut to one length, and
-// lashed together with rope at both ends over two beams across under them.
-function raft(): THREE.Group {
-  const made = group()
-  const logs = 7
-  const size = 1.5
-  const thick = size / logs
-  const shades = [PALETTE.bark, 0x7a5636, PALETTE.barkDark, 0x6f4d2f, PALETTE.bark, 0x80593a, 0x5e4128]
-  for (let i = 0; i < logs; i++) {
-    const z = -size / 2 + thick * (i + 0.5)
-    made.add(part(cylinder(8), shades[i], [0, -thick / 2, z], [thick, size, thick], [0, 0, Math.PI / 2]))
-    // Its flat top, a hair short of the next one's, so a thin seam shows between them.
-    made.add(part(box(), shades[i], [0, 0.02 - RAFT_TOP / 2, z], [size, RAFT_TOP, thick - 0.008]))
-    // The cut ends, paler.
-    for (const end of [-1, 1])
-      made.add(part(cylinder(8), PALETTE.woodLight, [end * (size / 2 + 0.002), -thick / 2, z], [thick * 0.8, 0.006, thick * 0.8], [0, 0, Math.PI / 2]))
+const PX = 1 / TILE
+// The tops of its logs, hewn flat, one under another: each lit along its north edge and dark along its south, where it
+// rounds off down to the next, with streaks of bark left on it, and lashings over them all at both ends.
+const LOGS = 6
+const LOG = 4
+const RAFT = LOGS * LOG
+const LASHINGS = [3, RAFT - 5]
+const logTops = painting(RAFT, RAFT, (on) => {
+  const { oak, bark, rope } = RAMPS
+  for (let k = 0; k < LOGS; k++) {
+    plank(on, 0, k * LOG, RAFT, LOG, oak, 1501 + k * 3, { base: 4 + (k % 3 === 1 ? 1 : 0) - (k % 3 === 2 ? 1 : 0), lit: [true, true] })
+    for (let x = 0; x < RAFT; x++) on.set(x, k * LOG + LOG - 1, tone(bark, 1))
+    for (let c = 0; c < 2; c++) {
+      const [x, long] = [6 + Math.floor(tiledChance(k, c, 1521) * 10), 3 + Math.floor(tiledChance(k, c, 1522) * 4)]
+      on.fill(x, k * LOG + 1 + c, long, 1, tone(bark, 3))
+    }
   }
-  for (const x of [-0.55, 0.55]) {
-    made.add(part(box(), PALETTE.barkDark, [x, -0.17, 0], [0.12, 0.08, size * 0.96]))
-    made.add(part(box(), PALETTE.rope, [x, 0.025, 0], [0.06, 0.02, size * 1.01]))
-    for (let i = 0; i < logs; i++) made.add(part(box(), PALETTE.rope, [x, 0.02 - thick / 2, -size / 2 + thick * (i + 0.5)], [0.065, thick * 1.04, 0.025]))
+  for (const x of LASHINGS)
+    for (let y = 0; y < RAFT; y++) {
+      const dip = y % LOG === LOG - 1
+      on.set(x, y, tone(rope, dip ? 2 : (y & 1) + 5))
+      on.set(x + 1, y, tone(rope, dip ? 1 : 4 - (y & 1)))
+      if (!dip) on.set(x + 2, y, tone(bark, 2))
+    }
+})
+// A raft, after its icon (icons/entities/raft.png), 1.5 tiles a side, its middle at the model's, floating with its deck
+// just over the ground's level (so whoever stands on it stands as on land) and its logs half under the water: logs side
+// by side along x, hewn flat on top so they lie flush with one another, all cut to one length, and lashed together with
+// rope at both ends over two beams across under them.
+function raft(): THREE.Group {
+  const made = new PaintedModel()
+  const size = RAFT * PX
+  const half = size / 2
+  const top = 0.03
+  made.quad(
+    [
+      [-half, top, -half],
+      [half, top, -half],
+      [half, top, half],
+      [-half, top, half],
+    ],
+    RAFT,
+    RAFT,
+    { show: logTops, fit: true },
+  )
+  for (let k = 0; k < LOGS; k++) {
+    const z = -half + (k + 0.5) * LOG * PX
+    made.stick([-half, -0.1, z], [half, -0.1, z], LOG * PX, { ...BARK, from: [k * 9, k * 4] }, LOG_END, 8)
+    // (Between the flat of its top and its round.)
+    made.box([0, top - 0.05, z], [size, 0.1, LOG * PX - 0.004], { south: BARK, east: LOG_END, west: LOG_END, north: BARK }, { edges: false })
+  }
+  for (const x of LASHINGS) {
+    const at = (x + 1) * PX - half
+    made.box([at, -0.17, 0], [2 * PX, 0.08, size * 0.96], BARK)
+    // (The rope over each end of the raft, and a knot where it is made fast.)
+    for (const side of [-1, 1]) made.box([at, -0.05, side * (half + 0.012)], [2 * PX, 0.17, 0.03], ROPE)
+    made.box([at, top + 0.02, half - 1.5 * PX], [2.6 * PX, 0.05, 2 * PX], ROPE)
   }
   // A short stick standing up from its middle, for a rope (RAFT_POST tall), with a groove cut round its top.
-  made.add(part(cylinder(6), PALETTE.wood, [0, 0.03 + RAFT_POST / 2, 0], [0.07, RAFT_POST, 0.07]))
-  made.add(part(cylinder(6), PALETTE.barkDark, [0, RAFT_POST - 0.04, 0], [0.075, 0.025, 0.075]))
-  return made
+  made.stick([0, 0, 0], [0, RAFT_POST, 0], 1.4 * PX, { show: BARK.show, from: [4, 4] }, LOG_END)
+  made.stick([0, RAFT_POST - 0.09, 0], [0, RAFT_POST - 0.03, 0], 1.7 * PX, ROPE)
+  return group(made.mesh())
 }
-
-// How thick the flat tops of its logs are, and how tall the post in its middle is (tiles).
-const RAFT_TOP = 0.07
 const RAFT_POST = 0.42
 
 // ---- the sailboat
@@ -56,7 +93,6 @@ const RAFT_POST = 0.42
 // water, a dark red mast, and cream sails with tan edges, the one at the bow shaded blue.
 const HULL = { orange: 0xc4622b, brown: 0x7c3a26, blue: 0x1e2a4d, rim: 0x8a4526 }
 const SPAR = 0x5c2029
-const CLOTH = { cream: [0xf9, 0xee, 0xda], tan: [0xdc, 0xab, 0x80], blue: [0x9c, 0xac, 0xd4] } as const
 const BRONZE = 0xb9793a
 
 // Its hull, from the stern to the bow (tiles): how high its sides stand over the deck, how thick they are, and how low
@@ -144,11 +180,11 @@ function sailboat(): THREE.Group {
   boom.name = 'boom'
   boom.position.set(MAST_X, BOOM_HEIGHT, 0)
   boom.add(part(cylinder(6), SPAR, [-BOOM_LONG / 2, 0, 0], [0.07, BOOM_LONG, 0.07], [0, 0, Math.PI / 2]))
-  boom.add(sailOf('main', () => sailCloth([-0.05, 0.03], [-0.05, MAST_TOP - BOOM_HEIGHT - 0.12], [-BOOM_LONG + 0.06, 0.03], 0, 0.34, CLOTH.tan)))
+  boom.add(sailOf('main', () => sailCloth([-0.05, 0.03], [-0.05, MAST_TOP - BOOM_HEIGHT - 0.12], [-BOOM_LONG + 0.06, 0.03], 0, 0.34, mainPicture, mainBinding)))
   made.add(boom)
 
   // The jib, from the spar's end to near the top of the mast, its free corner out to the side.
-  made.add(sailOf('jib', () => sailCloth([LONG + 0.3, 0], [MAST_X + 0.08, MAST_TOP - 0.8], [MAST_X + 0.3, 0.42], 0.42, 0.24, CLOTH.blue)))
+  made.add(sailOf('jib', () => sailCloth([LONG + 0.3, 0], [MAST_X + 0.08, MAST_TOP - 0.8], [MAST_X + 0.3, 0.42], 0.42, 0.24, jibPicture, jibBinding)))
   made.getObjectByName('jib')!.position.y = 0.3
 
   const rudder = group(
@@ -272,55 +308,129 @@ function hull(): Array<[number, THREE.BufferGeometry]> {
   })
 }
 
-type Rgb = readonly [number, number, number]
-// How many strips a sail is cut into each way.
+// ---- its sails
+
+// A sail's picture, as it hangs in the boat's upright plane: panels of cloth sewn one over another, a little darker
+// towards the seam under each, with patches sewn on it (where, as shares of it across and down).
+function sailPicture(wide: number, high: number, patches: ReadonlyArray<readonly [number, number]>, salt: number): Painting {
+  return painting(wide, high, (on) => {
+    const { cloth } = RAMPS
+    for (let y = 0; y < high; y++) {
+      for (let x = 0; x < wide; x++) {
+        const row = y % 6
+        const fold = mottled(x * 2 + salt, y + ((x >> 2) % 3))
+        on.set(x, y, tone(cloth, 5 + (row === 0 ? 1 : row === 4 ? -1 : 0) + fold - (row === 5 ? 2 : 0)))
+        if (row === 5 && x % 3 === 1) on.set(x, y, tone(cloth, 1))
+      }
+    }
+    for (const [x, y] of patches) {
+      const [px, py] = [Math.floor(x * wide), Math.floor(y * high)]
+      on.fill(px, py, 4, 3, tone(cloth, 6))
+      on.stamp(px - 1, py - 1, ['s.s.s.', '......', 's....s', '......', '.s.s.s'], { s: tone(cloth, 1) })
+    }
+  })
+}
+const mainPicture = sailPicture(
+  28,
+  29,
+  [
+    [0.55, 0.72],
+    [0.3, 0.88],
+  ],
+  1471,
+)
+const jibPicture = sailPicture(12, 31, [], 1481)
+const binding = (colors: Ramp): Painting => painting(8, 2, (on) => plank(on, 0, 0, 8, 2, colors, 1491, { base: 5, lit: [true, false] }))
+const [mainBinding, jibBinding] = [binding(RAMPS.pale), binding(RAMPS.sky)]
+
+// How many strips a sail is cut into each way, and how wide its bound edges are (a share of it).
 const CUTS = 8
+const BOUND = 0.07
 
 // A three-cornered sail in the boat's upright plane (each corner [x, y]): its foot at the mast or stay (`tack`), its
-// `head`, and its free corner (`clew`), pulled `out` to the side; bellied out `belly` at its fullest; its edges by the
-// mast and along the foot in the `edge` colour.
-function sailCloth(tack: [number, number], head: [number, number], clew: [number, number], out: number, belly: number, edge: Rgb): THREE.BufferGeometry {
-  const positions: number[] = []
-  const colors: number[] = []
-  const color = new THREE.Color()
-  // A point by its shares of the three corners.
-  const corner = (h: number, c: number): void => {
-    const k = 1 - h - c
+// `head`, and its free corner (`clew`), pulled `out` to the side; bellied out `belly` at its fullest; showing `picture`,
+// its edges by the mast and along the foot bound with `bound`. Seen from both sides.
+function sailCloth(
+  tack: [number, number],
+  head: [number, number],
+  clew: [number, number],
+  out: number,
+  belly: number,
+  picture: Painting,
+  bound: Painting,
+): THREE.BufferGeometry {
+  const made = new PaintedModel()
+  const left = Math.min(tack[0], head[0], clew[0])
+  const top = Math.max(tack[1], head[1], clew[1])
+  // A point by its shares of the head and the free corner (the rest the foot's).
+  type Point = readonly [number, number, number]
+  const point = (h: number, c: number, lift = 0): Point => {
+    const k = Math.max(0, 1 - h - c)
     const bulge = belly * 27 * h * c * k + belly * 1.6 * h * c
-    positions.push(tack[0] * k + head[0] * h + clew[0] * c, tack[1] * k + head[1] * h + clew[1] * c, bulge + out * c)
+    return [tack[0] * k + head[0] * h + clew[0] * c, tack[1] * k + head[1] * h + clew[1] * c, bulge + out * c + lift]
+  }
+  const pixel = ([x, y]: Point): readonly [number, number] => [(x - left) * TILE, (top - y) * TILE]
+  const both = (
+    a: Point,
+    b: Point,
+    c: Point,
+    pixels: readonly [readonly [number, number], readonly [number, number], readonly [number, number]],
+    show: Painting,
+  ): void => {
+    made.triangle([a, b, c], pixels, { show })
+    made.triangle([c, b, a], [pixels[2], pixels[1], pixels[0]], { show })
   }
   for (let i = 0; i < CUTS; i++) {
     for (let j = 0; j < CUTS - i; j++) {
-      for (const flip of j < CUTS - i - 1 ? [false, true] : [false]) {
-        const at = (a: number, b: number): void => corner((i + a) / CUTS, (j + b) / CUTS)
-        if (flip) {
-          at(1, 0)
-          at(1, 1)
-          at(0, 1)
-        } else {
-          at(0, 0)
-          at(1, 0)
-          at(0, 1)
-        }
-        const [r, g, b] = i === 0 || j === 0 ? edge : CLOTH.cream
-        color.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace)
-        for (let n = 0; n < 3; n++) colors.push(color.r, color.g, color.b)
+      const at = (a: number, b: number): Point => point((i + a) / CUTS, (j + b) / CUTS)
+      for (const [a, b, c] of [[at(0, 0), at(1, 0), at(0, 1)], ...(j < CUTS - i - 1 ? [[at(1, 0), at(1, 1), at(0, 1)]] : [])])
+        both(a, b, c, [pixel(a), pixel(b), pixel(c)], picture)
+    }
+  }
+  // The binding, on both sides of the cloth.
+  for (const lift of [0.006, -0.006]) {
+    for (let i = 0; i < CUTS; i++) {
+      const [from, to] = [i / CUTS, (i + 1) / CUTS]
+      const inner = (n: number): number => Math.min(BOUND, 1 - n)
+      for (const edge of [
+        [point(from, 0, lift), point(to, 0, lift), point(to, inner(to), lift), point(from, inner(from), lift)],
+        [point(0, from, lift), point(0, to, lift), point(inner(to), to, lift), point(inner(from), from, lift)],
+      ]) {
+        const [a, b, c, d] = edge
+        both(
+          a,
+          b,
+          c,
+          [
+            [0, 0],
+            [8, 0],
+            [8, 2],
+          ],
+          bound,
+        )
+        both(
+          a,
+          c,
+          d,
+          [
+            [0, 0],
+            [8, 2],
+            [0, 2],
+          ],
+          bound,
+        )
       }
     }
   }
-  const shape = new THREE.BufferGeometry()
-  shape.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  shape.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
-  shape.computeVertexNormals()
+  const shape = made.geometry()
+  // (Shared by every sailboat, not one boat's to let go of.)
+  shape.userData.baked = false
   return shape
 }
 
-// A sail of a shape, in a material of its own, so it can be faded.
 function sailOf(name: string, shape: () => THREE.BufferGeometry): THREE.Mesh {
-  const cloth = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.95, metalness: 0, flatShading: true })
-  const mesh = new THREE.Mesh(geometry(`sailboat ${name}`, shape), cloth)
+  const mesh = paintedMesh(geometry(`sailboat ${name}`, shape))
   mesh.name = name
-  mesh.castShadow = true
   return mesh
 }
 
@@ -348,11 +458,7 @@ export function trimSails(boat: THREE.Object3D, sails: SailsView, now: number): 
   jib.visible = raised > 0.02
   jib.scale.set(1, Math.max(0.02, raised), belly || 0.01)
   for (const cloth of [main, jib] as THREE.Mesh[]) {
-    const material = cloth.material as THREE.MeshStandardMaterial
-    if (material.transparent === sails.seeThrough) continue
-    material.transparent = sails.seeThrough
-    material.opacity = sails.seeThrough ? SEE_THROUGH : 1
-    material.needsUpdate = true
+    cloth.material = paintedSurface(sails.seeThrough ? { opacity: SEE_THROUGH } : {})
   }
   find('rudder').rotation.y = sails.rudder * TILLER_TURN
   find('pennant').rotation.y = sails.stream + Math.sin(now * 0.012) * 0.15
@@ -366,13 +472,5 @@ export function furlSails(boat: THREE.Object3D): void {
   for (const name of ['main', 'jib', 'sheet']) {
     const sail = boat.getObjectByName(name)
     if (sail) sail.visible = false
-  }
-}
-
-// Lets go of the cloth of a boat no longer drawn (its own: see `sailCloth`).
-export function forgetSails(boat: THREE.Object3D): void {
-  for (const name of ['main', 'jib']) {
-    const sail = boat.getObjectByName(name)
-    if (sail instanceof THREE.Mesh) (sail.material as THREE.Material).dispose()
   }
 }

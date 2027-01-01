@@ -2,7 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as THREE from 'three'
 import { bake, bakeMoving, unbake } from '../app/client/src/render3d/bake.ts'
+import { drawnOnce } from '../app/client/src/render3d/painted.ts'
 import * as models from '../app/client/src/render3d/models.ts'
+import { WALL_TOP } from '../app/client/src/render3d/tile-light.ts'
+import { ball, box, group, part } from '../app/client/src/render3d/models/parts.ts'
 import { ANIMAL_MODELS, MONSTER_MODELS } from '../app/client/src/render3d/creature-looks.ts'
 import { CREATURE_SOUNDS } from '../app/client/src/audio/creature-sounds.ts'
 import { applyWorldEvent, ANIMALS, chunkOfTile, createEntity, entityToState, FactoryWorld, MONSTERS, NO_ITEM, type Entity } from '@factory/shared'
@@ -63,6 +66,91 @@ test('the list of a kind stays the same object until that kind changes', () => {
   assert.equal(list.length, 1, 'and one handed out before is left as it was')
 })
 
+// ---- what is painted all over (see painted.ts and rounds.ts)
+
+test('a boat is lit by the way each of its faces looks, seen from either side', () => {
+  const [a, b, c] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]
+  const normal = new THREE.Vector3()
+  let wrong = 0
+  models.boatModel('sailboat').traverse((part) => {
+    if (!(part instanceof THREE.Mesh) || part.name === 'main' || part.name === 'jib') return
+    const shape = part.geometry as THREE.BufferGeometry
+    const { position, normal: normals } = (shape.index ? shape.toNonIndexed() : shape).attributes
+    for (let i = 0; i < position.count; i += 3) {
+      ;[a, b, c].forEach((corner, k) => corner.fromBufferAttribute(position, i + k))
+      const faces = c.sub(b).cross(a.sub(b))
+      if (faces.length() > 1e-6 && faces.normalize().dot(normal.fromBufferAttribute(normals, i)) < 0) wrong++
+    }
+  })
+  assert.equal(wrong, 0)
+})
+test('all of the top of a wall is high enough to be lit as one, by the light falling on the wall', () => {
+  const down = new THREE.Vector3(0, -1, 0)
+  const look = new THREE.Raycaster()
+  for (const [name, made] of Object.entries({ wood: models.woodWall, stone: models.stoneWall, brick: models.brickWall })) {
+    for (let mask = 0; mask < 16; mask++) {
+      const wall = made(mask, 3, 4)
+      wall.updateMatrixWorld(true)
+      let lowest = Infinity
+      // (Its middle, within the uneven edge of it.)
+      for (let x = -0.29; x < 0.3; x += 0.029) {
+        for (let z = -0.29; z < 0.3; z += 0.029) {
+          look.set(new THREE.Vector3(x, 3, z), down)
+          lowest = Math.min(lowest, look.intersectObject(wall, true)[0]?.point.y ?? 0)
+        }
+      }
+      assert.ok(lowest > WALL_TOP + 0.01, `${name} ${mask}: ${lowest}`)
+    }
+  }
+})
+
+test('a pier is whole, out over the edge of the land beside it', () => {
+  const [north, west] = [1, 8]
+  const pier = models.pier(3, 4, 255 | ((north | west) << models.PIER_LAND))
+  pier.updateMatrixWorld(true)
+  const down = new THREE.Vector3(0, -1, 0)
+  const look = new THREE.Raycaster()
+  const holes: string[] = []
+  for (let x = -0.85; x < 0.5; x += 0.031) {
+    for (let z = -0.85; z < 0.5; z += 0.031) {
+      look.set(new THREE.Vector3(x, 2, z), down)
+      if (look.intersectObject(pier, true).length === 0) holes.push(`${x.toFixed(2)},${z.toFixed(2)}`)
+    }
+  }
+  assert.deepEqual(holes, [])
+})
+
+test('what lies on the ground keeps to its tile (rocks and clay lap a little over it), and all that look the same share one shape', () => {
+  const shapes = new Set<THREE.BufferGeometry>()
+  for (let x = 0; x < 12; x++) {
+    const [big, small] = [0.75, 0.6]
+    for (const [thing, reach] of [
+      [models.rock(x, 3), big],
+      [models.oreRock(x, 3, 'copper'), big],
+      [models.clay(x, 3), big],
+      [models.sandPile(x, 3), small],
+      [models.cactus(x, 3), small],
+    ] as const) {
+      shapes.add(meshesIn(thing)[0].geometry)
+      const { min, max } = boundsOf(thing)
+      assert.ok(
+        Math.min(min.x, min.z) > -reach && Math.max(max.x, max.z) < reach,
+        `on its tile: ${[min.x, max.x, min.z, max.z].map((n) => n.toFixed(2)).join(' ')}`,
+      )
+      assert.ok(max.y > 0.1, 'standing out of the ground')
+    }
+  }
+  assert.ok(shapes.size > 10 && shapes.size < 36, `a few looks of each, not one a tile: ${shapes.size}`)
+})
+
+test('a picture drawn for a model as it is made is drawn onto the sheet once, however many are made', () => {
+  const spots = (size: number) => drawnOnce(size, size, (on) => on.fill(0, 0, 1, 1, 0xff0000ff))
+  assert.equal(spots(4), spots(4))
+  assert.notEqual(spots(4), spots(5))
+  const other = drawnOnce(4, 4, (on) => on.fill(0, 0, 1, 1, 0xff00ff00))
+  assert.notEqual(spots(4), other)
+})
+
 // ---- baking models (see bake.ts): fewer meshes, the same look
 
 const meshesIn = (model: THREE.Object3D): THREE.Mesh[] => {
@@ -75,12 +163,12 @@ const meshesIn = (model: THREE.Object3D): THREE.Mesh[] => {
 const boundsOf = (model: THREE.Object3D): THREE.Box3 => new THREE.Box3().setFromObject(model, true)
 
 test('baking a model makes it far fewer meshes, exactly where its parts were, in their colours', () => {
+  // (Of plain parts of the test's own: most models are painted, and one mesh already.)
+  const post = (): THREE.Object3D => part(box(), 0x8a5a3a, [0, 0.4, 0], [0.1, 0.8, 0.1])
+  const turnedRail = part(box(), 0xc09a60, [0.3, 0.5, 0], [0.6, 0.1, 0.1], [0, 0.4, 0.2])
   for (const [name, model] of [
-    ['tree', models.tree(3, 4)],
-    ['grass', models.grass(1, 1)],
-    ['oak-workbench', models.oakWorkbench()],
-    ['fence', models.fence(15, false)],
-    ['cactus', models.cactus(2, 2)],
+    ['two boxes', group(post(), turnedRail)],
+    ['one in another', group(post(), group(part(ball(), 0x3a7139, [0, 1, 0.2], [0.3, 0.2, 0.3])))],
   ] as const) {
     const before = boundsOf(model)
     const colors = new Set(meshesIn(model).map((mesh) => (mesh.material as THREE.MeshStandardMaterial).color.getHexString()))
@@ -101,7 +189,7 @@ test('baking a model makes it far fewer meshes, exactly where its parts were, in
   }
 })
 
-test('a creature baked is a few meshes, and every part the view moves by name still moves all it did', () => {
+test('a creature is no more than a few meshes a moving part, and every part the view moves by name still moves all it did', () => {
   // Each part the view moves (a leg, a head; the model itself, ''), with the corners of the triangles it carries (not
   // those of another such part inside it) where they are in the world.
   const carried = (model: THREE.Object3D): Map<string, THREE.Vector3[]> => {
@@ -164,7 +252,9 @@ test('a creature baked is a few meshes, and every part the view moves by name st
   for (const make of [() => models.deer(true), () => models.scarab(true), () => models.skeleton(), () => models.mummy()]) {
     const plain = make()
     const baked = bakeMoving(make())
-    assert.ok(meshesIn(baked).length < meshesIn(plain).length / 2, 'far fewer meshes')
+    let moving = 1
+    baked.traverse((part) => (moving += part !== baked && part.name !== '' ? 1 : 0))
+    assert.ok(meshesIn(baked).length <= moving * 2, 'a few meshes')
     assert.ok(sameCarried(carried(baked), carried(plain)), 'every corner where it was')
     assert.ok(!sameCarried(carried(turned(make())), carried(make())), 'turning the parts moves them')
     assert.ok(sameCarried(carried(turned(baked)), carried(turned(plain))), 'each moving part still carries its own')
@@ -172,7 +262,7 @@ test('a creature baked is a few meshes, and every part the view moves by name st
 })
 
 test("baking puts a fire's flames in one mesh, which flickers as they did, leaves what the view moves by name as it was, and unbaking frees only what baking made", () => {
-  const fire = models.campfire(true)
+  const fire = models.oven(true)
   fire.add(models.smoke())
   const triangles = (geometry: THREE.BufferGeometry): number => (geometry.index ? geometry.index.count : geometry.getAttribute('position').count) / 3
   const flames = meshesIn(fire).filter((mesh) => mesh.name === 'flame')

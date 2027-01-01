@@ -26,7 +26,7 @@ import {
   type StationKind,
   type Thing,
 } from '@factory/shared'
-import { differingChunks, run, TestClient } from './helpers.ts'
+import { differingChunks, LANDS, run, TestClient } from './helpers.ts'
 
 // A room with bare ground, no animals, a player at the spawn with what was asked for.
 function smith(code: string, items: Record<string, number>): { room: GameRoom; client: TestClient } {
@@ -256,7 +256,7 @@ test("an empty mold comes back up at a punch; pouring is from anywhere in reach,
   const me = here(client)
   const near = place(room, client, 'ingot-mold', me.x + 1, me.y)
   client.command({ k: 'attack', slot: -1, ...middleOf(me.x + 1, me.y) })
-  run(room, [client], 3)
+  run(room, [client], LANDS)
   assert.equal(room.world.entity(near.id), undefined)
   client.gather()
   assert.equal(countOf(client.player.inventory, CASTING.mold), 2, 'the mold, back')

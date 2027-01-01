@@ -1,13 +1,11 @@
 import {
   addItems,
   CHARGED_TRAITS,
-  attackTicks,
+  attackTiming,
   SHOT_KNOCKBACK,
   angleTo,
   areaReach,
-  basicArea,
   BUILDINGS,
-  chainTicks,
   comboStep,
   chunkOfTile,
   ammoFor,
@@ -19,9 +17,11 @@ import {
   flightTicks,
   nextComboStep,
   NO_ITEM,
+  plainArea,
   PLAYER_HALF_SIZE,
   removeItems,
   setBonus,
+  shoveOf,
   SPIN_TICKS,
   strikeSpot,
   SUB,
@@ -29,12 +29,11 @@ import {
   tileMiddle,
   tilesHitBy,
   toolIn,
-  TPS,
-  travelTicks,
   weaponIn,
   type AttackArea,
   type Command,
   type FactoryWorld,
+  type HitForce,
   type ItemId,
   type PlayerPosition,
   type ToolKind,
@@ -44,18 +43,17 @@ import {
 import type { CommandContext, CommandOutcome } from '../commands/command-context.ts'
 import { giveDrops, type Dropped } from './drops.ts'
 import { hit } from './hits.ts'
-import type { Creatures } from '../creatures/creatures.ts'
+import type { Creatures, HitEffects } from '../creatures/creatures.ts'
 
 // Attacks (see weapons.ts for each weapon's), and what is in flight: arrows, sling stones, and monsters' arrows and
 // spells. Like the creatures, this is the server's alone: pages are told where each thing in flight is with the
 // players' positions, and what an attack does to the world comes as world events. An attack runs from where the server
 // has the player, towards the point the page aimed at.
 
-// Every hit a player lands on a creature knocks it back its weapon's `knockback` (HIT_KNOCKBACK if it does not say;
-// something shot, SHOT_KNOCKBACK: see weapons.ts) and stuns it for HIT_STUN_TICKS (a monster in the middle of its own
-// attack, and a boss, is not knocked back: see monsters.ts). Another player hit by a melee attack is only knocked back
-// by a leap (a shot knocks them back as it does a creature).
-export const HIT_STUN_TICKS = Math.round(0.3 * TPS)
+// Every hit a player lands on a creature pushes it, and stuns it, as its attack says (see `HitForce` in weapons.ts; a
+// boss it only hurts: see monsters.ts). Another player hit by a melee attack is only knocked back by a leap (a shot
+// knocks them back as it does a creature).
+
 // How close to a creature's middle (plus its size) something in flight has to come to hit it, in units.
 const HIT_MARGIN = SUB / 6
 // How many ticks early an attack is still let through (see `attack`); and how many late the next step of an attack
@@ -64,9 +62,8 @@ const COOLDOWN_GRACE_TICKS = 2
 const COMBO_GRACE_TICKS = 3
 // How long something in flight that stopped is still sent, where it stopped (see `end`).
 const ENDED_TICKS = 8
-// How many ticks after a rush or a leap should have got its player where it goes its hit all round comes: a tick's grace
-// for the page's steps getting here a little late (see `attack`).
-const ARRIVAL_GRACE_TICKS = 1
+// How many ticks past its own a hit still to come waits for its player's input it goes with to be played (see `Later`).
+const HIT_WAIT_TICKS = 5
 
 type Projectile = {
   id: number
@@ -92,8 +89,9 @@ type Projectile = {
   blast?: { radius: number }
   // A thrown weapon (a spear): wherever it stops, it sticks in the ground, as this item, to be knocked loose again.
   sticks?: ItemId
-  // A player's: how far it knocks what it hurts back (units: its weapon's), else SHOT_KNOCKBACK.
+  // A player's: how far it knocks what it hurts back (units), and how long it stuns it (ticks): its attack's.
   knockback?: number
+  stun?: number
   // A twister (a dust elemental's): it goes through everything solid (it is wind) and through players, hurting each one
   // it reaches once (those in `blown`), `width` units across: on for `moving` more ticks, to `stop`, and then it sits
   // there spinning until its time is up.
@@ -107,13 +105,19 @@ type Projectile = {
   lob?: { fromX: number; fromY: number; toX: number; toY: number; total: number; peak: number }
 }
 
-// A hit still to come of a player's attack (the second turn of a spin; a rush's or a leap's, once the player is where
-// it takes them): at tick `at`, from where its player is then, knocking what it hurts `knockback` units away. (Its
-// `damage` has the player's set bonus in it already.)
-type Later = { at: number; owner: number; area: AttackArea; facing: number; damage: number; weapon: Weapon; tool: ToolKind | undefined; knockback: number }
+// A melee attack's hit: what it covers, which way, and what it does. (Its `damage` has the player's set bonus in it
+// already.)
+type Hit = { area: AttackArea; facing: number; damage: number; weapon: Weapon; tool: ToolKind | undefined; force: HitForce }
+
+// A hit still to come of a player's attack (once its windup is over, the player has stepped forward, or a rush or a
+// leap has them where it goes; or a later turn of a spin): at tick `at`, from where its player is then. It goes with
+// one of their inputs (`input`), so it comes with the player just where their page had them as it drew the hit: until
+// that one has been played it waits, no longer than HIT_WAIT_TICKS. What it hits is judged where the page drew it then,
+// at the end of tick `seen`.
+type Later = Hit & { at: number; owner: number; input?: number; seen?: number }
 
 // What an attack that shoots something goes by: a weapon's plain one, or its charged one.
-type ShotNumbers = Pick<Weapon, 'damage' | 'range' | 'speed' | 'windup' | 'cooldown' | 'knockback'>
+type ShotNumbers = Pick<Weapon, 'damage' | 'range' | 'speed' | 'windup' | 'cooldown' | 'knockback' | 'stun'>
 
 // A shot of a player's: what flies, which way, how fast and for how long, and what it does (a thrown weapon sticking
 // where it stops; one that `pierce`s going through what it hits).
@@ -126,6 +130,7 @@ type Shot = {
   lands: ItemId
   ttl: number
   knockback: number
+  stun: number
   sticks?: ItemId
   pierce?: boolean
 }
@@ -138,9 +143,9 @@ type Winding = Shot & { at: number }
 // undefined), they were hurt, or it knocked them out.
 export type Hurt = 'hurt' | 'knockedOut' | undefined
 
-// The first of some attacks still to come that is due by `tick`, taken off the list.
-function takeDue<T extends { at: number }>(waiting: T[], tick: number): T | undefined {
-  const next = waiting.findIndex((one) => one.at <= tick)
+// The first of some attacks still to come that is due, taken off the list.
+function takeDue<T>(waiting: T[], due: (one: T) => boolean): T | undefined {
+  const next = waiting.findIndex(due)
   return next < 0 ? undefined : waiting.splice(next, 1)[0]
 }
 
@@ -159,6 +164,8 @@ export type CombatContext = {
   stick: (item: ItemId, x: number, y: number) => void
   // A player's own context, as their commands get, for the later hits of their attacks (undefined if they have gone).
   asPlayer: (id: number) => CommandContext | undefined
+  // The last of a player's inputs that has been played.
+  played: (id: number) => number
 }
 
 // The other players, for attacks to hit (the room's; with players not hurting each other, none are ever near).
@@ -206,24 +213,33 @@ export class Combat {
   attack(context: CommandContext, command: Extract<Command, { k: 'attack' }>): CommandOutcome {
     const { player, tick } = context
     const held = weaponIn(player.inventory, command.slot)
-    // A plain attack with a weapon that has an attack sequence is the step the page says, if it is the next one (made in
-    // time: see nextComboStep), else the first; each step is an attack of its own (see `attacks` in weapons.ts).
-    // Anything else (a charged attack, another weapon's) starts the sequence over.
-    const step = !command.charged && held.combo ? (command.step === nextComboStep(held, player.combo, tick - COMBO_GRACE_TICKS) ? command.step : 0) : undefined
-    // Going on with the sequence can come as soon as the step before's lunge is over (see chainTicks); anything else
-    // waits out the cooldown. A couple of ticks' grace: the page times it by its own clock, and an attack sent the moment
-    // it is over can land on a tick or two early here.
-    const readyAt = step !== undefined && step > 0 && player.combo ? player.combo.at : player.attackReadyAt
-    if (tick + COOLDOWN_GRACE_TICKS < readyAt) return { ok: false, why: 'tooSoon' }
-    const weapon = step === undefined ? held : comboStep(held, step)
-    player.combo = step === undefined ? undefined : { key: held.key, step, at: 0, until: 0 }
-    // A charged attack: only with the button held down long enough (since its `charge`), a couple of ticks' grace again.
-    const charged = command.charged ? weapon.charged : undefined
-    if (command.charged) {
-      if (!charged) return { ok: false, why: 'nothing' }
-      if (player.chargeFrom === undefined || tick - player.chargeFrom + COOLDOWN_GRACE_TICKS < charged.charge) return { ok: false, why: 'tooSoon' }
-    }
+    if (command.charged && !held.charged) return { ok: false, why: 'nothing' }
+    const charging = command.charged === 1
+    // A plain attack with a weapon that has a combo is the step the page says, if it is the next one (made in time: see
+    // nextComboStep), else the first; each step is an attack of its own (see `combo` in weapons.ts). Anything else (a
+    // charged attack, another weapon's) starts the combo over.
+    const step = !charging && command.step !== undefined && command.step === nextComboStep(held, player.combo, tick - COMBO_GRACE_TICKS) ? command.step : 0
+    // Going on with the combo, or from it into a charged attack, can come a moment after the last one's hit (see
+    // chainTicks); anything else waits out the cooldown. A couple of ticks' grace: the page times it by its own clock,
+    // and an attack sent the moment it is over can land on a tick or two early here.
+    const goesOn = player.combo?.key === held.key && (step > 0 || charging)
+    const ready = goesOn ? player.combo!.at : player.attackReadyAt
+    if (tick + COOLDOWN_GRACE_TICKS < ready) return { ok: false, why: 'tooSoon' }
+    // How long the button has been held down: long enough for a charged attack, or the weapon part drawn (a couple of
+    // ticks' grace again).
+    const heldFor = player.chargeFrom === undefined ? undefined : tick - player.chargeFrom
+    if (charging && (heldFor === undefined || heldFor + COOLDOWN_GRACE_TICKS < held.charged!.charge)) return { ok: false, why: 'tooSoon' }
+    const charged = charging ? held.charged : undefined
+    const weapon = comboStep(held, step)
+    player.combo = undefined
     player.chargeFrom = undefined
+    // Made: when its hit comes, and when the next can be made (the next of the combo, and any other).
+    const made = (hit: number): void => {
+      player.attackReadyAt = tick + hit + (charged ?? weapon).cooldown
+      if (charged || !held.combo) return
+      const at = step + 1 < held.combo.steps.length ? tick + hit + weapon.chain : player.attackReadyAt
+      player.combo = { key: held.key, step, at, until: at + held.combo.window }
+    }
     // A set of armour worn whole can make every attack hit harder (see armor-sets.ts).
     const extra = setBonus(player.inventory).attack
     const origin = { ...player.position }
@@ -235,15 +251,17 @@ export class Combat {
     // Shoots something as an attack (the weapon's plain one, or its charged one) does: once its windup is over, or at
     // once without one.
     const shoot = (attack: ShotNumbers, what: Pick<Shot, 'item' | 'lands' | 'sticks' | 'pierce'>): CommandOutcome => {
-      const { speed, knockback } = attack
-      const shot = { ...what, owner: player.id, angle: facing, speed, damage: attack.damage + extra, ttl: flightTicks(attack.range, speed), knockback }
-      if (attack.windup > 0) this.winding.push({ ...shot, at: tick + attack.windup })
+      const { speed, knockback, stun } = attack
+      const shot = { ...what, owner: player.id, angle: facing, speed, damage: attack.damage + extra, ttl: flightTicks(attack.range, speed), knockback, stun }
+      // What it was drawn already, with the button held, it does not wait for again.
+      const windup = Math.max(0, attack.windup - (heldFor ?? 0))
+      if (windup > 0) this.winding.push({ ...shot, at: tick + windup })
       else this.launch(origin, shot)
-      player.attackReadyAt = tick + attack.windup + attack.cooldown
+      made(windup)
       return { ok: true, moved: 0 }
     }
 
-    if (weapon.basic === 'shot') {
+    if (weapon.style === 'shot') {
       // Of what it shoots, what is in the ammo slot, or else the first the player has (see ammoFor).
       const ammo = ammoFor(weapon, player.inventory)
       if (ammo === undefined) return { ok: false, why: 'noAmmo' }
@@ -271,12 +289,13 @@ export class Combat {
         lands: NO_ITEM,
         blast: { radius: charged.radius ?? SUB },
         knockback: charged.knockback,
+        stun: charged.stun,
       })
-      player.attackReadyAt = tick + charged.windup + charged.cooldown
+      made(charged.windup)
       return { ok: true, moved: 0 }
     }
 
-    if (weapon.basic === 'cast') {
+    if (weapon.style === 'cast') {
       // A staff: what it casts uses nothing up, and leaves nothing where it comes down.
       return shoot(weapon, { item: weapon.projectile ?? NO_ITEM, lands: NO_ITEM })
     }
@@ -288,43 +307,46 @@ export class Combat {
       return shoot(charged, { item, lands: NO_ITEM, sticks: item })
     }
 
-    const area = charged?.area ?? basicArea(weapon)!
-    const damage = (charged?.damage ?? weapon.damage) + extra
-    const knockback = charged ? charged.knockback : weapon.knockback
-    const tool = toolIn(player.inventory, command.slot)
-    const strikeAt = (at: number): void => void this.later.push({ at, owner: player.id, area, facing, damage, weapon, tool, knockback })
+    const blow = charged ?? weapon
+    const hit: Hit = {
+      area: charged?.area ?? plainArea(weapon)!,
+      facing,
+      damage: blow.damage + extra,
+      weapon,
+      tool: toolIn(player.inventory, command.slot),
+      force: blow,
+    }
+    // It lands after its windup, or once the player has stepped far enough forward (at once, with neither): see
+    // `attackTiming`. A spin goes round again: each later turn hits from where the player is then. (Held down, the
+    // weapon is drawn back from when it could be: once the attack before is over.)
+    const drawn = charged || heldFor === undefined ? 0 : Math.max(0, Math.min(heldFor, tick - ready))
+    const { hit: lands } = attackTiming(weapon, charged !== undefined, drawn)
+    const strikeIn = (ticks: number): void =>
+      void this.later.push({
+        ...hit,
+        at: tick + ticks,
+        owner: player.id,
+        ...(command.at !== undefined ? { input: command.at + ticks } : {}),
+        ...(command.seen !== undefined ? { seen: command.seen + ticks } : {}),
+      })
+    const moved = lands > 0 ? 0 : this.strike(context, hit, origin, seen)
+    if (lands > 0) strikeIn(lands)
+    for (let turn = 1; turn < (charged?.hits ?? 1); turn++) strikeIn(lands + turn * SPIN_TICKS)
     if (charged && CHARGED_TRAITS[charged.kind].travels) {
       // The player goes to the spot aimed at: their page moves them there, as for a dash (see `lungeOf`), through
-      // whatever is in the way (a leap over it, a rush through it); once they are there, it hits everything all round
-      // them, from where they are then (a leap knocking it all well away). Nothing hurts them on the way.
-      const travel = travelTicks(charged)
-      const arrives = tick + charged.windup + travel + ARRIVAL_GRACE_TICKS
-      player.dashingUntil = arrives + 1
-      player.invulnerableUntil = arrives
-      strikeAt(arrives)
-      player.attackReadyAt = tick + attackTicks(weapon, true)
-      return { ok: true, moved: 0 }
-    }
-    // A dash runs the player through whatever is in the way (see GameRoom.separateBodies), and nothing hurts them on
-    // the way.
-    if (charged?.kind === 'dash') {
+      // whatever is in the way (a leap over it, a rush through it), and it hits everything all round them there.
+      // Nothing hurts them on the way (nor in the tick or two their steps can be late in getting here).
+      player.dashingUntil = tick + lands + 2
+      player.invulnerableUntil = tick + lands + 1
+    } else if (charged?.kind === 'dash') {
+      // A dash runs the player through whatever is in the way (see GameRoom.separateBodies), and nothing hurts them on
+      // the way.
       player.dashingUntil = tick + charged.windup + DASH_THROUGH_TICKS
       player.invulnerableUntil = tick + charged.windup + DASH_TICKS
     }
-    // It lands after its windup (at once, without one): from where the player is then.
-    const windup = charged ? charged.windup : weapon.windup
-    const moved = windup > 0 ? 0 : this.strike(context, area, origin, facing, damage, seen, weapon, tool, knockback)
-    if (windup > 0) strikeAt(tick + windup)
     // An oar's stroke also pushes the boat its player is aboard the way it is aimed.
-    if (weapon.basic === 'row' && !charged) context.boats.row(facing)
-    // A spin goes round again: each later turn hits from where the player is then.
-    for (let turn = 1; turn < (charged?.hits ?? 1); turn++) strikeAt(tick + windup + turn * SPIN_TICKS)
-    player.attackReadyAt = tick + attackTicks(weapon, charged !== undefined)
-    // The next step can be made once this one's lunge is over, until its window after that.
-    if (player.combo) {
-      player.combo.at = tick + chainTicks(weapon)
-      player.combo.until = player.combo.at + held.combo!.window
-    }
+    if (weapon.style === 'row' && !charged) context.boats.row(facing)
+    made(lands)
     return { ok: true, moved }
   }
 
@@ -338,23 +360,13 @@ export class Combat {
     return drawn.filter((item) => item !== NO_ITEM)
   }
 
-  // A melee attack covering `area` from `origin` along `facing`: it hurts every creature and other player inside it
-  // (judged where the attacker saw them, at `seen`), walls or not, and hits every plant, rock and
-  // building in it too, so lining them up clears them faster. Gives how many items that dropped into the inventory.
-  private strike(
-    context: CommandContext,
-    area: AttackArea,
-    origin: PlayerPosition,
-    facing: number,
-    damage: number,
-    seen: number | undefined,
-    weapon: Weapon,
-    tool: ToolKind | undefined,
-    knockback: number,
-  ): number {
+  // A melee attack's hit, from `origin`: it hurts every creature and other player inside its area (judged where the
+  // attacker saw them, at `seen`), walls or not, and hits every plant, rock and building in it too, so lining them up
+  // clears them faster. Gives how many items that dropped into the inventory.
+  private strike(context: CommandContext, { area, facing, damage, weapon, tool, force }: Hit, origin: PlayerPosition, seen: number | undefined): number {
     let moved = 0
     const reach = areaReach(area)
-    // Knocked back from where a strike comes down, else from the attacker.
+    // Another player is knocked back from where a strike comes down, else from the attacker.
     const from = area.kind === 'circle' ? strikeSpot(origin, facing, area.distance) : origin
     // A bug net catches what it can (a bug, a bee) into the player's inventory, and does nothing else: it hurts nothing
     // and breaks nothing.
@@ -366,7 +378,7 @@ export class Combat {
           if (caught !== undefined) moved += this.keepCaught(context, caught, spot, spot.id)
           continue
         }
-        moved += this.hurt(context, creatures, spot.id, damage, from, knockback)
+        moved += this.hurt(context, creatures, spot.id, damage, origin, { push: shoveOf(area, origin, facing, spot, force), stun: force.stun })
         this.players?.dealt?.(context.player.id)
         this.players?.struck?.(context.player.id, creatures, spot.id)
       }
@@ -374,7 +386,7 @@ export class Combat {
     if (weapon.catches) return moved
     for (const other of this.players?.near(origin, reach, seen, context.player.id) ?? []) {
       if (!inArea(area, origin, facing, other, PLAYER_HALF_SIZE)) continue
-      const hurt = this.players!.hurt(other.id, damage, from, weapon.charged?.kind === 'leap' && area === weapon.charged.area ? knockback : 0)
+      const hurt = this.players!.hurt(other.id, damage, from, weapon.charged?.kind === 'leap' && area === weapon.charged.area ? force.knockback : 0)
       if (hurt) this.players!.dealt?.(context.player.id)
     }
     for (const target of tilesHitBy(this.world, area, origin, facing)) {
@@ -393,11 +405,11 @@ export class Combat {
     return giveDrops(context, where, salt, [[getItem(item).key, 1]])
   }
 
-  // Hurts a creature (knocked back `knockback` units, and stunned a little); if that kills it, what it drops goes where
-  // the player's drops go, round where it was. Gives how many items that was.
-  private hurt(context: CommandContext, creatures: Creatures, id: number, damage: number, from: PlayerPosition, knockback: number): number {
+  // Hurts a creature; if that kills it, what it drops goes where the player's drops go, round where it was. Gives how
+  // many items that was.
+  private hurt(context: CommandContext, creatures: Creatures, id: number, damage: number, from: PlayerPosition, effects: HitEffects): number {
     const where = creatures.where(id)
-    const drops = creatures.damage(id, damage, from, context.tick, { knockback, stun: HIT_STUN_TICKS }, context.player.id)
+    const drops = creatures.damage(id, damage, from, context.tick, effects, context.player.id)
     return drops && where ? giveDrops(context, where, id, drops) : 0
   }
 
@@ -409,7 +421,7 @@ export class Combat {
 
   // A player's shot flies, from a point.
   private launch(from: PlayerPosition, shot: Shot): void {
-    const { owner, item, ttl, lands, knockback, sticks, pierce } = shot
+    const { owner, item, ttl, lands, knockback, stun, sticks, pierce } = shot
     this.fly({
       owner,
       item,
@@ -421,6 +433,7 @@ export class Combat {
       damage: Math.max(1, Math.round(shot.damage)),
       lands,
       knockback,
+      stun,
       ...(sticks ? { sticks } : {}),
       ...(pierce ? { pierced: new Set<string>() } : {}),
     })
@@ -501,13 +514,16 @@ export class Combat {
   // through anything: it stops in whatever solid it flies into, hurts the first creature (or, a monster's, player) it
   // reaches, and otherwise comes down when its time is up.
   step(context: CombatContext): void {
-    // The later turns of spins, from where their players are now. (One at a time: a hit that knocks out another player
-    // calls off theirs.)
-    for (let later = takeDue(this.later, context.tick); later; later = takeDue(this.later, context.tick)) {
+    // The hits still to come that are due, from where their players are now. (One at a time: a hit that knocks out
+    // another player calls off theirs.)
+    const hits = (later: Later): boolean =>
+      later.at <= context.tick && (later.input === undefined || context.played(later.owner) >= later.input || context.tick >= later.at + HIT_WAIT_TICKS)
+    for (let later = takeDue(this.later, hits); later; later = takeDue(this.later, hits)) {
       const as = context.asPlayer(later.owner)
-      if (as) this.strike(as, later.area, { ...as.player.position }, later.facing, later.damage, undefined, later.weapon, later.tool, later.knockback)
+      if (as) this.strike(as, later, { ...as.player.position }, later.seen === undefined ? undefined : Math.min(later.seen, context.tick - 1))
     }
-    for (let shot = takeDue(this.winding, context.tick); shot; shot = takeDue(this.winding, context.tick)) {
+    const flies = (shot: Winding): boolean => shot.at <= context.tick
+    for (let shot = takeDue(this.winding, flies); shot; shot = takeDue(this.winding, flies)) {
       const from = this.players?.position(shot.owner)
       if (from) this.launch(from, shot)
     }
@@ -609,7 +625,7 @@ export class Combat {
   // A player's shot hurts a creature, from a point: what it drops, if that kills it, lands round it; else it does
   // whatever else the shot does (see `afflictWith`).
   private shotHits(context: CombatContext, shot: Projectile, creatures: Creatures, target: { id: number; x: number; y: number }, from: PlayerPosition): void {
-    const effects = { knockback: shot.knockback ?? SHOT_KNOCKBACK, stun: HIT_STUN_TICKS }
+    const effects = { knockback: shot.knockback ?? SHOT_KNOCKBACK, stun: shot.stun ?? 0 }
     const drops = creatures.damage(target.id, shot.damage, from, context.tick, effects, shot.owner)
     if (drops) context.dropRound({ x: target.x, y: target.y }, target.id, drops)
     else this.afflictWith(shot, context.tick, { creatures, id: target.id })

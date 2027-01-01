@@ -1,4 +1,4 @@
-import { hashInts, LICH_SUMMON_RING, SUB, type IsSolid, type LichSpell } from '@factory/shared'
+import { hashInts, isShore, LICH_SUMMON_RING, SUB, type IsSolid, type LichSpell } from '@factory/shared'
 import type { GroundMark } from '../../render3d/frame.ts'
 
 // The shapes the game paints on the ground (see GroundMark), worked out from what they show: the frost lich calling up
@@ -94,7 +94,8 @@ export function rockShadow(x: number, y: number, size: number, fall: number): Gr
 }
 
 // The debug view's hitboxes: each body's round space (`half` units from its middle, in its colour), and the solid parts
-// of what stands on the ground within `reach` tiles of `around`, as the player walks into them.
+// of what stands on the ground within `reach` tiles of `around`, as the player walks into them, and the water up to its
+// edge (in strips).
 export function hitboxMarks(
   bodies: ReadonlyArray<{ x: number; y: number; half: number; color: number }>,
   solid: IsSolid | undefined,
@@ -102,25 +103,36 @@ export function hitboxMarks(
   reach: number,
 ): GroundMark[] {
   const marks: GroundMark[] = bodies.map((body) => ({ polygons: [circle(body.x, body.y, body.half / SUB)], color: body.color, fill: 0.15, stroke: 0.9 }))
+  const STRIPS = 16
   const boxes: Point[][] = []
+  const shoreline: Point[][] = []
+  const box = (left: number, top: number, right: number, bottom: number): Point[] => [
+    { x: left, y: top },
+    { x: right, y: top },
+    { x: right, y: bottom },
+    { x: left, y: bottom },
+  ]
   for (let ty = Math.floor(around.y) - reach; ty <= Math.floor(around.y) + reach; ty++) {
     for (let tx = Math.floor(around.x) - reach; tx <= Math.floor(around.x) + reach; tx++) {
       const found = solid?.(tx, ty)
       if (!found) continue
-      for (const [x0, y0, x1, y1] of found === true ? [[0, 0, SUB, SUB] as const] : found) {
-        const left = tx + x0 / SUB
-        const top = ty + y0 / SUB
-        const right = tx + x1 / SUB
-        const bottom = ty + y1 / SUB
-        boxes.push([
-          { x: left, y: top },
-          { x: right, y: top },
-          { x: right, y: bottom },
-          { x: left, y: bottom },
-        ])
+      if (isShore(found)) {
+        for (let row = 0; row < STRIPS; row++) {
+          let from = -1
+          for (let i = 0; i <= STRIPS; i++) {
+            const wet = i < STRIPS && found.wetAt((tx + (i + 0.5) / STRIPS) * SUB, (ty + (row + 0.5) / STRIPS) * SUB) > 0
+            if (wet && from < 0) from = i
+            if (wet || from < 0) continue
+            shoreline.push(box(tx + from / STRIPS, ty + row / STRIPS, tx + i / STRIPS, ty + (row + 1) / STRIPS))
+            from = -1
+          }
+        }
       }
+      const solids = found === true ? [[0, 0, SUB, SUB] as const] : isShore(found) ? (found.boxes ?? []) : found
+      for (const [x0, y0, x1, y1] of solids) boxes.push(box(tx + x0 / SUB, ty + y0 / SUB, tx + x1 / SUB, ty + y1 / SUB))
     }
   }
   if (boxes.length > 0) marks.push({ polygons: boxes, color: 0xff4fd8, fill: 0.12, stroke: 0.9 })
+  if (shoreline.length > 0) marks.push({ polygons: shoreline, color: 0xff4fd8, fill: 0.3, stroke: 0 })
   return marks
 }

@@ -46,14 +46,21 @@ const OVERHANG = STEP_OFF + STEP_GAP
 // How a raft moves (the room's boats.ts): an oar's stroke speeds it up by ROW_PUSH units a tick the way it is pulled
 // (and, pulled from anywhere but its middle, turns it: SPIN_PUSH times what that would spin a plain board); it goes no
 // faster than RAFT_TOP_SPEED; the water slows it (BOAT_DRAG of its speed kept each tick, and BOAT_SPIN_DRAG of its
-// turning: so it does not spin on and on). Any boat run into the shore or another boat stops, bouncing back BOAT_BOUNCE
-// of its speed.
+// turning: so it does not spin on and on). Any boat run into a pier or another boat stops, bouncing back BOAT_BOUNCE of
+// its speed.
 export const ROW_PUSH = Math.round((2 * SUB) / TPS)
 export const SPIN_PUSH = 0.6
 export const RAFT_TOP_SPEED = Math.round((6 * SUB) / TPS)
 export const BOAT_DRAG = 0.98
 export const BOAT_SPIN_DRAG = 0.94
 export const BOAT_BOUNCE = 0.15
+// Any boat runs up onto the shore a little, and stays there: its hull reaches at most BEACHED ashore (about that many
+// tiles: see Ashore), and with any of it aground the ground takes most of its way off (GROUND_DRAG of its speed and its
+// turning kept each tick), so a stroke or two of an oar pushes it off again. With nobody aboard, it does not shift at
+// all once it is slower than HELD_FAST (units a tick).
+export const BEACHED = 0.3
+export const GROUND_DRAG = 0.8
+export const HELD_FAST = Math.round((0.6 * SUB) / TPS)
 // Out in the deep sea (off the shelf: see `shelfWidthAt` in terrain.ts; where the sea is drawn dark), a raft is much
 // slower: a stroke pushes it only DEEP_ROW_SHARE as hard, it goes no faster than RAFT_DEEP_TOP_SPEED, and the water
 // slows it more (RAFT_DEEP_DRAG of its speed kept each tick). A sailboat goes there as it goes anywhere.
@@ -104,10 +111,20 @@ export function boatOutline(pose: BoatPose): PlayerPosition[] {
   return points
 }
 
-// Whether a boat can be where `pose` puts it: all over water (`floats`, by point in units: see `floatsAt` in piers.ts),
-// and clear of the other boats.
-export function boatFits(pose: BoatPose, floats: (x: number, y: number) => boolean, others: readonly BoatPose[]): boolean {
-  for (const point of boatOutline(pose)) if (!floats(point.x, point.y)) return false
+// How far ashore a point (units) is, to a boat: 0 or less over water, about how many tiles up from the water's edge on
+// land, and Infinity where a boat can never be (see `ashoreIn` in commands.ts).
+export type Ashore = (x: number, y: number) => number
+
+// How far ashore a boat's hull reaches: over 0, it is aground.
+export function agroundBy(pose: BoatPose, ashore: Ashore): number {
+  let most = Number.NEGATIVE_INFINITY
+  for (const point of boatOutline(pose)) most = Math.max(most, ashore(point.x, point.y))
+  return most
+}
+
+// Whether a boat can be where `pose` puts it: afloat, or no further ashore than `upTo`; and clear of the other boats.
+export function boatFits(pose: BoatPose, ashore: Ashore, others: readonly BoatPose[], upTo = 0): boolean {
+  for (const point of boatOutline(pose)) if (ashore(point.x, point.y) > upTo) return false
   const reach = (boat: BoatPose): number => Math.hypot(HULLS[boat.kind].half.x, HULLS[boat.kind].half.y)
   for (const other of others) {
     if (Math.hypot(other.x - pose.x, other.y - pose.y) > reach(other) + reach(pose)) continue

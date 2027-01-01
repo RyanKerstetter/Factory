@@ -14,6 +14,8 @@ import {
   SUB,
   onPyramid,
   waterAt,
+  attackTiming,
+  WEAPONS,
   ReliableReceiver,
   ReliableSender,
   isAnimalInfo,
@@ -59,6 +61,10 @@ export function assertDropped(client: TestClient, list: DropList, key: string, t
   assert.ok(have >= least && have <= most, `${have} ${key}, not ${least} to ${most}`)
 }
 
+// How many ticks after an attack is sent its hit has surely landed: the longest any weapon's first attack takes to hit,
+// and a few for it to get there.
+export const LANDS = Math.max(...[...WEAPONS.values()].map((weapon) => attackTiming(weapon, false).hit)) + 4
+
 // How many of an item one go of a station's recipe takes.
 export function needOf(recipe: StationRecipe, key: string): number {
   const input = recipe.inputs.find(([match]) => matches(match, itemId(key)))
@@ -94,8 +100,6 @@ export class TestClient {
   // What this player is making by hand, in the last state message.
   crafting: StateMessage['crafting']
   inventory: Inventory | undefined
-  // The tiles the server has said were dug up with a spade (true) or put back (false), in order.
-  readonly dug: Array<[number, number, boolean]> = []
   readonly player: ServerPlayer
   desyncReports = 0
   // How many link results the server has sent this client (one per item over an edge it sees only one side of).
@@ -145,9 +149,6 @@ export class TestClient {
         },
         fly: ({ percent }) => {
           this.fly = percent
-        },
-        dug: ({ tiles, on }) => {
-          for (const [x, y] of tiles) this.dug.push([x, y, on])
         },
         net: ({ id, net }) => {
           this.pipeNets.set(id, net)

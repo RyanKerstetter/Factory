@@ -2,6 +2,7 @@ import {
   ARRIVAL_SPOTS,
   copyValue,
   sameValue,
+  stopsOnTile,
   SUB,
   tileMiddle,
   WARP_SLIP,
@@ -90,7 +91,7 @@ export class Warps {
   // on land; else in front of it, whatever is there.
   private arrivalSpot(x: number, y: number): PlayerPosition {
     for (const [dx, dy] of ARRIVAL_SPOTS) {
-      if (this.solid(x + dx, y + dy) === false) return tileMiddle(x + dx, y + dy)
+      if (!stopsOnTile(this.solid(x + dx, y + dy))) return tileMiddle(x + dx, y + dy)
     }
     return tileMiddle(x, y + 1)
   }

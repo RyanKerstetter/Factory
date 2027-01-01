@@ -29,7 +29,7 @@ import {
 } from '@factory/shared'
 import type { z } from 'zod'
 import type { SwarmSaveSchema } from '../save/save-schema.ts'
-import { bumps } from './hunting.ts'
+import { stepBlow } from './hunting.ts'
 import type { BeeState, Monster } from './mob.ts'
 import type { Monsters } from './monsters/monsters.ts'
 import { stepToward } from './steering.ts'
@@ -156,6 +156,8 @@ export class Bees {
   }
 
   private setOn(bee: Bee, player: number, from: PlayerPosition): void {
+    // (A sting it was drawing back for was for whoever it was after.)
+    if (bee.target !== player) bee.windup = undefined
     bee.target = player
     bee.bee.job = 'chase'
     bee.bee.fromX = from.x
@@ -263,10 +265,11 @@ export class Bees {
           return
         }
         const reach = bee.def.halfSize + PLAYER_HALF_SIZE
-        const near = this.fly(bee, target.position.x, target.position.y, reach)
+        this.fly(bee, target.position.x, target.position.y, reach)
         if (attack.kind !== 'sting') return
-        // It stings by bumping into them.
-        if (bumps(bee, tick, attack.cooldown, near)) context.hurtPlayer(target.id, attack.damage, { x: bee.x, y: bee.y }, 0)
+        // A sting: a plain walk-up blow, flying after them (over anything) all the while.
+        if (stepBlow(bee, bee.def.halfSize, tick, attack, target.position, reach, () => false) === 'land')
+          context.hurtPlayer(target.id, attack.damage, { x: bee.x, y: bee.y }, 0)
         return
       }
       case 'out': {
@@ -404,6 +407,7 @@ export class Bees {
   // An angry bee calms down: back home, or after its queen, or it drifts where it is.
   private calm(bee: Bee): void {
     bee.target = 0
+    bee.windup = undefined
     if (bee.bee.home !== 0) bee.bee.job = 'back'
     else if (bee.bee.swarm !== 0 && this.out.has(bee.bee.swarm)) bee.bee.job = 'follow'
     else this.drift(bee)

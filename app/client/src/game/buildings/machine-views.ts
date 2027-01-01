@@ -153,7 +153,6 @@ const PANELS: { readonly [K in Entity['kind']]?: Panel<K> } = {
   },
   stump: station,
   'oak-workbench': station,
-  'palm-workbench': station,
   carpenter: station,
   pottery: station,
   anvil: station,
@@ -231,7 +230,6 @@ const PANELS: { readonly [K in Entity['kind']]?: Panel<K> } = {
 const STATION_BOOK_TITLES: Readonly<Record<StationKind, string>> = {
   stump: 'Stump recipes',
   'oak-workbench': 'Oak workbench recipes',
-  'palm-workbench': 'Palm workbench recipes',
   carpenter: "Carpenter's bench recipes",
   pottery: 'Pottery station recipes',
   anvil: 'Anvil recipes',

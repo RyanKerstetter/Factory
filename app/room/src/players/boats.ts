@@ -1,5 +1,9 @@
 import {
+  agroundBy,
+  BEACHED,
   DEEP_ROW_SHARE,
+  GROUND_DRAG,
+  HELD_FAST,
   isDeepSeaAt,
   LEAD_LENGTH,
   ropeForce,
@@ -29,6 +33,7 @@ import {
   takeFromSlot,
   TIE_REACH,
   fencePost,
+  type Ashore,
   type Inventory,
   type PlayerPosition,
   type BoatKind,
@@ -46,7 +51,8 @@ import type { CommandOutcome } from '../commands/command-context.ts'
 // told where each is with the players' positions, and draw them between. A raft drifts on as it was rowed, slowing in
 // the water, and turns as it was turned, slowing faster; out in the deep sea, off the shelf, it is much slower (see
 // DEEP_ROW_SHARE). A sailboat goes by its sail and rudder, as those aboard have set them (see the shared sailing.ts),
-// and an oar moves it a little. Either stops against the shore and against other boats. A rope on it pulls
+// and an oar moves it a little. Either runs up onto the shore a little and is held there, so it is not lost (see
+// BEACHED), and stops against piers and other boats. A rope on it pulls
 // it along after a player, or holds it to a fence (see `tow`).
 
 export type Boat = BoatPose & {
@@ -102,13 +108,17 @@ export class Boats {
     return this.list().map((boat) => ({ id: boat.id, pose: { kind: boat.kind, x: boat.x, y: boat.y, angle: boat.angle } }))
   }
 
-  // Whether a boat can go where `pose` puts it: on water, clear of every other boat (but `except`).
-  fits(pose: BoatPose, floats: (x: number, y: number) => boolean, except = 0): boolean {
-    return boatFits(
-      pose,
-      floats,
-      this.list().filter((boat) => boat.id !== except),
-    )
+  // Whether a boat put down where `pose` has it fits: afloat, clear of every other boat.
+  fits(pose: BoatPose, ashore: Ashore): boolean {
+    return boatFits(pose, ashore, this.list())
+  }
+
+  // Whether a boat can move to a pose: clear of the others, and no further ashore than BEACHED (or than it is).
+  private mover(boat: Boat, ashore: Ashore): (pose: Omit<BoatPose, 'kind'>) => boolean {
+    const others = this.list().filter((other) => other.id !== boat.id)
+    const is = agroundBy(boat, ashore)
+    const upTo = Number.isFinite(is) ? Math.max(BEACHED, is) : BEACHED
+    return (pose) => boatFits({ kind: boat.kind, x: pose.x, y: pose.y, angle: pose.angle }, ashore, others, upTo)
   }
 
   // A new boat, still, where `pose` puts it (its sail down).
@@ -154,10 +164,11 @@ export class Boats {
     return this.isDeep(boat) ? { push: ROW_PUSH * DEEP_ROW_SHARE, top: RAFT_DEEP_TOP_SPEED } : { push: ROW_PUSH, top: RAFT_TOP_SPEED }
   }
 
-  // A tick: each boat moves on and turns, stopping (and bouncing back a little) against the shore and the other boats,
-  // and the water slows it. A sailboat is driven by the `wind` in its sail first; with nobody aboard (`aboard`: the
-  // boats somebody is), its sail comes down and it drifts to a stop as a raft does.
-  step(floats: (x: number, y: number) => boolean, wind: Wind, aboard: ReadonlySet<number>): void {
+  // A tick: each boat moves on and turns, stopping against piers and the other boats (and bouncing back a little), and
+  // running up on the shore, where the ground holds it; and the water slows it. A sailboat is driven by the `wind` in
+  // its sail first; with nobody aboard (`aboard`: the boats somebody is), its sail comes down and it drifts to a stop
+  // as a raft does.
+  step(ashore: Ashore, wind: Wind, aboard: ReadonlySet<number>): void {
     for (const boat of this.list()) {
       const manned = aboard.has(boat.id)
       if (boat.sailing) {
@@ -168,19 +179,34 @@ export class Boats {
         boat.vx = boat.vy = boat.spin = 0
         continue
       }
-      const fits = (pose: Omit<BoatPose, 'kind'>): boolean => this.fits({ kind: boat.kind, ...pose }, floats, boat.id)
-      // Along x, then along y, then turning, each stopped on its own, so it slides along the shore it runs into.
-      if (boat.vx !== 0) {
-        if (fits({ x: boat.x + boat.vx, y: boat.y, angle: boat.angle })) boat.x += boat.vx
-        else boat.vx *= -BOAT_BOUNCE
+      const fits = this.mover(boat, ashore)
+      // Along x, then along y, then turning, each stopped on its own, so it slides along what it runs into. What it
+      // cannot run further up onto (the shore) only stops it; anything else throws it back a little.
+      const back = (pose: Omit<BoatPose, 'kind'>): number => {
+        const up = agroundBy({ ...pose, kind: boat.kind }, ashore)
+        return Number.isFinite(up) && up > BEACHED ? 0 : -BOAT_BOUNCE
       }
-      if (boat.vy !== 0) {
-        if (fits({ x: boat.x, y: boat.y + boat.vy, angle: boat.angle })) boat.y += boat.vy
-        else boat.vy *= -BOAT_BOUNCE
+      const { vx, vy, spin } = boat
+      const across = { x: boat.x + vx, y: boat.y, angle: boat.angle }
+      if (vx !== 0) {
+        if (fits(across)) boat.x = across.x
+        else boat.vx *= back(across)
       }
-      if (boat.spin !== 0) {
-        if (fits({ x: boat.x, y: boat.y, angle: boat.angle + boat.spin })) boat.angle += boat.spin
-        else boat.spin *= -BOAT_BOUNCE
+      const down = { x: boat.x, y: boat.y + vy, angle: boat.angle }
+      if (vy !== 0) {
+        if (fits(down)) boat.y = down.y
+        else boat.vy *= back(down)
+      }
+      const turned = { x: boat.x, y: boat.y, angle: boat.angle + spin }
+      if (spin !== 0) {
+        if (fits(turned)) boat.angle = turned.angle
+        else boat.spin *= back(turned)
+      }
+      if (agroundBy(boat, ashore) > 0) {
+        boat.vx *= GROUND_DRAG
+        boat.vy *= GROUND_DRAG
+        boat.spin *= GROUND_DRAG
+        if (!manned && Math.hypot(boat.vx, boat.vy) < HELD_FAST) boat.vx = boat.vy = boat.spin = 0
       }
       if (boat.sailing && manned) continue
       const drag = !boat.sailing && this.isDeep(boat) ? RAFT_DEEP_DRAG : BOAT_DRAG
@@ -192,15 +218,17 @@ export class Boats {
 
   // A rope pulls a boat towards what holds it (`anchor`, units: a player, or a fence's post; `of`, which rope it is),
   // as a spring (see LEAD_LENGTH in constants.ts: `ropeForce`, `ropeStep`; a boat weighs what a player does), as far as
-  // the water lets it (it slides along the shore), and it stops drifting away. What holds it does not give: a boat does
-  // not pull its player into the water. Tied to a fence, it is held within ROPE_HELD of it, once drawn in that far.
-  tow(boat: Boat, anchor: PlayerPosition, floats: (x: number, y: number) => boolean, of: string): void {
+  // the shore lets it (up onto it a little, and along it), and it stops drifting away. What holds it does not give: a
+  // boat does not pull its player into the water. Tied to a fence, it is held within ROPE_HELD of it, once drawn in
+  // that far.
+  tow(boat: Boat, anchor: PlayerPosition, ashore: Ashore, of: string): void {
     if (boat.rope?.of !== of) boat.rope = { of, vx: 0, vy: 0, reach: Math.hypot(anchor.x - boat.x, anchor.y - boat.y) }
     const rope = boat.rope
-    // As far along a move as the water lets it (halving the move until it fits, down to a unit).
+    const fits = this.mover(boat, ashore)
+    // As far along a move as the shore lets it (halving the move until it fits, down to a unit).
     const slide = (dx: number, dy: number): void => {
       while (Math.abs(dx) >= 1 || Math.abs(dy) >= 1) {
-        if (this.fits({ kind: boat.kind, x: boat.x + dx, y: boat.y + dy, angle: boat.angle }, floats, boat.id)) {
+        if (fits({ x: boat.x + dx, y: boat.y + dy, angle: boat.angle })) {
           boat.x += dx
           boat.y += dy
           return
@@ -249,8 +277,8 @@ export class Boats {
 
   // One put down by a player where `pose` has it, on their rope, so they can pull it in: false if it does not fit there
   // (see `fits`).
-  place(player: number, pose: BoatPose, floats: (x: number, y: number) => boolean): boolean {
-    if (!this.fits(pose, floats)) return false
+  place(player: number, pose: BoatPose, ashore: Ashore): boolean {
+    if (!this.fits(pose, ashore)) return false
     this.add(pose).leader = player
     return true
   }

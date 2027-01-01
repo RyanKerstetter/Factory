@@ -75,7 +75,7 @@ test('the pickup feed counts a crucible taking in copper as the same crucible, a
   const gained = (...slots: Array<[Thing, number]>): number[][] =>
     session
       .setInventory(holding(...slots))
-      .map(({ item, count }) => [item, count])
+      .gained.map(({ item, count }) => [item, count])
       .sort((a, b) => a[0] - b[0])
   const inOrder = (...gains: number[][]): number[][] => gains.sort((a, b) => a[0] - b[0])
   assert.deepEqual(gained([{ item: crucible }, 1], [{ item: copper }, 4]), inOrder([crucible, 1], [copper, 4]))

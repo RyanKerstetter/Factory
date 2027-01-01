@@ -1,5 +1,6 @@
 import {
   addItems,
+  biomeAt,
   createEntity,
   dungeonSlotAt,
   entityToState,
@@ -24,7 +25,7 @@ import type { ChunkGrowth, RoomIds } from '../world/chunk-growth.ts'
 import type { ChunkSync } from './chunk-sync.ts'
 import type { Combat } from '../combat/combat.ts'
 import type { CommandContext } from '../commands/command-context.ts'
-import type { Digging } from '../players/digging.ts'
+import type { Bugs } from '../creatures/bugs.ts'
 import { giveDrops, scatterAt, type DropContext, type DropPlacing } from '../combat/drops.ts'
 import type { DungeonContext } from '../world/dungeons.ts'
 import { effectsEvent } from '../combat/effects.ts'
@@ -60,7 +61,7 @@ export type RoomParts = {
   readonly growth: ChunkGrowth
   readonly boats: Boats
   readonly moves: PlayerMoves
-  readonly digging: Digging
+  readonly bugs: Bugs
   readonly upkeep: Upkeep
   readonly warps: Warps
   readonly sync: ChunkSync
@@ -289,7 +290,7 @@ function commandContext(room: RoomParts, drops: DropContext, player: CommandCont
     emit: drops.emit,
     nextEntityId: () => room.ids.entity++,
     nextLinkId: () => room.ids.link++,
-    dig: (x, y) => room.digging.dig(x, y, room.now(), room.players()),
+    turnUp: (from, x, y) => room.bugs.turnUp(from === 'sand' ? 'sand' : biomeAt(room.terrain, x, y)?.key, x, y, room.now()),
     release: (item, x, y) => room.releaseBug(item, x, y, room.now()),
     drops: drops.drops,
     animals: room.mobs.animals,
@@ -329,7 +330,7 @@ function commandContext(room: RoomParts, drops: DropContext, player: CommandCont
     // The boats' commands (see Boats.place and the rest), for this player.
     boats: {
       poses: () => room.boats.list(),
-      place: (pose) => room.boats.place(player.id, pose, room.moves.floats),
+      place: (pose) => room.boats.place(player.id, pose, room.moves.ashore),
       sail: (id, part, to) => room.boats.sail(room.player(player.id)?.aboard?.boat, id, part, to),
       row: (angle) => {
         const aboard = room.player(player.id)?.aboard

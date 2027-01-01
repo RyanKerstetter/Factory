@@ -5,8 +5,8 @@
 // (through the game's settings, as the list does: the menu cannot be open over the inventory) changes them at once; a
 // slot picked, or under the mouse, keeps its size. Then a chest opened in the pack, and Gray again. In both packs the
 // health bar is over the hotbar's panel, not in it, as long, as full and as marked as health-bars.ts says (drawn by a
-// hotbar made for the check, for health the player cannot have yet); every kind of number is outlined; the
-// inventory's close button is the pack's X button. Screenshots are kept.
+// hotbar made for the check, for health the player cannot have yet), and both are under the shade while the inventory is
+// open; every kind of number is outlined; the inventory's close button is the pack's X button. Screenshots are kept.
 import { check, openChrome, servePage, wait } from './browser.mjs'
 
 await check('ui-pack', async ({ expect, keep }) => {
@@ -75,10 +75,13 @@ await check('ui-pack', async ({ expect, keep }) => {
         healthAt: (() => {
           const panel = document.querySelector('.hotbar-panel')
           const bars = document.querySelector('.health-bars')
-          if (!bars) return null
+          const shade = document.querySelector('.screen-shade')
+          if (!bars || !shade) return null
+          // (The shade covers what comes before it on the page.)
+          const under = (what) => (shade.compareDocumentPosition(document.querySelector(what)) & Node.DOCUMENT_POSITION_PRECEDING) !== 0
           const outer = panel.getBoundingClientRect()
           const box = bars.getBoundingClientRect()
-          return { inPanel: panel.contains(bars), gap: outer.top - box.bottom, left: box.left - outer.left, share: box.width / outer.width }
+          return { inPanel: panel.contains(bars), gap: outer.top - box.bottom, left: box.left - outer.left, share: box.width / outer.width, shaded: !shade.hidden && under('.hotbar-wrap') && !under('.panels') }
         })(),
         // Every kind of number label: a crisp black outline (a shadow each way, none blurred).
         outlined: ['slot-count', 'slot-key', 'recipe-tile-count', 'recipe-need-count', 'gauge-text', 'boss-hp'].filter((name) => {
@@ -99,13 +102,13 @@ await check('ui-pack', async ({ expect, keep }) => {
         })(),
       }
     })()`)
-  // In either pack: the health bars just over the hotbar's panel rather than in it, from its left end and no wider;
-  // every number outlined.
+  // In either pack: the health bars just over the hotbar's panel rather than in it, from its left end and no wider,
+  // and shaded with it while a panel is open; every number outlined.
   const healthOver = (seen, what) => {
     const at = seen.healthAt
     expect(
-      at && !at.inPanel && at.gap > 0 && Math.abs(at.left) <= 0.5 && at.share <= 1 + 1e-6,
-      `${what}: the health bars over the hotbar's panel, not in it, from its left end and no wider (${JSON.stringify(at)})`,
+      at && !at.inPanel && at.gap > 0 && Math.abs(at.left) <= 0.5 && at.share <= 1 + 1e-6 && at.shaded,
+      `${what}: the health bars over the hotbar's panel, not in it, from its left end and no wider, shaded with it (${JSON.stringify(at)})`,
     )
     expect(seen.outlined.length === 0, `${what}: every number outlined in black (not: ${seen.outlined.join(', ')})`)
   }

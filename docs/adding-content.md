@@ -11,7 +11,7 @@ The files are in folders by subject, each file holding one thing the game does: 
 **`data/items/`**: the items, and what they do.
 
 - **`items.json`**: every item's key, name, picture, what it puts down (`places`), tool kind and `tier`, stack size, `tags` (such as `seed`, `meat`, `organic`), the crop a seed grows, and what a bucket holds.
-- **`weapons.json`**: each weapon's damage, harvest power, reach, timing, lunge, knockback and charged attack. The comment at the top of `weapons.ts` explains each field.
+- **`weapons.json`**: every attack of every weapon and tool, a line each: the `combo` (one line for a tool) and the `charged` one. Each line has all its own numbers: damage, reach, windup, how soon the next can follow, how far it steps you, how long it stuns, how far it knocks back. The comment at the top of `weapons.ts` explains each field.
 - **`food.json`**: what eating each food does (healing at once; or, for soups and potions, healing or armour for a while; poison). A potion is tagged `potion` in `items.json`.
 - **`armor.json`** and **`armor-sets.json`**: each piece's slot, `insulation` and `defense`; each set's pieces and its bonus.
 - **`accessories.json`**: what each accessory does while it is worn: `armor` (on top of the armour worn) and `regen` (health back a second). An accessory left out does nothing.
@@ -21,7 +21,7 @@ The files are in folders by subject, each file holding one thing the game does: 
 
 **`data/recipes/`**: one file for each thing that makes something, with all its recipes.
 
-- **The work stations** (`stump.json`, `oak-workbench.json`, `palm-workbench.json`, `carpenter.json`, `pottery.json`, `anvil.json`, `alchemy-table.json`, `disassembly-table.json`), and **`player.json`**, what is made by hand: `recipes`, the `speed` they are made at, and which smaller stations it `includes`. A recipe that takes something apart (the disassembly table's) has `products` (what it gives, each into an output slot) in place of `output` and `count`, and takes one of one thing; weapons and armour need none, as the table works out what each gives back from how it is made.
+- **The work stations** (`stump.json`, `oak-workbench.json`, `carpenter.json`, `pottery.json`, `anvil.json`, `alchemy-table.json`, `disassembly-table.json`), and **`player.json`**, what is made by hand: `recipes`, the `speed` they are made at, and which smaller stations it `includes`. A recipe that takes something apart (the disassembly table's) has `products` (what it gives, each into an output slot) in place of `output` and `count`, and takes one of one thing; weapons and armour need none, as the table works out what each gives back from how it is made.
 - **The fires**: `fire.json` (the campfire), `oven.json`, `kiln.json` and `bricks.json` (firing a stack of bricks). The oven `includes` what a campfire cooks, and the kiln the bricks.
 - **The rest**: `barrel.json`, `rack.json` (the drying rack), `loom.json`, `crucible.json` (melting and alloys) and `altar.json` (the rituals).
 
@@ -32,9 +32,9 @@ The files are in folders by subject, each file holding one thing the game does: 
 
 **`data/creatures/`**: everything alive.
 
-- **`mobs/<kind>.json`**: one file per creature (not pets or bugs). An animal's file has `life`; a monster's has `attack`. The comment at the top of `mobs.ts` explains the fields.
+- **`mobs/<kind>.json`**: one file per creature (not pets or bugs). An animal's file has `life`; a monster's has `attack`. The comment at the top of `mobs.ts` explains the fields, those for how it fights too: its attack's `windup`, `lunge` and `cooldown`, how much it bunches up (`flock`), and how long after being hit it can start again (`recoil`).
 - **`pets.json`**: each pet's speed, size, fighting style and how it keeps to its owner.
-- **`bees.json`** and **`bugs.json`**: the bees' colonies; the spade and the bugs.
+- **`bees.json`** and **`bugs.json`**: the bees' colonies; the bugs, and what turns them up.
 
 **`data/world/`**: the land, and what is found in it.
 
@@ -52,12 +52,12 @@ Saves store items by key, so the order of `items.json` is free to change. Changi
 
 `npm run balance` opens a page of its own (apart from the game, and never part of its build) for trying combat numbers before putting them in the files. It reads `weapons.json`, `ammo.json`, `armor.json`, `armor-sets.json`, `accessories.json`, `food.json`, `items.json` and every file in `creatures/mobs/` as they are on disk, and picks up a file edited by hand (or added) when it changes. A file that is not JSON, saved halfway through a change, is named on the page with where it goes wrong.
 
-- **The grid** has a row for every weapon attack (plain and charged, and each kind of ammo a weapon shoots) and a column for every animal and monster, with its picture drawn from its model in the game. Each cell says how many of that attack kill that creature, and what each hit does after its armour.
+- **The grid** has a row for every weapon's combo and its charged attack (and each kind of ammo it shoots) and a column for every animal and monster, with its picture drawn from its model in the game. Each cell says how many hits kill that creature, and what each of the attack's hits does after its armour.
 - **The duel** opens on a click on a cell. Your card is on the left: your weapons (as many as you like), armour, accessories and what is working on you (any effect a food or potion gives, and truesight), each picked by clicking it. The creature's card is on the right. Between them, your attacks on it above and its attacks on you below, each with its damage before and after the set bonus and the armour, and how many hits it takes. Armour can be swapped to a whole set (or to none) in one click, and the bonus of the set worn whole shows under your effects; it counts here and in the grid.
 - **Every number** shown there can be edited where it is, and everything updates as you type. Edits are kept in the browser until reset; Escape puts one back as the file has it. A number a file leaves out (a set's heal on hit, an accessory's regen, a weapon's charge time) shows greyed as what the game takes without it, and typing one adds it to the file, at the end of the object it goes in.
 - **Export** lists each file with edits, to copy or download. Only the edited numbers differ from the file, so its layout is kept.
 
-It works the numbers out by the game's own rules (damage less armour, never below 1; poison through armour, landing twice a second; one effect of each kind at a time; a charged attack charged through the cooldown of the one before, so it comes as often as the game lets it), which `tests/balance-rules.test.ts` checks against the game. Walking, aiming, dodging and knockback are left out: hits come one after another at the attack's pace. One rule is the code's rather than the data's: the frost lich's blizzard goes through armour, which the tool knows by name.
+It works the numbers out by the game's own rules (damage less armour, never below 1; poison through armour, landing twice a second; one effect of each kind at a time; a charged attack charged through the cooldown of the one before, so it comes as often as the game lets it), which `tests/balance-rules.test.ts` checks against the game. Walking, aiming, dodging and knockback are left out: hits come one after another at the attack's pace, a combo round and round. One rule is the code's rather than the data's: the frost lich's blizzard goes through armour, which the tool knows by name.
 
 Code: `app/balance/src/` (`rules.ts` the rules, `json-numbers.ts` the edits that keep a file's layout, `edits.ts`, the views), `bench/browser/balance.mjs`.
 
@@ -157,9 +157,33 @@ Code: `render3d/models/`, `res/icons/materials/metals/metals.json`, `prepareIcon
 
 ## Sounds
 
-Every sound is generated in code until a file replaces it (README.md says how). A new sound is a recipe plus a volume entry, which balances it against the others. Sounds in the world are quieter further off and panned to their side. Footsteps follow the ground underfoot; a new surface needs a name, a case saying where it is, and a footstep recipe.
+Every sound but the attacks' is played from files in `res/sounds/`, sorted into folders (footsteps, containers, creatures and so on). The folder is only for people: a file is found by its name wherever it is. `step/grass` is `step-grass.ogg`, or `step-grass-1.ogg`, `step-grass-2.ogg` and so on, one picked at random each time.
 
-Code: `RECIPES`, `SOUND_VOLUME` and `HEAR_RADIUS` in `audio/sounds.ts`; `Surface`, `surfaceAt` and `FOOTSTEPS`.
+The attacks' sounds (swings, shots, slams) are made in code as they are played, unless there is a file for one.
+
+The files that come with the game are made by `npm run sounds`, from a recipe each. A recipe copies how the real sound comes about: a knock is a push on something that rings at its own notes, a creak is one thin note through a board, water is a rush of noise, a cry is a throat and a mouth.
+
+Keep a sound to one or two things, short, and quieter the more often it is heard: opening a panel should hardly be noticed. A creak that slips slowly (under about 200 times a second) croaks like a frog.
+
+- `npm run sounds` makes only what has no file yet, so it never writes over a sound of your own.
+- `npm run sounds -- door` makes every sound with "door" in its name again, over its files. `-- all` does them all.
+
+**To replace a sound**, delete its files and put your own in their place, under the same name.
+
+**To add one**, give it a line in `SOUND_VOLUME` (its name, and how loud it is against the others), and either a recipe or files of its own. A test checks that every sound has one, and that no file is left over.
+
+What something sounds like follows what it is:
+
+- **Opened and shut:** a table gives each building with a panel its sound. A new one needs a line there; a test checks.
+- **Hit and set down:** by what the building is made of, in its look.
+- **Creatures:** each has a cry for when it is hurt.
+- **Underfoot:** the floor put down there, else the ground. A new surface needs a name, a case saying where it is, and its footsteps.
+
+**What goes on and on** (fires, boilers and looms at work, the sea, the wind) is a loop with no seam, played by how near the player is, under its own Ambience volume.
+
+Sounds in the world are quieter further off and panned to their side.
+
+Code: `SOUND_VOLUME` and `surfaceAt` in `audio/sounds.ts`, `audio/sound-player.ts`, `audio/live-sounds.ts` (the attacks), `game/ambience.ts` (the loops), `audio/creature-sounds.ts`, `audio/item-sounds.ts` (buckets, eating), `BUILDING_PANELS` in `game/panel-sounds.ts`, `game/combat/attack-feedback.ts` (hits, setting down), `tools/sounds/` (the recipes).
 
 ## The camera
 

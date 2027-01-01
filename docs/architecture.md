@@ -170,4 +170,4 @@ The aim is a game that runs on nearly any computer, server included. The budget 
 - **Few draw calls.** Each building's model is baked into one mesh, and each creature's into one mesh per moving part. A part the game animates must be named, so baking leaves it free to move.
 - **No big jobs in one frame.** New ground is built a few milliseconds a frame, shadows cover only what's in view, and lighting is worked out again only when a light or a wall changes.
 
-Code: `bench/`, `frame-timer.ts`, `world.ofKind`, `TileFacts`, `bake.ts`, `fitShadows` in `three-view.ts`, `LightMap` and `LightTracker`.
+Code: `bench/`, `frame-timer.ts`, `world.ofKind`, `TileFacts`, `bake.ts`, `sun-shadows.ts`, `LightMap` and `LightTracker`.

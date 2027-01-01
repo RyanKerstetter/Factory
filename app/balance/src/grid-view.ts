@@ -3,7 +3,7 @@ import type { Edits } from './edits.ts'
 import { iconOf, itemName } from './icons.ts'
 import { numberField } from './number-field.ts'
 import { picture } from './pictures.ts'
-import { KILL_CAP, killCreature, playerStats, weaponAttacks, type Kill } from './rules.ts'
+import { attackName, KILL_CAP, killCreature, playerStats, weaponAttacks, type Kill } from './rules.ts'
 import type { Choices } from './state.ts'
 
 // The grid: a row for every weapon attack (each kind it shoots its own), a column for every creature, and in each cell
@@ -60,10 +60,10 @@ export function gridView(edits: Edits, choices: Choices, openDuel: (weapon: stri
           el(
             'div',
             'dim',
-            `${row.charged ? 'charged ' : ''}${row.style}`,
+            attackName(row),
             row.ammo ? ` · ${itemName(data, row.ammo)}` : '',
             ' · dmg ',
-            numberField(edits, 'data/items/weapons.json', `${row.path}/damage`),
+            ...row.hits.map((hit) => numberField(edits, 'data/items/weapons.json', `${hit.path}/damage`)),
           ),
         ),
       ),
@@ -75,7 +75,7 @@ export function gridView(edits: Edits, choices: Choices, openDuel: (weapon: stri
       const cell = el('td', 'cell', ...cellText(kill))
       cell.style.background = colourOf(kill)
       cell.title = kill
-        ? `${row.name} (${row.style}${row.ammo ? `, ${itemName(data, row.ammo)}` : ''}) on ${String(mob.name ?? key)}: ${row.damage}${stats.attack ? ` + ${stats.attack}` : ''} − ${String(mob.armor ?? 0)} armour = ${kill.perHit} a hit${kill.poisonDealt ? `, ${kill.poisonDealt} poison` : ''}; ${kill.capped ? `${KILL_CAP}+` : kill.hits} hits, ${short(kill.seconds)} s`
+        ? `${row.name} (${attackName(row)}${row.ammo ? `, ${itemName(data, row.ammo)}` : ''}) on ${String(mob.name ?? key)}: ${row.hits.map((hit) => hit.damage).join(' / ')}${stats.attack ? ` + ${stats.attack}` : ''} − ${String(mob.armor ?? 0)} armour = ${kill.perHit.join(' / ')} a hit${kill.poisonDealt ? `, ${kill.poisonDealt} poison` : ''}; ${kill.capped ? `${KILL_CAP}+` : kill.hits} hits, ${short(kill.seconds)} s`
         : 'No damage'
       cell.addEventListener('click', () => openDuel(row.weapon, row.ammo, key))
       line.append(cell)
@@ -94,7 +94,7 @@ function cellText(kill: Kill | undefined): HTMLElement[] {
   if (!kill) return [el('div', 'hits dim', '—')]
   return [
     el('div', 'hits', kill.capped ? `${KILL_CAP}+` : String(kill.hits)),
-    el('div', 'per', `${kill.perHit}${kill.poisonDealt ? ` +${kill.poisonDealt} poison` : ''}`),
+    el('div', 'per', `${kill.perHit.join(' ')}${kill.poisonDealt ? ` +${kill.poisonDealt} poison` : ''}`),
   ]
 }
 

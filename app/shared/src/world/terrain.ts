@@ -416,8 +416,8 @@ export function isSandAt(terrain: Terrain, x: number, y: number): boolean {
   return isSeaAt(terrain, x + 1, y) || isSeaAt(terrain, x - 1, y) || isSeaAt(terrain, x, y + 1) || isSeaAt(terrain, x, y - 1)
 }
 
-// Whether a tile is the desert's sand (not a beach: only the desert's counts for what grows on sand, and for a
-// spade); and whether it is a beach (sand along the sea, in a biome with soil), where nothing is grown or dug.
+// Whether a tile is the desert's sand (not a beach: only the desert's counts for what grows on sand);
+// and whether it is a beach (sand along the sea, in a biome with soil), where nothing is grown.
 export function isDesertSandAt(terrain: Terrain, x: number, y: number): boolean {
   return biomeSiteAt(terrain, x, y)?.biome.ground === 'sand'
 }
@@ -981,8 +981,17 @@ export function isSnowAt(seed: number, temperature: number, x: number, y: number
   return temperature + (drift - 0.5) * SNOW_LINE_WANDER + (wobble - 0.5) * SNOW_BUMPS <= SNOW_LIES_AT
 }
 
-// Whether snow lies on a tile of the mountains (judged at its middle; nowhere off them).
+// Whether snow lies on a tile of the mountains (judged at its middle; nowhere off them). Kept (see TileFacts): the page
+// asks it of every tile as it paints the ground.
 export function snowOnTile(terrain: Terrain, x: number, y: number): boolean {
   if (biomeSiteAt(terrain, x, y)?.biome.ground !== 'rock') return false
-  return isSnowAt(terrain.seed, airTemperatureAt(terrain, x + 0.5, y + 0.5), x + 0.5, y + 0.5)
+  return SNOWY.at(terrain, x, y) === 1
 }
+// Whether a tile of the mountains is in the snow's reach: where it lies, and the bare rock about it that it falls on. Kept,
+// as above: what stands there is drawn with snow on it.
+export function snowReaches(terrain: Terrain, x: number, y: number): boolean {
+  if (biomeSiteAt(terrain, x, y)?.biome.ground !== 'rock') return false
+  return SNOWED.at(terrain, x, y) === 1
+}
+const SNOWED = new TileFacts<Terrain>((terrain, x, y) => (snowOnTile(terrain, x, y) || snowAt(airTemperatureAt(terrain, x + 0.5, y + 0.5)) > 0 ? 1 : 0))
+const SNOWY = new TileFacts<Terrain>((terrain, x, y) => (isSnowAt(terrain.seed, airTemperatureAt(terrain, x + 0.5, y + 0.5), x + 0.5, y + 0.5) ? 1 : 0))

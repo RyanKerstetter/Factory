@@ -55,7 +55,8 @@ export const CommandSchema = z.discriminatedUnion('k', [
   // `charged`: the attack button was held down (see `charge`) for the weapon's charged attack (see weapons.ts).
   // `at`: the number of the page's last movement input when the attack was made: the server makes the attack just after
   // it has played that input, before the next (so from where the player stood, before the step forward the attack takes
-  // them: see the room's `stepMovement`). `step`: where in its weapon's sequence the page has the attack (see `combo`).
+  // them: see the room's `stepMovement`), and its hit comes with the input that many ticks on. `step`: where in its
+  // weapon's combo the page has the attack (none: the first).
   z.object({
     k: z.literal('attack'),
     slot: handSlot,
@@ -147,8 +148,6 @@ export const CommandSchema = z.discriminatedUnion('k', [
   // The crucible in slot `slot` of the player's inventory (its panel, see crucible.ts): put one of what is in their slot
   // `i` into it (`put`), or take out the thing at `i` in it, in item order, back into their inventory (`take`).
   z.object({ k: z.literal('crucible'), slot, action: z.enum(['put', 'take']), i: slot }),
-  // Holding the spade in slot `slot`: the tile x, y dug up, or, dug already, put back as it was (see bugs.ts).
-  z.object({ k: z.literal('dig'), x: tile, y: tile, slot }),
   // Holding the building hammer in slot `slot`: a swing at what was built on the tile x, y, in reach (what stands there
   // first, then the floor under it), or at a camp there.
   z.object({ k: z.literal('hammer'), x: tile, y: tile, slot }),

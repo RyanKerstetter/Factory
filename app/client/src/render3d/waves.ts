@@ -1,22 +1,25 @@
 import * as THREE from 'three'
-import { biomeSiteAt, CHUNK_SIZE, inDungeonDark, type Terrain } from '@factory/shared'
-import { PIXELS_PER_TILE_3D } from './ground-colors.ts'
+import { CHUNK_SIZE } from '@factory/shared'
+import { PIXELS_PER_TILE_3D } from './ground-textures.ts'
 import { FOAM, FROTH, NOISE_GLSL, SEA } from './sea.ts'
+import { WAVES_REACH, type LandDistance } from './shoreline.ts'
 import { TILE_LIGHT, TILE_LIGHT_GLSL } from './tile-light.ts'
 
 // The waves rolling in to the land. Each is one line of foam all round an island, coming in from out on the deep sea to
-// break on the shore, one every SURF_PERIOD seconds (a little sooner or later along the shore). Out on the deep only
-// pieces of it break, here and there, more of them the harder the wind blows; over the shallows the pieces join up; and
-// within SURF_REACH tiles of the land the whole line is white: the surf. Further than WAVES_REACH from any land there are
-// none, and the sea's crests run before the wind instead (see sea.ts), the one giving way to the other in between.
+// break on the shore, along the very edge of the water as it is painted (see shoreline.ts), one every SURF_PERIOD
+// seconds (a little sooner or later along the shore). Out on the deep only pieces of it break, here and there, more of
+// them the harder the wind blows; over the shallows the pieces join up; and within SURF_REACH tiles of the land the
+// whole line is white: the surf. Further than WAVES_REACH from any land there are none, and the sea's crests run before
+// the wind instead (see sea.ts), the one giving way to the other in between.
 //
 // Drawn in pixels of the ground's size, on the water.
 
-export const SURF_REACH = 2.6
+const SURF_REACH = 2.6
 const SURF_PERIOD = 3.4
 // The share of its time a wave of the surf spends rolling in; the rest it washes over the shore.
 const ROLLING = 0.72
-export const WAVES_REACH = 36
+// How far up over the sand it washes (tiles).
+const RUNS_UP = 0.16
 // How near the land the crests out at sea all roll in to it (tiles), and how far past the surf the line stays joined up.
 export const WAVES_FULL = 18
 const JOINED = 7
@@ -95,7 +98,8 @@ export const waveMaterial = new THREE.ShaderMaterial({
         float left = 1.0 - (phase - ${ROLLING.toFixed(2)}) / ${(1 - ROLLING).toFixed(2)};
         if (left <= 1.0) {
           float wash = 0.35 + 0.5 * left;
-          white = d <= wash && grain < left * 0.9 - d * 0.3;
+          // (Up over the wet sand a little way too, and back.)
+          white = d <= wash && d > -${RUNS_UP.toFixed(2)} * left && grain < left * 0.9 - abs(d) * 0.3;
           dense = white && d < wash * 0.5;
         }
       }
@@ -112,75 +116,42 @@ export const waveMaterial = new THREE.ShaderMaterial({
   polygonOffsetUnits: -1,
 })
 
-// How far from the land each corner of a chunk's tiles is, in tiles (0 where it touches land, WAVES_REACH or more where
-// none is near), rows from the north, CHUNK_SIZE + 1 a row; or undefined if none of the chunk is near any. As the crow
-// flies, so the lines of the waves are smooth round a coast however ragged it is.
-export function landDistance(terrain: Terrain, left: number, top: number): Float32Array | undefined {
-  const { reach } = terrain
-  const m = WAVES_REACH
-  if (left > reach.right + m || left + CHUNK_SIZE < reach.left - m || top > reach.bottom + m || top + CHUNK_SIZE < reach.top - m) return undefined
-  // The square of the distance, over the chunk's corners and those WAVES_REACH round it: along each row first, then
-  // from those down each of the chunk's columns.
-  const side = CHUNK_SIZE + 1
-  const span = side + 2 * m
-  const far = m * m
-  const touches = new Uint8Array(span * span)
-  let any = false
-  for (let y = 0; y <= span; y++) {
-    for (let x = 0; x <= span; x++) {
-      const tx = left - m - 1 + x
-      const ty = top - m - 1 + y
-      if (!biomeSiteAt(terrain, tx, ty) && !inDungeonDark(tx, ty)) continue
-      any = true
-      // (The corners round this tile.)
-      for (const cy of [y - 1, y]) for (const cx of [x - 1, x]) if (cx >= 0 && cy >= 0 && cx < span && cy < span) touches[cy * span + cx] = 1
-    }
-  }
-  if (!any) return undefined
-  const across = new Float32Array(span * side)
-  for (let y = 0; y < span; y++) {
-    let last = Number.NEGATIVE_INFINITY
-    for (let x = 0; x < m + side; x++) {
-      if (touches[y * span + x]) last = x
-      if (x >= m) across[y * side + x - m] = Math.min(far, (x - last) ** 2)
-    }
-    last = Number.POSITIVE_INFINITY
-    for (let x = span - 1; x >= m; x--) {
-      if (touches[y * span + x]) last = x
-      if (x < m + side) across[y * side + x - m] = Math.min(across[y * side + x - m], (last - x) ** 2)
-    }
-  }
-  const distance = new Float32Array(side * side)
-  let near = false
-  for (let x = 0; x < side; x++) {
-    for (let y = 0; y < side; y++) {
-      let least = across[(y + m) * side + x]
-      for (let step = 1; step * step < least; step++)
-        least = Math.min(least, step * step + Math.min(across[(y + m - step) * side + x], across[(y + m + step) * side + x]))
-      distance[y * side + x] = Math.sqrt(least)
-      near ||= least < far
-    }
-  }
-  return near ? distance : undefined
-}
-
 // How many tiles a side the squares are that the open water is drawn in (nearer the land, one each tile).
 const BLOCK = 4
 
-// The waves over a chunk: squares over its sea (`seaAt`) near the land, `height` up, each with how far from the land its
-// corners are (`distance`: see `landDistance`), for the waves to roll in by. None where `hidden` says.
+// The waves over a chunk: squares over its sea (`seaAt`: and the land at its edge, which it runs in over) near the
+// land, at the ground's height at each corner (`heightAt`), each with how far from the land its corners are
+// (`distance`), for the waves to roll in by; by the shore, four to a tile, to follow its bends. None where `hidden`
+// says.
 export function wavesOf(
   left: number,
   top: number,
-  height: number,
-  distance: Float32Array,
+  heightAt: (x: number, y: number) => number,
+  distance: LandDistance,
   seaAt: (x: number, y: number) => boolean,
   hidden: (x: number, y: number) => boolean,
 ): THREE.Mesh | undefined {
   const positions: number[] = []
   const corners: number[] = []
   const local: number[] = []
-  const at = (x: number, y: number): number => distance[y * (CHUNK_SIZE + 1) + x]
+  const corner = (x: number, y: number): number => distance.corners[y * (CHUNK_SIZE + 1) + x]
+  // (Each point is asked about by the four squares round it.)
+  const known = new Map<number, number>()
+  const at = (x: number, y: number): number => {
+    if (Number.isInteger(x) && Number.isInteger(y)) return corner(x, y)
+    const key = y * 2 * (CHUNK_SIZE * 2 + 1) + x * 2
+    let far = known.get(key)
+    if (far === undefined) known.set(key, (far = distance.at(x, y)))
+    return far
+  }
+  // The ground halfway along a tile's side, or in its middle, on the line it is folded along.
+  const ground = (x: number, y: number): number => {
+    const [x0, y0] = [Math.floor(x), Math.floor(y)]
+    if (x === x0 && y === y0) return heightAt(left + x, top + y)
+    if (x === x0) return (heightAt(left + x, top + y0) + heightAt(left + x, top + y0 + 1)) / 2
+    if (y === y0) return (heightAt(left + x0, top + y) + heightAt(left + x0 + 1, top + y)) / 2
+    return (heightAt(left + x0 + 1, top + y0) + heightAt(left + x0, top + y0 + 1)) / 2
+  }
   const square = (x: number, y: number, size: number): void => {
     const c = [at(x, y), at(x + size, y), at(x, y + size), at(x + size, y + size)]
     if (Math.min(...c) >= WAVES_REACH) return
@@ -192,7 +163,7 @@ export function wavesOf(
       [0, 1],
       [1, 1],
     ]) {
-      positions.push(left + x + cx * size, height, top + y + cy * size)
+      positions.push(left + x + cx * size, ground(x + cx * size, y + cy * size), top + y + cy * size)
       corners.push(...c)
       local.push(cx * size, cy * size, size)
     }
@@ -202,9 +173,13 @@ export function wavesOf(
       const tiles: Array<{ x: number; y: number }> = []
       for (let y = by; y < by + BLOCK; y++)
         for (let x = bx; x < bx + BLOCK; x++) if (seaAt(left + x, top + y) && !hidden(left + x, top + y)) tiles.push({ x, y })
-      const open = tiles.length === BLOCK * BLOCK && tiles.every(({ x, y }) => at(x, y) > SURF_REACH + 2)
+      const open = tiles.length === BLOCK * BLOCK && tiles.every(({ x, y }) => corner(x, y) > SURF_REACH + 2)
       if (open) square(bx, by, BLOCK)
-      else for (const { x, y } of tiles) square(x, y, 1)
+      else
+        for (const { x, y } of tiles) {
+          if (Math.min(corner(x, y), corner(x + 1, y), corner(x, y + 1), corner(x + 1, y + 1)) > SURF_REACH) square(x, y, 1)
+          else for (const dy of [0, 0.5]) for (const dx of [0, 0.5]) square(x + dx, y + dy, 0.5)
+        }
     }
   }
   if (positions.length === 0) return undefined

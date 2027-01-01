@@ -85,7 +85,7 @@ export class RoomCommands {
     if (command.k === 'attack' && outcome.ok) {
       const angle = Math.atan2(command.y - player.position.y, command.x - player.position.x)
       const charged = command.charged ? { charged: 1 as const } : {}
-      // Which step of an attack sequence it was (the attack left it in `combo`; none for the first).
+      // Which step of a combo it was (the attack left it in `combo`; none for the first).
       const step = !command.charged && player.combo && player.combo.step > 0 ? { step: player.combo.step } : {}
       for (const other of state.players.values())
         if (other !== player) other.page.outbox.push({ k: 'swung', id: player.id, item: swungWith, angle, ...charged, ...step })

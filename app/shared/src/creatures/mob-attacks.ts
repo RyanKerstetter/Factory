@@ -19,7 +19,7 @@ import type { GolemAttacks, LichSpells, MeleeSlam, MonsterAttack, SpearThrow } f
 // checked. By its `kind`:
 //
 // - "blade" (a skeleton's sword), two attacks, each winding up first (shown on the ground, and by how it holds its
-//   sword, so it can be got out of the way of), during which it cannot be knocked back; after either it stands for
+//   sword, so it can be got out of the way of, or stopped by a hit); after either it stands for
 //   `recover` seconds, and waits `cooldown` more before it attacks again:
 //   - `swing`: close in (within `reach` tiles), it raises its sword for `windup` seconds and swings it round, `arc`
 //     degrees wide: everyone in that takes `damage` and is knocked back `knockback` tiles;
@@ -32,17 +32,19 @@ import type { GolemAttacks, LichSpells, MeleeSlam, MonsterAttack, SpearThrow } f
 //   an arrow (`item`) at `speed` tiles a second for `damage`, which flies through other monsters; then it waits
 //   `cooldown` seconds. It aims where the player was `lead` seconds before, so one who keeps moving is missed.
 // - "touch": it drifts after the nearest player and bursts against them for `damage`; it lasts `lifetime` seconds.
-// - "melee" (a mummy, a goblin): it walks up to the player and hurts them for `damage` by bumping into them, every
-//   `cooldown` seconds, knocking them back `knockback` tiles. With `slam`, now and then (every `cooldown` seconds of
-//   the slam's, the first that long into a fight) it slams instead, once the player is within `ahead` and `radius`
-//   tiles of it: its arms raised for `windup` seconds, the way to them fixed as it starts (nothing stops it), then
-//   brought down on the ground `ahead` tiles in front of it, hurting everyone within `radius` tiles of there for
-//   `damage` and knocking them back `knockback` tiles. With `throw` (a goblin), it throws its spear now and then
-//   instead: each time it is ready to attack it picks which, a throw `chance` of the time (0.3: three throws in ten)
-//   and bumping into them the rest, and sticks to it until it has done it. A throw is from anywhere within `range`
-//   tiles where it can see the player: it draws back for `windup` seconds, aiming where the player was `lead` seconds
-//   before, and throws a spear (`item`, drawn only: it keeps its own) at `speed` tiles a second for `damage`; then
-//   `cooldown` seconds before its next attack.
+// - "melee" (a mummy, a goblin): it walks up to the player and hits them for `damage`, knocking them back `knockback`
+//   tiles, every `cooldown` seconds: close enough, it draws back for `windup` seconds (0: none), throws itself up to
+//   `lunge` tiles forward at the end of it (0 if not given), and hits them if they are then within `reach` tiles (its
+//   size and theirs between), so one who gets away in time is missed. With `slam`, now and then (every `cooldown`
+//   seconds of the slam's, the first that long into a fight) it slams instead, once the player is within `ahead` and
+//   `radius` tiles of it: its arms raised for `windup` seconds, the way to them fixed as it starts, then brought down
+//   on the ground `ahead` tiles in front of it, hurting everyone within `radius` tiles of there for `damage` and
+//   knocking them back `knockback` tiles. With `throw` (a goblin), it throws its spear now and then instead: each time
+//   it is ready to attack it picks which, a throw `chance` of the time (0.3: three throws in ten) and a blow the rest,
+//   and sticks to it until it has done it. A throw is from anywhere within `range` tiles where it can see the player:
+//   it draws back for `windup` seconds, aiming where the player was `lead` seconds before, and throws a spear (`item`,
+//   drawn only: it keeps its own) at `speed` tiles a second for `damage`; then `cooldown` seconds before its next
+//   attack.
 // - "twister" (a dust elemental): it comes within `range` of the player where it can see them, gathers itself for
 //   `aim` seconds and looses a twister (`item`) at where they were `lead` seconds before, at `speed` tiles a second:
 //   `width` tiles across, it goes through everything (it is wind), on to `past` tiles beyond where it was aimed, and
@@ -106,10 +108,10 @@ const ATTACK_FIELDS: Readonly<Record<MonsterAttack['kind'], readonly string[]>> 
   blade: ['swing', 'charge', 'recover', 'cooldown'],
   bow: ['range', 'aim', 'lead', 'cooldown', 'speed', 'damage', 'item'],
   touch: ['damage', 'lifetime'],
-  melee: ['damage', 'cooldown', 'knockback', 'slam', 'throw'],
+  melee: ['reach', 'windup', 'lunge', 'damage', 'cooldown', 'knockback', 'slam', 'throw'],
   lob: ['range', 'aim', 'lead', 'cooldown', 'base', 'speed', 'peak', 'radius', 'damage', 'item'],
   twister: ['range', 'aim', 'lead', 'cooldown', 'speed', 'damage', 'width', 'past', 'linger', 'item'],
-  sting: ['damage', 'cooldown'],
+  sting: ['windup', 'damage', 'cooldown'],
   queen: [],
   spells: ['castEvery', 'castTime', 'firstCast', 'closeRange', 'blizzard', 'wisps', 'icicles', 'shards', 'summon'],
   golem: ['closeRange', 'firstAttack', 'cooldown', 'gravel', 'stomp', 'launch', 'laser', 'rockfall'],
@@ -172,6 +174,9 @@ export function attackOf(a: Fields, fail: Fail): MonsterAttack {
     case 'melee':
       return {
         kind,
+        reach: tilesField(a, 'reach', fail),
+        windup: ticksField(a, 'windup', fail, 0),
+        lunge: tilesField(a, 'lunge', fail, 0),
         damage: numberField(a, 'damage', fail, 1),
         cooldown: secondsField(a, 'cooldown', fail),
         knockback: tilesField(a, 'knockback', fail, 0),
@@ -207,7 +212,7 @@ export function attackOf(a: Fields, fail: Fail): MonsterAttack {
         item: itemFromKey(a.item, fail),
       }
     case 'sting':
-      return { kind, damage: numberField(a, 'damage', fail, 1), cooldown: secondsField(a, 'cooldown', fail) }
+      return { kind, windup: ticksField(a, 'windup', fail, 0), damage: numberField(a, 'damage', fail, 1), cooldown: secondsField(a, 'cooldown', fail) }
     case 'queen':
       return { kind }
     case 'spells':

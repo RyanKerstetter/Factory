@@ -87,7 +87,11 @@ export function hit(context: CommandContext, target: Entity, tool: ToolKind | un
   const roll = (salt: number, below: number): number => hashInts(context.seed, target.id, salt) % below
   // A roll that is different on every hit, for what can come of any one hit.
   const rollNow = (salt: number, below: number): number => hashInts(context.seed, target.id, context.tick, salt) % below
-  const fell = (): void => context.emit({ t: 'remove', id: target.id })
+  // (Grass and sand may have had a bug in them.)
+  const fell = (): void => {
+    context.emit({ t: 'remove', id: target.id })
+    if (target.kind === 'grass' || target.kind === 'sand') context.turnUp(target.kind, target.x, target.y)
+  }
   // Nothing put in a dungeon (its chest, its door) can be broken; what lies loose in the ground there is knocked loose
   // as anywhere, and the sandstone walls between the pyramid's rooms give way to a bronze pickaxe.
   if (isInDungeons(target.x, target.y) && target.kind !== 'loose' && target.kind !== 'sandstone-wall') return { refused: 'dungeon' }

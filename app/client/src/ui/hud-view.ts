@@ -40,7 +40,8 @@ const playerCount = (count: number): string => `${count} ${count === 1 ? 'player
 
 // The strip along the top (the game's code, who is in it, the ping), a line for messages over the hotbar, what the
 // player has just picked up, and the notice shown while the game is connecting.
-export function createHudView(container: HTMLElement, onCopyInvite: () => void): HudView {
+// The strip goes into `behind` (greyed out with the world while something is open), the rest into `container`.
+export function createHudView(container: HTMLElement, behind: HTMLElement, onCopyInvite: () => void): HudView {
   const code = button('topbar-code', '', () => onCopyInvite())
   code.title = 'Copy an invite link'
   const players = element('span', 'topbar-item')
@@ -60,7 +61,8 @@ export function createHudView(container: HTMLElement, onCopyInvite: () => void):
   const playersList = element('ul', 'player-list-names')
   const playerList = element('div', 'player-list', playersTitle, playersList)
   playerList.hidden = true
-  container.append(topbar, notices, quests, feed, toast, connecting, playerList)
+  behind.append(topbar)
+  container.append(notices, quests, feed, toast, connecting, playerList)
   let shownPlayers = ''
 
   let toastTimer: ReturnType<typeof setTimeout> | undefined

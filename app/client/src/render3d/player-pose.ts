@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { getItem, smooth, type ItemId } from '@factory/shared'
-import { CAST_WIND, STRIKE_DOWN, type PlayerView } from './frame.ts'
+import { CAST_WIND, SPIN_ARM, STRIKE_DOWN, SWING_ROUND, type PlayerView } from './frame.ts'
+import { unbake } from './bake.ts'
 import * as models from './models.ts'
 import { Label } from './paint.ts'
 import { tint, rememberMaterials } from './tints.ts'
@@ -30,6 +31,11 @@ const THIGH_HALF = 0.04
 const STRIDE_LEAN = 0.12
 const STRIDE_TWIST = 0.14
 const STRIDE_EASE = 0.15
+// Attacking: how far the shoulders turn into a swing, a thrust or a jab, back as it is drawn and round as it comes
+// (radians), and how far the body leans into it (radians).
+const SWING_TWIST = 0.5
+const THRUST_TWIST = 0.4
+const ATTACK_LEAN = 0.2
 // How a weapon or tool is held, turned in the fist from pointing straight on along the arm (radians): at rest, raised
 // forward and up (a spear more upright, it being long), and while attacking, nearly along the arm, a little raised.
 const REST_GRIP = 1.55
@@ -64,6 +70,56 @@ export type KeptPlayer = Omit<KeptCreature, 'tint'> & {
   dressed: string
   holding: string
   aboard?: number
+  // How they were last posed (see `easePose`): doing what, how far through it, and each of JOINTS as it was drawn.
+  posed: { key: string; progress: number; tool: boolean; joints: number[]; from?: number[]; since: number; at: number }
+}
+
+export const unposed = (): KeptPlayer['posed'] => ({ key: '', progress: 0, tool: false, joints: [], since: 0, at: 0 })
+
+// Going from one pose to another (a swing after a step, the next hit of a combo, back to rest), the joints it moves are
+// eased over from how they were, this long (milliseconds), rather than jumping there. A tool's swing starts at once.
+const EASE_MS = 70
+const JOINTS = [
+  ['', 'rotation', 'y'],
+  ['body', 'rotation', 'y'],
+  ['body', 'rotation', 'z'],
+  ['arm-left', 'rotation', 'y'],
+  ['arm-left', 'position', 'x'],
+  ['arm-left-pitch', 'rotation', 'z'],
+  ['arm-right', 'rotation', 'y'],
+  ['arm-right', 'position', 'x'],
+  ['arm-right-pitch', 'rotation', 'z'],
+  ['hand-right', 'rotation', 'y'],
+  ['hand-right', 'rotation', 'z'],
+  ['leg-left', 'rotation', 'z'],
+  ['leg-right', 'rotation', 'z'],
+  ['knee-left', 'rotation', 'z'],
+  ['knee-right', 'rotation', 'z'],
+] as const
+const HITS: ReadonlySet<string> = new Set(['swing', 'thrust', 'strike'])
+
+function easePose({ object, posed }: KeptPlayer, { pose }: PlayerView, now: number): void {
+  const key = pose ? `${pose.kind}${'left' in pose && pose.left ? ' left' : ''}` : ''
+  const progress = pose?.progress ?? 0
+  const tool = pose !== undefined && HITS.has(pose.kind) && !('body' in pose && pose.body)
+  // (The same again from its start: the next hit.)
+  const next = pose !== undefined && HITS.has(pose.kind) && progress < posed.progress - 0.2
+  if ((key !== posed.key || next) && posed.joints.length > 0) {
+    posed.from = tool || posed.tool ? undefined : [...posed.joints]
+    // (From when they were last drawn: it has changed since then.)
+    posed.since = posed.at
+  }
+  Object.assign(posed, { key, progress, tool, at: now })
+  const t = (now - posed.since) / EASE_MS
+  if (t >= 1) posed.from = undefined
+  JOINTS.forEach(([name, how, axis], i) => {
+    const joint = name === '' ? object : object.getObjectByName(name)
+    if (!joint) return
+    const to = joint[how][axis]
+    const from = posed.from?.[i]
+    if (from !== undefined) joint[how][axis] = to - (how === 'rotation' ? shortestTurn(from, to) : to - from) * (1 - smooth(t))
+    posed.joints[i] = joint[how][axis]
+  })
 }
 
 // Whether a held item is a bow (held in the left hand, its string drawn back with the right).
@@ -113,29 +169,52 @@ export function poseArms(object: THREE.Object3D, player: PlayerView, stride: num
   let draw = 0
   let crouch = 0
   let lean = 0
+  // How far the shoulders are turned (to the left over 0); how much of the way back to rest what is being done has got.
+  let twist = 0
+  let settled = 0
+  const rest = { left: left.rotation.z, right: right.rotation.z, grip }
   const pose = player.pose
   if (pose) {
     grip = wielded && !sling ? SWING_GRIP : 0
     switch (pose.kind) {
       case 'swing': {
-        // Drawn back across the right, then round to the left, arm out level, the weapon following through.
-        const t = smooth(Math.min(1, pose.progress / 0.75))
+        // Drawn back on one side, then round to the other, arm out level, the shoulders turning with it and the weapon
+        // following through: from the right, or (`left`) back across from the left.
+        const t = smooth(Math.min(1, pose.progress / SWING_ROUND))
+        const way = pose.left ? -1 : 1
         const half = Math.min(pose.arc, Math.PI * 1.6) / 2
+        const wound = pose.wind === undefined ? 1 : smooth(pose.wind)
+        const across = way * (2 * t - 1) * wound
+        if (pose.body) twist = across * SWING_TWIST
         right.rotation.z = Math.PI / 2 - 0.1
-        rightArm.rotation.y = -(half - 2 * half * t)
+        rightArm.rotation.y = across * half - twist
+        if (pose.body) {
+          lean = ATTACK_LEAN * Math.sin(Math.PI * t)
+          settled = settling(pose.progress)
+        }
         break
       }
       case 'thrust': {
         // Straight out and back, the weapon along the arm; a punch with the left fist, every other one.
+        // (Drawn back first, the shoulders turned away; as it goes, they turn into it.)
         const out = Math.sin(Math.min(1, pose.progress / 0.8) * Math.PI)
+        const back = pose.wind === undefined ? Math.max(0, 1 - pose.progress / 0.2) : smooth(pose.wind)
+        const reach = 0.3 * out - 0.16 * back
+        twist = (pose.left ? -1 : 1) * THRUST_TWIST * (out - 0.8 * back)
         if (pose.left) {
           left.rotation.z = Math.PI / 2
-          leftArm.position.x = 0.3 * out
+          leftArm.position.x = reach
+          leftArm.rotation.y = -twist
+          right.rotation.z = 1.1
         } else {
           right.rotation.z = Math.PI / 2
-          rightArm.position.x = 0.3 * out
+          rightArm.position.x = reach
+          rightArm.rotation.y = -twist
+          if (!wielded) left.rotation.z = 1.1
         }
+        lean = ATTACK_LEAN * out
         grip = 0
+        settled = settling(pose.progress)
         break
       }
       case 'charge': {
@@ -171,13 +250,20 @@ export function poseArms(object: THREE.Object3D, player: PlayerView, stride: num
       case 'spin':
         // Arm out to the side, level, as the whole player turns (see `spunFacing` in game/player/players.ts).
         right.rotation.z = Math.PI / 2 - 0.1
-        rightArm.rotation.y = -1.1
+        rightArm.rotation.y = -SPIN_ARM
         break
       case 'strike': {
         // Up overhead, then down hard in front, the head of it coming over (by STRIKE_DOWN of the swing).
+        // (Raised first, leaning back; then the body comes down with it. From the left, over that shoulder.)
         const t = smooth(Math.min(1, pose.progress / STRIKE_DOWN))
-        right.rotation.z = Math.PI - 0.25 - (Math.PI / 2 + 0.15) * t
+        const raised = pose.wind === undefined ? 1 : smooth(pose.wind)
+        right.rotation.z = rest.right + (Math.PI - 0.25 - rest.right) * raised - (Math.PI / 2 + 0.15) * t
         grip = wielded ? 0.6 * (1 - t) + 0.2 : 0
+        if (pose.body) {
+          rightArm.rotation.y = (pose.left ? 0.5 : -0.2) * (1 - t) * raised
+          lean = 1.6 * ATTACK_LEAN * t - 0.5 * ATTACK_LEAN * raised * (1 - t)
+          settled = settling(pose.progress)
+        }
         break
       }
       case 'draw':
@@ -277,6 +363,26 @@ export function poseArms(object: THREE.Object3D, player: PlayerView, stride: num
       }
     }
   }
+  // The end of an attack: easing back to rest.
+  if (settled > 0) {
+    const ease = (from: number, to: number): number => from + (to - from) * settled
+    right.rotation.z = ease(right.rotation.z, rest.right)
+    left.rotation.z = ease(left.rotation.z, rest.left)
+    grip = ease(grip, rest.grip)
+    for (const arm of [leftArm, rightArm]) {
+      arm.rotation.y = ease(arm.rotation.y, 0)
+      arm.position.x = ease(arm.position.x, 0)
+    }
+    twist = ease(twist, 0)
+    lean = ease(lean, 0)
+  }
+  if (twist !== 0 || lean !== 0) {
+    const body = object.getObjectByName('body')
+    if (body) {
+      body.rotation.y += twist
+      body.rotation.z = -lean
+    }
+  }
   rightHand.rotation.z += grip
   // A sling's cords: straight out from the fist to be whirled, else hanging straight down from it, swaying a little
   // behind as the arm swings.
@@ -291,9 +397,7 @@ export function poseArms(object: THREE.Object3D, player: PlayerView, stride: num
   // Crouched and leaning in, gathering for a dash or dashing (as a skeleton charges): the body forward from the hips,
   // the knees bent and the whole player lowered so the feet stay on the ground. (Leaping, the legs are tucked up the same
   // way, up in the air.)
-  if (crouch > 0 || lean > 0) {
-    const body = object.getObjectByName('body')
-    if (body) body.rotation.z = -lean
+  if (crouch > 0) {
     for (const side of ['left', 'right']) {
       const leg = object.getObjectByName(`leg-${side}`)
       const knee = object.getObjectByName(`knee-${side}`)
@@ -304,10 +408,15 @@ export function poseArms(object: THREE.Object3D, player: PlayerView, stride: num
   }
 }
 
+// How much of the way back to rest (0 to 1) an attack has eased, `progress` of the way through it: nothing until it has
+// come all the way round.
+const settling = (progress: number): number => smooth(Math.min(1, Math.max(0, progress - SWING_ROUND) / (1 - SWING_ROUND)))
+
 // Poses a caveman's legs and body for `walk` (how far through its strides, radians) and `amount` (0 standing to 1
-// striding): each leg swings from the hip, its knee bending as the foot comes forward (and straight as it pushes off
-// behind); the body leans into it and twists against the legs. Gives how far to lower the whole model (tiles, 0 or
-// less), so the planted foot stays on the ground as the legs spread, with a little spring up as they pass.
+// striding): each leg swings from the hip, its knee bending as the foot comes forward (and
+// straight as it pushes off behind); the body leans into it and twists against the legs. Gives how far to lower the
+// whole model (tiles, 0 or less), so the planted foot stays on the ground as the legs spread, with a little spring up
+// as they pass.
 export function stride(object: THREE.Object3D, walk: number, amount: number): number {
   const swing = Math.sin(walk)
   const forward = Math.cos(walk)
@@ -388,6 +497,8 @@ export function posePlayer(kept: KeptPlayer, player: PlayerView): void {
   object.visible = !player.blink
   object.rotation.set(0, -kept.angle, 0)
   poseArms(object, player, Math.sin(kept.walk) * ARM_SWING * kept.stride)
+  if (player.asleep || player.seated) kept.posed = unposed()
+  else easePose(kept, player, performance.now())
   // Lying in a bed: tipped over backwards from the feet onto its back, its head to the bed's head, and moved along so
   // it lies down the middle of the bed, on top of it (getting down and up again as `lie` goes from 0 to 1 and back).
   const asleep = player.asleep
@@ -433,8 +544,11 @@ export function wearArmor(object: THREE.Object3D, armor: readonly number[]): voi
 export function holdItem(object: THREE.Object3D, item: number): void {
   const right = object.getObjectByName('hand-right')
   const left = object.getObjectByName('hand-left')
-  right?.clear()
-  left?.clear()
+  for (const hand of [right, left]) {
+    if (!hand) continue
+    unbake(hand)
+    hand.clear()
+  }
   if (!item) return
   const key = getItem(item as ItemId).key
   const model = models.heldModel(key)

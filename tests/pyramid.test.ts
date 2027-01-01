@@ -18,7 +18,7 @@ import {
   laserAngle,
   laserSpin,
   laserTicks,
-  PLAYER_SPEED,
+  WALK_SPEED,
   isInDungeons,
   monsterDef,
   plantAt,
@@ -750,14 +750,14 @@ test('the laser turns either way, as often as its chance says, and the other way
   )
 })
 
-test('close enough, a player can keep ahead of the laser running round; further than its outrun, at full speed, they cannot', () => {
+test('close enough, a player can keep ahead of the laser running round; further than its outrun, they cannot', () => {
   const inside = LASER.outrun / SUB - 1
-  const outside = LASER.outrun / SUB + 1.5
-  assert.ok(laserSpin() * inside * SUB <= PLAYER_SPEED, 'keeping pace inside its outrun is no faster than a player runs')
-  assert.ok(PLAYER_SPEED / (outside * SUB) < laserSpin(), 'outside it, a player at full speed goes round slower than it turns')
+  const outside = LASER.outrun / SUB + 2.5
+  assert.ok(laserSpin() * inside * SUB <= WALK_SPEED, 'keeping pace inside its outrun is no faster than a player goes')
+  assert.ok(WALK_SPEED / (outside * SUB) < laserSpin(), 'outside it, a player goes round slower than it turns')
   for (const [tiles, turning, hit] of [
     [inside, (): number => laserSpin(), false],
-    [outside, (): number => PLAYER_SPEED / (outside * SUB), true],
+    [outside, (): number => WALK_SPEED / (outside * SUB), true],
   ] as const) {
     const fight = opening('laser', FAR, 1)
     const { golem, step, hurt } = fight

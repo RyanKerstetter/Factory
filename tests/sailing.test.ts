@@ -216,7 +216,7 @@ test('an oar gets it going and turns it, but slows it down no more than the wate
 
 test('a sailboat is made, put down turned as asked, and saved as what it is', () => {
   assert.equal(boatOf(itemId('sailboat')), 'sailboat')
-  assert.ok(STATION_RECIPES['palm-workbench'].some((recipe) => recipe.output === itemId('sailboat')))
+  assert.ok(STATION_RECIPES.anvil.some((recipe) => recipe.output === itemId('sailboat')))
   const { room, client } = atSea('DOWN')
   client.player.inventory.slots[0] = { item: itemId('sailboat'), count: 1 }
   const at = { x: client.player.position.x, y: client.player.position.y + 1000 }

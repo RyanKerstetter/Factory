@@ -134,6 +134,7 @@ export class Session {
         players: positions,
         health: player.health,
         body: bodyTenths(player.body),
+        ...(player.moving.x !== 0 || player.moving.y !== 0 ? { moving: [player.moving.x, player.moving.y] as [number, number] } : {}),
         ...this.hallAirOf(player),
         ...sightings.get(player.id),
         ...(flying.length > 0 ? { shots: flying } : {}),

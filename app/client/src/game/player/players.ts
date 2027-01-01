@@ -21,7 +21,7 @@ const IN_BED = 0.75
 
 // A spin turns its player round and round.
 function spunFacing(facing: number, pose: PlayerPose | undefined): number {
-  return pose?.kind === 'spin' ? facing + pose.progress * pose.turns * Math.PI * 2 : facing
+  return pose?.kind === 'spin' ? facing - pose.progress * pose.turns * Math.PI * 2 : facing
 }
 
 // Where a player stands on a boat, in tiles.

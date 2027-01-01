@@ -16,14 +16,23 @@ export type Hunt = {
   aggroRadius: number
   packRadius: number
   pace: number
+  // Ticks: how long it draws back before each bite (0: none), and how far (units) it throws itself forward at the end
+  // of that. A hit while it draws back stops the bite (see `stepBlow` in the server's hunting.ts).
+  windup: number
+  lunge: number
   damage: number
+  reach: number
   cooldown: number
-  flank: boolean
+  flank?: Flank
+  // 0 to 1 (see `flock` in mobs.ts).
+  flock: number
   territory: number
-  // Ticks: hit, it backs off (out to the flanking ring round its prey) and does not bite again for this long.
+  // Ticks: how long after it is over being hit it does not bite again (a flanker backing off meanwhile).
   recoil: number
   roll?: Roll
 }
+// How a pack flanks (see `flank` in mobs.ts): units and radians.
+export type Flank = { ring: number; spread: number; dart: number }
 // A herd's bulls standing up for it (see `guard` in mobs.ts): units and ticks.
 export type Guard = {
   radius: number
@@ -32,6 +41,9 @@ export type Guard = {
   slowPace: number
   leash: number
   damage: number
+  reach: number
+  windup: number
+  lunge: number
   cooldown: number
 }
 // A roller's roll, now and then in place of a bite (see `roll` in mobs.ts): units, ticks, and units a tick.

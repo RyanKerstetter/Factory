@@ -12,6 +12,7 @@ import {
   KILL_CAP,
   killCreature,
   playerStats,
+  attackName,
   weaponAttacks,
   weaponName,
   withEffect,
@@ -325,8 +326,8 @@ function slot(kind: string, name: string, image: HTMLElement, open: (anchor: HTM
 }
 
 function weaponNote(data: Data, key: string): string {
-  const entry = data.weapons[key] as { attacks?: Array<{ damage?: number }>; charged?: { damage?: number } }
-  return `dmg ${entry.attacks?.[0]?.damage ?? 0}${entry.charged ? ` / ${entry.charged.damage ?? 0}` : ''}`
+  const entry = data.weapons[key] as { combo?: Array<{ damage?: number }>; charged?: { damage?: number } }
+  return `dmg ${(entry.combo ?? []).map((step) => step.damage ?? 0).join(' ')}${entry.charged ? ` / ${entry.charged.damage ?? 0}` : ''}`
 }
 function ammoNote(data: Data, key: string): string {
   const ammo = data.ammo[key]
@@ -390,9 +391,21 @@ function breakdown(edits: Edits, data: Data, creature: string, stats: PlayerStat
       el(
         'tr',
         '',
-        ...['Attack', 'Damage', '+ Gear', 'Before armour', '− Its armour', '= Hit', 'Poison', 'Hits to kill', 'Seconds', 'Windup', 'Cooldown', 'Charge'].map(
-          (head) => el('th', '', head),
-        ),
+        ...[
+          'Attack',
+          'Damage',
+          '+ Gear',
+          'Before armour',
+          '− Its armour',
+          '= Hit',
+          'Poison',
+          'Hits to kill',
+          'Seconds',
+          'Windup',
+          'Next',
+          'Cooldown',
+          'Charge',
+        ].map((head) => el('th', '', head)),
       ),
     ),
   )
@@ -404,47 +417,61 @@ function breakdown(edits: Edits, data: Data, creature: string, stats: PlayerStat
     mine.forEach((row, i) => {
       const kill = killCreature(row, stats.attack, { hp, armor })
       const poison = row.ammo && data.ammo[row.ammo]?.poison !== undefined
-      yourBody.append(
-        el(
-          'tr',
-          i === 0 ? 'weapon-start' : '',
-          el(
-            'td',
-            '',
-            el(
-              'span',
-              'row-name',
-              iconOf(data, one.weapon, true),
-              `${row.name} · ${row.charged ? 'charged ' : ''}${row.style}`,
-              row.ammo ? el('span', 'dim', ` (${itemName(data, row.ammo)})`) : '',
-            ),
-          ),
-          el('td', '', numberField(edits, 'data/items/weapons.json', `${row.path}/damage`)),
+      // A line for each of its hits (a combo's, one after the other), the kill on the first.
+      row.hits.forEach((hit, nth) => {
+        const cells = [
+          el('td', '', numberField(edits, 'data/items/weapons.json', `${hit.path}/damage`)),
           el('td', 'op', `+${short(stats.attack)}`),
-          el('td', '', short(row.damage + stats.attack)),
+          el('td', '', short(hit.damage + stats.attack)),
           el('td', 'op', `−${short(armor)}`),
-          el('td', 'result', kill ? String(kill.perHit) : '—'),
+          el('td', 'result', kill ? String(kill.perHit[nth]) : '—'),
+        ]
+        const times = [
+          el('td', '', numberField(edits, 'data/items/weapons.json', `${hit.path}/windup`, 0)),
+          el('td', '', row.kind !== 'charged' && nth < row.hits.length - 1 ? numberField(edits, 'data/items/weapons.json', `${hit.path}/chain`) : ''),
+          el('td', '', numberField(edits, 'data/items/weapons.json', `${hit.path}/cooldown`, 0)),
+          el('td', '', row.kind === 'charged' ? numberField(edits, 'data/items/weapons.json', `${hit.path}/charge`, CHARGE_TICKS / TPS) : ''),
+        ]
+        if (nth > 0) {
+          yourBody.append(el('tr', '', el('td', 'dim', `then ${nth + 1}`), ...cells, el('td'), el('td'), el('td'), ...times))
+          return
+        }
+        yourBody.append(
           el(
-            'td',
-            '',
-            poison
-              ? el(
-                  'span',
-                  '',
-                  numberField(edits, 'data/items/ammo.json', `${row.ammo}/poison`),
-                  '/s × ',
-                  numberField(edits, 'data/items/ammo.json', `${row.ammo}/seconds`),
-                  ` s → ${kill?.poisonDealt ?? 0}`,
-                )
-              : el('span', 'dim', '—'),
+            'tr',
+            i === 0 ? 'weapon-start' : '',
+            el(
+              'td',
+              '',
+              el(
+                'span',
+                'row-name',
+                iconOf(data, one.weapon, true),
+                `${row.name} · ${attackName(row)}`,
+                row.ammo ? el('span', 'dim', ` (${itemName(data, row.ammo)})`) : '',
+              ),
+            ),
+            ...cells,
+            el(
+              'td',
+              '',
+              poison
+                ? el(
+                    'span',
+                    '',
+                    numberField(edits, 'data/items/ammo.json', `${row.ammo}/poison`),
+                    '/s × ',
+                    numberField(edits, 'data/items/ammo.json', `${row.ammo}/seconds`),
+                    ` s → ${kill?.poisonDealt ?? 0}`,
+                  )
+                : el('span', 'dim', '—'),
+            ),
+            el('td', 'result', kill ? (kill.capped ? `${KILL_CAP}+` : String(kill.hits)) : '—'),
+            el('td', '', kill ? short(kill.seconds) : '—'),
+            ...times,
           ),
-          el('td', 'result', kill ? (kill.capped ? `${KILL_CAP}+` : String(kill.hits)) : '—'),
-          el('td', '', kill ? short(kill.seconds) : '—'),
-          el('td', '', numberField(edits, 'data/items/weapons.json', `${row.path}/windup`, 0)),
-          el('td', '', numberField(edits, 'data/items/weapons.json', `${row.path}/cooldown`, 0)),
-          el('td', '', row.charged ? numberField(edits, 'data/items/weapons.json', `${row.path}/charge`, CHARGE_TICKS / TPS) : ''),
-        ),
-      )
+        )
+      })
     })
   }
   yours.append(yourBody)

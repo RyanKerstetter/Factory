@@ -1,4 +1,4 @@
-import { CHARGE_TICKS, DASH_TICKS, damageAfterArmor, PLAYER_MAX_HEALTH, PUSH_MAX, SUB, TPS } from '@factory/shared'
+import { CHARGE_TICKS, DASH_TICKS, damageAfterArmor, LUNGE_SECONDS, PLAYER_MAX_HEALTH, PUSH_MAX, SUB, TPS } from '@factory/shared'
 
 // The balance tool's rules: what a hit does and how many it takes, worked out from the data files as they are being
 // edited (not from the game's own parsed data, which is read once), but by the game's own rules, which
@@ -23,25 +23,45 @@ export type Data = {
 }
 
 // A weapon in weapons.json, and one of its attacks, as far as the rules go.
-type WeaponEntry = { name?: string; ammo?: string | string[]; catches?: boolean; attacks: AttackEntry[]; charged?: AttackEntry }
-type AttackEntry = { basic?: string; kind?: string; damage?: number; windup?: number; cooldown?: number; charge?: number; range?: number; air?: number }
+type WeaponEntry = {
+  name?: string
+  ammo?: string | string[]
+  catches?: boolean
+  combo: AttackEntry[]
+  charged?: AttackEntry
+}
+type AttackEntry = {
+  style?: string
+  kind?: string
+  damage?: number
+  windup?: number
+  chain?: number
+  cooldown?: number
+  charge?: number
+  range?: number
+  air?: number
+  lunge?: number
+  lungeTime?: number
+  lungeHit?: number
+}
 
-// One of a weapon's attacks, with what it shoots if it shoots: its plain attack or its charged one. `style` is its kind
-// ("jab", "throw"); `paceTicks` how long from one to the next (its windup and cooldown; a charged one's, see
-// `chargedPace`); `catches` for one that catches rather than hurts (the bug net); `path` where the attack is in
-// weapons.json.
+// One hit of a weapon: what it does, how long from the button to it and on until the next can be made (`ticks`), and
+// where it is in weapons.json.
+export type WeaponHit = { damage: number; ticks: number; path: string }
+
+// One of a weapon's attacks, with what it shoots if it shoots: its combo (`kind` "plain"), or its charged one. `style`
+// is what it looks like ("jab", "throw": a combo's, its first hit's); `hits` its hits (a combo's, one after the other),
+// which in a fight go round again and again. `catches` is for one that catches rather than hurts (the bug net).
 export type WeaponAttack = {
   id: string
   weapon: string
   name: string
   style: string
-  charged: boolean
+  kind: 'plain' | 'charged'
   catches?: true
   ammo?: string
-  damage: number
-  paceTicks: number
+  hits: WeaponHit[]
   poison?: { perSecond: number; ticks: number }
-  path: string
 }
 
 // One of a creature's attacks: everything in its file with a `damage`. `path` is where it is in the file.
@@ -84,6 +104,13 @@ export function weaponName(data: Data, key: string): string {
   return data.items.find((item) => item.key === key)?.name ?? (data.weapons[key] as WeaponEntry | undefined)?.name ?? key
 }
 
+// From the button to an attack's hit: its windup, or as far through its lunge as the hit comes if that is later (see
+// `attackTiming` in weapons.ts).
+function untilHit(attack: AttackEntry): number {
+  const lunging = attack.lunge ? Math.round((attack.lungeHit ?? 1) * Math.max(1, ticks(attack.lungeTime ?? LUNGE_SECONDS))) : 0
+  return Math.max(ticks(attack.windup), lunging)
+}
+
 // How often a charged attack can come, as the game lets it (`attackTicks` in weapons.ts, and the page's charging): its
 // charge is held through the cooldown of the one before, so it comes every charge, or every windup, travel (a rush's or
 // a leap's: `travelTicks`) and cooldown, whichever is longer. Seconds as the game reads them: a charge or a leap's air
@@ -98,41 +125,40 @@ function chargedPace(attack: AttackEntry): number {
           Math.ceil(Math.round((attack.range ?? 0) * SUB) / PUSH_MAX),
         )
       : 0
-  return Math.max(charge, ticks(attack.windup) + travel + ticks(attack.cooldown))
+  return Math.max(charge, (travel > 0 ? ticks(attack.windup) + travel : untilHit(attack)) + ticks(attack.cooldown))
 }
 
-// Every weapon's attacks, in weapons.json's order: its plain attack, then its charged one; an attack that shoots, once
-// for each kind of ammo the weapon takes.
+// Every weapon's attacks, in weapons.json's order: its combo, then its charged one; one that shoots, once for each kind of ammo the weapon takes.
 export function weaponAttacks(data: Data): WeaponAttack[] {
   const rows: WeaponAttack[] = []
   for (const [key, value] of Object.entries(data.weapons)) {
     if (!value || typeof value !== 'object') continue
     const weapon = value as WeaponEntry
     const ammo = weapon.ammo === undefined ? [] : [weapon.ammo].flat()
-    const both: Array<[AttackEntry | undefined, boolean, string]> = [
-      [weapon.attacks?.[0], false, `${key}/attacks/0`],
-      [weapon.charged, true, `${key}/charged`],
-    ]
-    for (const [attack, charged, path] of both) {
-      if (!attack) continue
-      const style = (charged ? attack.kind : attack.basic) ?? (charged ? 'charged' : 'attack')
-      const pace = charged ? chargedPace(attack) : ticks(attack.windup) + ticks(attack.cooldown)
-      const base = {
-        weapon: key,
-        name: weaponName(data, key),
-        style,
-        charged,
-        ...(weapon.catches === true ? { catches: true as const } : {}),
-        damage: attack.damage ?? 0,
-        paceTicks: Math.max(1, pace),
-        path,
-      }
+    const combo = weapon.combo ?? []
+    // (The next of the combo comes its chain after a hit; after the last, the first again, its cooldown after.)
+    const hit = (attack: AttackEntry, path: string, last: boolean): WeaponHit => ({
+      damage: attack.damage ?? 0,
+      ticks: Math.max(1, untilHit(attack) + ticks(last ? attack.cooldown : attack.chain)),
+      path,
+    })
+    const steps = combo.map((attack, i) => hit(attack, `${key}/combo/${i}`, i === combo.length - 1))
+    const attacks: Array<Pick<WeaponAttack, 'kind' | 'style' | 'hits'>> = []
+    if (steps.length > 0) attacks.push({ kind: 'plain', style: combo[0].style ?? 'attack', hits: steps })
+    if (weapon.charged) {
+      const { damage = 0, kind = 'charged' } = weapon.charged
+      const one = [{ damage, ticks: Math.max(1, chargedPace(weapon.charged)), path: `${key}/charged` }]
+      attacks.push({ kind: 'charged', style: kind, hits: one })
+    }
+    for (const attack of attacks) {
+      const { style, kind } = attack
+      const base = { ...attack, weapon: key, name: weaponName(data, key), ...(weapon.catches === true ? { catches: true as const } : {}) }
       const shoots = style === 'shot' && ammo.length > 0 ? ammo : [undefined]
       for (const one of shoots) {
         const poison = one ? data.ammo[one] : undefined
         rows.push({
           ...base,
-          id: `${key}:${charged ? 'charged' : 'plain'}${one ? `:${one}` : ''}`,
+          id: `${key}:${kind}${one ? `:${one}` : ''}`,
           ...(one ? { ammo: one } : {}),
           ...(poison?.poison ? { poison: { perSecond: poison.poison, ticks: ticks(poison.seconds) } } : {}),
         })
@@ -141,6 +167,9 @@ export function weaponAttacks(data: Data): WeaponAttack[] {
   }
   return rows
 }
+
+// What an attack is called beside its weapon: "swing", "charged slam".
+export const attackName = ({ kind, style }: WeaponAttack): string => (kind === 'plain' ? style : `${kind} ${style}`)
 
 // Every attack in a creature's file: each object in it with a `damage`, in the file's order. The one at the top is
 // named by its `kind` (else its key), one inside another by the keys under the top ("throw", "swing · sweep").
@@ -232,25 +261,29 @@ export function hitsToDown(perHit: number, health: number): number {
   return perHit > 0 ? Math.ceil(health / perHit) : Number.POSITIVE_INFINITY
 }
 
-// A kill: each hit after armour, how many hits it took, how long from the first to the end (seconds), how much the
-// poison did, and whether it was given up at KILL_CAP hits.
-export type Kill = { perHit: number; hits: number; seconds: number; poisonDealt: number; capped: boolean }
+// A kill: each of the attack's own hits after armour (a combo's, one after the other), how many hits it took, how long
+// from the first to the end (seconds), how much the poison did, and whether it was given up at KILL_CAP hits.
+export type Kill = { perHit: number[]; hits: number; seconds: number; poisonDealt: number; capped: boolean }
 
-// An attack used on a creature again and again at its pace, with a player's attack bonus, until it is dead: tick by
-// tick, the poison of what it shoots building up and landing between the hits. Undefined for what catches rather than
-// hurts (the bug net); any other attack, even of no damage, does the least a hit does.
+// An attack used on a creature again and again as fast as it can be (see `WeaponAttack`), with a player's attack bonus,
+// until it is dead: tick by tick, the poison of what it shoots building up and landing between the hits. Undefined for
+// what catches rather than hurts (the bug net); any other attack, even of no damage, does the least a hit does.
 export function killCreature(attack: WeaponAttack, bonus: number, creature: { hp: number; armor: number }): Kill | undefined {
   if (attack.catches) return undefined
-  const perHit = hitOnCreature(attack.damage, bonus, creature.armor)
+  const dealt = ({ damage }: WeaponHit): number => hitOnCreature(damage, bonus, creature.armor)
+  const perHit = attack.hits.map(dealt)
   let hp = creature.hp
   let hits = 0
   let poisonDealt = 0
   let poison: { start: number; until: number; carry: number } | undefined
   let tick = 0
+  let next = 0
   for (; ; tick++) {
-    if (tick % attack.paceTicks === 0) {
+    if (tick === next) {
       if (hits >= KILL_CAP) return { perHit, hits, seconds: tick / TPS, poisonDealt, capped: true }
-      hp -= perHit
+      const hit = attack.hits[hits % attack.hits.length]
+      hp -= dealt(hit)
+      next = tick + hit.ticks
       hits++
       if (attack.poison) poison = { start: tick, until: tick + attack.poison.ticks, carry: 0 }
       if (hp <= 0) break

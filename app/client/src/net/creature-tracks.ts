@@ -13,9 +13,10 @@ export type FallingCreature<Info> = { info: Info; x: number; y: number; facing: 
 
 // The creatures of one kind near the player (the animals, the monsters, the pets) as the page knows them: what each is
 // (from the log), where each has been (from the state messages, drawn a little in the past like the other players),
-// which way each last went, when each was last hurt, when the page heard of what each is doing (its `act`, which
-// begins on a tick and lasts `ticks`), where each was drawn on the last frame, and those just killed, falling over.
-export class CreatureTracks<Info extends { id: number; kind: string; hp: number; act?: { at: number; ticks: number } }> {
+// which way each last went (or attacked), when each was last hurt, when the page heard of what each is doing (its
+// `act`, which begins on a tick and lasts `ticks`), where each was drawn on the last frame, and those just killed,
+// falling over.
+export class CreatureTracks<Info extends { id: number; kind: string; hp: number; act?: { at: number; ticks: number; angle?: number } }> {
   readonly info = new Map<number, Info>()
   private readonly tracks = new RemotePlayers()
   private readonly facing = new Map<number, number>()
@@ -36,6 +37,8 @@ export class CreatureTracks<Info extends { id: number; kind: string; hp: number;
     this.info.set(info.id, info)
     const lost = before ? before.hp - info.hp : 0
     if (lost > 0) this.hurtAt.set(info.id, now)
+    // (It goes on facing the way it attacks once it is done, until it walks.)
+    if (info.act?.angle !== undefined) this.facing.set(info.id, info.act.angle)
     if (info.act && this.actHeard.get(info.id)?.at !== info.act.at) this.actHeard.set(info.id, { at: info.act.at, heardAt: now })
     return Math.max(0, lost)
   }
@@ -105,7 +108,7 @@ export class CreatureTracks<Info extends { id: number; kind: string; hp: number;
     }
   }
 
-  // Which way one last went (radians), or `otherwise`.
+  // Which way one last went or attacked (radians), or `otherwise`.
   facingOf(id: number, otherwise = Math.PI / 2): number {
     return this.facing.get(id) ?? otherwise
   }

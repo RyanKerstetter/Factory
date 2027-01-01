@@ -13,7 +13,7 @@
   "biomes": ["mountain"],
   "temper": "hostile",
   "grazes": false,
-  "hunt": { "aggroRadius": 6, "packRadius": 14, "pace": 4.6, "damage": 20, "cooldown": 1.1, "flank": true, "territory": 36, "recoil": 1.2 },
+  "hunt": { "aggroRadius": 6, "packRadius": 14, "pace": 4.6, "windup": 0.25, "lunge": 0.9, "damage": 20, "reach": 0.2, "cooldown": 1, "flank": { "ring": 2.4, "spread": 26, "dart": 1.4 }, "territory": 36, "recoil": 0.05 },
   "drops": [
     { "item": "hide", "min": 1, "max": 2 },
     { "item": "fang", "min": 1, "max": 2 }

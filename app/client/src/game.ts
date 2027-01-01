@@ -4,18 +4,17 @@ import {
   isFoggedAt,
   isSeatKind,
   mobDef,
-  overlapsSolid,
+  canStandAt,
   PLAYER_HALF_SIZE,
   PLAYER_MASS,
   slowIn,
   solidIn,
-  tileOfUnits,
   timeOfDay,
   type Command,
   type IsSolid,
   type MobInfo,
 } from '@factory/shared'
-import { Sounds } from './audio/sounds.ts'
+import { Sounds } from './audio/sound-player.ts'
 import { Zoom } from './camera.ts'
 import { connect, connectLocal } from './net/connection.ts'
 import type { OfflineWorld } from './net/local-server.worker.ts'
@@ -31,6 +30,7 @@ import { frameLoop } from './game/frame-loop.ts'
 import { listenToServer } from './game/news.ts'
 import { PageUi } from './game/page-ui.ts'
 import { panelActions, waystoneActions } from './game/panel-actions.ts'
+import { hearPanels } from './game/panel-sounds.ts'
 import { makeParts } from './game/parts.ts'
 import { HeldKeys } from './input.ts'
 import { LocalPlayer, type Surroundings } from './net/local-player.ts'
@@ -115,22 +115,25 @@ export async function startGame({ container, code, name, onLeave, local: solo }:
     }
     hud.toast((await copyText(inviteLink())) ? 'Invite link copied.' : `Invite others with the code ${code}.`)
   }
+  // Those always on the screen, which are greyed out with the world while something is open: the shade goes over them,
+  // and under what is made after it.
+  const behindShade = element('div', 'hud-behind')
+  const bossBar = createBossBar(behindShade)
+  const fpsCounter = element('div', 'fps-counter')
+  behindShade.append(fpsCounter)
+  const hotbar = createHotbarView(behindShade, (slot) => {
+    selection.slot = slot
+  })
   const shade = element('div', 'screen-shade')
   shade.hidden = true
-  hudRoot.append(shade)
-  const hud = createHudView(hudRoot, () => void copyInvite())
+  hudRoot.append(behindShade, shade)
+  const hud = createHudView(hudRoot, behindShade, () => void copyInvite())
   const map = createMapView(hudRoot)
   const quests = createQuestView(hudRoot)
   // The snow blowing over the view in the cold, and the frost creeping over it as the player's body cools.
   const snow = createSnowstorm(stage)
   const frost = createFrostView(stage)
-  const bossBar = createBossBar(hudRoot)
-  const fpsCounter = element('div', 'fps-counter')
-  hudRoot.append(fpsCounter)
   hud.setConnecting(solo ? (solo.make ? 'Making the world…' : 'Loading the world…') : `Connecting to ${code}…`)
-  const hotbar = createHotbarView(hudRoot, (slot) => {
-    selection.slot = slot
-  })
 
   // A place on the page, among the elements made over each other in this order, for one made later (what it does is
   // done by parts of the game made after it): made into a holder, it is put there.
@@ -200,7 +203,7 @@ export async function startGame({ container, code, name, onLeave, local: solo }:
     void setIconStyle(graphics.icons)
     snow.setAmount(weatherAmount(graphics.weather))
     setSnowAmount(weatherAmount(graphics.weather))
-    applyInterfaceLook(graphics)
+    void applyInterfaceLook(graphics)
     fpsCounter.hidden = !graphics.fpsCounter
     window.clearInterval(fpsTimer)
     if (graphics.fpsCounter) fpsTimer = window.setInterval(() => (fpsCounter.textContent = `${view.stats().fps} FPS`), 500)
@@ -256,6 +259,8 @@ export async function startGame({ container, code, name, onLeave, local: solo }:
       }, ms)
     },
   }
+  hearPanels(game)
+
   const parts = makeParts(game, stage)
   const { attacks, crafting, crucible, lunchbox, pets, travel, use } = parts
   // The panels, in their places on the page (made here, after the parts of the game they hand on to).
@@ -355,7 +360,7 @@ function surroundingsOf(page: Pick<Game, 'mirror' | 'session' | 'mobTracks' | 'r
     rooted: () => session.fishing.has(mirror.playerId),
     // The boats, where they are drawn, to step aboard and ride; and the land, to step off one onto.
     boats: () => boatTracks.posesAt(drawnTick()),
-    canLand: (point) => solidForPlayer(tileOfUnits(point.x), tileOfUnits(point.y)) === false && !overlapsSolid(point, solidForPlayer),
+    canLand: (point) => canStandAt(point, solidForPlayer),
     // The seats, where the page's world has them, to sit in and get up from.
     seatAt: (id) => {
       const seat = mirror.world.entity(id)

@@ -23,7 +23,7 @@ import {
   type Entity,
   type StationKind,
 } from '@factory/shared'
-import { differingChunks, ingredientsOf, needOf, putIn, run, TestClient } from './helpers.ts'
+import { differingChunks, ingredientsOf, LANDS, needOf, putIn, run, TestClient } from './helpers.ts'
 
 const center = (x: number, y: number): { x: number; y: number } => ({ x: x * SUB + SUB / 2, y: y * SUB + SUB / 2 })
 const recipeFor = (station: StationKind, key: string) => STATION_RECIPES[station].find((recipe) => recipe.output === itemId(key))
@@ -135,19 +135,19 @@ test('the bronze sword rushes to the spot aimed at and swipes all round where it
   assert.ok(sword.range / travelTicks(sword) <= PUSH_MAX, 'its whole range fits in a push a tick')
 })
 
-test('the bronze hammer comes down in a big circle after its windup (if it has one), and its leap knocks what it lands among much further than a hit does', () => {
+test("the bronze hammer's blow lands after its windup (if it has one), and its leap knocks what it lands among much further than a hit does", () => {
   const { room, client } = smithy('LEAP', { 'bronze-hammer': 1 })
   const hammer = WEAPONS.get('bronze-hammer')!
-  assert.equal(hammer.basic, 'strike')
+  assert.equal(hammer.combo?.steps.at(-1)?.style, 'strike', 'its combo ends brought down from overhead')
   const cow = animalDef('cow')
   const start = { ...client.player.position }
-  // The plain blow: nothing until the windup is over, then what is in the circle ahead is hurt.
+  // The plain blow: nothing until the windup is over, then what is ahead is hurt.
   const ahead = room.mobs.animals.spawn(cow, start.x + SUB, start.y)
   ahead.stunnedUntil = Number.MAX_SAFE_INTEGER
   client.command({ k: 'attack', slot: 0, x: start.x + 2 * SUB, y: start.y })
   run(room, [client], 2)
   if (hammer.windup > 2) assert.equal(ahead.hp, cow.hp, 'not yet')
-  run(room, [client], hammer.windup + 2)
+  run(room, [client], LANDS)
   assert.ok(ahead.hp < cow.hp, 'it came down')
   room.mobs.animals.remove(ahead.id)
   run(room, [client], hammer.cooldown + 5)
@@ -204,7 +204,7 @@ test('scarab shells: dropped by scarabs, heated in the kiln (charcoal, not wood,
 test('the bronze crossbow shoots like a bow; drawn and let go, its bolt goes through everything in its way', () => {
   const { room, client } = smithy('PIERCE', { 'bronze-crossbow': 1, bolt: 10 })
   const crossbow = WEAPONS.get('bronze-crossbow')!
-  assert.equal(crossbow.basic, 'shot')
+  assert.equal(crossbow.style, 'shot')
   assert.equal(crossbow.charged?.pierce, true)
   const cow = animalDef('cow')
   const start = { ...client.player.position }
@@ -269,8 +269,8 @@ test('after a rush (or a leap) the next attack waits for its travel too, the sam
   assert.equal(client.player.attackReadyAt, made.tick + attackTicks(sword, true), 'the server holds them as long as the page waits')
 })
 
-test('glass: an alchemy table at the palm workbench, and sand melted into glass in the kiln (charcoal, not wood, is hot enough); there is no molten glass or glass blowpipe', () => {
-  assert.ok(recipeFor('palm-workbench', 'alchemy-table'))
+test('glass: an alchemy table at the oak workbench, and sand melted into glass in the kiln (charcoal, not wood, is hot enough); there is no molten glass or glass blowpipe', () => {
+  assert.ok(recipeFor('oak-workbench', 'alchemy-table'))
   assert.equal(getItem(itemId('alchemy-table')).places, 'alchemy-table')
   assert.ok(!ITEMS.some((item) => item.key === 'molten-glass' || item.key === 'glass-blowpipe'), 'both gone')
   const melting = fireRecipes('kiln').find((recipe) => recipe.input === itemId('sand'))!

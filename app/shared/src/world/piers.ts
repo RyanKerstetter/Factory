@@ -1,6 +1,8 @@
 import { SUB } from '../core/constants.ts'
 import { floorDiv } from '../core/geometry.ts'
 import type { FactoryWorld } from '../sim/factory-world.ts'
+import type { Solid } from '../player/movement.ts'
+import { isShoreAt, shoreOf, wetAt } from './shore.ts'
 import type { Terrain } from './terrain.ts'
 import { groundBlocks, waterAt } from './world-gen.ts'
 
@@ -43,6 +45,13 @@ export function pierMask(world: FactoryWorld, terrain: Terrain, x: number, y: nu
   return mask
 }
 
+// Which sides of a pier are land (as a mask of its sides), whatever else it joins.
+export function pierLand(terrain: Terrain, x: number, y: number): number {
+  let mask = 0
+  for (const { bit, dx, dy } of PIER_SIDES) if (!waterAt(terrain, x + dx, y + dy)) mask |= bit
+  return mask
+}
+
 // Whether a pier has boards over a ninth of its tile: its middle (0, 0), or the strip out to a side or a corner (`dx` and
 // `dy` -1, 0 or 1).
 export function pierCovers(mask: number, dx: number, dy: number): boolean {
@@ -50,18 +59,27 @@ export function pierCovers(mask: number, dx: number, dy: number): boolean {
   return [...PIER_SIDES, ...PIER_CORNERS].some((way) => way.dx === dx && way.dy === dy && (mask & way.bit) !== 0)
 }
 
-// Whether a boat can float over a point (units): over water, with no pier's boards there. (The rest of a pier's tile is
-// water to it, so it lies right up against the boards.)
-export function floatsAt(world: FactoryWorld, terrain: Terrain, x: number, y: number): boolean {
+// Whether there are a pier's boards over a point (units). (The rest of its tile is water to a boat, so it lies right up
+// against them.)
+export function boardsAt(world: FactoryWorld, terrain: Terrain, x: number, y: number): boolean {
   const [tx, ty] = [floorDiv(x, SUB), floorDiv(y, SUB)]
-  if (!waterAt(terrain, tx, ty)) return false
-  if (!pierAt(world, tx, ty)) return true
+  if (!pierAt(world, tx, ty)) return false
   const half = (PIER_WIDTH / 2) * SUB
   const third = (from: number): number => (Math.abs(from) <= half ? 0 : Math.sign(from))
-  return !pierCovers(pierMask(world, terrain, tx, ty), third(x - (tx + 0.5) * SUB), third(y - (ty + 0.5) * SUB))
+  return pierCovers(pierMask(world, terrain, tx, ty), third(x - (tx + 0.5) * SUB), third(y - (ty + 0.5) * SUB))
 }
 
-// Whether the ground of a tile stops anyone walking onto it (see `groundBlocks`), with no pier to walk on over it.
-export function groundStops(world: FactoryWorld, terrain: Terrain, x: number, y: number): boolean {
-  return groundBlocks(terrain, x, y) && !pierAt(world, x, y)
+// Whether a point (units) is open water: out past the water's edge (see shore.ts), with no pier over its tile.
+export function openWaterAtPoint(world: FactoryWorld, terrain: Terrain, x: number, y: number): boolean {
+  return wetAt(terrain, x, y) > 0 && !pierAt(world, floorDiv(x, SUB), floorDiv(y, SUB))
+}
+
+// What of the ground of a tile cannot be walked onto: all of it (deep water, rock: see `groundBlocks`), the water of a
+// shore, or none of it (or with a pier to walk on over it).
+export function groundSolid(world: FactoryWorld, terrain: Terrain, x: number, y: number): Solid {
+  const blocks = groundBlocks(terrain, x, y)
+  if (!isShoreAt(terrain, x, y)) return blocks && !pierAt(world, x, y)
+  const water = waterAt(terrain, x, y)
+  if (blocks && !water) return true
+  return water && pierAt(world, x, y) ? false : shoreOf(terrain, water)
 }

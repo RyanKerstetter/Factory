@@ -44,7 +44,7 @@ test('what is put down faces the way it was turned (R), if its kind turns; a wal
 })
 
 test('every kind put down turns, but what takes its shape from what it joins, and what grows', () => {
-  const joined: BuildingKind[] = ['fence', 'gate', 'wood-wall', 'wood-door', 'stone-wall', 'brick-wall', 'wood-floor', 'stone-floor', 'pier', 'pipe']
+  const joined: BuildingKind[] = ['fence', 'gate', 'wood-wall', 'wood-door', 'stone-wall', 'brick-wall', 'wood-floor', 'stone-floor', 'pier', 'pipe', 'plot']
   for (const kind of Object.keys(BUILDINGS) as BuildingKind[]) {
     const def = BUILDINGS[kind]
     if (def.natural) assert.equal(def.rotatable, false, `${kind} grows`)

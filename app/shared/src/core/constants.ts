@@ -100,14 +100,11 @@ export const PICKUP_DELAY_TICKS = 5
 export const DROP_LIFETIME_TICKS = TPS * 60 * 2
 export const DROP_THROW = 1.5
 
-// Players. A speed is units a tick, along the way the keys point: going diagonally, it is shared between the two axes
-// (each gets it over the square root of two, rounded to whole units, as everything in the simulation moves by: see
-// `walkSpeed` in movement.ts).
-export const PLAYER_SPEED = 44 // about 6 tiles a second
-// How long a player lies in a bed they lie down in (a sleeping bag, a straw mat, a bed), held still, before they get up
-// on top of it: as long as the screen dims for (see `.sleep-fade` in the page's style.css).
+// Players (how fast they walk and run is in pace.ts). How long a player lies in a bed they lie down in (a sleeping bag,
+// a straw mat, a bed), held still, before they get up on top of it: as long as the screen dims for (see `.sleep-fade`
+// in the page's style.css).
 export const SLEEP_TICKS = Math.round(1.6 * TPS)
-// Flying (a setting, for the host): how fast, in percent of PLAYER_SPEED, from the least to the most a page may ask.
+// Flying (a setting, for the host): how fast, in percent of WALK_SPEED, from the least to the most a page may ask.
 export const FLY_PERCENT_MIN = 50
 export const FLY_PERCENT_MAX = 1000
 // After a hit that hurt them, a player is not hurt again for this many ticks (a moment to get away), so they cannot be

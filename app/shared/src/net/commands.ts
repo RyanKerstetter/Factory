@@ -4,11 +4,12 @@ import { distanceToTileSquared, isInsideWorld, type Direction, type Box } from '
 import { getItem } from '../items/items.ts'
 import type { Inventory } from '../items/inventory.ts'
 import { fenceBoxes, fenceMask, isWallKind, wallBoxes } from '../buildings/fences.ts'
-import { playerOverlapsTile, type IsSlow, type IsSolid } from '../player/movement.ts'
+import { overlapsSolid, playerOverlapsTile, standingOn, type IsSlow, type IsSolid } from '../player/movement.ts'
 import type { FactoryWorld } from '../sim/factory-world.ts'
-import { boatOverTile, type BoatPose } from '../player/boats.ts'
+import { boatOverTile, type Ashore, type BoatPose } from '../player/boats.ts'
 import { isDeepSeaAt } from '../world/coast.ts'
-import { groundStops, pierAt } from '../world/piers.ts'
+import { boardsAt, groundSolid, pierAt } from '../world/piers.ts'
+import { wetAt } from '../world/shore.ts'
 import { CAMP_BIOME, waterAt } from '../world/world-gen.ts'
 import { isInDungeons } from '../world/dungeon.ts'
 import { biomeAt, canGrowAt, isBeachAt, graveyardBoxes, isDesertSandAt, onGraveyard, onPyramid, snowOnTile, type Terrain } from '../world/terrain.ts'
@@ -51,7 +52,8 @@ export function checkTile(
   if (isInDungeons(x, y)) return 'dungeon'
   const ground = terrain && groundRefuses(world, terrain, x, y, kind)
   if (ground) return ground
-  if (kind === 'pier' && boats.some((boat) => boatOverTile(boat, x, y))) return 'pierBoat'
+  // (Neither a pier nor anything solid goes where a boat lies, afloat or run up on the shore.)
+  if ((kind === 'pier' || BUILDINGS[kind].solid) && boats.some((boat) => boatOverTile(boat, x, y))) return 'pierBoat'
   if (BUILDINGS[kind].solid && playerOverlapsTile(player, x, y)) return 'standing'
   return undefined
 }
@@ -101,17 +103,32 @@ export function boundsOf(kind: BuildingKind, dir: Direction = 0): readonly Box[]
 // the tiles with a solid building (a tree, a chest), and a fence's post and rails.
 export function solidIn(world: FactoryWorld, terrain: () => Terrain | undefined = () => undefined): IsSolid {
   const kindAt = (x: number, y: number): BuildingKind | undefined => world.entityAt(x, y)?.kind
-  return (x, y) => {
-    const land = terrain()
-    if (land && groundStops(world, land, x, y)) return true
-    // A graveyard's statue, coffin or standing railing (nothing is built on its tiles), as tight as it is drawn.
-    const grave = land ? graveyardBoxes(land, x, y) : undefined
-    if (grave) return grave
+  const builtOn = (x: number, y: number): boolean | readonly Box[] => {
     const entity = world.entityAt(x, y)
     if (!entity || !BUILDINGS[entity.kind].solid) return false
     if (entity.kind === 'fence') return fenceBoxes(fenceMask(kindAt, x, y))
     if (isWallKind(entity.kind)) return wallBoxes(fenceMask(kindAt, x, y))
     return boundsOf(entity.kind, entity.dir) ?? true
+  }
+  return (x, y) => {
+    const land = terrain()
+    if (!land) return builtOn(x, y)
+    const ground = groundSolid(world, land, x, y)
+    if (ground === true) return true
+    // (A graveyard's statue, coffin or standing railing, as tight as it is drawn: nothing is built on its tiles.)
+    return standingOn(ground, graveyardBoxes(land, x, y) ?? builtOn(x, y))
+  }
+}
+
+// How far ashore a boat is at each point, as a world has it (see Ashore): by the water's edge, and nowhere a boat can
+// be where a pier's boards are, or anything solid.
+export function ashoreIn(world: FactoryWorld, terrain: () => Terrain | undefined): Ashore {
+  const built = solidIn(world)
+  return (x, y) => {
+    const land = terrain()
+    if (!land || boardsAt(world, land, x, y)) return Number.POSITIVE_INFINITY
+    const up = -wetAt(land, x, y)
+    return up > 0 && overlapsSolid({ x, y }, built, 0) ? Number.POSITIVE_INFINITY : up
   }
 }
 

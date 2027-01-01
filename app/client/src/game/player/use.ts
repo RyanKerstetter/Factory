@@ -1,14 +1,11 @@
 import {
+  ashoreIn,
   boatOf,
   BUILDINGS,
   isHammered,
-  BUGS,
   bugOfItem,
   rodOf,
   CATCHABLE_BEES,
-  dugGroundAt,
-  tileKey,
-  tileMiddle,
   handPut,
   castingStage,
   checkPlace,
@@ -42,7 +39,6 @@ import {
   takesBuckets,
   TICK_MS,
   toolIn,
-  floatsAt,
   openWaterAt,
   whyNotEat,
   type Direction,
@@ -55,6 +51,8 @@ import {
   type Slot,
 } from '@factory/shared'
 import type { Game } from '../context.ts'
+import { eatSound } from '../../audio/item-sounds.ts'
+import { hitSound, placeSound } from '../combat/attack-feedback.ts'
 import { tiedFences } from '../creatures/ropes.ts'
 
 // Which side of tile x, y a point (tiles) is nearest: the end of a pipe there that a wrench sets.
@@ -77,10 +75,6 @@ export class Use {
   // runs down).
   private foodReadyAt = 0
   private foodTaken = NO_ITEM
-  // When each tile this player turned with a spade was turned (page time, by `tileKey`): not again for a while (see
-  // BUGS).
-  private readonly turned = new Map<number, number>()
-
   constructor(
     private readonly game: Game,
     private readonly stage: HTMLElement,
@@ -149,7 +143,7 @@ export class Use {
       const { x: atX, y: atY } = spot.pose
       const dir = this.game.selection.boatFacing
       send({ k: 'place', x: floorDiv(atX, SUB), y: floorDiv(atY, SUB), slot, at: { x: atX, y: atY }, ...(dir ? { dir } : {}) })
-      sounds.play('plant')
+      sounds.play('place/boat')
       return
     }
     if (!getItem(held.item).places && getItem(held.item).crop === undefined) {
@@ -166,7 +160,7 @@ export class Use {
     const places = getItem(held.item).places
     const dir = places ? this.game.selection.facingFor(places) : 0
     send({ k: 'place', x, y, slot, ...(dir ? { dir } : {}) })
-    sounds.play('plant')
+    sounds.play(places ? placeSound(places) : 'plant')
   }
 
   // Whether what the picked slot holds can be put down on a tile, as the page sees it (see checkPlace).
@@ -184,7 +178,14 @@ export class Use {
     const terrain = mirror.terrain
     const others = boatTracks.posesAt(this.game.remoteTick).map((boat) => boat.pose)
     const pose = boatAt(kind, point.x * SUB, point.y * SUB, this.game.selection.boatFacing)
-    return terrain && boatFits(pose, (px, py) => floatsAt(mirror.world, terrain, px, py), others) ? { pose } : { why: 'boatWater' }
+    return terrain &&
+      boatFits(
+        pose,
+        ashoreIn(mirror.world, () => terrain),
+        others,
+      )
+      ? { pose }
+      : { why: 'boatWater' }
   }
 
   // F: eats the food in the food slot.
@@ -207,7 +208,7 @@ export class Use {
     return true
   }
 
-  // The attack button pressed holding a spade (the tile under the mouse dug up, or put back: see bugs.ts), the building
+  // The attack button pressed holding the building
   // hammer (a swing at what was built there), a bug or a bee (let go where the mouse is), or a bucket (filled or poured
   // out where it can be: see `useBucket`). Gives whether it was used so (it does not attack then).
   useHeld(tile: { x: number; y: number }): boolean {
@@ -215,10 +216,6 @@ export class Use {
     const inventory = this.game.predictedInventory()
     const held = inventory.slots[slot]
     if (slot < 0 || !held || held.count === 0) return false
-    if (toolIn(inventory, slot) === 'spade') {
-      this.dig(tile, slot)
-      return true
-    }
     if (toolIn(inventory, slot) === 'building-hammer') {
       this.hammer(tile, slot)
       return true
@@ -255,28 +252,6 @@ export class Use {
     return true
   }
 
-  // Whether a tile is one the spade held can dig (or put back) now: in its reach, grass or sand with nothing on it.
-  canDig(tile: { x: number; y: number }): boolean {
-    const { local, mirror } = this.game
-    const middle = tileMiddle(tile.x, tile.y)
-    if (Math.hypot(middle.x - local.position.x, middle.y - local.position.y) > BUGS.spadeReach) return false
-    if (!mirror.terrain || this.game.inFog(tile.x, tile.y) || !dugGroundAt(mirror.terrain, tile.x, tile.y)) return false
-    return !mirror.world.entityAt(tile.x, tile.y) && !mirror.world.floorAt(tile.x, tile.y)
-  }
-
-  private dig(tile: { x: number; y: number }, slot: number): void {
-    const { hud, local, sounds } = this.game
-    const middle = tileMiddle(tile.x, tile.y)
-    if (Math.hypot(middle.x - local.position.x, middle.y - local.position.y) > BUGS.spadeReach) return void hud.toast(REFUSALS.reach, 'error')
-    if (!this.canDig(tile)) return void hud.toast(REFUSALS.cannotDig, 'error')
-    const now = performance.now()
-    const key = tileKey(tile.x, tile.y)
-    if (now < (this.turned.get(key) ?? -Infinity) + BUGS.spadeCooldown * TICK_MS) return void hud.toast(REFUSALS.digTooSoon, 'error')
-    this.turned.set(key, now)
-    this.game.send({ k: 'dig', x: tile.x, y: tile.y, slot })
-    sounds.play('plant')
-  }
-
   // What the building hammer would swing at on a tile: what stands there if it was built (or is a camp), else the floor
   // under it; undefined out of reach or with nothing built there.
   hammerTarget(tile: { x: number; y: number }): Entity | undefined {
@@ -289,9 +264,10 @@ export class Use {
   private hammer(tile: { x: number; y: number }, slot: number): void {
     const { hud, local, sounds } = this.game
     if (!isWithinReach(local.position, tile.x, tile.y)) return void hud.toast(REFUSALS.reach, 'error')
-    if (!this.hammerTarget(tile)) return void hud.toast(REFUSALS.nothingBuilt, 'error')
+    const target = this.hammerTarget(tile)
+    if (!target) return void hud.toast(REFUSALS.nothingBuilt, 'error')
     this.game.send({ k: 'hammer', x: tile.x, y: tile.y, slot })
-    sounds.play('punch/wood')
+    sounds.play(hitSound(target.kind))
   }
 
   // A bug (or a bee) held let go where the mouse is, within reach.
@@ -374,7 +350,7 @@ export class Use {
     if (foodCoolsDown(food.id)) this.coolDown(food.id, now)
     this.game.send({ k: 'eat', slot })
     if (food.truesight) session.expectingSight = true
-    sounds.play('eat')
+    sounds.play(eatSound(food))
   }
 
   private coolDown(food: ItemId, now: number): void {
@@ -382,12 +358,12 @@ export class Use {
     this.foodTaken = food
   }
 
-  // The food eaten last while the cooldown runs: what it was, how far through the cooldown it is (0 to 1), and how long
-  // is left (ms); undefined once more can be eaten.
-  foodCooldown(now: number): { item: ItemId; done: number; left: number } | undefined {
+  // The food eaten last while the cooldown runs: what it was, and how far through the cooldown it is (0 to 1);
+  // undefined once more can be eaten.
+  foodCooldown(now: number): { item: ItemId; done: number } | undefined {
     const left = this.foodReadyAt - now
     if (left <= 0 || this.foodTaken === NO_ITEM) return undefined
-    return { item: this.foodTaken, done: 1 - left / (FOOD_COOLDOWN_TICKS * TICK_MS), left }
+    return { item: this.foodTaken, done: 1 - left / (FOOD_COOLDOWN_TICKS * TICK_MS) }
   }
 
   // How far the cooldown on food is over, 0 to 1 (for the hotbar's food slot).
@@ -413,6 +389,7 @@ export class Use {
       if (!quiet) send({ k: 'apply', x, y, slot })
       return
     }
+    const inReach = isWithinReach(local.position, x, y)
     // A waystone: its panel, to name it and travel from it, from within WAYSTONE_REACH of it.
     if (there?.kind === 'waystone') {
       if (!quiet && !nearWaystone(local.position, there.x, there.y)) return void hud.toast(REFUSALS.reach, 'error')
@@ -427,14 +404,14 @@ export class Use {
         // (The ground under the mouse itself: `pick` would give the pipe's own tile.)
         const point = pointer.at ? view.aim(pointer.at) : { x: x + 0.5, y: y + 0.5 }
         send({ k: 'wrench', id: there.id, dir: sideUnder(point, x, y), slot })
-        sounds.play('move')
+        sounds.play('wrench')
         return
       }
-      open.show({ k: 'building', id: there.id })
+      if (inReach) open.show({ k: 'building', id: there.id })
       return
     }
     if (there && hasInventory(there)) {
-      if (!quiet) open.show({ k: 'building', id: there.id })
+      if (!quiet && inReach) open.show({ k: 'building', id: there.id })
       return
     }
     const held = this.game.predictedInventory().slots[slot]
@@ -558,12 +535,12 @@ export class Use {
     if (stage === 'hardening') return hud.toast(REFUSALS.hardening, 'error')
     if (stage === 'done') {
       use()
-      return void sounds.play('pickup')
+      return void sounds.play('ingot')
     }
     // Holding anything but molten metal, nothing happens.
     if (!pourOut(holding)) return
     use()
-    sounds.play('move')
+    sounds.play('pour/metal')
   }
 
   // Sleeps in a bed, in reach: the screen dims for a moment, and the player will wake up here.

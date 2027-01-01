@@ -95,7 +95,7 @@ export type MonsterAttack =
   | { kind: 'blade'; swing: BladeSwing; charge: BladeCharge; recover: number; cooldown: number }
   | { kind: 'bow'; range: number; aim: number; lead: number; cooldown: number; speed: number; damage: number; item: ItemId }
   | { kind: 'touch'; damage: number; lifetime: number }
-  | { kind: 'melee'; damage: number; cooldown: number; knockback: number; slam?: MeleeSlam; throw?: SpearThrow }
+  | { kind: 'melee'; reach: number; windup: number; lunge: number; damage: number; cooldown: number; knockback: number; slam?: MeleeSlam; throw?: SpearThrow }
   | {
       kind: 'twister'
       range: number
@@ -122,7 +122,7 @@ export type MonsterAttack =
       damage: number
       item: ItemId
     }
-  | { kind: 'sting'; damage: number; cooldown: number }
+  | { kind: 'sting'; windup: number; damage: number; cooldown: number }
   | { kind: 'queen' }
   | ({ kind: 'spells' } & LichSpells)
   | ({ kind: 'golem' } & GolemAttacks)
@@ -141,7 +141,7 @@ export type LichSpells = {
 }
 
 // What a monster is doing that the pages show: winding up a swing or a charge (and which way), dashing, aiming its bow
-// or a spell (and which way), drawing back to throw a spear, raising its arms to slam (a mummy), or casting a
+// or a spell (and which way), drawing back to jab or to throw a spear, raising its arms to slam (a mummy), or casting a
 // spell (the frost lich: which one, see frost-lich.ts), for `ticks` from tick `at` (which also tells one such from the
 // next). The golem's (see golem.ts): scooping gravel, a foot raised to stomp, the ground splitting round it after the
 // stomp until the earthquake comes (`quake`), its fist to launch, its laser winding up (`angle` where the beam will
@@ -151,7 +151,7 @@ export type LichSpells = {
 export type GolemActKind = 'gravel' | 'stomp' | 'quake' | 'launch' | 'launched' | 'laser' | 'lasing' | 'rockfall'
 export type LaserWay = 1 | -1
 export type MonsterAct =
-  | { k: 'swing' | 'charge' | 'dash' | 'aim' | 'throw' | 'slam' | GolemActKind; angle: number; ticks: number; at: number; way?: LaserWay }
+  | { k: 'swing' | 'charge' | 'dash' | 'aim' | 'jab' | 'throw' | 'slam' | GolemActKind; angle: number; ticks: number; at: number; way?: LaserWay }
   | { k: 'cast'; spell: LichSpell; ticks: number; at: number }
 
 // A boss never budges (see the room's bodies.ts): the page counts it as this many times heavier than a player.

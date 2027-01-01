@@ -22,7 +22,7 @@ import { type ItemId } from '../core/item-id.ts'
 //
 // A new station is a kind here (STATION_KINDS, STATION_LAYOUT), its file in data/recipes (listed in recipe-files.ts),
 // and a building that is one (see BUILDINGS and entity.ts).
-export const STATION_KINDS = ['stump', 'oak-workbench', 'palm-workbench', 'carpenter', 'pottery', 'anvil', 'alchemy-table', 'disassembly-table'] as const
+export const STATION_KINDS = ['stump', 'oak-workbench', 'carpenter', 'pottery', 'anvil', 'alchemy-table', 'disassembly-table'] as const
 export type StationKind = (typeof STATION_KINDS)[number]
 
 export function isStationKind(kind: string): kind is StationKind {
@@ -51,7 +51,7 @@ export type StationRecipe = {
   // How long one takes, in ticks.
   ticks: number
   // How far up the stations it first comes: 0 made by hand, then one more for each station that includes another (the
-  // stump 1, the oak workbench 2, the palm workbench 3). A station's book shows what it has from the smaller stations first, and what is new
+  // stump 1, the oak workbench 2). A station's book shows what it has from the smaller stations first, and what is new
   // at it last.
   level: number
 }
@@ -65,7 +65,6 @@ export type StationLayout = { tool?: number; inputs: readonly number[]; output: 
 export const STATION_LAYOUT: Readonly<Record<StationKind, StationLayout>> = {
   stump: { tool: 0, inputs: [1, 3, 4, 5], output: 2, outputs: [2], slots: 6 },
   'oak-workbench': { tool: 4, inputs: [0, 1, 2, 5], output: 3, outputs: [3], slots: 6 },
-  'palm-workbench': { tool: 0, inputs: [1, 2, 3, 4], output: 5, outputs: [5], slots: 6 },
   carpenter: { tool: 0, inputs: [1, 2, 3, 4], output: 5, outputs: [5], slots: 6 },
   pottery: { tool: 0, inputs: [1, 2, 3, 4], output: 5, outputs: [5], slots: 6 },
   anvil: { tool: 0, inputs: [1, 2, 3, 4], output: 5, outputs: [5], slots: 6 },

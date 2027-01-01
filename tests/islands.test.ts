@@ -43,7 +43,7 @@ import {
   monsterDef,
   PLAYER_HALF_SIZE,
   PLAYER_MAX_HEALTH,
-  PLAYER_SPEED,
+  WALK_SPEED,
   PUNCH_COOLDOWN_TICKS,
   shelfWidthAt,
   SUB,
@@ -753,18 +753,18 @@ test('scarabs live in packs in the desert, go for a player who comes near all to
     pack.every((scarab) => scarab.target === client.player.id),
     'the pack goes for them together',
   )
-  // They chase and bump into them first; then, after a while, one curls up where it is, and rolls
+  // They chase and bite first (the pages told of each bite); then, after a while, one curls up where it is, and rolls
   // the way it faced as it started, straight through the player and on past them, hurting them once.
   const roller = pack[0]
   const bitten = client.player.health
   let bites = 0
   for (let i = 0; i < roll.chaseMax + 5 * TPS && roller.hunt.roll?.k !== 'curl'; i++) {
     client.player.position = { ...at }
-    const was = pack.map((scarab) => scarab.struckAt)
+    const was = pack.map((scarab) => room.mobs.animals.info(scarab).struck)
     run(room, [client], 1)
-    bites += pack.filter((scarab, k) => scarab.struckAt !== was[k]).length
+    bites += pack.filter((scarab, k) => room.mobs.animals.info(scarab).struck !== was[k]).length
   }
-  assert.ok(bitten - client.player.health >= def.hunt!.damage && bites > 0, 'bitten before any roll')
+  assert.ok(bitten - client.player.health >= def.hunt!.damage && bites > 0, 'bitten before any roll (and the pages are told)')
   assert.equal(room.mobs.animals.info(roller).act?.k, 'curl', 'it curls up first (and the pages are told)')
   for (const other of pack.slice(1)) room.mobs.animals.remove(other.id)
   const start = { x: roller.x, y: roller.y }
@@ -861,7 +861,7 @@ test('mummies keep tombs in the desert: slower than a player, tougher than a gob
 
   const mummy = monsterDef('mummy')
   const goblin = monsterDef('goblin')
-  assert.ok(mummy.speed < PLAYER_SPEED, 'slower than a player')
+  assert.ok(mummy.speed < WALK_SPEED, 'slower than a player')
   assert.ok(mummy.hp > goblin.hp && mummy.armor > goblin.armor, 'tougher than a goblin')
   assert.ok(mummy.fight.attack.kind === 'melee' && goblin.fight.attack.kind === 'melee')
   assert.deepEqual(
@@ -897,9 +897,6 @@ test('a mummy now and then raises its arms and slams the ground in front of it, 
   }
   assert.equal(mummy.fight.act?.k, 'slam', 'its arms raised')
   assert.equal(arena.mobs.monsters.info(mummy).act?.k, 'slam', 'the pages are told')
-  // Hit as it raises them: it carries on.
-  arena.mobs.monsters.damage(mummy.id, 1, { x: mummy.x - SUB, y: mummy.y }, arena.tick, { knockback: SUB, stun: TPS }, visitor.player.id)
-  assert.equal(mummy.fight.act?.k, 'slam', 'not stopped')
   const before = visitor.player.health
   const behindBefore = behind.player.health
   for (let i = 0; i <= slam.windup + 1 && mummy.fight.act?.k === 'slam'; i++) {
@@ -922,30 +919,35 @@ test('a goblin runs into a player close in, or throws its spear (keeping its own
   visitor.player.health = 1_000_000
   const goblin = arena.mobs.monsters.spawn(monsterDef('goblin'), at.x + SUB, at.y)
   arena.mobs.monsters.provoke(goblin.id, visitor.player.id, arena.tick)
-  // Close by, over many attacks: bumps and throws, near enough its chance of throws.
-  let bumps = 0
+  // Close by, over many attacks: jabs and throws, near enough its chance of throws.
+  let jabs = 0
   let throws = 0
-  let bumpHurt = 0
+  let jabHurt = 0
   let last: number | undefined
   for (let i = 0; i < 240 * TPS; i++) {
     visitor.player.position = { ...at }
     const before = visitor.player.health
-    const struck = goblin.struckAt
     run(arena, [visitor], 1)
-    const bumped = goblin.struckAt !== struck
-    if (bumped) bumps++
-    const began = goblin.fight.act?.at
+    // (A blow's windup, or a throw drawn back.)
+    const began = goblin.windup?.at ?? goblin.fight.act?.at
     if (began !== undefined && began !== last) {
       last = began
-      if (goblin.fight.act?.k === 'throw') throws++
+      if (goblin.windup) jabs++
+      else if (goblin.fight.act?.k === 'throw') throws++
     }
-    if (bumped) bumpHurt = Math.max(bumpHurt, before - visitor.player.health)
+    if (
+      before > visitor.player.health &&
+      goblin.fight.act === undefined &&
+      goblin.windup === undefined &&
+      arena.combat.inChunks(visitor.player.page.chunks, arena.tick).length === 0
+    )
+      jabHurt = Math.max(jabHurt, before - visitor.player.health)
   }
-  assert.ok(bumps > 0 && throws > 0, `both: ${bumps} bumps, ${throws} throws`)
-  const share = throws / (bumps + throws)
-  assert.ok(Math.abs(share - thrown.chance) < 0.12, `a throw ${thrown.chance} of the time (${throws} of ${bumps + throws})`)
-  assert.ok(bumpHurt > 0 && bumpHurt <= attack.damage, 'bumping into them hurts, once, for its damage')
-  // Further off, one picking a throw throws from there.
+  assert.ok(jabs > 0 && throws > 0, `both: ${jabs} jabs, ${throws} throws`)
+  const share = throws / (jabs + throws)
+  assert.ok(Math.abs(share - thrown.chance) < 0.12, `a throw ${thrown.chance} of the time (${throws} of ${jabs + throws})`)
+  assert.ok(jabHurt > 0 && jabHurt <= attack.damage, 'a blow hurts, once, for its damage')
+  // Further off, out of reach of a blow, one picking a throw throws from there.
   const thrower = arena.mobs.monsters.spawn(monsterDef('goblin'), at.x + 5 * SUB, at.y + 3 * SUB)
   arena.mobs.monsters.remove(goblin.id)
   let threw = false
@@ -959,6 +961,34 @@ test('a goblin runs into a player close in, or throws its spear (keeping its own
     threw = arena.combat.inChunks(visitor.player.page.chunks, arena.tick).some(([, item]) => item === thrown.item)
   }
   assert.ok(threw, 'a spear thrown')
+})
+
+test('a goblin closes in to hit, as a mummy does, throwing itself the last of the way: a hit while it winds up stops the blow', () => {
+  const def = monsterDef('goblin')
+  const attack = def.fight.attack
+  assert.ok(attack.kind === 'melee')
+  const { room: arena, client: visitor } = bare('GOBBLOW')
+  visitor.player.health = 100_000
+  const at = visitor.player.position
+  const goblin = arena.mobs.monsters.spawn(def, at.x + 4 * SUB, at.y)
+  arena.mobs.monsters.provoke(goblin.id, visitor.player.id, arena.tick)
+  // It runs up (picking a blow each time, here).
+  for (let i = 0; i < 5 * TPS && !goblin.windup; i++) {
+    goblin.fight.next = 'jab'
+    visitor.player.position = { ...at }
+    run(arena, [visitor], 1)
+  }
+  assert.ok(goblin.windup, 'winding up a blow')
+  assert.ok(Math.hypot(goblin.x - at.x, goblin.y - at.y) <= def.halfSize + PLAYER_HALF_SIZE + attack.reach + attack.lunge + 1, 'from close by')
+  // Hit as it winds up: stopped, and no blow comes.
+  const before = visitor.player.health
+  arena.mobs.monsters.damage(goblin.id, 1, { x: goblin.x + SUB, y: goblin.y }, arena.tick, { knockback: SUB, stun: TPS }, visitor.player.id)
+  assert.equal(goblin.windup, undefined, 'stopped')
+  for (let i = 0; i < attack.windup + 2; i++) {
+    visitor.player.position = { ...at }
+    run(arena, [visitor], 1)
+  }
+  assert.equal(visitor.player.health, before, 'no blow')
 })
 
 test('creatures of a kind heaped together push each other apart a little (by their unclump)', () => {

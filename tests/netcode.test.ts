@@ -267,11 +267,11 @@ test('aboard a moving boat, the boat moving on is not taken for a correction: on
     local.follow()
     local.step(0)
     // The server agrees: they stand where they stood on it.
-    local.reconcile(fromBoat(pose, { x: 0, y: 0 }), local.lastInput, { boat: 1, x: 0, y: 0 })
+    local.reconcile(fromBoat(pose, { x: 0, y: 0 }), local.lastInput, { aboard: { boat: 1, x: 0, y: 0 } })
     assert.deepEqual(local.smoothing(performance.now()), { x: 0, y: 0 }, `tick ${tick}: nothing to ease`)
   }
   // Put right on its deck: that is eased.
-  local.reconcile(fromBoat(pose, { x: 60, y: 0 }), local.lastInput, { boat: 1, x: 60, y: 0 })
+  local.reconcile(fromBoat(pose, { x: 60, y: 0 }), local.lastInput, { aboard: { boat: 1, x: 60, y: 0 } })
   const eased = local.smoothing(performance.now())
   assert.ok(Math.abs(Math.hypot(eased.x, eased.y) - 60) < 2, `eased from where it was drawn (${Math.hypot(eased.x, eased.y).toFixed(1)})`)
 })

@@ -55,6 +55,25 @@ async function api<T>(path: string, init?: RequestInit): Promise<{ ok: true; dat
   }
 }
 
+// The scene behind the menu (see render3d/menu-scene.ts), drawn from when the menu comes up until a game starts. It is
+// loaded after the menu is up, and fades in over the sea's colour; a browser that cannot draw it shows just that.
+let stopScene: () => void = () => {}
+function showScene(stage: HTMLElement): void {
+  let stopped = false
+  stopScene = () => {
+    stopped = true
+  }
+  void import('./render3d/menu-scene.ts')
+    .then(async ({ showMenuScene }) => {
+      if (stopped) return
+      const stop = await showMenuScene(stage, new Settings().graphics)
+      if (stopped) return stop()
+      stopScene = stop
+      stage.classList.add('is-shown')
+    })
+    .catch((error: unknown) => console.warn('The scene behind the menu could not be drawn.', error))
+}
+
 // Whether the main menu is up (rather than a game, which sets the interface's look itself).
 let menuUp = false
 // The main menu is drawn at the interface size and in the UI pack the Graphics settings have, as the game is; the size
@@ -63,13 +82,13 @@ let menuPixelRatio = window.devicePixelRatio
 window.addEventListener('resize', () => {
   if (!menuUp || window.devicePixelRatio === menuPixelRatio) return
   menuPixelRatio = window.devicePixelRatio
-  applyInterfaceLook(new Settings().graphics)
+  void applyInterfaceLook(new Settings().graphics)
 })
 
 function showMenu(message?: string, isError = false): void {
   menuUp = true
   menuPixelRatio = window.devicePixelRatio
-  applyInterfaceLook(new Settings().graphics)
+  void applyInterfaceLook(new Settings().graphics)
   const code = new URLSearchParams(window.location.search).get('game')?.toUpperCase() ?? ''
   const failed = (error: string): void => {
     menu.setBusy(false)
@@ -169,6 +188,7 @@ function showMenu(message?: string, isError = false): void {
       },
     },
   )
+  showScene(menu.stage)
 }
 
 async function enter(code: string, name: string, local?: OfflineWorld): Promise<void> {
@@ -185,6 +205,7 @@ async function enter(code: string, name: string, local?: OfflineWorld): Promise<
   try {
     // The game (three.js, the models, every part of it) is loaded only now, so the menu comes up without waiting for it.
     const { startGame } = await import('./game.ts')
+    stopScene()
     await startGame({ container: app, code, name, onLeave: leave, ...(local ? { local } : {}) })
   } catch (error) {
     console.error(error)
@@ -192,6 +213,7 @@ async function enter(code: string, name: string, local?: OfflineWorld): Promise<
   }
 }
 
-showMenu()
+// Nothing is shown before the interface's pictures are loaded, so it is never seen without them.
+void applyInterfaceLook(new Settings().graphics).finally(() => showMenu())
 // The game fetched while the menu is up, so starting one does not wait for it (it is only run when one starts).
 setTimeout(() => void import('./game.ts').catch(() => undefined), 1_000)

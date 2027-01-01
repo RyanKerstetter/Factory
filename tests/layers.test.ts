@@ -69,7 +69,6 @@ const ROOM_MODULES: Record<string, (typeof ROOM_LAYERS)[number]> = {
   'combat/drops': 'base',
   'commands/command-context': 'parts',
   'world/dungeons': 'creatures',
-  'players/digging': 'creatures',
 }
 
 type Graph = Map<string, Set<string>>

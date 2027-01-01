@@ -79,7 +79,7 @@ export class WildGrowth {
   private readonly regrowable = new Map<number, Array<{ x: number; y: number; kind: BuildingKind; item: ItemId }>>()
   readonly gone = new Map<number, number>()
 
-  // `rng`: the room's own random numbers for what it does by itself (shared with digging: see digging.ts).
+  // `rng`: the room's own random numbers for what it does by itself.
   constructor(
     private readonly growth: ChunkGrowth,
     private readonly rng: Rng,

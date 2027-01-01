@@ -4,7 +4,7 @@ import { upgradeSave } from './upgrades/upgrades.ts'
 
 // The save format's version: a save of another is turned away (see checkSave), unless it is an older one there is an
 // upgrade from (for now: see upgrades/upgrades.ts). Raised for any change to what a save holds.
-export const SAVE_VERSION = 13
+export const SAVE_VERSION = 14
 
 // What a saved world is, checked: every part of a save (see save.ts) as a schema, which the types of a save are worked
 // out from (WorldSave and the rest), so a save's shape is written down once, and a file is checked through and through
@@ -162,8 +162,6 @@ export const WorldSaveSchema = z.object({
   // counted in it, and comes back there.
   swarms: z.optional(SwarmSaveSchema),
   boats: z.optional(BoatSaveSchema),
-  // The tiles dug up with a spade (see bugs.ts): [x, y].
-  dug: z.optional(z.array(z.tuple([int, int]))),
   pipes: z.optional(PipeSaveSchema),
   // How each dungeon was left (none of one nobody has fought any way through since its boss last fell).
   dungeons: z.optional(z.object({ crypt: z.optional(dungeonLeft), pyramid: z.optional(dungeonLeft) })),

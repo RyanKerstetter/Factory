@@ -9,6 +9,7 @@
   "mass": 1.2,
   "aggroRadius": 7,
   "leash": 30,
+  "recoil": 0.3,
   "attack": { "kind": "twister", "range": 8, "aim": 0.7, "lead": 0, "cooldown": 1.1, "speed": 11, "damage": 49, "width": 0.8, "past": 1.5, "linger": 7, "item": "twister" },
   "drops": [{ "item": "essence", "min": 1, "max": 2 }]
 }

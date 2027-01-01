@@ -40,7 +40,7 @@ import {
 
 const itemDef = (key: string): NonNullable<ReturnType<typeof itemByKey>> => itemByKey(key)!
 const tombSitesOf = (seed: number): ReadonlyArray<{ x: number; y: number }> => tombSites(terrainOf(seed))
-import { run, TestClient } from './helpers.ts'
+import { LANDS, run, TestClient } from './helpers.ts'
 
 // How many of a kind of monster (or of all of them) keep a kind of camp, at the fewest and the most (see camps.json).
 const keepers = (camp: keyof typeof CAMPS, kind?: string): { min: number; max: number } => {
@@ -352,14 +352,15 @@ test('the frost lich leaves every player who hurt it one of its weapons and a li
   const health = Math.ceil(blow * 1.5)
   const lich = lichBeside(room, a, health)
   a.command({ k: 'attack', slot: 0, x: lich.x, y: lich.y })
-  run(room, all, 3)
+  run(room, all, LANDS)
   assert.ok(lich.hp < health && lich.hp > 0, 'hurt by the first')
   // The first leaves (as if fallen); the second finishes it.
   const away = center(60, 60)
   a.player.position = { ...away }
   b.player.position = { x: lich.x - SUB, y: lich.y }
   b.command({ k: 'attack', slot: 0, x: lich.x, y: lich.y })
-  run(room, all, 3)
+  // (No longer than it takes, so nobody has picked up what it leaves.)
+  for (let i = 0; i < LANDS && room.mobs.monsters.get(lich.id); i++) run(room, all, 1)
   assert.equal(room.mobs.monsters.get(lich.id), undefined, 'killed')
   const rewards = new Set(monsterDef('frost-lich').fight.rewards.map((reward) => reward.item))
   assert.deepEqual([...rewards].sort(), [itemId('bone-longbow'), itemId('permafrost'), itemId('skewer')].sort())
@@ -397,11 +398,11 @@ test('the frost lich leaves every player who hurt it one of its weapons and a li
 
 test('the new weapons: a bone longbow, a skewer that dashes through what it hits, and a staff that casts icicles and calls an ice spear down from above', () => {
   const bow = WEAPONS.get('bone-longbow')!
-  assert.ok(bow.basic === 'shot' && bow.ammo?.includes(itemId('arrow')) && bow.charged?.kind === 'shot', 'a bow: a shot, and a charged shot')
+  assert.ok(bow.style === 'shot' && bow.ammo?.includes(itemId('arrow')) && bow.charged?.kind === 'shot', 'a bow: a shot, and a charged shot')
   const skewer = WEAPONS.get('skewer')!
-  assert.ok(skewer.basic === WEAPONS.get('flint-spear')!.basic && skewer.charged?.kind === 'dash', 'a spear that dashes')
+  assert.ok(skewer.style === WEAPONS.get('flint-spear')!.style && skewer.charged?.kind === 'dash', 'a spear that dashes')
   const staff = WEAPONS.get('permafrost')!
-  assert.ok(staff.basic === 'cast' && staff.charged?.kind === 'blast')
+  assert.ok(staff.style === 'cast' && staff.charged?.kind === 'blast')
   const armor = monsterDef('frost-lich').armor
 
   // The staff's icicle: it flies at what it is aimed at, using nothing up.

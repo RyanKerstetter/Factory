@@ -4,10 +4,14 @@ import {
   dungeonBlocks,
   floorDiv,
   graveyardBoxes,
-  groundStops,
+  groundSolid,
+  inWater,
   isInsideWorld,
+  isShore,
   moveBox,
   pushOut,
+  standingOn,
+  stopsOnTile,
   SUB,
   tileMiddle,
   type FactoryWorld,
@@ -20,11 +24,11 @@ import {
 // point.
 
 // What of the ground itself stops anything that walks: the edge of the world, ground that has not been grown yet, water
-// (with no pier over it) and rock (the whole tile), and what of a graveyard stands on it (its boxes).
+// (with no pier over it), up to its edge, and rock (the whole tile), and what of a graveyard stands on it (its boxes).
 export type Ground = { readonly terrain: Terrain; readonly world: FactoryWorld; isGrown(chunk: number): boolean }
 export function groundInTheWay(ground: Ground, x: number, y: number): ReturnType<IsSolid> {
-  if (!isInsideWorld(x, y) || !ground.isGrown(chunkOfTile(x, y)) || groundStops(ground.world, ground.terrain, x, y)) return true
-  return graveyardBoxes(ground.terrain, x, y) ?? false
+  if (!isInsideWorld(x, y) || !ground.isGrown(chunkOfTile(x, y))) return true
+  return standingOn(groundSolid(ground.world, ground.terrain, x, y), graveyardBoxes(ground.terrain, x, y) ?? false)
 }
 
 // What a monster, or a pet that walks, cannot walk into: the ground's own, and anything that blocks animals (a gate or a
@@ -32,9 +36,9 @@ export function groundInTheWay(ground: Ground, x: number, y: number): ReturnType
 export function blocksWalkers(ground: Ground): IsSolid {
   return (x, y) => {
     const inTheWay = groundInTheWay(ground, x, y)
-    if (inTheWay !== false) return inTheWay
+    if (inTheWay === true) return true
     const entity = ground.world.entityAt(x, y)
-    return entity !== undefined && BUILDINGS[entity.kind].blocksAnimals
+    return standingOn(inTheWay, entity !== undefined && BUILDINGS[entity.kind].blocksAnimals)
   }
 }
 
@@ -49,7 +53,7 @@ export type Path = { steps: Array<{ x: number; y: number }>; toX: number; toY: n
 // something `half` units across each way from its middle: every tile its body sweeps over on the way (from where it
 // is), not only those its middle crosses. (Its middle missing a rock's or a building's corner is not enough: its body
 // catches on it and, the way on nearly straight, its step to the side rounds to nothing, so it stands there; or it
-// slides off, turns back into it, and is stuck there turning to and fro.)
+// slides off, turns back into it, and is stuck there turning to and fro.) Along the shore, its feet are to stay dry.
 export function straightClear(from: { x: number; y: number }, x: number, y: number, blocked: IsSolid, half = 0): boolean {
   const steps = Math.ceil(Math.hypot(x - from.x, y - from.y) / (SUB / 2))
   let lastX = from.x
@@ -58,11 +62,16 @@ export function straightClear(from: { x: number; y: number }, x: number, y: numb
     const px = Math.round(from.x + ((x - from.x) * i) / steps)
     const py = Math.round(from.y + ((y - from.y) * i) / steps)
     // The body here and where it was at the last point looked at, and everything between.
+    let shore = false
     for (let tileY = floorDiv(Math.min(py, lastY) - half, SUB); tileY <= floorDiv(Math.max(py, lastY) + half, SUB); tileY++) {
       for (let tileX = floorDiv(Math.min(px, lastX) - half, SUB); tileX <= floorDiv(Math.max(px, lastX) + half, SUB); tileX++) {
-        if (blocked(tileX, tileY) !== false) return false
+        const found = blocked(tileX, tileY)
+        if (found === false) continue
+        if (!isShore(found) || found.boxes) return false
+        shore = true
       }
     }
+    if (shore && inWater({ x: px, y: py }, blocked, half)) return false
     lastX = px
     lastY = py
   }
@@ -78,7 +87,7 @@ export function findPath(from: { x: number; y: number }, toX: number, toY: numbe
   const span = PATH_REACH * 2 + 1
   const key = (x: number, y: number): number => (y - fromY + PATH_REACH) * span + (x - fromX + PATH_REACH)
   const inside = (x: number, y: number): boolean => Math.abs(x - fromX) <= PATH_REACH && Math.abs(y - fromY) <= PATH_REACH
-  const open = (x: number, y: number): boolean => inside(x, y) && blocked(x, y) === false
+  const open = (x: number, y: number): boolean => inside(x, y) && !stopsOnTile(blocked(x, y))
   const came = new Map<number, number>([[key(fromX, fromY), -1]])
   const queue: Array<[number, number]> = [[fromX, fromY]]
   let found = false

@@ -9,6 +9,7 @@
   "mass": 1.2,
   "aggroRadius": 8,
   "leash": 30,
+  "recoil": 0.3,
   "attack": { "kind": "bow", "range": 7, "aim": 0.8, "lead": 0.1, "cooldown": 1.4, "speed": 14, "damage": 38, "item": "arrow" },
   "drops": [
     { "item": "goblin-meat", "min": 1, "max": 1 },

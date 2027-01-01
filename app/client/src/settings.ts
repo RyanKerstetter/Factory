@@ -89,7 +89,7 @@ export const RESERVED_KEYS: ReadonlySet<string> = new Set(['Escape'])
 const STORAGE_KEY = 'factory-game.settings'
 
 // The sound has a volume of its own for each kind of sound, under the master volume, which sets them all.
-export type VolumeChannel = 'master' | 'effects' | 'footsteps' | 'others'
+export type VolumeChannel = 'master' | 'effects' | 'footsteps' | 'others' | 'ambience'
 export type Volumes = Record<VolumeChannel, number>
 
 export const VOLUME_CHANNELS: ReadonlyArray<{ channel: VolumeChannel; label: string }> = [
@@ -97,18 +97,19 @@ export const VOLUME_CHANNELS: ReadonlyArray<{ channel: VolumeChannel; label: str
   { channel: 'effects', label: 'Effects' },
   { channel: 'footsteps', label: 'Footsteps' },
   { channel: 'others', label: 'Other players' },
+  { channel: 'ambience', label: 'Ambience' },
 ]
 
-export const DEFAULT_VOLUMES: Readonly<Volumes> = { master: 0.5, effects: 1, footsteps: 0.8, others: 0.5 }
+export const DEFAULT_VOLUMES: Readonly<Volumes> = { master: 0.5, effects: 1, footsteps: 0.8, others: 0.5, ambience: 0.8 }
 
 // How the game is drawn (the Graphics tab). The icons: the pixel art under res/icons/, or the high resolution pictures
-// under res/high-res-icons/ (see ui/icons.ts). The sun's shadows: none, softer and cheaper, or as sharp as they come. How
-// many pixels the 3D view draws, as a share of the screen's own (at most 2 a CSS pixel). At most how many frames a second
-// it draws (0: as many as the screen shows). How big the interface over the game is (as chosen: it is drawn at the
-// nearest size the screen offers). How much of the snow (its haze over the view, and the snow falling) is shown: the
-// frost as the player cools always is. And whether the frames a second are shown. (The 3D view's edges are never
-// smoothed: it is drawn as hard edged as the pixel art.) And the UI pack the interface is drawn in: a folder under
-// res/ui/, by its name (see ui/ui-pack.ts; one with no such folder is drawn as DEFAULT_UI_PACK).
+// under res/high-res-icons/ (see ui/icons.ts). The sun's shadows: none, cheaper with their corners a little rounder, or
+// as sharp as they come. How many pixels the 3D view draws, as a share of the screen's own (at most 2 a CSS pixel). At
+// most how many frames a second it draws (0: as many as the screen shows). How big the interface over the game is (as
+// chosen: it is drawn at the nearest size the screen offers). How much of the snow (its haze over the view, and the
+// snow falling) is shown: the frost as the player cools always is. And whether the frames a second are shown. (The 3D
+// view's edges are never smoothed: it is drawn as hard edged as the pixel art.) And the UI pack the interface is drawn
+// in: a folder under res/ui/, by its name (see ui/ui-pack.ts; one with no such folder is drawn as DEFAULT_UI_PACK).
 export type IconStyle = 'pixel' | 'high'
 export type UiPack = string
 export type ShadowQuality = 'off' | 'low' | 'high'

@@ -1,5 +1,5 @@
 import { DUNGEON_TRAPS, dungeonCorner, TICK_MS, TRAP_ACTIVE } from '@factory/shared'
-import type { Sounds } from '../../audio/sounds.ts'
+import type { Sounds } from '../../audio/sound-player.ts'
 import type { TrapView } from '../../render3d/frame.ts'
 
 // A spike trap's spikes come up over TRAP_RISE_MS, stay up until TRAP_UP_MS, and go back down over TRAP_DOWN_MS.

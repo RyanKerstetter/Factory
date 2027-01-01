@@ -17,7 +17,7 @@
     "balance": "npm run dev --workspace @factory/balance",
     "build:client": "npm run build --workspace @factory/client",
     "build": "node --max-old-space-size=512 node_modules/vite/bin/vite.js build app/client && npm run build --workspace @factory/server",
-    "typecheck": "npm run typecheck --workspace @factory/client && npm run typecheck --workspace @factory/balance && npm run typecheck --workspace @factory/server && tsc -p tests && tsc -p bench",
+    "typecheck": "npm run typecheck --workspace @factory/client && npm run typecheck --workspace @factory/balance && npm run typecheck --workspace @factory/server && tsc -p tests && tsc -p bench && tsc -p tools",
     "test": "tsx --test \"tests/*.test.ts\"",
     "lint": "eslint .",
     "format": "prettier --write .",
@@ -26,6 +26,7 @@
     "bench:build": "esbuild bench/run.ts --bundle --platform=node --format=esm --external:zod --target=node20 --outfile=bench/dist/run.js --log-level=warning",
     "bench:render": "tsx bench/render.ts",
     "bench:profile": "npm run bench:build && node --cpu-prof --cpu-prof-dir=bench/profiles bench/dist/run.js",
+    "sounds": "tsx tools/sounds/make.ts",
     "fuzz": "tsx bench/fuzz.ts",
     "browser:smoke": "node bench/browser/smoke.mjs",
     "browser:work": "node bench/browser/work.mjs",
@@ -49,7 +50,8 @@
     "prettier": "^3.10.3",
     "tsx": "^4.0.0",
     "typescript": "~5.8.0",
-    "typescript-eslint": "^8.77.0"
+    "typescript-eslint": "^8.77.0",
+    "wasm-media-encoders": "0.7.0"
   },
   "allowScripts": {
     "esbuild": true,

@@ -1,5 +1,7 @@
 import * as THREE from 'three'
 import { CHUNK_SIZE, windStrength, type Wind } from '@factory/shared'
+import { PIXELS_PER_TILE_3D } from './ground-textures.ts'
+import type { LandDistance } from './shoreline.ts'
 import { TILE_LIGHT, TILE_LIGHT_GLSL } from './tile-light.ts'
 
 // The open sea's own look: whitecaps, where the swell of it rises highest and breaks. They run before the wind, a crest
@@ -30,8 +32,6 @@ export function setSeaWind(wind: Wind | undefined): void {
 export const FOAM = 0xf4fbff
 export const FROTH = 0xc4e2f2
 
-// The size of the ground's pixels (see PIXELS_PER_TILE_3D), as everything on the water is drawn.
-const PIXELS_PER_TILE = 8
 // How fast they run before the wind, as a share of how fast it blows.
 const RUNS = 0.08
 // How far from land the first of them break, and how far there are as many as anywhere (tiles).
@@ -93,8 +93,8 @@ export function makeWhitecaps(): THREE.ShaderMaterial {
         return 0.54 * noise(vec3(big * 0.55, time * 0.17)) + 0.46 * noise(vec3(small * 1.25 + 40.0, time * 0.31));
       }
       void main() {
-        vec2 p = floor(vWorld * ${PIXELS_PER_TILE}.0);
-        vec2 at = (p + 0.5) / ${PIXELS_PER_TILE}.0;
+        vec2 p = floor(vWorld * ${PIXELS_PER_TILE_3D}.0);
+        vec2 at = (p + 0.5) / ${PIXELS_PER_TILE_3D}.0;
         // Some stretches of the sea are rougher than others, and which ones goes on changing.
         float rough = noise(vec3(at * 0.06, time * 0.02)) * 0.7 + noise(vec3(at * 0.17 + 9.0, time * 0.05)) * 0.3;
         float breaks = mix(0.75, 0.66, strength) - (rough - 0.5) * 0.45 + (1.0 - vOut) * 0.35;
@@ -125,14 +125,14 @@ export function whitecapsOf(
   top: number,
   height: number,
   material: THREE.Material,
-  distance: Float32Array | undefined,
+  distance: LandDistance | undefined,
   deepAt: (x: number, y: number) => boolean,
 ): THREE.Mesh | undefined {
   const positions: number[] = []
   const outs: number[] = []
   const outAt = (x: number, y: number): number => {
     if (!distance) return 1
-    const share = (distance[(y - top) * (CHUNK_SIZE + 1) + x - left] - WHITECAPS_FROM) / (WHITECAPS_FULL - WHITECAPS_FROM)
+    const share = (distance.corners[(y - top) * (CHUNK_SIZE + 1) + x - left] - WHITECAPS_FROM) / (WHITECAPS_FULL - WHITECAPS_FROM)
     return Math.max(0, Math.min(1, share))
   }
   const square = (x: number, y: number, size: number): void => {

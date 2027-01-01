@@ -11,10 +11,10 @@ Animals, pets and bees. Monsters are in [combat.md](combat.md). Each creature's 
 - **Chickens** lay eggs and are fed seed.
 - **Deer** are skittish. One runs from a player who comes close or hurts it, faster than a player runs, and its herd runs with it, steering along shores rather than into the water. A deer killed sets the rest of its herd running too. Hunt them with a bow or sling: one thrown spear or one charged arrow kills a deer, but one plain arrow from the bow doesn't. A deer on a rope drags you along.
 - **Cows** wander the meadow. Their **bulls** defend the herd: hurt a cow and the grown bulls nearby charge you, butting until you're far enough away, then walk back.
-- **Wolves** are territorial and hunt in packs. Come close or hurt one and its pack goes for you, faster than you can run. They **never give up** while they can reach you: they only leave you alone for a while if they can't get at you (behind a fence or water). They circle you and dart in to bite. Hit one and it backs off before biting again. Packs keep away from each other.
+- **Wolves** are territorial and hunt in packs. Come close or hurt one and its pack goes for you, faster than you can run. They **never give up** while they can reach you: they only leave you alone for a while if they can't get at you (behind a fence or water). They keep side by side just out of reach and dart in to bite. Hit one and it is knocked back before it can bite again. Packs keep away from each other.
 - **Scarabs** hunt in packs too. They chase and bite for a while, then curl up and **roll** at you in a straight line, through anyone in the way. Hit one and it stops rolling, but keeps coming.
 
-Hunters notice only players they can see, find their way round walls and fences, and spread apart rather than bunching up.
+Hunters notice only players they can see, and find their way round walls and fences. How much a kind bunches up is in its file.
 
 **Hunger and feeding.** Hunger rises over time. A hungry animal eats grass, but grass never makes it well fed. A **feed trough** with food it likes does, for a while, and a hungry animal prefers a trough it can see. Penned animals with a trough nearby never graze, so planted grass is left alone. A gate must be open for an animal to pass, and even then only one led on a rope or going for food goes through, so herds don't wander out of an open gate.
 

@@ -42,11 +42,12 @@ const BENCH = 900_001
 const TABLE = 900_002
 const CHEST = 900_003
 const BEES = 900_004
+const SECOND = 900_005
 const COLONY = { queen: true, workers: 4, honey: 2 }
 
 // A world as this version saves it: an oak workbench part way through a recipe with planks in it, an alchemy table with
 // glass in it, a chest of rejuvenation potions and glass, and a player carrying an oak workbench, a rejuvenation potion
-// and glass; a bee box with a colony; a raft; and a pyramid left with a guard dead and a wall down.
+// and glass; a second oak workbench on the same recipe, an axe in its tool slot; a bee box with a colony; a raft; and a pyramid left with a guard dead and a wall down.
 function world(): { save: WorldSave; recipe: number } {
   const room = new GameRoom('UPGRADE', 11, { wildAnimals: false, plants: false })
   const client = new TestClient(room, 'Keeper')
@@ -55,24 +56,30 @@ function world(): { save: WorldSave; recipe: number } {
   const bench = createEntity(BENCH, 'oak-workbench', 2, 2, 0) as Held & { recipe: number }
   bench.recipe = recipe
   bench.inv.slots[STATION_LAYOUT['oak-workbench'].inputs[0]] = { item: itemId('oak-plank'), count: 5 }
+  const second = createEntity(SECOND, 'oak-workbench', 10, 2, 0) as Held & { recipe: number }
+  second.recipe = recipe
+  second.inv.slots[STATION_LAYOUT['oak-workbench'].tool!] = { item: itemId('axe'), count: 1 }
+  second.inv.slots[STATION_LAYOUT['oak-workbench'].inputs[3]] = { item: itemId('oak-plank'), count: 2 }
+  second.inv.slots[STATION_LAYOUT['oak-workbench'].output] = { item: itemId('stump'), count: 1 }
   const table = createEntity(TABLE, 'alchemy-table', 4, 2, 0) as Held
   table.inv.slots[STATION_LAYOUT['alchemy-table'].inputs[0]] = { item: itemId('glass'), count: 2 }
   const chest = createEntity(CHEST, 'chest', 6, 2, 0) as Held
   chest.inv.slots[0] = { item: itemId('rejuvenation-potion'), count: 2 }
   chest.inv.slots[1] = { item: itemId('glass'), count: 3 }
   const box = entityFromState(withColony(createEntity(BEES, 'beebox', 8, 2, 0) as BeeBoxEntity, COLONY))
-  for (const entity of [bench, table, chest, box]) room.world.addEntity(entity)
+  for (const entity of [bench, second, table, chest, box]) room.world.addEntity(entity)
   room.boats.add({ kind: 'raft', x: 5000, y: 6000, angle: 1.5 })
   const slots = client.player.inventory.slots
   slots[0] = { item: itemId('oak-workbench'), count: 1 }
   slots[1] = { item: itemId('rejuvenation-potion'), count: 1 }
   slots[2] = { item: itemId('glass'), count: 1 }
+  slots[3] = { item: itemId('oak-workbench'), count: 2 }
   const save = JSON.parse(JSON.stringify(room.exportSave())) as WorldSave
   return { save: { ...save, dungeons: { pyramid: { guards: [[1, 2]], walls: [[3, 4]] } } }, recipe }
 }
 
-// The same world as version `version` of the game (6 to 12) saved it, written by hand the way it wrote it: before 13 no
-// palm workbench (nor its list of recipe keys), a bee box's colony in its numbers, and a raft with no kind; before 12
+// The same world as version `version` of the game (6 to 13) saved it, written by hand the way it wrote it: in 13 there
+// was a palm workbench (the second one, and two the player carries); before 13 a bee box's colony in its numbers, and a raft with no kind; before 12
 // only how the pyramid was left, on its own; before 11 not that either; before 10 no
 // disassembly table (nor its list of recipe keys); before 9 the oak workbench was the workbench; before 8 the
 // rejuvenation potion was the health potion; before 7 there was molten glass (the chest's and the player's glass was
@@ -87,8 +94,18 @@ function savedBy(now: WorldSave, version: number): Old {
     for (const player of Object.values(old.players)) for (const slot of player.inventory) if (slot && slot[0] === from) slot[0] = to
   }
   const entity = (id: number) => old.chunks.flatMap((chunk) => chunk.entities).find((one) => one.id === id)!
+  if (version === 13) {
+    // (Its slots were its tool, its four inputs, then its output.)
+    const { tool, inputs, output } = STATION_LAYOUT['oak-workbench']
+    const second = entity(SECOND)
+    second.kind = 'palm-workbench'
+    second.slots = [tool!, ...inputs, output].map((slot) => second.slots![slot])
+    old.keys['palm-workbench'] = ['', 'sailboat', old.keys['oak-workbench'][second.numbers!.recipe]]
+    second.numbers!.recipe = 2
+    old.keys.items.push('palm-workbench')
+    for (const player of Object.values(old.players)) player.inventory[3]![0] = 'palm-workbench'
+  }
   if (version < 13) {
-    delete old.keys['palm-workbench']
     const box = entity(BEES)
     delete box.slots
     box.numbers = { ...box.numbers, honey: COLONY.honey, bees: COLONY.workers, queen: 1 }
@@ -104,7 +121,7 @@ function savedBy(now: WorldSave, version: number): Old {
     rename('oak-workbench', 'workbench')
     old.keys.workbench = old.keys['oak-workbench']
     delete old.keys['oak-workbench']
-    entity(BENCH).kind = 'workbench'
+    for (const id of [BENCH, SECOND]) entity(id).kind = 'workbench'
   }
   if (version < 8) rename('rejuvenation-potion', 'health-potion')
   if (version < 7) {
@@ -132,16 +149,25 @@ test(`a world saved by an older version of the game (back to ${OLDEST_UPGRADED})
     assert.equal(bench.kind, 'oak-workbench', `version ${version}: the workbench is an oak workbench`)
     assert.equal(bench.recipe, recipe, `version ${version}: on the recipe it was on`)
     assert.deepEqual(held(BENCH), ['oak-plank 5'], `version ${version}`)
+    const second = room.world.entity(SECOND) as Held & { recipe: number }
+    assert.equal(second.kind, 'oak-workbench', `version ${version}: a palm workbench is an oak one`)
+    assert.equal(second.recipe, recipe, `version ${version}: on the recipe it was on`)
+    assert.deepEqual(
+      second.inv.slots,
+      (GameRoom.fromSave(save, { wildAnimals: false }).world.entity(SECOND) as Held).inv.slots,
+      `version ${version}: each thing in its slot`,
+    )
     assert.deepEqual(held(TABLE), ['glass 2'], `version ${version}: the alchemy table's slots as they are now`)
     assert.deepEqual(held(CHEST), ['rejuvenation-potion 2', 'glass 3'], `version ${version}`)
     assert.deepEqual(colonyOf(room.world.entity(BEES) as BeeBoxEntity), COLONY, `version ${version}: the bee box's colony in its slots`)
     assert.deepEqual(checked.save.boats, save.boats, `version ${version}: the raft a boat`)
     assert.deepEqual(
-      checked.save.players.keeper.inventory.slice(0, 3),
+      checked.save.players.keeper.inventory.slice(0, 4),
       [
         ['oak-workbench', 1],
         ['rejuvenation-potion', 1],
         ['glass', 1],
+        ['oak-workbench', 2],
       ],
       `version ${version}: what the player carries, by its key now`,
     )

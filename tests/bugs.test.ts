@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { GameRoom } from '@factory/room'
-import { BUGS, dugGroundAt, getItem, isSandAt, isSeaAt, itemId, LOOM_RECIPES, STATION_RECIPES, SUB, tileMiddle, WEAPONS } from '@factory/shared'
+import { BUGS, createEntity, itemId, LOOM_RECIPES, STATION_RECIPES, SUB, tileMiddle, WEAPONS } from '@factory/shared'
 import { run, TestClient } from './helpers.ts'
 
 function arena(code: string, items: Record<string, number> = {}, options: { animals?: boolean } = {}): { room: GameRoom; client: TestClient } {
@@ -12,34 +12,28 @@ function arena(code: string, items: Record<string, number> = {}, options: { anim
   return { room, client }
 }
 
-// A tile a spade can dig, next to the player.
-function diggable(room: GameRoom, client: TestClient): { x: number; y: number } {
-  const px = Math.floor(client.player.position.x / SUB)
-  const py = Math.floor(client.player.position.y / SUB)
-  for (const [dx, dy] of [
-    [1, 0],
-    [0, 1],
-    [-1, 0],
-    [0, -1],
-    [1, 1],
-  ]) {
-    const x = px + dx
-    const y = py + dy
-    if (dugGroundAt(room.terrain, x, y) && !room.world.entityAt(x, y)) return { x, y }
+// Something wild put on the tile beside the player, broken by them with what is in `slot`, over and over until a bug turns up.
+function breakUntilBug(room: GameRoom, client: TestClient, kind: 'grass' | 'sand', slot: number): string {
+  const [x, y] = [Math.floor(client.player.position.x / SUB) + 1, Math.floor(client.player.position.y / SUB)]
+  for (let i = 0; i < 300 && room.bugs.list().length === 0; i++) {
+    const there = room.world.entityAt(x, y)
+    if (!there) room.world.addEntity(createEntity(700_000 + i, kind, x, y, 0))
+    client.player.attackReadyAt = 0
+    client.command({ k: 'attack', slot, x: (x + 0.5) * SUB, y: (y + 0.5) * SUB })
+    run(room, [client], 12)
   }
-  throw new Error('no tile to dig by the player')
+  return room.bugs.list()[0]?.kind.key ?? 'none'
 }
 
 const recipe = (station: keyof typeof STATION_RECIPES, output: string) => STATION_RECIPES[station].find((one) => one.output === itemId(output))
 
-test('thread, sheets and fishing line at the loom; the spade, reel and hook at the anvil; the rod and the bug net at the palm workbench', () => {
+test('thread, sheets and fishing line at the loom; the reel, hook and rod at the anvil; the bug net at the oak workbench', () => {
   const loom = (output: string) => LOOM_RECIPES.find((one) => one.output === itemId(output))
   assert.ok(loom('thread'))
   assert.ok(loom('sheet'))
   assert.ok(loom('fishing-line'))
-  for (const key of ['bronze-spade', 'bronze-reel', 'bronze-hook']) assert.ok(recipe('anvil', key), key)
-  for (const key of ['fishing-rod', 'bug-net']) assert.ok(recipe('palm-workbench', key), key)
-  assert.equal(getItem(itemId('bronze-spade')).tool, 'spade')
+  for (const key of ['bronze-reel', 'bronze-hook', 'fishing-rod']) assert.ok(recipe('anvil', key), key)
+  assert.ok(recipe('oak-workbench', 'bug-net'))
   assert.ok(WEAPONS.get('bug-net')?.catches)
   const net = WEAPONS.get('bug-net')!
   assert.deepEqual([net.damage, net.harvest, net.lunge], [0, 0, 0], 'it hurts and breaks nothing, and does not step in')
@@ -47,61 +41,24 @@ test('thread, sheets and fishing line at the loom; the spade, reel and hook at t
   for (const key of ['earthworm', 'beetle', 'sand-worm']) assert.ok(BUGS.bugs.get(key)!.bait > 0, `${key} has a bait value`)
 })
 
-test("a spade digs grass and the desert's sand, not a beach", () => {
-  const room = new GameRoom('BEACH', 11, { wildAnimals: false, plants: false, animals: false })
-  const forest = room.terrain.sites[0]
-  let x = forest.x
-  while (!isSeaAt(room.terrain, x + 1, forest.y)) x++
-  assert.ok(isSandAt(room.terrain, x, forest.y), 'a beach')
-  assert.equal(dugGroundAt(room.terrain, x, forest.y), undefined, 'not dug')
-  assert.equal(dugGroundAt(room.terrain, x - 3, forest.y), 'grass')
-  const desert = room.terrain.sites.find((site) => site.biome.key === 'desert')!
-  assert.equal(dugGroundAt(room.terrain, desert.x + 6, desert.y), 'sand')
+test('breaking sand turns up only what lives in sand', () => {
+  const { room, client } = arena('SAND', { 'bronze-pickaxe': 1 })
+  const found = breakUntilBug(room, client, 'sand', 0)
+  assert.ok(
+    BUGS.turnsUp.get('sand')!.some(({ bug }) => bug === found),
+    found,
+  )
 })
 
-test('a spade digs a tile up near the player, and digging it again puts it back; every page is told, and a save keeps it', () => {
-  const { room, client } = arena('DIG1', { 'bronze-spade': 1, stone: 1 })
-  const tile = diggable(room, client)
-  // Not with a stone in hand, nor too far off.
-  client.command({ k: 'dig', ...tile, slot: 1 })
-  run(room, [client], 3)
-  assert.equal(client.results.at(-1)?.why, 'noSpade')
-  const far = { x: tile.x + 10, y: tile.y }
-  client.command({ k: 'dig', ...far, slot: 0 })
-  run(room, [client], 3)
-  assert.equal(client.results.at(-1)?.why, 'reach')
-  client.command({ k: 'dig', ...tile, slot: 0 })
-  run(room, [client], 3)
-  assert.ok(client.results.at(-1)?.ok)
-  assert.deepEqual(client.dug.at(-1), [tile.x, tile.y, true])
-  const saved = room.exportSave()
-  assert.deepEqual(saved.dug, [[tile.x, tile.y]])
-  const loaded = GameRoom.fromSave(JSON.parse(JSON.stringify(saved)), { wildAnimals: false })
-  const again = new TestClient(loaded, 'Digger')
-  run(loaded, [again], 5)
-  assert.deepEqual(again.dug, [[tile.x, tile.y, true]], 'told on joining')
-  // Not turned again at once.
-  client.command({ k: 'dig', ...tile, slot: 0 })
-  run(room, [client], 3)
-  assert.equal(client.results.at(-1)?.why, 'digTooSoon')
-  run(room, [client], BUGS.spadeCooldown)
-  client.command({ k: 'dig', ...tile, slot: 0 })
-  run(room, [client], 3)
-  assert.deepEqual(client.dug.at(-1), [tile.x, tile.y, false], 'put back')
-  assert.equal(room.exportSave().dug, undefined)
-})
-
-test('digging turns up bugs by the ground; they crawl about, only a bug net catches them, and they go away in time', () => {
-  const { room, client } = arena('DIG2', { 'bronze-spade': 1, 'bug-net': 1 })
-  const tile = diggable(room, client)
-  // Dig and put back until something turns up.
-  for (let i = 0; i < 200 && room.bugs.list().length === 0; i++) {
-    client.command({ k: 'dig', ...tile, slot: 0 })
-    run(room, [client], BUGS.spadeCooldown + 1)
-  }
+test('breaking grass turns up bugs by where it grew; they crawl about, only a bug net catches them, and they go away in time', () => {
+  const { room, client } = arena('GRASS', { stone: 1, 'bug-net': 1 })
+  const found = breakUntilBug(room, client, 'grass', 0)
   const [bug] = room.bugs.list()
   assert.ok(bug, 'a bug turned up')
-  assert.ok(['earthworm', 'beetle'].includes(bug.kind.key), `the starter island has earthworms and beetles (${bug.kind.key})`)
+  assert.ok(
+    BUGS.turnsUp.get('forest')!.some((one) => one.bug === found),
+    `one of the starter island's (${found})`,
+  )
   run(room, [client], 2 * 30)
   // A punch goes through it.
   client.command({ k: 'attack', slot: 2, x: bug.x, y: bug.y })

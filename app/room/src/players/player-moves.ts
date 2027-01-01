@@ -1,20 +1,22 @@
 import {
+  ashoreIn,
   BOAT_KINDS,
+  canStandAt,
   boardingBoat,
   fencePost,
   fromBoat,
   isFoggedAt,
   isSeatKind,
   LEAD_BREAK,
-  floatsAt,
-  overlapsSolid,
   stepAboard,
+  STANDING,
+  stepMoving,
   stepPlayer,
   RISE_TICKS,
   stepSeated,
   SUB,
   tileMiddle,
-  tileOfUnits,
+  type Ashore,
   type BoatState,
   type FactoryWorld,
   type IsSolid,
@@ -34,8 +36,8 @@ import type { ServerPlayer } from './server-player.ts'
 const BOATS_SENT_WITHIN = 48 * SUB
 
 export class PlayerMoves {
-  // Whether a tile is water a boat floats on (the sea, a pond; not under a pier).
-  readonly floats = (x: number, y: number): boolean => floatsAt(this.world, this.terrain, x, y)
+  // How far ashore each point is to a boat.
+  readonly ashore: Ashore
   // What a player without truesight cannot walk into besides: the far islands, under their fog (see `isFoggedAt`).
   private readonly fogged: IsSolid = (x, y) => (isFoggedAt(this.terrain, x, y) ? true : this.solid(x, y))
 
@@ -46,7 +48,9 @@ export class PlayerMoves {
     private readonly solid: IsSolid,
     private readonly slow: ReturnType<typeof slowIn>,
     private readonly world: FactoryWorld,
-  ) {}
+  ) {
+    this.ashore = ashoreIn(world, () => terrain)
+  }
 
   // The tile of the seat with an ID, if it is still there (and still a seat).
   seatTile(id: number): { x: number; y: number } | undefined {
@@ -59,17 +63,20 @@ export class PlayerMoves {
     return player.truesight ? this.solid : this.fogged
   }
 
-  // Whether a player can stand with their middle at a point (units): all of them clear of water and anything solid (and
-  // the fog, without truesight).
+  // Whether a player can stand with their middle at a point (units): see `canStandAt` (and out of the fog, without
+  // truesight).
   canLandFor(player: { truesight?: boolean }): (point: PlayerPosition) => boolean {
     const solid = this.solidFor(player)
-    return (point) => solid(tileOfUnits(point.x), tileOfUnits(point.y)) === false && !overlapsSolid(point, solid)
+    return (point) => canStandAt(point, solid)
   }
 
   // A tick of a player's keys: sitting, they stay on the seat until a key stands them up; aboard a boat, they walk
   // about its deck, or step across onto another boat, or off it onto land; on land, they step aboard a boat they walk
   // onto, or else walk as usual.
   move(player: ServerPlayer, keys: number, speed: number): void {
+    // (Off their feet, they are not going anywhere of their own once they are back on them.)
+    const { moving } = player
+    player.moving = STANDING
     // Flying: over and through everything, at its own speed.
     if (player.fly !== undefined) {
       player.aboard = undefined
@@ -121,7 +128,9 @@ export class PlayerMoves {
       player.position = fromBoat(this.boats.get(boarding.boat)!, boarding)
       return
     }
-    player.position = stepPlayer(player.position, keys, this.solidFor(player), this.slow, speed)
+    const went = stepMoving(player.position, moving, keys, this.solidFor(player), this.slow, speed)
+    player.position = went.position
+    player.moving = went.moving
   }
 
   // The boats with someone aboard (see Boats.step).
@@ -144,7 +153,7 @@ export class PlayerMoves {
         if (anchor) dropRope(anchor, boat.id)
         continue
       }
-      this.boats.tow(boat, anchor, this.floats, `${boat.leader}:${boat.post}`)
+      this.boats.tow(boat, anchor, this.ashore, `${boat.leader}:${boat.post}`)
     }
   }
 

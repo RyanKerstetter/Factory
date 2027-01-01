@@ -64,9 +64,10 @@ const UNCLUMP_CELL = 2 * SUB
 // (a square being at least UNCLUMP_CELL across), and the number is a small whole one, which a Map finds quickest.
 const cellKey = (x: number, y: number): number => (x + 16_384) * 32_768 + (y + 16_384)
 
-// How a hit moves and holds what it hits: knocked back this many units, stunned for this many ticks; `pierce`, through
-// any armour (poison); `quiet`, with nothing else to it (no running off, no backing off: poison working).
-export type HitEffects = { knockback?: number; stun?: number; pierce?: boolean; quiet?: boolean; poison?: boolean }
+// How a hit moves and holds what it hits: knocked back this many units (away from where it came from), or by just so
+// much (`push`, units: see `shoveOf` in weapons.ts), stunned for this many ticks; `pierce`, through any armour
+// (poison); `quiet`, with nothing else to it (no running off, no backing off: poison working).
+export type HitEffects = { knockback?: number; push?: { x: number; y: number }; stun?: number; pierce?: boolean; quiet?: boolean; poison?: boolean }
 
 // A creature an attack can reach: where it was where the attacker saw it, and how far it reaches from its middle.
 export type Target = { id: number; x: number; y: number; halfSize: number }
@@ -236,14 +237,15 @@ export abstract class CreatureSet<C extends Creature> implements Creatures {
       return dealt
     }
     if (steady) return dealt
-    if (effects.knockback) {
+    if (effects.push || effects.knockback) {
       const dx = creature.x - from.x
       const dy = creature.y - from.y
       const away = Math.hypot(dx, dy) || 1
-      // A slide that adds up to about `knockback`, given how it slows.
-      const speed = Math.round((effects.knockback * KNOCK_SLOWING) / 100)
-      creature.vx = Math.round((dx / away) * speed)
-      creature.vy = Math.round((dy / away) * speed)
+      const knockback = effects.knockback ?? 0
+      const push = effects.push ?? { x: (dx / away) * knockback, y: (dy / away) * knockback }
+      // A slide that adds up to about that, given how it slows.
+      creature.vx = Math.round((push.x * KNOCK_SLOWING) / 100)
+      creature.vy = Math.round((push.y * KNOCK_SLOWING) / 100)
     }
     if (effects.stun) creature.stunnedUntil = Math.max(creature.stunnedUntil, tick + effects.stun)
     return dealt

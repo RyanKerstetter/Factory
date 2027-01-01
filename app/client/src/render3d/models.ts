@@ -6,11 +6,18 @@
 // and shapes, is models/parts.ts), and all of them are here, as one `models` to import. To change how something looks,
 // change its function there; a new kind of model goes in the file of its kind.
 export * from './models/plants.ts'
+export * from './models/foliage.ts'
+export * from './models/crops.ts'
 export * from './models/structures.ts'
+export * from './models/fences.ts'
+export * from './models/walls.ts'
+export * from './models/floors.ts'
+export * from './models/homestead.ts'
 export * from './models/boats.ts'
 export * from './models/stations.ts'
 export * from './models/machines.ts'
 export * from './models/furniture.ts'
+export * from './models/caveman.ts'
 export * from './models/people.ts'
 export * from './models/animals.ts'
 export * from './models/monsters.ts'

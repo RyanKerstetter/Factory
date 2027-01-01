@@ -308,8 +308,8 @@ test('a bronze heater burns fuel twice as long as a campfire, heats a boiler bes
   assert.deepEqual(differingChunks(room, client), [])
 })
 
-test('the mechanical loom is made at the palm workbench, takes only what its recipes work from, and weaves nothing without steam', () => {
-  assert.ok(STATION_RECIPES['palm-workbench'].some((recipe) => recipe.output === itemId('mechanical-loom')))
+test('the mechanical loom is made at the anvil, takes only what its recipes work from, and weaves nothing without steam', () => {
+  assert.ok(STATION_RECIPES.anvil.some((recipe) => recipe.output === itemId('mechanical-loom')))
   const sheet = THREAD
   const { room, client } = workshop('LOOM', { 'mechanical-loom': 1, ...Object.fromEntries(YARN.map(([key, need]) => [key, need * 2])), 'oak-log': 5 })
   const loom = place(room, client, 'mechanical-loom', 2, 2)

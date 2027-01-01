@@ -80,9 +80,9 @@ export type CommandContext = {
     tiedTo(fence: number): boolean
     untie(fence: number): boolean
   }
-  // The spade and the bugs (the room's: see bugs.ts): a tile dug up, or put back as it was if it is dug already (or why
-  // not: turned too lately); and a bug (or a bee: by its item) let go at a point (units), false if it cannot be there.
-  dig: (x: number, y: number) => Refusal | undefined
+  // The bugs (the room's: see bugs.ts): what breaking the grass or the sand on a tile may turn up; and a bug (or a bee: by
+  // its item) let go at a point (units), false if it cannot be there.
+  turnUp: (from: 'grass' | 'sand', x: number, y: number) => void
   release: (item: ItemId, x: number, y: number) => boolean
 }
 

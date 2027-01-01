@@ -105,9 +105,12 @@ vec3 tileFireOnGround( vec2 at ) {
   return tileLightAt( at ) * ( tileLightStrength * flicker );
 }`
 
-// How high a wall's top is: what is higher on a wall's tile is on top of it (a stone or brick wall's cap, from 0.87;
-// a wooden wall's dark cavity between its boards, at 0.86, and their tops). The ground and floors are far below.
-const WALL_TOP = 0.8
+// How high a wall's top is: what is higher on a wall's tile is on top of it, down to the lowest of it (the seam along a
+// wooden wall's beam, the notches in a stone or brick one's edge). The ground, floors and what stands out from a wall's
+// face are below.
+export const WALL_TOP = 0.7
+// How far in from its tile's edge a wall's side can be (tiles): what faces out from further in is a step on its top.
+const WALL_SIDE = 0.235
 
 const FRAGMENT_LIGHT = `
 {
@@ -115,13 +118,14 @@ const FRAGMENT_LIGHT = `
   if ( tileLightStrength > 0.0 ) {
     // Anything's light is that of the tiles half a tile out the way it faces; but up on top of a tile light does not
     // pass through (a wall's, above WALL_TOP: not the ground or a floor beside the wall in its tile), what faces up has
-    // the light falling on it (its brightest side's), and so does what faces back across the top (half a tile out the
-    // way it faces is still the wall): smoothed between the wall tiles round it, so it fades along the wall, no seams.
+    // the light falling on it (its brightest side's), and so do the steps between its blocks (what faces across the top,
+    // or along it to the next of the wall, not out of its side): smoothed between the wall tiles round it, so it fades
+    // along the wall, no seams.
     vec2 tileAt = floor( vTileWorld.xz - tileLightOrigin );
     vec4 own = tileLightTexel( tileAt );
     vec2 out_ = vTileWorld.xz + tileNormal.xz * 0.5;
     bool onTop = own.a < 0.5 && vTileWorld.y > ${WALL_TOP.toFixed(2)};
-    vec3 fire = onTop && ( tileNormal.y > 0.5 || floor( out_ - tileLightOrigin ) == tileAt ) ? tileLightBetween( vTileWorld.xz, 0.0 ) : tileLightAt( out_ );
+    vec3 fire = onTop && ( tileNormal.y > 0.5 || floor( vTileWorld.xz + tileNormal.xz * ${WALL_SIDE.toFixed(3)} - tileLightOrigin ) == tileAt || tileLightTexel( floor( out_ - tileLightOrigin ) ).a < 0.5 ) ? tileLightBetween( vTileWorld.xz, 0.0 ) : tileLightAt( out_ );
     float flicker = 1.0 + 0.07 * sin( tileLightTime * 6.3 + vTileWorld.x * 0.9 + vTileWorld.z * 0.6 ) * sin( tileLightTime * 4.1 - vTileWorld.z * 0.8 + vTileWorld.x * 0.3 );
     reflectedLight.indirectDiffuse += material.diffuseColor * fire * ( tileLightStrength * flicker );
   }

@@ -7,7 +7,7 @@ import { Edits, parseEdit } from '../app/balance/src/edits.ts'
 
 // Files of the test's own, laid out by hand.
 const FILES = {
-  'data/items/weapons.json': '{\n  "club": { "attacks": [{ "damage": 24, "cooldown": 0.5 }] }\n}\n',
+  'data/items/weapons.json': '{\n  "club": { "combo": [{ "damage": 24, "cooldown": 0.5 }] }\n}\n',
   'data/creatures/mobs/goblin.json': '{\n  "hp": 100,\n  "armor": 24,\n  "attack": { "kind": "melee", "damage": 44 }\n}\n',
 }
 
@@ -31,9 +31,9 @@ test("an edit changes the data and its file's text, and setting it back undoes i
   edits.set('data/creatures/mobs/goblin.json', 'hp', 100)
   assert.ok(!edits.isEdited('data/creatures/mobs/goblin.json', 'hp'), 'set back to the file: no edit')
   assert.equal(edits.data().mobs.goblin.hp, 100)
-  edits.set('data/items/weapons.json', 'club/attacks/0/damage', 30)
-  edits.reset('data/items/weapons.json', 'club/attacks/0/damage')
-  assert.ok(!edits.isEdited('data/items/weapons.json', 'club/attacks/0/damage'), 'reset')
+  edits.set('data/items/weapons.json', 'club/combo/0/damage', 30)
+  edits.reset('data/items/weapons.json', 'club/combo/0/damage')
+  assert.ok(!edits.isEdited('data/items/weapons.json', 'club/combo/0/damage'), 'reset')
   // A path with no number there, nor an object for one, is left be.
   edits.set('data/items/weapons.json', 'club/charged/nothing', 3)
   assert.equal(edits.changedFiles().length, 0)
@@ -43,15 +43,15 @@ test('edits are kept in storage and come back; one whose number has gone from th
   const kept = storage()
   const first = new Edits(FILES, kept)
   first.set('data/creatures/mobs/goblin.json', 'attack/damage', 50)
-  first.set('data/items/weapons.json', 'club/attacks/0/cooldown', 0.4)
+  first.set('data/items/weapons.json', 'club/combo/0/cooldown', 0.4)
   const again = new Edits(FILES, kept)
   assert.equal(again.value('data/creatures/mobs/goblin.json', 'attack/damage'), 50)
-  assert.equal(again.value('data/items/weapons.json', 'club/attacks/0/cooldown'), 0.4)
+  assert.equal(again.value('data/items/weapons.json', 'club/combo/0/cooldown'), 0.4)
   // The goblin's file edited by hand meanwhile: its attack is gone.
   const changed = { ...FILES, 'data/creatures/mobs/goblin.json': '{ "hp": 100, "armor": 24 }' }
   const later = new Edits(changed, kept)
   assert.ok(!later.isEdited('data/creatures/mobs/goblin.json', 'attack/damage'), 'the edit to what is gone is dropped')
-  assert.equal(later.value('data/items/weapons.json', 'club/attacks/0/cooldown'), 0.4, 'the rest are kept')
+  assert.equal(later.value('data/items/weapons.json', 'club/combo/0/cooldown'), 0.4, 'the rest are kept')
   later.resetAll()
   assert.equal(new Edits(FILES, kept).changedFiles().length, 0, 'reset all clears what is kept')
 })
@@ -71,16 +71,16 @@ test('an edit dropped as the page loads (the file has its number now, or not tha
 
 test('a number a file leaves out can be set, where the object it goes in is; set to what the game takes without it, it is no edit', () => {
   const edits = new Edits(FILES)
-  assert.ok(edits.canAdd('data/items/weapons.json', 'club/attacks/0/windup'), "beside the attack's other numbers")
+  assert.ok(edits.canAdd('data/items/weapons.json', 'club/combo/0/windup'), "beside the attack's other numbers")
   assert.ok(!edits.canAdd('data/items/weapons.json', 'club/charged/windup'), 'not where there is no object for it')
-  edits.set('data/items/weapons.json', 'club/attacks/0/windup', 0.2, 0)
-  assert.equal(edits.value('data/items/weapons.json', 'club/attacks/0/windup'), 0.2)
-  assert.equal((edits.data().weapons.club as { attacks: Array<{ windup?: number }> }).attacks[0].windup, 0.2, 'the data has it')
+  edits.set('data/items/weapons.json', 'club/combo/0/windup', 0.2, 0)
+  assert.equal(edits.value('data/items/weapons.json', 'club/combo/0/windup'), 0.2)
+  assert.equal((edits.data().weapons.club as { combo: Array<{ windup?: number }> }).combo[0].windup, 0.2, 'the data has it')
   const [changed] = edits.changedFiles()
-  assert.deepEqual(JSON.parse(changed.text), { club: { attacks: [{ damage: 24, cooldown: 0.5, windup: 0.2 }] } })
+  assert.deepEqual(JSON.parse(changed.text), { club: { combo: [{ damage: 24, cooldown: 0.5, windup: 0.2 }] } })
   assert.equal(changed.text.split('\n').length, FILES['data/items/weapons.json'].split('\n').length, 'on the line it goes in')
-  edits.set('data/items/weapons.json', 'club/attacks/0/windup', 0, 0)
-  assert.ok(!edits.isEdited('data/items/weapons.json', 'club/attacks/0/windup'), 'what the game takes without it: no edit')
+  edits.set('data/items/weapons.json', 'club/combo/0/windup', 0, 0)
+  assert.ok(!edits.isEdited('data/items/weapons.json', 'club/combo/0/windup'), 'what the game takes without it: no edit')
   edits.set('data/items/weapons.json', 'club/charged/windup', 1, 0)
   assert.equal(edits.count, 0, 'nowhere to put it: left be')
 })

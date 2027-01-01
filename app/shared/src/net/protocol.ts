@@ -60,8 +60,8 @@ export type StreamEvent =
   // them: sent to everyone when it changes, and of everyone to a player who joins.
   | { k: 'gear'; id: number; held: number; armor: number[] }
   // A player attacked (for drawing it on other pages): with what (the item ID, 0 for fists), which way (radians), and
-  // whether it was a charged attack, or which step of the weapon's attack sequence it was (see `combo` in weapons.ts;
-  // none for the first).
+  // whether it was a charged attack, or which step of the weapon's combo it was (see weapons.ts; none for the
+  // first).
   | { k: 'swung'; id: number; item: number; angle: number; charged?: 1; step?: number }
   // A spike trap in a copy of the dungeon was set off (for drawing it): its spikes come up `delay` ticks from now (see
   // DUNGEON_TRAPS and the room's dungeons.ts).
@@ -78,9 +78,6 @@ export type StreamEvent =
   | { k: 'warpEnd'; id: number; arrived: boolean }
   // A player lay down in a bed (its tile): moved onto it, they lie there `ticks`, then get up on top of it.
   | { k: 'sleep'; id: number; x: number; y: number; ticks: number }
-  // Tiles dug up with a spade (`on`), or put back as they were: every one dug on joining, then each as it changes (see
-  // bugs.ts). Only how the ground looks.
-  | { k: 'dug'; tiles: Array<[number, number]>; on: boolean }
   // The network of the pipe `id` (which the player has open: see the `open` command), as it is now (see PipeNetInfo):
   // only shown, sent every PIPE_INFO_EVERY ticks while it changes. Networks are the server's alone (see pipes.ts).
   | { k: 'net'; id: number; net: PipeNetInfo }
@@ -177,7 +174,6 @@ const PHASES = {
   warp: 'now',
   warpEnd: 'now',
   sleep: 'now',
-  dug: 'now',
   net: 'now',
   world: 'before',
   result: 'before',
@@ -222,6 +218,8 @@ export type StateMessage = {
   // The player's own health, and how warm their body is, in tenths of a °C (see cold.ts).
   health?: number
   body?: number
+  // How they are going after input `lastInput`, along x and y, unless they are standing (see `Moving`).
+  moving?: [number, number]
   // While they are in the frost lich's rooms as it is fought, how cold the air there is (°C: see the server's
   // Dungeons.airAt), for it to snow there.
   hallAir?: number

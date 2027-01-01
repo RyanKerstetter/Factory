@@ -1,8 +1,8 @@
-import { BUGS, floorDiv, Rng, SUB, type BugDef, type BugInfo, type ItemId } from '@factory/shared'
+import { BUGS, floorDiv, Rng, SUB, tileMiddle, type BugDef, type BugInfo, type ItemId } from '@factory/shared'
 import type { Dropped } from '../combat/drops.ts'
 import { CreatureSet, type Creature } from './creatures.ts'
 
-// The bugs a spade turns up (see bugs.ts in the shared code): each crawls about near where it was found, a short way at
+// The bugs that come out of broken grass and sand (see bugs.ts in the shared code): each crawls about near where it was found, a short way at
 // a time, keeping to ground it can crawl on (not water, not anything solid), until it is caught with a bug net or its
 // time is up (BUGS.lifetime), when it is gone. Nothing hurts them: only a bug net touches them (they are `catchOnly`).
 // They are not saved: a world loaded has none.
@@ -50,6 +50,14 @@ export class Bugs extends CreatureSet<Bug> {
       toY: y,
       restUntil: tick,
     })
+  }
+
+  // What breaking something on a tile turns up, if anything (`where`: which of BUGS.turnsUp).
+  turnUp(where: string | undefined, x: number, y: number, tick: number): void {
+    const found = BUGS.turnsUp.get(where ?? '')?.find(({ chance }) => this.rng.next() < chance)
+    if (!found) return
+    const middle = tileMiddle(x, y)
+    this.spawn(BUGS.bugs.get(found.bug)!, middle.x, middle.y, tick)
   }
 
   // Nothing hurts a bug: only a bug net catches it (see `capture`).

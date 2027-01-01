@@ -16,17 +16,15 @@ function punchable(game: Game, x: number, y: number): Entity | undefined {
 export function overlayView(game: Game, attacks: Attacks, use: Use, buildings: readonly BuildingView[]): OverlayView {
   const { mirror, open, pause, pointer, prediction, selection, view } = game
   // Holding a weapon or tool, a click is an attack the way the mouse points, not at a tile: no tile lights up. Holding
-  // a spade, the tile it would dig lights up, only within its reach (see bugs.ts); holding the building hammer, what it
-  // would swing at (see Use.hammerTarget).
+  // the building hammer, what it would swing at (see Use.hammerTarget).
   const tool = toolIn(game.predictedInventory(), selection.slot)
-  const spade = tool === 'spade'
   const hammer = tool === 'building-hammer'
   const pointed = pointer.at && !pause.isOpen && attacks.heldWeapon().key === 'hand' ? pointer.tile() : undefined
-  const hover = pointed && (!spade || use.canDig(pointed)) && (!hammer || use.hammerTarget(pointed)) ? pointed : undefined
+  const hover = pointed && (!hammer || use.hammerTarget(pointed)) ? pointed : undefined
   const target =
     hover && hammer
       ? use.hammerTarget(hover)
-      : hover && !spade && pointer.animal === undefined && !game.inFog(hover.x, hover.y)
+      : hover && pointer.animal === undefined && !game.inFog(hover.x, hover.y)
         ? punchable(game, hover.x, hover.y)
         : undefined
   // With something that can be put down in the picked slot, a ghost of it under the mouse, red where it cannot go.

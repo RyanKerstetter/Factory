@@ -31,12 +31,12 @@ import {
   KEY_RIGHT,
   NO_ITEM,
   PLAYER_MAX_HEALTH,
-  PLAYER_SPEED,
+  WALK_SPEED,
   SNOW_STARTS_AT,
   SUB,
   terrainOf,
   tilesHitBy,
-  basicArea,
+  plainArea,
   TPS,
   warmthAround,
   INSULATION_WARMTH,
@@ -254,7 +254,7 @@ test('a player who stays in the deep cold is slowed, and then hurt', () => {
   room.receiveInputs(client.player, [[1, KEY_RIGHT]])
   run(room, [client], 1)
   const moved = client.player.position.x - before
-  assert.ok(moved > 0 && moved < Math.floor((PLAYER_SPEED * 80) / 100), `slowed (${moved} of ${PLAYER_SPEED})`)
+  assert.ok(moved > 0 && moved < Math.floor((WALK_SPEED * 80) / 100), `slowed (${moved} of ${WALK_SPEED})`)
   run(room, [client], 15 * TPS)
   assert.ok(client.player.health < PLAYER_MAX_HEALTH, 'the cold hurts')
 })
@@ -318,11 +318,11 @@ test('a pickaxe strikes a small spot ahead, not a sweep', () => {
   world.addEntity(createEntity(2, 'rock', 0, 1, 0, NO_ITEM))
   world.addEntity(createEntity(3, 'rock', 1, 1, 0, NO_ITEM))
   const pickaxe = WEAPONS.get('pickaxe')!
-  assert.equal(pickaxe.basic, 'strike')
-  const hit = tilesHitBy(world, basicArea(pickaxe)!, center(0, 0), 0).map((entity) => entity.id)
+  assert.equal(pickaxe.style, 'strike')
+  const hit = tilesHitBy(world, plainArea(pickaxe)!, center(0, 0), 0).map((entity) => entity.id)
   assert.deepEqual(hit, [1], 'only the rock straight ahead')
   // An axe's swing takes in more.
-  assert.ok(tilesHitBy(world, basicArea(WEAPONS.get('axe')!)!, center(0, 0), Math.PI / 4).length > 1)
+  assert.ok(tilesHitBy(world, plainArea(WEAPONS.get('axe')!)!, center(0, 0), Math.PI / 4).length > 1)
 })
 
 test('deer run from a player who comes near, faster than a player can run', () => {
@@ -335,7 +335,7 @@ test('deer run from a player who comes near, faster than a player can run', () =
   const away = Math.hypot(deer.x - client.player.position.x, deer.y - client.player.position.y) / SUB
   assert.ok(away > 9, `it ran (${away.toFixed(1)} tiles away)`)
   assert.ok(herd.life.fleeUntil > room.tick || Math.hypot(herd.x - center(8, 1).x, herd.y - center(8, 1).y) > 2 * SUB, 'and its herd with it')
-  assert.ok(animalDef('deer').speed * animalDef('deer').life.fleePace > PLAYER_SPEED, 'faster than a player')
+  assert.ok(animalDef('deer').speed * animalDef('deer').life.fleePace > WALK_SPEED, 'faster than a player')
   // They are bred with berries.
   assert.ok(animalDef('deer').life.foods.has(itemId('berries')))
 })
@@ -362,9 +362,9 @@ test('a deer killed sets the rest of its herd running, as a deer hit does', () =
   assert.ok(Math.hypot(herd.x - from.x, herd.y - from.y) > Math.hypot(start.x - from.x, start.y - from.y) + SUB, 'away from where the blow came from')
 })
 
-test('wolves leave a player alone at a distance, but go for one who comes close, all together, from all sides', () => {
+test('wolves leave a player alone at a distance, but go for one who comes close, all together and side by side', () => {
   const wolf = animalDef('wolf')
-  assert.ok(Math.round(wolf.speed * wolf.hunt!.pace) > PLAYER_SPEED, 'a wolf outruns a player')
+  assert.ok(Math.round(wolf.speed * wolf.hunt!.pace) > WALK_SPEED, 'a wolf outruns a player')
   const room = new GameRoom('WOLF', 11, { wildAnimals: false, plants: false, animals: true })
   const client = new TestClient(room, 'Prey')
   run(room, [client], 2)
@@ -388,17 +388,18 @@ test('wolves leave a player alone at a distance, but go for one who comes close,
   )
   assert.equal(loner.target, 0)
   assert.ok(room.mobs.animals.info(pack[0]).angry, 'and shows it')
-  // They spread out round the player rather than coming in a line (as wide as they get over a second and a half: each
-  // comes in close a moment, drawing back to bite, then falls back to its place).
+  // They keep to one side of the player, on the whole, rather than all round them, so one swing can catch them all (0:
+  // evenly all round; 1: all the same way).
   run(room, [client], TPS)
-  let spread = 0
+  let together = 0
   for (let i = 0; i < 1.5 * TPS; i++) {
     run(room, [client], 1)
     const prey = client.player.position
-    const angles = pack.map((member) => Math.atan2(member.y - prey.y, member.x - prey.x)).sort((a, b) => a - b)
-    spread = Math.max(spread, angles.at(-1)! - angles[0])
+    const angles = pack.map((member) => Math.atan2(member.y - prey.y, member.x - prey.x))
+    const sum = (of: (angle: number) => number): number => angles.reduce((total, angle) => total + of(angle), 0)
+    together += Math.hypot(sum(Math.cos), sum(Math.sin)) / pack.length / (1.5 * TPS)
   }
-  assert.ok(spread > 1.5, `they flank (spread over ${spread.toFixed(2)} radians)`)
+  assert.ok(together > 0.5, `they keep together (${together.toFixed(2)})`)
   // (Plenty of health, so three wolves biting do not knock the player out, and back to full health, in the time.)
   client.player.health = 100_000
   run(room, [client], 3 * TPS)

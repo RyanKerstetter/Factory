@@ -12,7 +12,7 @@ import {
   PETS,
   playerInventory,
   STATION_RECIPES,
-  PLAYER_SPEED,
+  WALK_SPEED,
   SUB,
   TPS,
   type PlayerPosition,
@@ -238,19 +238,19 @@ test('a pet keeps pace beside its owner running in a line: faster while far behi
   const steps: number[] = []
   for (let t = 0; t < 4 * TPS; t++) {
     const was = { x: pet.x, y: pet.y }
-    client.player.position = { x: client.player.position.x + PLAYER_SPEED, y: client.player.position.y }
+    client.player.position = { x: client.player.position.x + WALK_SPEED, y: client.player.position.y }
     run(room, [client], 1)
     steps.push(Math.hypot(pet.x - was.x, pet.y - was.y))
   }
   const going = steps.slice(steps.findIndex((step) => step > 0))
-  assert.ok(Math.max(...going) > PLAYER_SPEED, 'faster than its owner while far behind')
+  assert.ok(Math.max(...going) > WALK_SPEED, 'faster than its owner while far behind')
   assert.ok(
     going.every((step) => step > 0),
     'never stopping',
   )
-  for (let i = 1; i < going.length; i++) assert.ok(Math.abs(going[i] - going[i - 1]) <= PLAYER_SPEED / 4, 'no sudden changes of pace')
+  for (let i = 1; i < going.length; i++) assert.ok(Math.abs(going[i] - going[i - 1]) <= WALK_SPEED / 4, 'no sudden changes of pace')
   assert.ok(
-    going.slice(-TPS).every((step) => Math.abs(step - PLAYER_SPEED) <= 1),
+    going.slice(-TPS).every((step) => Math.abs(step - WALK_SPEED) <= 1),
     'at last, at their speed',
   )
   assert.ok(apart(pet, client.player.position) <= room.pets.of(client.player.id)!.def.wander, 'within its range')

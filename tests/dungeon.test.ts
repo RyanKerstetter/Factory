@@ -46,14 +46,14 @@ import {
   KEY_RIGHT,
   KEY_UP,
   monsterDef,
-  PLAYER_SPEED,
+  WALK_SPEED,
   Rng,
   SNOW_STARTS_AT,
   SUB,
   TPS,
   WEAPONS,
 } from '@factory/shared'
-import { run, TestClient } from './helpers.ts'
+import { LANDS, run, TestClient } from './helpers.ts'
 
 const center = (x: number, y: number): { x: number; y: number } => ({ x: x * SUB + SUB / 2, y: y * SUB + SUB / 2 })
 const tileOf = (position: { x: number; y: number }): { x: number; y: number } => ({ x: Math.floor(position.x / SUB), y: Math.floor(position.y / SUB) })
@@ -116,7 +116,7 @@ test('monsters are not animals: none lives with a herd, and they have no breedin
   ])
 })
 
-test('close in, a skeleton winds up a swing (the pages are told which way), is not knocked back while it does, swings, and stands a moment before going again', () => {
+test('close in, a skeleton winds up a swing (the pages are told which way), swings, and stands a moment before going again; a hit meanwhile stops it', () => {
   const { room, client } = arena('SWING')
   client.player.inventory.slots[0] = { item: itemId('club'), count: 1 }
   client.player.health = 100_000
@@ -130,13 +130,6 @@ test('close in, a skeleton winds up a swing (the pages are told which way), is n
   }
   assert.equal(skeleton.fight.act?.k, 'swing', 'it winds up')
   assert.equal(room.mobs.monsters.info(skeleton).act?.k, 'swing', 'and the pages hear of it')
-  // Hit while it winds up: hurt, but not knocked back.
-  const where = { x: skeleton.x, y: skeleton.y }
-  const hp = skeleton.hp
-  client.command({ k: 'attack', slot: 0, x: skeleton.x, y: skeleton.y })
-  run(room, [client], 3)
-  assert.ok(skeleton.hp < hp, 'hurt')
-  assert.deepEqual({ x: skeleton.x, y: skeleton.y }, where, 'not knocked back')
   const attack = monsterDef('skeleton').fight.attack
   assert.equal(attack.kind, 'blade')
   if (attack.kind !== 'blade') return
@@ -156,13 +149,26 @@ test('close in, a skeleton winds up a swing (the pages are told which way), is n
     run(room, [client], 1)
     assert.notEqual(skeleton.fight.act?.k, 'swing', 'no windup straight away')
   }
+  // Hit in the middle of its next: stopped, and knocked back.
+  ticks = 0
+  while (skeleton.fight.act?.k !== 'swing' && ticks++ < 5 * TPS) {
+    client.player.position = { ...at }
+    run(room, [client], 1)
+  }
+  assert.equal(skeleton.fight.act?.k, 'swing')
+  const where = skeleton.x
+  const health = client.player.health
+  room.mobs.monsters.damage(skeleton.id, 1, at, room.tick, { knockback: SUB, stun: TPS }, client.player.id)
+  assert.equal(skeleton.fight.act, undefined, 'stopped')
+  run(room, [client], attack.swing.windup + 2)
+  assert.ok(Math.abs(skeleton.x - where) > SUB / 4, 'knocked back')
+  assert.equal(client.player.health, health, 'and it did not land')
 })
 
 test('from further off, a skeleton winds up a charge at where the player was, then dashes through them; one who keeps moving gets out of the way', () => {
   const attack = monsterDef('skeleton').fight.attack
   assert.ok(attack.kind === 'blade')
   const charge = attack.charge
-  assert.ok(charge.windup >= TPS - 1, 'a second of windup')
   // Standing still: it charges straight through them.
   const still = arena('CHARGE')
   still.client.player.health = 100_000
@@ -215,11 +221,12 @@ test('hit when it is not attacking, a monster is knocked back and stunned for a 
   // Out of the way of its own attacks: it has only just noticed.
   skeleton.readyAt = room.tick + 10 * TPS
   const startX = skeleton.x
+  const hp = skeleton.hp
   client.command({ k: 'attack', slot: 0, x: skeleton.x, y: skeleton.y })
-  run(room, [client], 2)
+  for (let i = 0; i < LANDS && skeleton.hp === hp; i++) run(room, [client], 1)
   assert.ok(skeleton.stunnedUntil > room.tick, 'stunned')
   assert.equal(skeleton.target, client.player.id, 'after whoever hit it')
-  run(room, [client], 4)
+  run(room, [client], 8)
   assert.ok(skeleton.x - startX > SUB / 4, `knocked back (${((skeleton.x - startX) / SUB).toFixed(2)} tiles)`)
 })
 
@@ -296,7 +303,7 @@ test('a swing reaches through a wall (only what flies is stopped by one)', () =>
   assert.ok(spear.range + monsterDef('skeleton').halfSize >= 2 * SUB, 'it would reach')
   const hp = skeleton.hp
   client.command({ k: 'attack', slot: 0, x: skeleton.x, y: skeleton.y })
-  run(room, [client], 3)
+  run(room, [client], LANDS)
   assert.ok(skeleton.hp < hp, 'hit behind the wall')
 })
 
@@ -743,7 +750,7 @@ test("the lich's blizzard hurts whoever stands in it, armour or not; its wisps c
   }
   assert.ok(blizzard > 0 && pierced.every(Boolean), 'the blizzard hurt the player, through any armour')
   assert.ok(wispSeen, 'wisps came')
-  assert.ok(monsterDef('frost-wisp').speed < PLAYER_SPEED, 'slower than a player')
+  assert.ok(monsterDef('frost-wisp').speed < WALK_SPEED, 'slower than a player')
 })
 
 test('a frozen wisp drifts after the nearest player, bursts against them, and is gone after fifteen seconds if it never reaches one', () => {

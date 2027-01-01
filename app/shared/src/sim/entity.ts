@@ -394,7 +394,6 @@ const RECORDS: { readonly [K in RecordKind]: Shape<K> } = {
   // The machines.
   stump: station('stump'),
   'oak-workbench': station('oak-workbench'),
-  'palm-workbench': station('palm-workbench'),
   carpenter: station('carpenter'),
   pottery: station('pottery'),
   anvil: station('anvil'),

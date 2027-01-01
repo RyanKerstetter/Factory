@@ -6,12 +6,17 @@ import { tilesOf, type Game } from '../context.ts'
 import type { Effects } from '../combat/effects.ts'
 import { ropeEnd } from './ropes.ts'
 
+// How long a hunter's bite lunge is drawn (a wolf, a scarab).
+const BITE_MS = 280
 // How far past the newest position the server sent an animal on the player's rope is reckoned to be (ticks), for its
 // pull (see `tethers`).
 const TETHER_AHEAD = 3
 
 // The animals near the player, as the server tells of them (see mobs.ts) and as they are drawn.
 export class Animals {
+  // When each hunter last bit (a wolf, a scarab), to draw it lunging for BITE_MS.
+  private readonly bites = new Map<number, number>()
+
   constructor(
     private readonly game: Game,
     private readonly effects: Effects,
@@ -23,6 +28,8 @@ export class Animals {
     const now = performance.now()
     const before = mobTracks.info.get(info.id)
     const lost = mobTracks.told(info, now)
+    // A bite: seen (its lunge, see `bites`), with nothing drawn for it.
+    if (info.struck !== undefined && before !== undefined && before.struck !== info.struck) this.bites.set(info.id, now)
     const spot = mobTracks.spot(info.id)
     if (lost > 0 && spot) this.effects.creatureHurt(spot, lost, creatureSound(info.kind), info.poisoned === true)
     // A scarab curling up is heard; rolling, it is heard, with a red streak along the way it rolls.
@@ -52,6 +59,7 @@ export class Animals {
   // An animal gone from near the player. Killed: the blow's number rises off it, and it falls over (its drops show once
   // it has: see BuildingViews.drops).
   gone(id: number, died: number | undefined, poison = false): void {
+    this.bites.delete(id)
     const gone = this.game.mobTracks.gone(id, died, performance.now())
     if (gone && died !== undefined) this.effects.creatureHurt(gone.spot, died, creatureSound(gone.info.kind), poison)
   }
@@ -85,6 +93,11 @@ export class Animals {
         ...(info.effects?.includes('poison') ? { poisoned: true } : {}),
       }
       if (info.act) view.act = { k: info.act.k, progress: mobTracks.actProgress(info.id, now) }
+      const bitAt = this.bites.get(track.id)
+      if (bitAt !== undefined) {
+        if (now - bitAt < BITE_MS) view.bite = (now - bitAt) / BITE_MS
+        else this.bites.delete(track.id)
+      }
       const leader = ropeEnd(this.game, info.leader, info.post ?? 0, tick)
       if (leader) view.leader = leader
       if (mouse) {

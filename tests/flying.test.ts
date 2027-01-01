@@ -1,18 +1,18 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { GameRoom } from '@factory/room'
-import { KEY_DOWN, KEY_RIGHT, PLAYER_SPEED, SUB, walkDelta } from '@factory/shared'
+import { KEY_DOWN, KEY_RIGHT, WALK_SPEED, SUB, walkDelta } from '@factory/shared'
 import { run, TestClient } from './helpers.ts'
 
-test('a player goes as fast one way as another: diagonally, PLAYER_SPEED is shared between the two axes', () => {
+test('a player goes as fast one way as another: diagonally, WALK_SPEED is shared between the two axes', () => {
   const straight = walkDelta(KEY_RIGHT)
   const diagonal = walkDelta(KEY_RIGHT | KEY_DOWN)
-  assert.equal(straight.dx, PLAYER_SPEED)
+  assert.equal(straight.dx, WALK_SPEED)
   assert.equal(diagonal.dx, diagonal.dy)
-  assert.ok(Math.abs(Math.hypot(diagonal.dx, diagonal.dy) - PLAYER_SPEED) <= 1, `${Math.hypot(diagonal.dx, diagonal.dy).toFixed(1)} units a tick diagonally`)
+  assert.ok(Math.abs(Math.hypot(diagonal.dx, diagonal.dy) - WALK_SPEED) <= 1, `${Math.hypot(diagonal.dx, diagonal.dy).toFixed(1)} units a tick diagonally`)
   // Faster or slower all alike (flying, freezing).
-  assert.equal(walkDelta(KEY_RIGHT, 300).dx, PLAYER_SPEED * 3)
-  assert.equal(walkDelta(KEY_RIGHT | KEY_DOWN, 300).dx, Math.round(PLAYER_SPEED * 3 * Math.SQRT1_2))
+  assert.equal(walkDelta(KEY_RIGHT, 300).dx, WALK_SPEED * 3)
+  assert.equal(walkDelta(KEY_RIGHT | KEY_DOWN, 300).dx, Math.round(WALK_SPEED * 3 * Math.SQRT1_2))
 })
 
 test('the host can fly, at the speed they set, over and through anything; nobody else can', () => {
@@ -36,7 +36,7 @@ test('the host can fly, at the speed they set, over and through anything; nobody
     run(room, [host, guest], 1)
   }
   run(room, [host, guest], 5)
-  assert.ok(host.player.position.x - start.x >= PLAYER_SPEED * 3 * 9, `through the wall, three times as fast (${host.player.position.x - start.x} units)`)
+  assert.ok(host.player.position.x - start.x >= WALK_SPEED * 3 * 9, `through the wall, three times as fast (${host.player.position.x - start.x} units)`)
   host.command({ k: 'fly', on: false, percent: 300 })
   run(room, [host, guest], 3)
   assert.equal(host.fly, 0)

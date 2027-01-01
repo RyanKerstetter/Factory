@@ -13,7 +13,7 @@ import {
   driftBody,
   DROP_LIFETIME_TICKS,
   fromBoat,
-  groundStops,
+  groundSolid,
   HASH_INTERVAL,
   HURT_GRACE_TICKS,
   INPUT_BACKLOG_TICKS,
@@ -23,6 +23,7 @@ import {
   itemId,
   MAX_INPUTS_PER_TICK,
   moveBox,
+  overlapsSolid,
   PICKUP_DELAY_TICKS,
   PICKUP_RADIUS,
   PLAYER_HALF_SIZE,
@@ -33,6 +34,7 @@ import {
   setSlot,
   SLEEP_TICKS,
   slotsChanged,
+  STANDING,
   tileMiddle,
   tileOfUnits,
   TPS,
@@ -56,7 +58,6 @@ import { addEffect, armorFromEffects, effectsEvent, stepEffects } from '../comba
 import { handCraft } from '../commands/commands.ts'
 import type { Mobs } from '../creatures/mobs.ts'
 import type { Pets } from '../creatures/pets.ts'
-import type { Digging } from '../players/digging.ts'
 import type { Fishing } from '../players/fishing.ts'
 import type { PlayerMoves } from '../players/player-moves.ts'
 import type { Boats } from '../players/boats.ts'
@@ -90,7 +91,6 @@ export type RoomPlayersParts = {
   terrain: Terrain
   boats: Boats
   warps: Warps
-  digging: Digging
   upkeep: Upkeep
   sync: ChunkSync
   combat: Combat
@@ -132,7 +132,7 @@ export class RoomPlayers {
       if (saved.aboard && boat) {
         player.aboard = { boat: boat.id, x: saved.aboard[1], y: saved.aboard[2] }
         player.position = fromBoat(boat, player.aboard)
-      } else if (saved.aboard || groundStops(parts.world, parts.terrain, tileOfUnits(saved.x), tileOfUnits(saved.y))) {
+      } else if (saved.aboard || overlapsSolid(saved, (x, y) => groundSolid(parts.world, parts.terrain, x, y), 0)) {
         player.position = this.wakingPlace(player)
       }
       saved.inventory.forEach((slot, i) => {
@@ -162,8 +162,6 @@ export class RoomPlayers {
     })
     player.page.outbox.push(inventoryEvent(player.inventory, state.tick))
     player.page.outbox.push({ k: 'waystones', list: parts.warps.list() })
-    const dug = parts.digging.joinEvent()
-    if (dug) player.page.outbox.push(dug)
     if (player.truesight) player.page.outbox.push({ k: 'sight' })
     parts.session.updateChunks(player, state.tick)
     parts.session.sendRoster()
@@ -248,8 +246,9 @@ export class RoomPlayers {
         player.input.pushAllowance = Math.min(PUSH_ALLOWANCE, player.input.pushAllowance + Math.round(PUSH_REFILL / TPS))
         const keys = push && push.length > player.input.pushAllowance ? withoutPush(sent) : sent
         if (push && keys === sent) player.input.pushAllowance -= push.length
-        // (Fishing, they are rooted: see fishing.ts.)
-        parts.moves.move(player, player.warp || player.fishing ? 0 : keys, speed)
+        // (Fishing or travelling, they are rooted: see fishing.ts.)
+        const rooted = player.warp !== undefined || player.fishing !== undefined
+        parts.moves.move(player, rooted ? 0 : keys, speed)
         player.input.lastPlayed = seq
         player.input.lastKeys = keys
       }
@@ -495,6 +494,7 @@ export class RoomPlayers {
   moveTo(player: ServerPlayer, position: PlayerPosition): void {
     this.callOffAttacks(player)
     player.position = { ...position }
+    player.moving = STANDING
     player.aboard = undefined
     player.seat = undefined
     player.rising = undefined

@@ -17,7 +17,7 @@ import {
   plainLimit,
   PLAYER_HALF_SIZE,
   PLAYER_SPAWN,
-  PLAYER_SPEED,
+  WALK_SPEED,
   stepPlayer,
   SUB,
   type PlayerPosition,
@@ -45,7 +45,7 @@ test('a player walking into a wall at an angle slides along it', () => {
   const moved = walk(PLAYER_SPAWN, KEY_RIGHT | KEY_DOWN, 30, wall)
   assert.equal(moved.x, 2 * SUB - 1 - PLAYER_HALF_SIZE)
   // (Along the wall at no less than half its speed going that way.)
-  assert.ok(moved.y > PLAYER_SPAWN.y + 15 * Math.round(PLAYER_SPEED * Math.SQRT1_2), `${moved.y - PLAYER_SPAWN.y}`)
+  assert.ok(moved.y > PLAYER_SPAWN.y + 15 * Math.round(WALK_SPEED * Math.SQRT1_2), `${moved.y - PLAYER_SPAWN.y}`)
 })
 
 test('a player walking straight into the very edge of something slips round it, but not round the middle of it', () => {

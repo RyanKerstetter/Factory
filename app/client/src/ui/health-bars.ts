@@ -1,7 +1,7 @@
-// The player's health over the hotbar, as a bar (see hotbar-view.ts): as long as the player's most health makes it, up
-// to its full length at HEALTH_PER_BAR (half its full length for half as much), filled red as far as their health, and
-// marked every HEALTH_TICK. Health past HEALTH_PER_BAR is yellow over the red, from its left end, the whole bar's worth
-// at twice HEALTH_PER_BAR. Only numbers here, so the tests can load it.
+// The player's health as a bar (see hotbar-view.ts): as long as their most health makes it, up to its full length at
+// HEALTH_PER_BAR (half its full length for half as much), filled red as far as their health, and marked every
+// HEALTH_TICK. Health past HEALTH_PER_BAR is yellow over the red, from its left end, the whole bar's worth at twice
+// HEALTH_PER_BAR. Only numbers here, so the tests can load it.
 
 // How much health the bar holds at its full length, and how much each of its marks marks off.
 export const HEALTH_PER_BAR = 200

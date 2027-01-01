@@ -168,7 +168,31 @@ test('with a frame rate limit, a frame is drawn only when its time has come', as
 
 test('low shadows keep half as many of their pixels to a tile as high ones, and none are kept when off', async () => {
   const { shadowTexels } = await import('../app/client/src/render3d/view-quality.ts')
-  assert.ok(shadowTexels('high') > 0)
-  assert.equal(shadowTexels('low'), shadowTexels('high') / 2)
-  assert.equal(shadowTexels('off'), 0)
+  assert.ok(shadowTexels('high', 56) >= 56, 'no fewer than the screen draws')
+  assert.equal(shadowTexels('low', 56), shadowTexels('high', 56) / 2)
+  assert.equal(shadowTexels('off', 56), 0)
+})
+
+test("the shadow map's pixels stay where they are over the ground as the view moves, so no edge of a shadow crawls", async () => {
+  const THREE = await import('three')
+  const { sunShadows } = await import('../app/client/src/render3d/sun-shadows.ts')
+  const sun = new THREE.DirectionalLight()
+  const camera = new THREE.OrthographicCamera(-20, 20, 12, -12, 0.1, 240)
+  const shadows = sunShadows({ shadowMap: {} } as unknown as InstanceType<typeof THREE.WebGLRenderer>, sun, 'high')
+  // Where a point of the ground falls on the map, in its pixels, with the view over `x`, `z`.
+  const pixelOf = (x: number, z: number): { x: number; y: number } => {
+    camera.position.set(x, 60, z + 50)
+    camera.lookAt(x, 0, z)
+    camera.updateMatrixWorld()
+    sun.target.position.set(x, 0, z)
+    sun.position.set(x - 25, 45, z + 30)
+    shadows.fit(camera, 48)
+    const on = new THREE.Vector3(103.3, 0, -47.7).project(sun.shadow.camera)
+    return { x: ((on.x + 1) / 2) * sun.shadow.mapSize.x, y: ((on.y + 1) / 2) * sun.shadow.mapSize.y }
+  }
+  const from = pixelOf(100, -50)
+  for (let step = 1; step < 20; step++) {
+    const now = pixelOf(100 + step * 0.171, -50 + step * 0.093)
+    for (const off of [now.x - from.x, now.y - from.y]) assert.ok(Math.abs(off - Math.round(off)) < 0.01, `moved by ${off} pixels`)
+  }
 })

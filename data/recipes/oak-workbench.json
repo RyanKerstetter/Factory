@@ -2,9 +2,11 @@
   "speed": 3,
   "includes": ["stump"],
   "recipes": [
-    { "category": "Buildings", "inputs": { "palm-plank": 20, "bronze-plate": 3 }, "output": "palm-workbench", "count": 1, "seconds": 5 },
+    { "category": "Buildings", "inputs": { "palm-plank": 10 }, "output": "alchemy-table", "count": 1, "seconds": 5 },
+    { "category": "Buildings", "inputs": { "palm-plank": 10 }, "output": "pier", "count": 1, "seconds": 3 },
     { "category": "Buildings", "inputs": { "oak-plank": 10, "stone": 10, "flint": 5 }, "output": "disassembly-table", "count": 1, "seconds": 5 },
     { "category": "Materials", "tool": "axe", "tier": 2, "inputs": { "palm-log": 1 }, "output": "palm-plank", "count": 2, "seconds": 2 },
+    { "category": "Tools", "inputs": { "thread": 4, "palm-plank": 5 }, "output": "bug-net", "count": 1, "seconds": 4 },
     { "category": "Tools", "tool": "pickaxe", "inputs": { "stone": 4 }, "output": "mortar", "count": 1, "seconds": 4 },
     { "category": "Tools", "inputs": { "oak-plank": 3, "rope": 1 }, "output": "bucket", "count": 1, "seconds": 3 },
     { "category": "Materials", "tool": "mortar", "inputs": { "wheat": 3 }, "output": "flour", "count": 1, "seconds": 0.8 },

@@ -9,6 +9,7 @@ import {
   floorDiv,
   groundBlocks,
   monsterDef,
+  stopsOnTile,
   SUB,
   tileMiddle,
   type CampKind,
@@ -139,7 +140,7 @@ export class Camps {
           const angle = (slot / camp.places.length) * Math.PI * 2 + camp.id + turn * 0.4
           const x = Math.round(camp.x + Math.cos(angle) * CAMP_POST * SUB)
           const y = Math.round(camp.y + Math.sin(angle) * CAMP_POST * SUB)
-          if (blocked(floorDiv(x, SUB), floorDiv(y, SUB)) === false) spot = { x, y }
+          if (!stopsOnTile(blocked(floorDiv(x, SUB), floorDiv(y, SUB)))) spot = { x, y }
         }
         if (!spot) continue
         const guard = this.keepers.spawn(place.def, spot.x, spot.y, { post: { camp: camp.id, slot } })

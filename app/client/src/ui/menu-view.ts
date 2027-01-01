@@ -37,6 +37,8 @@ export type MenuHandlers = {
 }
 
 export type MenuView = {
+  // Behind the menu, over the whole screen: where its scene is drawn (see render3d/menu-scene.ts).
+  readonly stage: HTMLElement
   setBusy(busy: boolean): void
   setMessage(text: string, isError?: boolean): void
   show(tab: MenuTab): void
@@ -250,10 +252,12 @@ export function createMenuView(
     joinPane,
     status,
   )
-  container.replaceChildren(element('div', 'menu-screen', element('div', 'menu-layout', card)))
+  const stage = element('div', 'menu-stage')
+  container.replaceChildren(element('div', 'menu-screen', stage, element('div', 'menu-layout', card)))
 
   const buttons = [createButton, soloButton, joinButton, importButton]
   const view: MenuView = {
+    stage,
     setBusy(busy) {
       for (const made of buttons) made.disabled = busy
       for (const made of card.querySelectorAll<HTMLButtonElement>('.world-row button')) made.disabled = busy

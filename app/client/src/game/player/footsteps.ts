@@ -1,5 +1,5 @@
-import { pierAt, SUB, tileOfUnits, toBoat } from '@factory/shared'
-import { footstep, surfaceAt } from '../../audio/sounds.ts'
+import { SUB, tileOfUnits, toBoat } from '@factory/shared'
+import { footstep, surfaceAt, type Surface } from '../../audio/sounds.ts'
 import { tilesOf, type Game } from '../context.ts'
 
 // How far a player walks between footsteps, in units, and this player between rustles while pushing through a bush.
@@ -22,7 +22,7 @@ export class Footsteps {
   // RUSTLE_DISTANCE while they push through a bush. Aboard a boat, only walking about its deck counts (not the boat
   // carrying them), and it sounds of wood.
   step(): void {
-    const { local, mirror, sounds } = this.game
+    const { local, sounds } = this.game
     const aboard = local.aboard
     const before = local.previousAboard
     const onBoat = aboard !== undefined && before?.boat === aboard.boat
@@ -47,12 +47,20 @@ export class Footsteps {
     this.walked += moved
     if (this.walked < STEP_DISTANCE) return
     this.walked -= STEP_DISTANCE
-    sounds.play(footstep(aboard || pierAt(mirror.world, tileX, tileY) ? 'wood' : surfaceAt(mirror.terrain, tileX, tileY)))
+    sounds.play(footstep(aboard ? 'wood' : this.underfoot(tileX, tileY)))
+  }
+
+  // What a player on a tile walks on: the floor put down there, else the ground.
+  private underfoot(x: number, y: number): Surface {
+    const { mirror } = this.game
+    const floor = mirror.world.floorAt(x, y)?.kind
+    if (floor === 'pier' || floor === 'wood-floor') return 'wood'
+    return floor === 'stone-floor' ? 'stone' : surfaceAt(mirror.terrain, x, y)
   }
 
   // The other players' footsteps as they are drawn at `tick`: one each time one of them has walked STEP_DISTANCE.
   othersAt(tick: number): void {
-    const { mirror, boatTracks, remotes, sounds } = this.game
+    const { boatTracks, remotes, sounds } = this.game
     const seen = new Set<number>()
     for (const remote of remotes.positionsAt(tick)) {
       seen.add(remote.id)
@@ -72,9 +80,7 @@ export class Footsteps {
       last.walked += moved
       if (last.walked < STEP_DISTANCE) continue
       last.walked = 0
-      const tileX = tileOfUnits(remote.x)
-      const tileY = tileOfUnits(remote.y)
-      const surface = boatTracks.riders.has(remote.id) || pierAt(mirror.world, tileX, tileY) ? 'wood' : surfaceAt(mirror.terrain, tileX, tileY)
+      const surface = boatTracks.riders.has(remote.id) ? 'wood' : this.underfoot(tileOfUnits(remote.x), tileOfUnits(remote.y))
       sounds.play(footstep(surface), { ...tilesOf(remote), other: true })
     }
     for (const id of [...this.others.keys()]) if (!seen.has(id)) this.others.delete(id)

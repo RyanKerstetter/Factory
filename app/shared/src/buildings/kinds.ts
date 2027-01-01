@@ -24,7 +24,6 @@ export const BUILDING_KINDS = [
   'plot',
   'feeder',
   'oak-workbench',
-  'palm-workbench',
   'campfire',
   'oven',
   'barrel',

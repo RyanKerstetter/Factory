@@ -65,7 +65,7 @@ export function fenceBoxes(mask: number): readonly Box[] {
 }
 
 // A wall: the same, in its own band, three quarters of a tile thick, as thick as it is drawn (see `woodWall` and
-// `masonryWall` in the 3D models; a floor beside it reaches over the eighth of a tile left on each side).
+// `models/walls.ts` in the 3D view; a floor beside it reaches over the eighth of a tile left on each side).
 const WALL_LOW = 4
 const WALL_HIGH = 28
 const WALL_BOXES: ReadonlyArray<readonly Box[]> = Array.from({ length: 16 }, (_, mask) => [

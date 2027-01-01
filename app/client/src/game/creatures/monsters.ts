@@ -26,7 +26,7 @@ import { EARTHQUAKE, ROCKFALL_QUAKE, STOMP_QUAKE, type Effects } from '../combat
 // How long a monster's swing or dash is drawn for once it lands, and how often a dashing one kicks up dust.
 const MONSTER_SWISH_MS = 360
 const DUST_EVERY_MS = 45
-// How long a goblin's throw going (or a mummy's slam coming down) is drawn.
+// How long a blow or a throw going (or a mummy's slam coming down) is drawn.
 const MONSTER_STRIKE_MS = 260
 // How long the ground split by a golem's stomp takes to fade once its earthquake has come.
 const SPLIT_FADE_MS = 1400
@@ -43,9 +43,9 @@ const BEAM_DIES_MS = 220
 // The monsters near the player, as the server tells of them (see mobs.ts) and as they are
 // drawn; and the frost lich's spells.
 export class Monsters {
-  // A goblin's throw just made (the arm going, after its windup), or a mummy's slam coming down, or the golem's
-  // gravel flung or its fists pounding the ground, by monster: drawn for MONSTER_STRIKE_MS.
-  private readonly strikes = new Map<number, { k: 'hurl' | 'smash' | 'flung'; at: number; angle: number; follows?: number }>()
+  // A mummy's or a goblin's plain blow just made, a goblin's throw (its arm going, after its windup), a mummy's slam
+  // coming down, or the golem's gravel flung or its fists pounding the ground, by monster: drawn for MONSTER_STRIKE_MS.
+  private readonly strikes = new Map<number, { k: 'hurl' | 'smash' | 'swipe' | 'flung'; at: number; angle: number; follows?: number }>()
   // The frost lich's blizzards blowing (tiles, and from and until when).
   private readonly blizzards: Array<{ x: number; y: number; radius: number; at: number; until: number }> = []
   // The ground split by a golem's stomp (tiles): since when, when its earthquake comes, and how its cracks run.
@@ -78,20 +78,22 @@ export class Monsters {
     if (before?.act?.k === 'aim' && info.act?.k !== 'aim' && lost === 0)
       sounds.play(monsterDef(info.kind).fight.attack.kind === 'lob' ? 'hex/cast' : 'attack/shoot', from)
     // A goblin's throw going, once it is drawn back, or a mummy's slam coming down once its arms are up: heard, and its
-    // arms seen going (see `strikes`). (One bumping into a player shows nothing.)
+    // arms seen going (see `strikes`). (A mummy's or a goblin's plain blow shows as its swipe when it lands, below.)
+    // What a hit called off (it did not strike: see `struck`) shows nothing.
+    const struck = info.struck !== undefined && before !== undefined && before.struck !== info.struck
     for (const [drawn, going] of [
       ['throw', 'hurl'],
       ['slam', 'smash'],
     ] as const) {
-      if (before?.act?.k !== drawn || info.act?.k === drawn) continue
+      if (!struck || before?.act?.k !== drawn) continue
       this.strikes.set(info.id, { k: going, at: now, angle: before.act.angle })
       sounds.play(drawn === 'slam' ? 'attack/slam' : 'attack/thrust', from)
     }
-    if (started && info.act?.k === 'slam') sounds.play('monster/raise', from)
+    if (started && info.act?.k === 'slam') sounds.play('mummy/raise', from)
     if (started && info.act?.k === 'swing') sounds.play('monster/raise', from)
     if (started && info.act?.k === 'charge') sounds.play('monster/charge', from)
     const attack = monsterDef(info.kind).fight.attack
-    if (before?.act?.k === 'swing' && info.act?.k !== 'swing') {
+    if (struck && before?.act?.k === 'swing') {
       sounds.play('attack/swing', from)
       if (attack.kind === 'blade')
         effects.enemySwish({
@@ -123,8 +125,11 @@ export class Monsters {
           ms: MONSTER_SWISH_MS,
         })
     }
-    // A red ring on the ground in front of a mummy where its slam came down, as far as it reached.
-    if (info.struck !== undefined && before !== undefined && before.struck !== info.struck) {
+    // A blow landing: a red ring on the ground in front of a mummy where its slam came down, as far as it reached. (A
+    // mummy's or a goblin's plain blow shows nothing on the ground: its arms swipe.)
+    if (struck) {
+      if (attack.kind === 'melee' && before.act?.k !== 'slam' && before.act?.k !== 'throw')
+        this.strikes.set(info.id, { k: 'swipe', at: now, angle: mobTracks.facingOf(info.id) })
       if (attack.kind === 'melee' && attack.slam && before.act?.k === 'slam') {
         const outer = (attack.slam.radius + PLAYER_HALF_SIZE) / SUB
         effects.enemySwish({
@@ -145,7 +150,7 @@ export class Monsters {
     if (attack.kind === 'golem') this.golemHeard(info, before, from, now)
   }
 
-  // The golem: each attack heard as it winds up (a creak as it scoops gravel or raises a foot or its fists, a rising
+  // The golem: each attack heard as it winds up (stone grinding as it scoops gravel or raises a foot or its fists, a rising
   // rumble as it draws a boulder back or its core glows for the laser), each boulder and the gravel heard thrown, the
   // laser heard firing. Its stomp lands with dust as far as it hurts, and starts the ground splitting (see `splits`); the
   // earthquake comes with the screen shaking hard and dust thrown up over all it reaches.
@@ -154,17 +159,17 @@ export class Monsters {
     const was = before?.act
     const act = info.act
     if (act && act.k !== 'cast' && was?.at !== act.at) {
-      if (act.k === 'gravel' || act.k === 'stomp' || act.k === 'rockfall') sounds.play('monster/raise', from)
-      if (act.k === 'launch' || act.k === 'laser') sounds.play('monster/charge', from)
-      if (act.k === 'launched') sounds.play('attack/thrust', from)
-      if (act.k === 'lasing') sounds.play('hex/burst', from)
+      if (act.k === 'gravel' || act.k === 'stomp' || act.k === 'rockfall') sounds.play('golem/raise', from)
+      if (act.k === 'launch' || act.k === 'laser') sounds.play('golem/charge', from)
+      if (act.k === 'launched') sounds.play('golem/throw', from)
+      if (act.k === 'lasing') sounds.play('golem/laser', from)
     }
     if (!was || was.k === 'cast' || act?.at === was.at) return
     const landed = (k: 'flung' | 'smash'): void => {
       // (Gravel flung, and straight on to scooping more for the next player: see `views`.)
       const follows = k === 'flung' && act?.k === 'gravel' ? act.at : undefined
       this.strikes.set(info.id, { k, at: now, angle: was.angle, ...(follows !== undefined ? { follows } : {}) })
-      sounds.play(k === 'flung' ? 'attack/thrust' : 'attack/slam', from)
+      sounds.play(k === 'flung' ? 'golem/throw' : 'attack/slam', from)
     }
     const half = PLAYER_HALF_SIZE / SUB
     const { stomp } = GOLEM_ATTACKS
@@ -192,8 +197,7 @@ export class Monsters {
       if (act?.k === 'quake')
         this.splits.push({ ...from, reach: stomp.quake.radius / SUB + half, at: now, quakeAt: now + act.ticks * TICK_MS, seed: info.id * 997 + act.at })
     } else if (was.k === 'quake') {
-      sounds.play('attack/slam', from)
-      sounds.play('punch/stone', from)
+      sounds.play('golem/quake', from)
       this.effects.quake(EARTHQUAKE, now)
       const reach = stomp.quake.radius / SUB + half
       scatter(20, reach * 0.2, reach * 0.9, reach * 0.22, 1)
@@ -215,7 +219,7 @@ export class Monsters {
     else if (gone.info.kind === 'frost-wisp') {
       const at = tilesOf(gone.spot)
       this.effects.spark(at.x, at.y, 0xcfeaff, performance.now())
-      this.game.sounds.play('punch/stone', tilesOf(gone.spot))
+      this.game.sounds.play('ice/shatter', tilesOf(gone.spot))
     }
   }
 

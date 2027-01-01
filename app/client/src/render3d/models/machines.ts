@@ -1,8 +1,11 @@
 import * as THREE from 'three'
 import { smooth } from '@factory/shared'
-import { liquidLook } from '../../ui/liquids.ts'
-import { POND_COLOR } from '../ground-colors.ts'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+import { mottled, RAMPS, tone } from '../brushes.ts'
+import { paintOver } from '../paint-over.ts'
+import { PaintedModel } from '../painted.ts'
+import { hoop, lathed } from '../rounds.ts'
+import { blotched, BRASS } from '../stuffs.ts'
 import {
   ball,
   blob,
@@ -30,7 +33,7 @@ import {
 
 // The buildings that work: fires (the campfire, the oven, the kiln), stacks of bricks, the ingot mold and the metal
 // cast in it, the bronze heater, boiler and loom, pipes, the barrel, the well, the altar and its pedestal, the drying
-// rack, the feeder, the bee box, and a machine with no model of its own.
+// rack, the feeder, and a machine with no model of its own.
 
 // A bronze heater, after its icon (icons/buildings/station/bronze-heater.png): a squat stove of bronze, near enough a
 // cube, its edges and corners rounded, on a dark foot and under a dark lid; in its front (+z) a dark firebox behind a
@@ -46,6 +49,15 @@ export function bronzeHeater(lit: boolean): THREE.Group {
   made.add(metalPart(roundedSlab(width, high, depth, 0.06), BRONZE.main, [0, foot + high / 2, 0]))
   made.add(metalPart(roundedSlab(width + 0.03, 0.045, depth + 0.03, 0.02), BRONZE.dark, [0, top, 0]))
   made.add(metalPart(roundedSlab(width - 0.1, 0.02, depth - 0.1, 0.008), BRONZE.main, [0, top + 0.025, 0]))
+  // Straps standing out from it: up its corners, and round it under the lid, riveted.
+  for (const x of [-1, 1]) {
+    for (const z of [-1, 1]) {
+      made.add(metalPart(box(), BRONZE.dark, [x * (width / 2 - 0.02), foot + high / 2, z * (depth / 2 - 0.02)], [0.075, high, 0.075]))
+      for (const y of [0.1, 0.24, 0.38])
+        made.add(metalPart(box(), BRONZE.bright, [x * (width / 2 - 0.02), foot + y - 0.04, z * (depth / 2 + 0.02)], [0.035, 0.035, 0.02]))
+      made.add(metalPart(box(), BRONZE.bright, [x * (width / 2 - 0.06), top + 0.045, z * (depth / 2 - 0.06)], [0.045, 0.03, 0.045]))
+    }
+  }
   // The firebox in its front: dark (glowing, lit), framed, behind its three bars.
   const front = depth / 2
   const middle = foot + high * 0.46
@@ -76,40 +88,56 @@ export function bronzeHeater(lit: boolean): THREE.Group {
       made.add(hot)
     } else made.add(metalPart(box(), BRONZE.deep, [x, middle, front + 0.014], [0.035, opening - 0.02, 0.016]))
   }
-  return made
+  return paintOver(made)
 }
 
 // A bronze boiler, after its icon (icons/buildings/station/bronze-boiler.png): a tall round bronze tank on a dark foot,
 // banded low and high, its top domed, and out of the top of the dome a copper pipe rising and bending over to the side,
 // flanged at its end; on its front (+z) two gauge glasses side by side at the same height, the water blue in them.
-const BOILER_RADIUS = 0.3
+const BOILER_RADIUS = 0.315
+// Its tank, turned: sides going up to a dome, beaten bronze, riveted down a seam here and there; and its bands of brass
+// and its foot, standing out round it.
+const BOILER = { foot: 0.07, shoulder: 0.72, high: 0.94 }
+const TANK = blotched(RAMPS.bronze, 1491, 3)
+const BAND = blotched(RAMPS.brass, 1492, 3.4)
+function boilerTank(): PaintedModel {
+  const { bronze } = RAMPS
+  const r = BOILER_RADIUS
+  const domed = BOILER.shoulder / BOILER.high
+  const made = lathed(
+    new PaintedModel(),
+    [0, 0, 0],
+    BOILER.high,
+    (up) => (up <= domed ? r : r * Math.sqrt(Math.max(0.12, 1 - ((up - domed) / (1 - domed)) ** 2 * 0.88))),
+    (face, up, round, { x, y, z }) => {
+      if (face === 'top') return tone(bronze, 5)
+      const seam = round * 4
+      if (up < domed && seam % 1 < 0.06) return tone(bronze, y % 2 ? 1.6 : 5)
+      return tone(
+        bronze,
+        (up > domed ? 4.6 : 3.8) + 0.9 * mottled(Math.round(round * 32) * 4, y * 4) + (Math.round(round * 32) === 19 ? 1.2 : 0) + (x + z < -4 ? 0.4 : 0),
+      )
+    },
+  )
+  hoop(made, [0, 0, 0], 0, BOILER.foot, [r * 2 + 0.12, r * 2 + 0.1], 0.06, TANK)
+  for (const y of [0.2, BOILER.shoulder - 0.05]) {
+    hoop(made, [0, 0, 0], y, 0.075, [r * 2 + 0.07, r * 2 + 0.07], 0.05, BAND)
+    // (Rivets round it.)
+    for (let k = 0; k < 6; k++) {
+      const turn = ((k + 0.5) / 6) * Math.PI * 2
+      made.box([Math.cos(turn) * (r + 0.022), y + 0.038, Math.sin(turn) * (r + 0.022)], [0.03, 0.035, 0.04], BRASS, { turn: [0, -turn, 0], edges: false })
+    }
+  }
+  return made
+}
 export function bronzeBoiler(): THREE.Group {
   const made = group()
   const r = BOILER_RADIUS
   const foot = 0.07
   const tall = 0.7
   const shoulder = foot + tall
-  const domed = 0.15
-  made.add(metalPart(cylinder(16), BRONZE.deep, [0, foot / 2, 0], [r * 2 + 0.05, foot, r * 2 + 0.05]))
-  made.add(metalPart(cylinder(16), BRONZE.main, [0, foot + tall / 2, 0], [r * 2, tall, r * 2]))
-  made.add(
-    metalPart(
-      geometry('boilerDome', () => new THREE.SphereGeometry(0.5, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2)),
-      BRONZE.main,
-      [0, shoulder, 0],
-      [r * 2, domed * 2, r * 2],
-    ),
-  )
-  for (const y of [foot + 0.07, shoulder - 0.05])
-    made.add(
-      metalPart(
-        geometry(`boilerBand${r}`, () => new THREE.TorusGeometry(r + 0.008, 0.018, 4, 24)),
-        BRONZE.dark,
-        [0, y, 0],
-        [1, 1, 1],
-        [Math.PI / 2, 0, 0],
-      ),
-    )
+  const domed = BOILER.high - shoulder
+  made.add(boilerTank().mesh())
   // The gauge glasses, either side of the front: each in a dark frame, a valve at its top and its foot, the water low
   // in it and the light over it.
   const gauge = foot + tall * 0.48
@@ -138,7 +166,7 @@ export function bronzeBoiler(): THREE.Group {
   )
   made.add(pointing(cylinder(12), COPPER.main, [bend + 0.03, rise + bend, 0], [1, 0, 0], [0.09, 0.06, 0.09]))
   made.add(pointing(cylinder(12), COPPER.dark, [bend + 0.065, rise + bend, 0], [1, 0, 0], [0.13, 0.02, 0.13]))
-  return made
+  return paintOver(made)
 }
 
 // A mechanical loom, after its icon (icons/buildings/station/mechanical-loom.png): a wooden frame, tall at the back,
@@ -224,7 +252,7 @@ export function mechanicalLoom(): THREE.Group {
   made.add(gear)
   made.add(metalPart(cylinder(10), COPPER.main, [0.22, 0.2, back - 0.06], [0.08, 0.16, 0.08], [Math.PI / 2, 0, 0]))
   made.add(metalPart(cylinder(10), COPPER.dark, [0.22, 0.2, back - 0.135], [0.12, 0.025, 0.12], [Math.PI / 2, 0, 0]))
-  return made
+  return paintOver(made)
 }
 
 // A mechanical loom (as `mechanicalLoom` made it) at work, at a time (ms): pass after pass, the shuttle flies across
@@ -322,69 +350,7 @@ export function pipe(ends: number, reach: readonly number[] = []): THREE.Group {
         [thick, thick, thick],
       ),
     )
-  return made
-}
-
-// A campfire: a ring of rough stones round a bed of ash, logs leant together over it, and forked sticks either side
-// holding a spit. Lit, embers glow among the logs and flames (named, so they can flicker) rise from them; out, the
-// logs are charred.
-export function campfire(lit: boolean): THREE.Group {
-  const made = new THREE.Group()
-  for (let i = 0; i < 11; i++) {
-    const angle = (i / 11) * Math.PI * 2
-    const big = 0.15 + ((i * 7) % 5) * 0.015
-    const shade = i % 3 === 0 ? PALETTE.stoneDark : i % 3 === 1 ? PALETTE.stone : 0x7d8086
-    made.add(part(lump(), shade, [Math.cos(angle) * 0.36, 0.06, Math.sin(angle) * 0.36], [big, big * 0.75, big], [0, angle * 2, 0.2]))
-  }
-  made.add(part(cylinder(10), PALETTE.ash, [0, 0.012, 0], [0.56, 0.02, 0.56]))
-  made.add(part(cylinder(10), PALETTE.char, [0, 0.02, 0], [0.34, 0.02, 0.34]))
-  // The logs, leant together like a tent, their ends charred where they meet.
-  const logs = 5
-  for (let i = 0; i < logs; i++) {
-    const angle = (i / logs) * Math.PI * 2 + 0.4
-    const foot: [number, number, number] = [Math.cos(angle) * 0.24, 0.03, Math.sin(angle) * 0.24]
-    const top: [number, number, number] = [Math.cos(angle) * 0.03, 0.36, Math.sin(angle) * 0.03]
-    const charFrom: [number, number, number] = [Math.cos(angle) * 0.075, 0.29, Math.sin(angle) * 0.075]
-    made.add(stick(i % 2 ? PALETTE.bark : PALETTE.barkDark, foot, top, 0.075, 6))
-    made.add(stick(PALETTE.char, charFrom, top, 0.08, 6))
-  }
-  // Forked sticks either side, and a spit between them.
-  for (const side of [-1, 1]) {
-    made.add(stick(PALETTE.bark, [side * 0.46, 0, 0], [side * 0.46, 0.56, 0], 0.035))
-    made.add(stick(PALETTE.bark, [side * 0.46, 0.5, 0], [side * 0.46, 0.62, 0.05], 0.025))
-    made.add(stick(PALETTE.bark, [side * 0.46, 0.5, 0], [side * 0.46, 0.62, -0.05], 0.025))
-  }
-  made.add(stick(PALETTE.woodLight, [-0.54, 0.555, 0], [0.54, 0.555, 0], 0.025))
-  if (lit) {
-    // Embers glowing among the logs.
-    for (const [ex, ez] of [
-      [0.08, 0.02],
-      [-0.07, 0.06],
-      [0.02, -0.09],
-      [-0.1, -0.05],
-      [0.12, -0.04],
-    ]) {
-      const ember = new THREE.Mesh(lump(), glowing(ex > 0 ? 0xff5a1a : 0xff8a2a))
-      ember.position.set(ex, 0.05, ez)
-      ember.scale.set(0.08, 0.05, 0.08)
-      made.add(ember)
-    }
-    // Flames: a tall one in the middle and lower tongues round it, each with a bright core.
-    const flame = (color: number, at: [number, number, number], scale: [number, number, number]): void => {
-      const mesh = new THREE.Mesh(cone(6), glowing(color))
-      mesh.position.set(...at)
-      mesh.scale.set(...scale)
-      mesh.name = 'flame'
-      made.add(mesh)
-    }
-    flame(PALETTE.flame, [0, 0.3, 0], [0.3, 0.52, 0.3])
-    flame(PALETTE.flameCore, [0, 0.24, 0], [0.16, 0.34, 0.16])
-    for (const angle of [0.6, 2.7, 4.6]) {
-      flame(0xff6a1a, [Math.cos(angle) * 0.1, 0.18, Math.sin(angle) * 0.1], [0.14, 0.3, 0.14])
-      flame(PALETTE.flameCore, [Math.cos(angle) * 0.1, 0.14, Math.sin(angle) * 0.1], [0.07, 0.16, 0.07])
-    }
-  }
-  return made
+  return paintOver(made)
 }
 
 // A makeshift oven, after its icon: a beehive dome of rough stones laid in courses that touch and cover it all over
@@ -493,7 +459,7 @@ export function oven(lit: boolean): THREE.Group {
       made.add(flame)
     }
   }
-  return made
+  return paintOver(made)
 }
 
 // A kiln, after its icon (icons/buildings/station/kiln.png): a square brick kiln of plain flat faces (no brick by brick
@@ -609,7 +575,7 @@ export function kiln(lit: boolean): THREE.Group {
       made.add(flame)
     }
   }
-  return made
+  return paintOver(made)
 }
 
 // A stack of bricks, `count` of them, cribbed as bricks are for firing: three to a course with gaps between them for
@@ -621,35 +587,37 @@ const BRICK_FROG = { unfired: 0x9c9696, fired: 0x8a3220 }
 const BRICK = { long: 0.32, wide: 0.1, high: 0.075 }
 const BRICK_SPOTS = [-0.11, 0.11, 0]
 export function brickStack(count: number, fired: boolean): THREE.Group {
-  return group(
-    ...merged(`bricks${count}${fired}`, () => {
-      const pieces: Piece[] = []
-      const shades = fired ? BRICK_SHADES.fired : BRICK_SHADES.unfired
-      const shape = geometry('brick', () => new RoundedBoxGeometry(BRICK.long, BRICK.high, BRICK.wide, 2, 0.012))
-      const courses = Math.ceil(count / BRICK_SPOTS.length)
-      for (let i = 0; i < count; i++) {
-        const course = Math.floor(i / BRICK_SPOTS.length)
-        const spot = BRICK_SPOTS[i % BRICK_SPOTS.length]
-        const across = course % 2 === 1
-        const y = BRICK.high / 2 + course * (BRICK.high + 0.002)
-        const skew = (shade(i, 21) - 0.5) * 0.06
-        const slide = (shade(i, 22) - 0.5) * 0.02
-        const at: [number, number, number] = across ? [spot, y, slide] : [slide, y, spot]
-        const turn = (across ? Math.PI / 2 : 0) + skew
-        pieces.push({ shape, color: shades[Math.floor(shade(i, 23) * shades.length)], at, turn: [0, turn, 0] })
-        // The frog: a shallow hollow pressed into the top of each brick on top.
-        if (course === courses - 1) {
-          pieces.push({
-            shape: box(),
-            color: fired ? BRICK_FROG.fired : BRICK_FROG.unfired,
-            at: [at[0], y + BRICK.high / 2 + 0.0025, at[2]],
-            scale: [BRICK.long * 0.55, 0.003, BRICK.wide * 0.5],
-            turn: [0, turn, 0],
-          })
+  return paintOver(
+    group(
+      ...merged(`bricks${count}${fired}`, () => {
+        const pieces: Piece[] = []
+        const shades = fired ? BRICK_SHADES.fired : BRICK_SHADES.unfired
+        const shape = geometry('brick', () => new RoundedBoxGeometry(BRICK.long, BRICK.high, BRICK.wide, 2, 0.012))
+        const courses = Math.ceil(count / BRICK_SPOTS.length)
+        for (let i = 0; i < count; i++) {
+          const course = Math.floor(i / BRICK_SPOTS.length)
+          const spot = BRICK_SPOTS[i % BRICK_SPOTS.length]
+          const across = course % 2 === 1
+          const y = BRICK.high / 2 + course * (BRICK.high + 0.002)
+          const skew = (shade(i, 21) - 0.5) * 0.06
+          const slide = (shade(i, 22) - 0.5) * 0.02
+          const at: [number, number, number] = across ? [spot, y, slide] : [slide, y, spot]
+          const turn = (across ? Math.PI / 2 : 0) + skew
+          pieces.push({ shape, color: shades[Math.floor(shade(i, 23) * shades.length)], at, turn: [0, turn, 0] })
+          // The frog: a shallow hollow pressed into the top of each brick on top.
+          if (course === courses - 1) {
+            pieces.push({
+              shape: box(),
+              color: fired ? BRICK_FROG.fired : BRICK_FROG.unfired,
+              at: [at[0], y + BRICK.high / 2 + 0.0025, at[2]],
+              scale: [BRICK.long * 0.55, 0.003, BRICK.wide * 0.5],
+              turn: [0, turn, 0],
+            })
+          }
         }
-      }
-      return pieces
-    }),
+        return pieces
+      }),
+    ),
   )
 }
 
@@ -660,42 +628,44 @@ const MOLD = { long: 0.44, wide: 0.26, base: 0.03, wall: 0.05, high: 0.13 }
 // The hollow: how long, wide and deep it is, and how high its floor is.
 const MOLD_HOLLOW = { long: MOLD.long - 2 * MOLD.wall, wide: MOLD.wide - 2 * MOLD.wall, deep: MOLD.high - MOLD.base, floor: MOLD.base }
 export function ingotMold(): THREE.Group {
-  return group(
-    ...merged('ingotMold', () => {
-      const pieces: Piece[] = [
-        { shape: box(), color: MOLD_LOOK.side, at: [0, MOLD.base / 2, 0], scale: [MOLD.long, MOLD.base, MOLD.wide] },
-        { shape: box(), color: MOLD_LOOK.inside, at: [0, MOLD.base + 0.002, 0], scale: [MOLD_HOLLOW.long, 0.004, MOLD_HOLLOW.wide] },
-      ]
-      const wallY = MOLD.base + MOLD_HOLLOW.deep / 2
-      for (const side of [-1, 1]) {
-        pieces.push({
-          shape: box(),
-          color: MOLD_LOOK.side,
-          at: [0, wallY, (side * (MOLD.wide - MOLD.wall)) / 2],
-          scale: [MOLD.long, MOLD_HOLLOW.deep, MOLD.wall],
-        })
-        pieces.push({
-          shape: box(),
-          color: MOLD_LOOK.side,
-          at: [(side * (MOLD.long - MOLD.wall)) / 2, wallY, 0],
-          scale: [MOLD.wall, MOLD_HOLLOW.deep, MOLD_HOLLOW.wide],
-        })
-        // The rim's top, lighter, as the icon's is.
-        pieces.push({
-          shape: box(),
-          color: MOLD_LOOK.top,
-          at: [0, MOLD.high + 0.002, (side * (MOLD.wide - MOLD.wall)) / 2],
-          scale: [MOLD.long, 0.004, MOLD.wall],
-        })
-        pieces.push({
-          shape: box(),
-          color: MOLD_LOOK.top,
-          at: [(side * (MOLD.long - MOLD.wall)) / 2, MOLD.high + 0.002, 0],
-          scale: [MOLD.wall, 0.004, MOLD_HOLLOW.wide],
-        })
-      }
-      return pieces
-    }),
+  return paintOver(
+    group(
+      ...merged('ingotMold', () => {
+        const pieces: Piece[] = [
+          { shape: box(), color: MOLD_LOOK.side, at: [0, MOLD.base / 2, 0], scale: [MOLD.long, MOLD.base, MOLD.wide] },
+          { shape: box(), color: MOLD_LOOK.inside, at: [0, MOLD.base + 0.002, 0], scale: [MOLD_HOLLOW.long, 0.004, MOLD_HOLLOW.wide] },
+        ]
+        const wallY = MOLD.base + MOLD_HOLLOW.deep / 2
+        for (const side of [-1, 1]) {
+          pieces.push({
+            shape: box(),
+            color: MOLD_LOOK.side,
+            at: [0, wallY, (side * (MOLD.wide - MOLD.wall)) / 2],
+            scale: [MOLD.long, MOLD_HOLLOW.deep, MOLD.wall],
+          })
+          pieces.push({
+            shape: box(),
+            color: MOLD_LOOK.side,
+            at: [(side * (MOLD.long - MOLD.wall)) / 2, wallY, 0],
+            scale: [MOLD.wall, MOLD_HOLLOW.deep, MOLD_HOLLOW.wide],
+          })
+          // The rim's top, lighter, as the icon's is.
+          pieces.push({
+            shape: box(),
+            color: MOLD_LOOK.top,
+            at: [0, MOLD.high + 0.002, (side * (MOLD.wide - MOLD.wall)) / 2],
+            scale: [MOLD.long, 0.004, MOLD.wall],
+          })
+          pieces.push({
+            shape: box(),
+            color: MOLD_LOOK.top,
+            at: [(side * (MOLD.long - MOLD.wall)) / 2, MOLD.high + 0.002, 0],
+            scale: [MOLD.wall, 0.004, MOLD_HOLLOW.wide],
+          })
+        }
+        return pieces
+      }),
+    ),
   )
 }
 
@@ -735,201 +705,6 @@ export function castMetal(color: number, fill: number, harden: number): THREE.Me
   metal.scale.set(MOLD_HOLLOW.long - 0.004, high, MOLD_HOLLOW.wide - 0.004)
   metal.receiveShadow = true
   return metal
-}
-
-// A barrel, open at the top: a round-bellied cask of thick staves (its wall has an inside and an outside, and a rim
-// across the top between them), bound by two dark hoops. What is in it shows, a liquid at its level in its colour, or a
-// heap of rotting compost (with flies over it) while it is making compost; sealed, a lid with a handle covers it.
-export const BARREL_TOP = 0.74
-const BARREL_WALL = 0.05
-// Its outline from the bottom up: [radius, height], bellied out in the middle.
-const BARREL_PROFILE: ReadonlyArray<readonly [number, number]> = [
-  [0.27, 0],
-  [0.305, 0.12],
-  [0.325, 0.26],
-  [0.33, 0.37],
-  [0.325, 0.48],
-  [0.305, 0.62],
-  [0.28, BARREL_TOP],
-]
-// How wide it is at a height (between the points of its outline).
-function barrelRadius(y: number): number {
-  for (let i = 1; i < BARREL_PROFILE.length; i++) {
-    const [r0, y0] = BARREL_PROFILE[i - 1]
-    const [r1, y1] = BARREL_PROFILE[i]
-    if (y <= y1) return r0 + ((r1 - r0) * (y - y0)) / (y1 - y0)
-  }
-  return BARREL_PROFILE[BARREL_PROFILE.length - 1][0]
-}
-export function barrel(sealed = false, liquid = '', fill = 0, composting = false): THREE.Group {
-  const lathe = (key: string, inset: number): THREE.BufferGeometry =>
-    geometry(
-      key,
-      () =>
-        new THREE.LatheGeometry(
-          BARREL_PROFILE.map(([r, y]) => new THREE.Vector2(r - inset, y)),
-          14,
-        ),
-    )
-  const outside = new THREE.Mesh(lathe('barrelOut', 0), material(PALETTE.wood))
-  const inside = new THREE.Mesh(lathe('barrelIn', BARREL_WALL), bothSides(PALETTE.bark))
-  const topRadius = BARREL_PROFILE[BARREL_PROFILE.length - 1][0]
-  const rim = new THREE.Mesh(
-    geometry('barrelRim', () => new THREE.RingGeometry(topRadius - BARREL_WALL, topRadius, 14, 1)),
-    bothSides(PALETTE.woodLight),
-  )
-  rim.rotation.x = -Math.PI / 2
-  rim.position.y = BARREL_TOP
-  for (const mesh of [outside, inside]) {
-    mesh.castShadow = true
-    mesh.receiveShadow = true
-  }
-  const bottom = (0.27 - BARREL_WALL) * 2
-  const made = group(outside, inside, rim, part(cylinder(14), PALETTE.barkDark, [0, 0.04, 0], [bottom, 0.08, bottom]))
-  // Dark grooves between the staves, up the outside: thin strips that follow its bellied outline all the way up, lying
-  // on the staves (a narrow slice of the same outline, a hair further out).
-  const groove = geometry(
-    'barrelGroove',
-    () =>
-      new THREE.LatheGeometry(
-        BARREL_PROFILE.slice(0).map(([r, y]) => new THREE.Vector2(r + 0.003, Math.min(BARREL_TOP - 0.01, Math.max(0.01, y)))),
-        1,
-        0,
-        0.035,
-      ),
-  )
-  for (let i = 0; i < 10; i++) {
-    const strip = new THREE.Mesh(groove, bothSides(PALETTE.bark))
-    strip.rotation.y = (i / 10) * Math.PI * 2
-    strip.receiveShadow = true
-    made.add(strip)
-  }
-  // The hoops: open bands lying on the staves, each sloping with the outline where it sits (open, so they never cover
-  // what is inside).
-  for (const y of [0.13, 0.61]) {
-    const half = 0.035
-    const bottomR = barrelRadius(y - half) + 0.006
-    const topR = barrelRadius(y + half) + 0.006
-    const hoop = new THREE.Mesh(
-      geometry(`barrelHoop${y}`, () => new THREE.CylinderGeometry(topR, bottomR, half * 2, 14, 1, true)),
-      bothSides(PALETTE.barkDark),
-    )
-    hoop.position.set(0, y, 0)
-    hoop.castShadow = true
-    made.add(hoop)
-  }
-  if (sealed) {
-    const lid = (topRadius + 0.01) * 2
-    made.add(part(cylinder(14), PALETTE.woodLight, [0, BARREL_TOP + 0.015, 0], [lid, 0.04, lid]))
-    made.add(part(box(), PALETTE.bark, [0, BARREL_TOP + 0.055, 0], [0.3, 0.05, 0.07]))
-    return made
-  }
-  if (liquid && fill > 0) {
-    const y = 0.08 + (BARREL_TOP - 0.14) * Math.min(1, fill)
-    const r = barrelRadius(y) - BARREL_WALL - 0.004
-    const surface = new THREE.Mesh(cylinder(14), material(liquidLook(liquid).color))
-    surface.position.set(0, y, 0)
-    surface.scale.set(r * 2, 0.02, r * 2)
-    made.add(surface)
-  }
-  if (composting) {
-    made.add(part(lump(), PALETTE.soil, [0, 0.64, 0], [0.46, 0.18, 0.46]))
-    made.add(part(lump(), PALETTE.leafDark, [0.1, 0.7, -0.05], [0.12, 0.08, 0.12]))
-    for (const [fx, fy, fz] of [
-      [0.12, 0.97, 0.05],
-      [-0.1, 1.07, -0.08],
-      [0.02, 1.17, 0.12],
-    ])
-      made.add(part(ball(), 0x1c1a16, [fx, fy, fz], [0.035, 0.035, 0.035]))
-  }
-  return made
-}
-
-// A well, after its icon: a round wall of grey stones with water deep inside (the colour of a pond), two wooden posts
-// holding a pitched roof of planks, and a crossbar between them with a rope wound on it, a bucket hanging from it over
-// the water.
-const WELL_WATER = new THREE.MeshStandardMaterial({ color: POND_COLOR, roughness: 1, metalness: 0 })
-export function well(): THREE.Group {
-  const made = group()
-  const shades = [PALETTE.stone, PALETTE.stoneDark, 0x7b7f81, 0x9a9ca0]
-  // The wall: a solid ring under courses of stones laid round it.
-  const wall = new THREE.Mesh(
-    geometry('wellWall', () => new THREE.CylinderGeometry(0.36, 0.38, 0.42, 14, 1, true)),
-    bothSides(0x55595b),
-  )
-  wall.position.y = 0.21
-  wall.castShadow = true
-  wall.receiveShadow = true
-  made.add(wall)
-  for (let course = 0; course < 3; course++) {
-    const count = 12
-    for (let i = 0; i < count; i++) {
-      const turn = ((i + (course % 2) * 0.5) / count) * Math.PI * 2
-      const stone = part(
-        lump(),
-        shades[(i + course * 2) % shades.length],
-        [Math.cos(turn) * 0.37, 0.07 + course * 0.14, Math.sin(turn) * 0.37],
-        [0.22, 0.15, 0.12],
-      )
-      stone.rotation.y = -turn + Math.PI / 2
-      made.add(stone)
-    }
-  }
-  // The coping round the top, and the water down inside.
-  made.add(
-    part(
-      geometry('wellCoping', () => new THREE.TorusGeometry(0.36, 0.05, 5, 14)),
-      0x9a9ca0,
-      [0, 0.43, 0],
-      [1, 1, 1],
-      [Math.PI / 2, 0, 0],
-    ),
-  )
-  // Lit like the ponds' water on the ground (not darkened by the wall's shadow), so it is the same blue.
-  const water = new THREE.Mesh(cylinder(14), WELL_WATER)
-  water.position.set(0, 0.16, 0)
-  water.scale.set(0.66, 0.02, 0.66)
-  made.add(water)
-  // The posts, the crossbar with its rope, and the bucket.
-  for (const side of [-1, 1]) made.add(part(box(), PALETTE.bark, [side * 0.33, 0.46, 0], [0.07, 0.92, 0.07]))
-  made.add(stick(PALETTE.wood, [-0.38, 0.7, 0], [0.38, 0.7, 0], 0.05, 6))
-  made.add(part(cylinder(8), PALETTE.rope, [0, 0.7, 0], [0.08, 0.2, 0.08], [0, 0, Math.PI / 2]))
-  made.add(stick(PALETTE.rope, [0, 0.68, 0], [0, 0.56, 0], 0.012, 4))
-  made.add(part(cylinder(8), PALETTE.wood, [0, 0.5, 0], [0.12, 0.12, 0.12]))
-  made.add(part(cylinder(8), PALETTE.barkDark, [0, 0.53, 0], [0.13, 0.02, 0.13]))
-  // The roof: two steep slopes meeting along a ridge over the crossbar, narrow enough that the water shows. Each slope
-  // is a row of planks running down it, side by side with thin gaps between, each a little different in shade, length
-  // and lie, held together by two battens across them, pegged at each plank; a ridge beam caps the top.
-  const planks = 6
-  const span = 0.86
-  const shadesOf = [PALETTE.wood, PALETTE.woodLight, 0x8a6640, PALETTE.wood, 0xa87c4e, 0x94693f]
-  for (const side of [-1, 1]) {
-    const slope = group()
-    slope.position.set(0, 0.86, side * 0.14)
-    slope.rotation.x = side * 0.75
-    for (let i = 0; i < planks; i++) {
-      const x = -span / 2 + (i + 0.5) * (span / planks)
-      const long = 0.36 + ((i * 7 + (side > 0 ? 3 : 0)) % 5) * 0.012
-      const plank = part(
-        box(),
-        shadesOf[(i + (side > 0 ? 2 : 0)) % shadesOf.length],
-        [x, ((i * 5) % 3) * 0.003, side * (long - 0.36) * 0.4],
-        [span / planks - 0.012, 0.03, long],
-      )
-      plank.rotation.set(0, (((i * 3) % 5) - 2) * 0.012, ((i % 3) - 1) * 0.03)
-      slope.add(plank)
-    }
-    // The battens across the planks, near the top and the foot of the slope, and a peg through each into each plank.
-    for (const z of [-0.11, 0.11]) {
-      slope.add(part(box(), PALETTE.bark, [0, 0.026, z], [span + 0.04, 0.024, 0.045]))
-      for (let i = 0; i < planks; i++) {
-        slope.add(part(box(), PALETTE.barkDark, [-span / 2 + (i + 0.5) * (span / planks), 0.04, z], [0.014, 0.008, 0.014]))
-      }
-    }
-    made.add(slope)
-  }
-  made.add(part(box(), PALETTE.barkDark, [0, 0.985, 0], [0.92, 0.055, 0.06]))
-  return made
 }
 
 // An altar, after its icon: a low slab of dark stone set with knuckles of bone, a deep basin of dark stone on it, empty
@@ -1018,7 +793,7 @@ export function altar(): THREE.Group {
     )
     made.add(part(ball(), ALTAR.blood, [side * 0.16, 0.83, 0], [0.04, 0.06, 0.04]))
   }
-  return made
+  return paintOver(made)
 }
 
 // A pedestal, after its icon: dark slate-grey stone, a broad flared foot on a step, a slim waisted column, and a wide
@@ -1058,42 +833,7 @@ export function pedestal(): THREE.Group {
   made.add(part(box(), PEDESTAL.stone, [0, 0.67, 0], [0.6, 0.1, 0.6]))
   made.add(part(box(), PEDESTAL.light, [0, 0.722, 0], [0.54, 0.006, 0.54]))
   made.add(part(box(), PEDESTAL.dark, [0, 0.617, 0], [0.62, 0.012, 0.62]))
-  return made
-}
-
-// A drying rack: its frame alone; with a fresh hide hung over it, wet and dark red-brown, sagging; or with the dried
-// hide, pale, flat and stiff, waiting to be taken.
-export function rack(state: 'empty' | 'drying' | 'done' = 'empty'): THREE.Group {
-  const made = group()
-  // Each end: two poles splayed apart at the foot and lashed together at the top.
-  for (const x of [-0.38, 0.38]) {
-    for (const z of [-0.2, 0.2]) made.add(stick(PALETTE.bark, [x, 0, z], [x, 0.94, -z * 0.15], 0.06))
-    made.add(part(cylinder(6), PALETTE.rope, [x, 0.86, 0], [0.09, 0.07, 0.09]))
-  }
-  // The pole across the top, and a lower one across the back to brace it.
-  made.add(stick(PALETTE.bark, [-0.48, 0.87, 0], [0.48, 0.87, 0], 0.055))
-  made.add(stick(PALETTE.barkDark, [-0.38, 0.28, -0.15], [0.38, 0.28, -0.15], 0.04))
-  if (state === 'drying') {
-    // A fresh hide over the pole: hanging down both sides from it, spreading apart as they go down, wet and dark, its
-    // edges ragged, tied down at the corners.
-    made.add(part(box(), 0x8a4a35, [0, 0.62, 0.06], [0.66, 0.5, 0.03], [-0.22, 0, 0]))
-    made.add(part(box(), 0x7a4030, [0, 0.66, -0.06], [0.62, 0.42, 0.03], [0.22, 0, 0]))
-    for (const [rx, ry] of [
-      [-0.24, 0.36],
-      [0, 0.34],
-      [0.22, 0.37],
-    ])
-      made.add(part(box(), 0x6e3a2a, [rx, ry, 0.12], [0.16, 0.08, 0.025], [-0.3, 0, 0]))
-    for (const x of [-0.3, 0.3]) made.add(stick(PALETTE.rope, [x, 0.86, 0.02], [x, 0.42, 0.11], 0.012, 4))
-  } else if (state === 'done') {
-    // The dried hide, stretched flat and stiff in the frame by cords to the poles.
-    made.add(part(box(), 0xd9b98a, [0, 0.56, 0], [0.6, 0.5, 0.025]))
-    made.add(part(box(), 0xc9a676, [0, 0.56, 0.014], [0.44, 0.34, 0.004]))
-    for (const side of [-1, 1]) {
-      for (const y of [0.36, 0.5, 0.64, 0.78]) made.add(stick(PALETTE.rope, [side * 0.3, y, 0], [side * 0.37, y + 0.02, 0], 0.012, 4))
-    }
-  }
-  return made
+  return paintOver(made)
 }
 
 // A feed trough, after its icon (icons/buildings/feed-trough.png): a long wooden trough on four short legs, its sides
@@ -1149,42 +889,10 @@ export function feeder(feed = 0): THREE.Group {
       made.add(part(blob(), PALETTE.feedLight, [x, TROUGH_FLOOR + 0.02 + depth, z], [size, 0.06 + 0.04 * fill, size * 0.8]))
     }
   }
-  return made
+  return paintOver(made)
 }
 
 // The factory's machines (put away for now): plain blocks.
 export function machine(color: number): THREE.Group {
   return group(part(box(), color, [0, 0.3, 0], [0.9, 0.6, 0.9]))
-}
-
-// A beekeeper's box: two painted wooden boxes, one on the other, with a hand hold cut in each side, under a flat metal
-// lid that overhangs them, on a floor that sticks out in front as a board for the bees to land on, below the slot they
-// go in by; it stands on two rails, off the ground.
-const BEE_BOX_LOOK = { paint: 0xeadfc2, paintDark: 0xd6c8a4, lid: 0x8e979c, lidDark: 0x6d757a, slot: 0x1f150d }
-export function beeBox(): THREE.Group {
-  const { paint, paintDark, lid, lidDark, slot } = BEE_BOX_LOOK
-  const made = group()
-  for (const x of [-0.21, 0.21]) made.add(part(box(), PALETTE.bark, [x, 0.05, 0], [0.08, 0.1, 0.56]))
-  made.add(part(box(), PALETTE.wood, [0, 0.12, 0.05], [0.58, 0.04, 0.66]))
-  // The boxes, the lower one deeper, each with its battens down the corners and its hand holds.
-  for (const [bottom, tall] of [
-    [0.14, 0.27],
-    [0.42, 0.19],
-  ] as const) {
-    const middle = bottom + tall / 2
-    made.add(part(box(), paint, [0, middle, 0], [0.54, tall, 0.54]))
-    made.add(part(box(), paintDark, [0, bottom + 0.008, 0], [0.555, 0.016, 0.555]))
-    for (const x of [-0.26, 0.26]) for (const z of [-0.26, 0.26]) made.add(part(box(), paintDark, [x, middle, z], [0.04, tall, 0.04]))
-    const grip = middle + tall * 0.18
-    for (const side of [-1, 1]) {
-      made.add(part(box(), slot, [side * 0.271, grip, 0], [0.004, 0.035, 0.16]))
-      made.add(part(box(), slot, [0, grip, side * 0.271], [0.16, 0.035, 0.004]))
-    }
-  }
-  // The way in, along the foot of the front.
-  made.add(part(box(), slot, [0, 0.165, 0.272], [0.34, 0.03, 0.006]))
-  // The lid, its edge turned down over the top box.
-  made.add(part(box(), lidDark, [0, 0.62, 0], [0.62, 0.05, 0.62]))
-  made.add(part(box(), lid, [0, 0.65, 0], [0.62, 0.02, 0.62]))
-  return made
 }

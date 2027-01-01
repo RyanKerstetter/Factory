@@ -1,5 +1,5 @@
 import { GOLEM_ATTACKS, itemId, LICH_SPELLS, MONSTERS, SUB, TICK_MS, WEAPONS, type StateMessage } from '@factory/shared'
-import type { Sounds } from '../../audio/sounds.ts'
+import type { Sounds } from '../../audio/sound-player.ts'
 import { frostGathering } from './clouds.ts'
 import { rockShadow } from './ground-marks.ts'
 import { RemotePlayers } from '../../net/remote-players.ts'
@@ -116,10 +116,10 @@ export class Shots {
       this.effects.burst({ kind: 'dust', ...at, at: now, reach: BOULDER_SIZE, seed })
     } else if (item === ROCK) {
       this.effects.burst({ kind: 'dust', ...at, at: now, reach: ROCK_SIZE, seed })
-      this.sounds.play('attack/slam', at)
+      this.sounds.play('golem/rock', at)
     } else if (falling) {
       this.effects.burst({ kind: 'frost', ...at, at: now, reach: falling.ring, seed })
-      this.sounds.play('punch/stone', at)
+      this.sounds.play('ice/shatter', at)
     }
   }
 }

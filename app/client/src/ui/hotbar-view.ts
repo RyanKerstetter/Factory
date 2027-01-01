@@ -1,9 +1,8 @@
-import { dataKey, getItem, HOTBAR_SLOTS, isFilled, itemName, type ItemId, type Slot } from '@factory/shared'
+import { dataKey, HOTBAR_SLOTS, isFilled, itemName, type ItemId, type Slot } from '@factory/shared'
+import { healthBar } from './health-bars.ts'
 import { showIcon } from './icons.ts'
-import { itemTip } from './item-tip.ts'
 import { element, pixelImage } from './dom.ts'
 import { cooldownPicture, createBuffBarView, type BuffView } from './buff-bar-view.ts'
-import { healthBar } from './health-bars.ts'
 
 export type HotbarState = {
   // The player's whole inventory; the hotbar is its first HOTBAR_SLOTS slots.
@@ -20,7 +19,7 @@ export type HotbarState = {
   foodKey: string
   foodReady: number
   // The food eaten last while the cooldown runs (see Use.foodCooldown): shown over the food slot.
-  foodCooldown?: { item: ItemId; done: number; left: number }
+  foodCooldown?: { item: ItemId; done: number }
   // What the player ate that is still working on them (the buff bar), and the time now (page time, ms).
   buffs: readonly BuffView[]
   now: number
@@ -29,11 +28,11 @@ export type HotbarState = {
 export type HotbarView = { update(state: HotbarState): void }
 
 // The hotbar along the bottom: the first HOTBAR_SLOTS slots of the player's inventory, one of them picked (with its
-// key, or a click), or none for bare hands; and at its right end the food slot. Just over it, apart from its panel,
-// the player's health, from its left end: a bar as long as their most health makes it (the hotbar's whole width at its
+// key, or a click), or none for bare hands; and at its right end the food slot. Over it, the
+// player's health, from its left end: a bar as long as their most health makes it (the hotbar's whole width at its
 // longest), yellow over the red past a bar's worth (see health-bars.ts). How warm their body is is shown only by the
-// frost over the view (see frost-view.ts). Over those, the name of what is picked; and over the left end the buff bar
-// (see buff-bar-view.ts).
+// frost over the view (see frost-view.ts). Over that, the name of what is picked, and at the left end the buff bar (see
+// buff-bar-view.ts).
 export function createHotbarView(container: HTMLElement, onSelect: (slot: number) => void): HotbarView {
   const caption = element('div', 'hotbar-caption')
   // The health bar: red as far as the player's health, yellow over it from its left end past a whole bar's worth, and
@@ -41,10 +40,9 @@ export function createHotbarView(container: HTMLElement, onSelect: (slot: number
   const healthFill = element('div', 'health-fill')
   const healthOver = element('div', 'health-over')
   const healthTicks = element('div', 'health-ticks')
-  const healthBarView = element('div', 'health-bar', healthFill, healthOver, healthTicks)
-  healthBarView.dataset.tip = 'Health'
+  const health = element('div', 'health-bar', healthFill, healthOver, healthTicks)
+  health.dataset.tip = 'Health'
   let ticksShown = ''
-  const healthBarsRoot = element('div', 'health-bars', healthBarView)
   const cells = Array.from({ length: HOTBAR_SLOTS }, (_, index) => {
     const key = element('span', 'slot-key')
     const icon = pixelImage('hotbar-icon')
@@ -69,33 +67,22 @@ export function createHotbarView(container: HTMLElement, onSelect: (slot: number
   const cooldownIcon = cooldownPicture('buff-icon')
   const foodCooldown = element('div', 'buff food-cooldown', cooldownIcon.root)
   foodCooldown.hidden = true
-  // The health bars sit just over the hotbar's panel, apart from it; the buff bar, the name of what is picked and the
-  // food cooldown (over the food slot) go over them.
   container.append(
-    element('div', 'hotbar-wrap', element('div', 'hotbar-over', buffBar.root, caption, foodCooldown), healthBarsRoot, element('div', 'hotbar-panel', bar)),
+    element(
+      'div',
+      'hotbar-wrap',
+      element('div', 'hotbar-over', buffBar.root, caption, foodCooldown),
+      element('div', 'health-bars', health),
+      element('div', 'hotbar-panel', bar),
+    ),
   )
 
   let shown = ''
   return {
-    update({ slots, selected, keys, health, maxHealth, food, foodKey: eatKey, foodReady, foodCooldown: cooling, buffs, now }) {
+    update({ slots, selected, keys, health: left, maxHealth, food, foodKey: eatKey, foodReady, foodCooldown: cooling, buffs, now }) {
       buffBar.update(buffs, now)
-      foodCooldown.hidden = !cooling
-      if (cooling) {
-        cooldownIcon.show(cooling.item, cooling.done, true)
-        const tip = `${getItem(cooling.item).name}\nEat again in ${Math.ceil(cooling.left / 1000)} s`
-        if (foodCooldown.dataset.tip !== tip) foodCooldown.dataset.tip = tip
-      }
-      const hasFood = isFilled(food)
-      foodSlot.classList.toggle('is-empty', !hasFood)
-      foodKey.textContent = eatKey
-      const ready = Math.max(0, Math.min(1, foodReady))
-      if (hasFood) foodIcon.show(food.item, ready, true)
-      else foodIcon.hide()
-      foodSlot.dataset.tip = hasFood ? itemTip(food.item, food.data) : 'Food'
-      foodCount.textContent = hasFood && food.count > 1 ? String(food.count) : ''
-      foodSlot.classList.toggle('is-ready', ready >= 1 && hasFood)
-      const shape = healthBar(health, maxHealth)
-      healthBarView.style.width = `${shape.length * 100}%`
+      const shape = healthBar(left, maxHealth)
+      health.style.width = `${shape.length * 100}%`
       healthFill.style.transform = `scaleX(${shape.fill})`
       healthOver.style.transform = `scaleX(${shape.over})`
       healthTicks.style.clipPath = `inset(0 ${(1 - shape.fill) * 100}% 0 0)`
@@ -110,6 +97,16 @@ export function createHotbarView(container: HTMLElement, onSelect: (slot: number
           }),
         )
       }
+      foodCooldown.hidden = !cooling
+      if (cooling) cooldownIcon.show(cooling.item, cooling.done, true)
+      const hasFood = isFilled(food)
+      foodSlot.classList.toggle('is-empty', !hasFood)
+      foodKey.textContent = eatKey
+      const ready = Math.max(0, Math.min(1, foodReady))
+      if (hasFood) foodIcon.show(food.item, ready, true)
+      else foodIcon.hide()
+      foodCount.textContent = hasFood && food.count > 1 ? String(food.count) : ''
+      foodSlot.classList.toggle('is-ready', ready >= 1 && hasFood)
       const key = `${selected}|${keys.join(',')}|${slots
         .slice(0, HOTBAR_SLOTS)
         .map((slot) => `${slot.item}:${slot.count}:${dataKey(slot.data)}`)
@@ -125,8 +122,6 @@ export function createHotbarView(container: HTMLElement, onSelect: (slot: number
         cell.icon.hidden = !filled
         if (filled) showIcon(cell.icon, slot.item)
         cell.count.textContent = filled && slot.count > 1 ? String(slot.count) : ''
-        if (filled) cell.slot.dataset.tip = itemTip(slot.item, slot.data)
-        else delete cell.slot.dataset.tip
       })
       const held = slots[selected]
       const holding = isFilled(held)

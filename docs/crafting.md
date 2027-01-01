@@ -4,7 +4,7 @@ How things are made: by hand, at work stations, in fires and barrels, by metalwo
 
 ## Work stations
 
-Hand crafting, the **stump**, the **oak workbench**, the **palm workbench**, the **carpenter's bench**, the **pottery station**, the **anvil** and the **alchemy table** all work the same way. You pick a recipe from the book on the right of the panel and press **Craft**:
+Hand crafting, the **stump**, the **oak workbench**, the **carpenter's bench**, the **pottery station**, the **anvil** and the **alchemy table** all work the same way. You pick a recipe from the book on the right of the panel and press **Craft**:
 
 - **Craft loads the station.** What one more takes goes into the input slots (Shift: five more; Ctrl: as many as you can). It counts what's in the station already, so half in the station and half on you is enough.
 - **The output slot counts too.** Something the station just made and still holds is moved back in first, so planks made there go straight into what's made from them next.
@@ -13,7 +13,7 @@ Hand crafting, the **stump**, the **oak workbench**, the **palm workbench**, the
 - **It keeps going without you.** Once Craft has started it, a station works through what is in it whether you stay or not, and stops when it runs out or has no room for what it makes. Stations run in lockstep, like the loom (see [architecture.md](architecture.md)).
 - **Progress shows in the panel.** An arrow fills as it works, and a line at the foot of the panel says what it's making.
 
-**Bigger stations include smaller ones.** Each station has a speed, and can include other stations: it makes everything they make, as well as its own recipes, so a bigger station always does what a smaller one does and nothing is declared twice. Hand crafting is the slowest "station"; the stump includes it, the oak workbench includes the stump, and the palm workbench includes the oak one. A recipe made at a faster station than the one that declares it takes proportionally less time. Includes can chain, but never in a circle.
+**Bigger stations include smaller ones.** Each station has a speed, and can include other stations: it makes everything they make, as well as its own recipes, so a bigger station always does what a smaller one does and nothing is declared twice. Hand crafting is the slowest "station"; the stump includes it, and the oak workbench includes the stump. A recipe made at a faster station than the one that declares it takes proportionally less time. Includes can chain, but never in a circle.
 
 **Hand crafting** queues: each Craft click adds one to a queue, made one after the other, whether the inventory stays open or not. Ingredients are taken as each one finishes; if they are gone by then, the rest of the queue is let go. What waits shows at the foot of the inventory's panel, a tile for each recipe with how many. Clicking a tile cancels one of them (Shift: five; Ctrl: all), the last asked for first, and the one being made only when no other of its kind is left. Nothing was taken for it, so nothing is given back.
 
@@ -21,7 +21,7 @@ Hand crafting, the **stump**, the **oak workbench**, the **palm workbench**, the
 
 **Recipe books** are grids of pictures in the same groups everywhere (Materials, Weapons, Armour, Ammo, Tools, Buildings, Food), followed by a machine's own groups. What you can't make yet is greyed out.
 
-The **palm workbench** (made at the oak workbench from palm planks and bronze plates) is where everything built of palm planks and bronze is made: the alchemy table, the mechanical loom, the bronze heater and boiler, the bug net, the lunchbox, the fishing rod, piers and the sailboat. What came from the anvil still takes its hammer. The bronze crossbow is made at the anvil with the other bronze weapons.
+The **anvil** makes what is built of bronze: besides metal parts, tools, weapons and armour, the bronze heater and boiler, the mechanical loom, the sailboat, the lunchbox and the fishing rod. What is built of palm planks alone (the alchemy table, piers) or with thread (the bug net) is made at the oak workbench.
 
 The **alchemy table** makes empty potions from glass (melted from sand in the kiln), and potions in them. It has a small tank holding one bucket of any liquid, filled by the bucket or by a pipe (see Pipes and steam). Its potion recipes each take a bucket from it (honey for a rejuvenation potion, frostgrass soup for a defense potion, blood for a poison potion), and won't start without it. The poison potion isn't drunk: it coats bolts into poison bolts at the oak workbench (see [combat.md](combat.md)).
 

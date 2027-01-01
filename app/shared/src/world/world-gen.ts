@@ -364,6 +364,16 @@ function campPlantAt(terrain: Terrain, biome: BiomeKey, x: number, y: number): P
   return claims?.find((claim) => claim.biome === biome)?.kind
 }
 
+// Whether a camp's rocks grow on a tile: whatever has become of them, the ground there is stony (see the page's
+// ground-colors.ts).
+export function campRockAt(terrain: Terrain, x: number, y: number): boolean {
+  return (
+    campTilesOf(terrain)
+      .get(tileKey(x, y))
+      ?.some(({ kind }) => kind.endsWith('rock')) ?? false
+  )
+}
+
 // The tiles the camps grow something on (by `tileKey`), each with what grows there for each camp that has
 // it, in the camps' order: worked out once per world, as every tile of it is asked when it is made.
 type CampClaim = { biome: BiomeKey; kind: PlantKind }

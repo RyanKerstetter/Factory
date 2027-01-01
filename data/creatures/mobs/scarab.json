@@ -5,7 +5,7 @@
   "speed": 1.3,
   "size": 0.75,
   "halfSize": 0.27,
-  "unclump": 3,
+  "unclump": 1.5,
   "mass": 0.45,
   "foods": ["cactus"],
   "herd": [3, 5],
@@ -17,11 +17,15 @@
     "aggroRadius": 5,
     "packRadius": 12,
     "pace": 5.5,
+    "windup": 0.3,
+    "lunge": 0.7,
     "damage": 8,
+    "reach": 0.2,
     "cooldown": 1.2,
     "territory": 30,
-    "recoil": 1,
-    "roll": { "chaseMin": 1, "chaseMax": 3.5, "windup": 0.1, "past": 5, "distance": 9, "speed": 15, "width": 0.6, "damage": 48 }
+    "recoil": 0.05,
+    "flock": 0.5,
+    "roll": { "chaseMin": 1, "chaseMax": 3.5, "windup": 0.35, "past": 5, "distance": 9, "speed": 15, "width": 0.6, "damage": 48 }
   },
   "drops": [
     { "item": "scarab-shell", "min": 1, "max": 2 }

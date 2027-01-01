@@ -38,10 +38,10 @@ test('the rejuvenation potion and the defense potion are potions: each works for
   assert.equal(defense.effect?.kind, 'armor')
 })
 
-test('potions are made at the alchemy table, the lunchbox at the palm workbench', () => {
+test('potions are made at the alchemy table, the lunchbox at the anvil', () => {
   assert.ok(recipeFor('alchemy-table', 'rejuvenation-potion'))
   assert.ok(recipeFor('alchemy-table', 'defense-potion'))
-  assert.ok(recipeFor('palm-workbench', 'lunchbox'))
+  assert.ok(recipeFor('anvil', 'lunchbox'))
 })
 
 test('the alchemy table holds a bucket of liquid, poured in with a bucket (and drawn back out with an empty one); a potion takes it from there', () => {

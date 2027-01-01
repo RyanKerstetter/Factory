@@ -10,7 +10,7 @@ import {
   takeFromSlot,
   tileOfUnits,
   waterAhead,
-  waterAt,
+  wetAt,
   type Fight,
   type FishDef,
   type FishingWater,
@@ -100,7 +100,7 @@ export class Fishing {
     const angle = aim.x === px && aim.y === py ? 0 : Math.atan2(aim.y - py, aim.x - px)
     const x = Math.round(px + Math.cos(angle) * rod.castDistance)
     const y = Math.round(py + Math.sin(angle) * rod.castDistance)
-    const water = fishingWaterAt(terrain, tileOfUnits(x), tileOfUnits(y))
+    const water = wetAt(terrain, x, y) > 0 ? fishingWaterAt(terrain, tileOfUnits(x), tileOfUnits(y)) : undefined
     if (!water || covered(tileOfUnits(x), tileOfUnits(y))) return 'castOnLand'
     if (!waterAhead(terrain, angler.position, angle, FISHING.shoreReach)) return 'castFar'
     takeFromSlot(angler.inventory, baitSlot, 1)
@@ -155,7 +155,7 @@ export class Fishing {
         continue
       }
       const { fight } = line
-      const water = (x: number, y: number): boolean => waterAt(terrain, tileOfUnits(x), tileOfUnits(y))
+      const water = (x: number, y: number): boolean => wetAt(terrain, x, y) > 0
       const outcome = stepFight(fight, line.fish, line.rod, angler.position, line.pull, tick, water, () => this.rng.next())
       if (outcome === 'on') continue
       this.stop(angler)

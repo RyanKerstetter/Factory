@@ -2,7 +2,6 @@ import { addItems, cloneInventory, dataKeys, itemId, type FactoryWorld, type Ter
 import type { Pipes } from '../buildings/pipes.ts'
 import type { Bees } from '../creatures/bees.ts'
 import type { Mobs } from '../creatures/mobs.ts'
-import type { Digging } from '../players/digging.ts'
 import type { Boats } from '../players/boats.ts'
 import { playerSave } from '../players/server-player.ts'
 import { linkFromSave, linkToSave, remapPlayer, remapsFrom, type PlayerSave, type WorldSave } from '../save/save.ts'
@@ -24,7 +23,6 @@ export type RoomSaveParts = {
   bees: Bees
   boats: Boats
   pipes: Pipes
-  digging: Digging
   dungeons: Dungeons
   players: RoomPlayers
   // What loading a save had to say (a chunk grown differently than when it was saved), for the server's log.
@@ -46,7 +44,6 @@ export function exportSave(state: RoomState, parts: RoomSaveParts, now: number):
   const swarms = parts.bees.toSave()
   const boats = parts.boats.toSave()
   const pipes = parts.pipes.toSave()
-  const dug = parts.digging.toSave()
   const dungeons = parts.dungeons.toSave(parts.world, parts.mobs.monsters)
   const { grown, generated, chunks } = parts.growth.toSave()
   return {
@@ -68,7 +65,6 @@ export function exportSave(state: RoomState, parts: RoomSaveParts, now: number):
     ...(swarms.length > 0 ? { swarms } : {}),
     ...(boats.length > 0 ? { boats } : {}),
     ...(pipes.length > 0 ? { pipes } : {}),
-    ...(dug.length > 0 ? { dug } : {}),
     ...(Object.keys(dungeons).length > 0 ? { dungeons } : {}),
     players,
     ...(settings.host ? { host: settings.host } : {}),
@@ -99,7 +95,6 @@ export function loadSave(state: RoomState, parts: RoomSaveParts, save: WorldSave
   if (save.swarms) parts.bees.loadSave(save.swarms)
   if (save.boats) parts.boats.loadSave(save.boats)
   if (save.pipes) parts.pipes.loadSave(save.pipes)
-  parts.digging.loadSave(save.dug ?? [])
   if (save.dungeons) parts.dungeons.loadSave(save.dungeons)
   for (const [name, player] of Object.entries(save.players)) state.savedPlayers.set(name.toLowerCase(), remapPlayer(player, remaps.items))
 }

@@ -57,10 +57,8 @@ import {
   setSlot,
   sameKind,
   ALTAR_CORE,
-  BUGS,
   bugOfItem,
   CATCHABLE_BEES,
-  dugGroundAt,
   stackLimit,
   HOTBAR_SLOTS,
   CHEST_NAME_LENGTH,
@@ -173,7 +171,7 @@ export function runCommand(context: CommandContext, command: WorldCommand): Comm
       // One of the factory's buildings out of nothing (no item puts a belt or an extractor down yet), only while the
       // host has item spawning on, as `give`.
       if (!context.itemSpawning) return { ok: false, why: 'noSpawning' }
-      const why = checkTile(world, context.terrain, player.position, command.x, command.y, command.kind)
+      const why = checkTile(world, context.terrain, player.position, command.x, command.y, command.kind, context.boats.poses())
       if (why) return { ok: false, why }
       putDown(context, command.kind, command.x, command.y, command.dir, NO_ITEM)
       return { ok: true }
@@ -274,17 +272,6 @@ export function runCommand(context: CommandContext, command: WorldCommand): Comm
       return useCrucible(context, command.slot, command.action, command.i)
     case 'lunchbox':
       return useLunchbox(context, command.slot, command.action, command.i, command.count, command.to)
-    case 'dig': {
-      // Holding a spade, a tile within its reach: grass or sand with nothing on it (see bugs.ts).
-      const { x, y } = command
-      if (toolIn(player.inventory, command.slot) !== 'spade') return { ok: false, why: 'noSpade' }
-      const middle = tileMiddle(x, y)
-      if (Math.hypot(middle.x - player.position.x, middle.y - player.position.y) > BUGS.spadeReach) return { ok: false, why: 'reach' }
-      if (!player.truesight && isFoggedAt(context.terrain, x, y)) return { ok: false, why: 'fogged' }
-      if (!dugGroundAt(context.terrain, x, y) || world.entityAt(x, y) || world.floorAt(x, y)) return { ok: false, why: 'cannotDig' }
-      const why = context.dig(x, y)
-      return why ? { ok: false, why } : { ok: true }
-    }
     case 'hammer':
       return hammerAt(context, command.x, command.y, command.slot)
     case 'release': {

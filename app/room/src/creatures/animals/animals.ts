@@ -3,6 +3,7 @@ import {
   BUILDINGS,
   chunkOfTile,
   fenceBoxes,
+  standingOn,
   wallBoxes,
   isWallKind,
   fenceMask,
@@ -24,6 +25,7 @@ import {
   TPS,
   type AnimalDef,
   type AnimalInfo,
+  type Box,
   type Entity,
   type IsSolid,
   type PlayerPosition,
@@ -238,7 +240,7 @@ export class Animals {
   // ---- reading them
 
   info(animal: Animal): AnimalInfo {
-    const { roll } = animal.hunt
+    const blow = animal.hunt.roll ?? (animal.windup && { ...animal.windup, k: 'windup' as const })
     return {
       id: animal.id,
       kind: animal.def.kind,
@@ -254,7 +256,8 @@ export class Animals {
       milk: animal.life.milk,
       doing: this.doing(animal),
       ...(animal.target !== 0 ? { angry: true } : {}),
-      ...(roll ? { act: { k: roll.k, angle: Math.round(roll.angle * 100) / 100, ticks: roll.until - roll.at, at: roll.at } } : {}),
+      ...(blow ? { act: { k: blow.k, angle: Math.round(blow.angle * 100) / 100, ticks: blow.until - blow.at, at: blow.at } } : {}),
+      ...(animal.struckAt !== undefined ? { struck: animal.struckAt } : {}),
       ...(this.store.effectKinds(animal) ? { effects: this.store.effectKinds(animal) } : {}),
       ...(animal.poisoned ? { poisoned: true } : {}),
     }
@@ -425,10 +428,11 @@ export class Animals {
     animal.life.decideAt = Math.min(animal.life.decideAt, this.store.tick() + 10)
   }
 
-  // An animal leaves off whoever it was after (they are knocked out, or gone, or it cannot get at them; or it is put on a
-  // rope): the roll it was in is off, and it goes back to what animals do.
+  // An animal leaves off whoever it was after (they are knocked out, or gone, or it cannot get at them; or it is put on
+  // a rope): the blow it was winding up for them and the roll it was in are off, and it goes back to what animals do.
   private letBe(animal: Animal): void {
     animal.target = 0
+    animal.windup = undefined
     animal.hunt.guarding = undefined
     animal.hunt.chase = undefined
     animal.hunt.roll = undefined
@@ -465,11 +469,9 @@ export class Animals {
     if (this.blocking?.context !== context) {
       const kindAt = (x: number, y: number): Entity['kind'] | undefined => context.world.entityAt(x, y)?.kind
       const players = context.players.map((player) => player.position)
-      const blocks =
-        (through: boolean): IsSolid =>
-        (x, y) => {
-          const inTheWay = groundInTheWay(context, x, y)
-          if (inTheWay !== false) return inTheWay
+      const built =
+        (through: boolean) =>
+        (x: number, y: number): boolean | readonly Box[] => {
           const entity = context.world.entityAt(x, y)
           if (!entity || !BUILDINGS[entity.kind].blocksAnimals) return false
           if (entity.kind === 'fence') return fenceBoxes(fenceMask(kindAt, x, y))
@@ -479,6 +481,13 @@ export class Animals {
           // A solid building stands in the way with its own shape (a barrel's round, a tree's trunk).
           return boundsOf(entity.kind, entity.dir) ?? true
         }
+      const blocks = (through: boolean): IsSolid => {
+        const builtOn = built(through)
+        return (x, y) => {
+          const inTheWay = groundInTheWay(context, x, y)
+          return inTheWay === true || standingOn(inTheWay, builtOn(x, y))
+        }
+      }
       this.blocking = { context, throughGates: blocks(true), notThroughGates: blocks(false) }
     }
     return throughGates ? this.blocking.throughGates : this.blocking.notThroughGates
@@ -514,6 +523,8 @@ export class Animals {
     if (!animal) return undefined
     animal.life.hurtAt = tick
     this.store.takeBlow(animal, amount, from, tick, effects)
+    // Drawing back to bite, a hit stops the bite (poison working on it does not).
+    if (!effects.quiet) animal.windup = undefined
     // Poison working on it: nothing more to it than the health lost.
     if (animal.hp > 0 && effects.quiet) return undefined
     if (animal.hp > 0) {

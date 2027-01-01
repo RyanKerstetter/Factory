@@ -1,4 +1,4 @@
-import { airTemperatureAt, daylightAt, dungeonKindAt, frostOf, isInDungeons, SUB, TICK_MS, tileOfUnits, timeOfDay, withPush } from '@factory/shared'
+import { airTemperatureAt, daylightAt, dungeonKindAt, frostOf, isInDungeons, SUB, TICK_MS, tileOfUnits, timeOfDay } from '@factory/shared'
 import type { Zoom } from '../camera.ts'
 import type { FrameTimer } from '../frame-timer.ts'
 import type { HeldKeys } from '../input.ts'
@@ -14,6 +14,7 @@ import type { Snowstorm } from '../ui/snowstorm-view.ts'
 import type { Game } from './context.ts'
 import type { Controls } from './controls.ts'
 import type { DebugInfo } from './debug.ts'
+import { OreGround } from './buildings/ore-ground.ts'
 import { LightTracker } from './player/light-tracker.ts'
 import { overlayView } from './player/overlay.ts'
 import type { PageUi } from './page-ui.ts'
@@ -49,8 +50,25 @@ export type FramePage = {
 // view; and the page's elements brought up to date. It sets the tick the others are drawn at (`remoteTick`: see Game).
 export function frameLoop(game: Game, parts: GameParts, page: FramePage): () => void {
   const { connection, hud, local, mirror, open, pause, pointer, prediction, remotes, session, sounds, view } = game
-  const { animals, attacks, boatViews, bugs, buildingViews, crafting, effects, footsteps, monsters, pets, playerViews, rigging, shots, traps, travel, use } =
-    parts
+  const {
+    animals,
+    attacks,
+    boatViews,
+    bugs,
+    buildingViews,
+    crafting,
+    effects,
+    footsteps,
+    ambience,
+    monsters,
+    pets,
+    playerViews,
+    rigging,
+    shots,
+    traps,
+    travel,
+    use,
+  } = parts
   const { timer, debug, controls, keys, zoom, frost, snow, panels, pageUi, debugOverlay, serverTickNow } = page
 
   let lastFrameAt = performance.now()
@@ -62,6 +80,7 @@ export function frameLoop(game: Game, parts: GameParts, page: FramePage): () => 
   let stallWarnedAt = Number.NEGATIVE_INFINITY
   // The light of fires and torches round the player (see light-tracker.ts).
   const lights = new LightTracker()
+  const oreGround = new OreGround()
 
   // The time of day now, by the room's clock at the server's tick, and how much daylight there is (see daylight.ts);
   // with day and night off, no time, and all the light. Underground, in the dungeons, there is no day or night: always
@@ -96,16 +115,15 @@ export function frameLoop(game: Game, parts: GameParts, page: FramePage): () => 
     timer.start(now)
 
     // The player's own movement, a tick at a time, sent as it is played. While the game is paused, an attack is made,
-    // or the player travels by waystone or pours metal, they stand still; a step an attack takes (a lunge, a dash) moves
-    // them instead of the keys; and attacking slows them (see Attacks.keyFlags).
+    // or the player travels by waystone or pours metal, they stand still; and attacking has its own say in how they move
+    // (see Attacks.playedKeys).
     if (session.placed && clock.ready) {
       localClock = Math.min(localClock + elapsed, TICK_MS * 6)
       while (localClock >= TICK_MS) {
         localClock -= TICK_MS
         const at = performance.now()
-        const push = attacks.nextPush()
-        const still = pause.isOpen || attacks.holdsStill(at) || travel.holds(at) || playerViews.sleeping(mirror.playerId, at)
-        connection.sendInputs(local.step(push ? withPush(0, push.angle, push.speed) : still ? 0 : keys.movement() | attacks.keyFlags(at)))
+        const still = pause.isOpen || travel.holds(at) || playerViews.sleeping(mirror.playerId, at)
+        connection.sendInputs(local.step(attacks.playedKeys(still ? 0 : keys.movement(), at)))
         footsteps.step()
       }
     }
@@ -148,6 +166,7 @@ export function frameLoop(game: Game, parts: GameParts, page: FramePage): () => 
     // Sounds are heard from where the player is; the other players' footsteps from where they walk.
     sounds.listen(playerX / SUB, playerY / SUB)
     footsteps.othersAt(remoteTick)
+    ambience.update(now)
     // (Thrown about while the screen shakes: see Effects.quake.)
     const quake = effects.quakeOffset(now)
     view.look({ x: playerX / SUB + quake.x, y: playerY / SUB + quake.y }, zoom.ease(performance.now(), boatViews.sailing))
@@ -180,6 +199,7 @@ export function frameLoop(game: Game, parts: GameParts, page: FramePage): () => 
     const worldFrame: WorldFrame = {
       terrain: mirror.terrain,
       fogLifted: session.truesight,
+      oreTiles: oreGround.tiles(mirror.world, mirror.terrain),
       buildings,
       removingIds: removing,
       shaking: effects.shaking(now),
@@ -191,7 +211,6 @@ export function frameLoop(game: Game, parts: GameParts, page: FramePage): () => 
       monsters: monsters.views(remoteTick, now),
       pets: petList,
       bugs: bugs.views(remoteTick),
-      dug: bugs.dugTilesView,
       traps: traps.views(now),
       boats: boatViews.views(),
       wind: boatViews.wind(),

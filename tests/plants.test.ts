@@ -12,7 +12,7 @@ import {
   DEFAULT_PLANT_GENERATION,
   DROP_TABLES,
   KEY_RIGHT,
-  PLAYER_SPEED,
+  WALK_SPEED,
   createEntity,
   FactoryWorld,
   hpOf,
@@ -204,6 +204,9 @@ test('a rock cannot be broken by hand; a pickaxe breaks it into stone and flint'
   assert.equal(hpOf(room.world.entity(rock.id)!), BUILDINGS.rock.maxHp)
   client.player.inventory.slots[1] = { item: itemId('pickaxe'), count: 1 }
   assert.equal(punchDown(room, client, rock.id, 1), Math.ceil(BUILDINGS.rock.maxHp / WEAPONS.get('pickaxe')!.harvest))
+  // (What it was broken into lies all round it: they step in to gather it.)
+  client.player.position = center(rock.x, rock.y)
+  run(room, [client], 5)
   for (const key of ['stone', 'flint']) assertDropped(client, DROP_TABLES.rock.broken, key)
   assert.equal(client.mirror.world.entity(rock.id), undefined)
   assert.deepEqual(differingChunks(room, client), [])
@@ -542,8 +545,8 @@ test('berries are planted as a sprout, which grows into a bush; walking through 
   const bushes = (x: number, y: number): boolean => x === 2 && y === 3
   const inBush = stepPlayer(center(2, 3), KEY_RIGHT, undefined, bushes)
   const outside = stepPlayer(center(5, 3), KEY_RIGHT, undefined, bushes)
-  assert.equal(inBush.x - center(2, 3).x, Math.floor((PLAYER_SPEED * BUSH_SPEED_PERCENT) / 100))
-  assert.equal(outside.x - center(5, 3).x, PLAYER_SPEED)
+  assert.equal(inBush.x - center(2, 3).x, Math.floor((WALK_SPEED * BUSH_SPEED_PERCENT) / 100))
+  assert.equal(outside.x - center(5, 3).x, WALK_SPEED)
 })
 
 test('much less grows than before, and a game can be given its own rates', () => {

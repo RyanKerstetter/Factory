@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { isPainted, paintedSurface } from './painted.ts'
 
 // Models drawn in another colour without changing their own materials: lit up red while hurt, or seen through as a
 // ghost of what is about to be put down (red where it cannot go). Each tinted material is made once and shared.
@@ -39,6 +40,7 @@ const tintMaterials = new Map<string, Map<THREE.Material, THREE.Material>>()
 // bake.ts), its colours on its corners, has each corner's colour taken towards it, as a part of one colour has its
 // colour.
 function tintMaterial(base: THREE.Material, how: Exclude<Tint, ''>): THREE.Material {
+  if (isPainted(base)) return paintedSurface({ into: TINTS[how].color, mix: TINTS[how].mix, emissive: TINTS[how].emissive })
   let made = tintMaterials.get(how)?.get(base)
   if (!made) {
     const { color: into, emissive, mix } = TINTS[how]
@@ -75,7 +77,9 @@ export function ghostOf(object: THREE.Object3D, valid: boolean, opacity: number)
 
 const ghostMaterials = new Map<string, THREE.Material>()
 // A see-through material for what is about to be placed: in its own colours where it can go, red where it cannot.
+const INVALID_COLOR = new THREE.Color(INVALID)
 function ghostMaterial(base: THREE.Material, valid: boolean, opacity: number): THREE.Material {
+  if (isPainted(base)) return paintedSurface(valid ? { opacity } : { opacity, into: INVALID_COLOR, mix: 0.7 })
   const color = (base as THREE.MeshStandardMaterial).color?.getHex() ?? 0xffffff
   // Two-sided where the model is (an open barrel's walls), so none of it goes missing.
   const side = base.side

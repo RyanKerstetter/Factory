@@ -2,7 +2,7 @@
 // an attack to a line), so the balance tool's export puts each edited number where the old one was and leaves every
 // other character as it is.
 //
-// A number's path is the keys and list places down to it, joined by "/" ("club/attacks/0/damage"; in a creature's own
+// A number's path is the keys and list places down to it, joined by "/" ("club/combo/0/damage"; in a creature's own
 // file, "attack/throw/damage"). A number the file leaves out (a set with no heal on hit) can be given too, where the
 // object it would be in is: it goes in at the end of that object, on the line the object ends on.
 

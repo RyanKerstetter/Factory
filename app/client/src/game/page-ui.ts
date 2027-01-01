@@ -36,8 +36,8 @@ import type { Use } from './player/use.ts'
 import type { Travel } from './buildings/waystones.ts'
 
 // The page's elements over the world (see ui/), brought up to date ten times a second (see `update`): the map, the
-// quests, the list of who is playing, the top bar, a boss's health, the hotbar, the panels open, and the shade that greys
-// the world out behind whatever is open.
+// quests, the list of who is playing, the top bar, a boss's health, the hotbar with the player's health, the panels
+// open, and the shade that greys out the world and those bars behind whatever is open.
 export type PageViews = {
   shade: HTMLElement
   map: MapView

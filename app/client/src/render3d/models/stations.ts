@@ -1,5 +1,12 @@
 import * as THREE from 'three'
 import { liquidLook } from '../../ui/liquids.ts'
+import { tiledChance } from '@factory/shared'
+import { mottled, plank, RAMPS, rowOfStones, tone } from '../brushes.ts'
+import { PIXELS_PER_TILE_3D as TILE } from '../ground-textures.ts'
+import { paintOver } from '../paint-over.ts'
+import { painting, PaintedModel } from '../painted.ts'
+import { hoop, lathed } from '../rounds.ts'
+import { BARK, IRON_BAND, OAK_PALE } from '../stuffs.ts'
 import {
   ball,
   bothSides,
@@ -14,42 +21,64 @@ import {
   material,
   merged,
   metalPart,
-  outward,
   PALETTE,
   PALM_WOOD,
   part,
   type Piece,
-  profileAt,
   roundBall,
-  shade,
   soft,
   stick,
   turned,
 } from './parts.ts'
 import { heldModel } from './people.ts'
 
-// The work stations (the stump, the oak workbench, the carpenter's bench, the pottery station, the anvil, the alchemy
-// table, the disassembly table), and the tools that rest on them.
+// The work stations (the stump, the carpenter's bench, the pottery station, the anvil, the alchemy table, the disassembly
+// table), built of plain parts and painted over (see paint-over.ts), and the tools that rest on them.
 
-// A stump, with `tool` (an item key) in it: an axe is sunk blade first into its top, its handle up at a slant; a knife
-// stuck point first into it, its handle up; any other tool lies on its top (see `restingTool`).
+// The cut top of a stump: rings of pale wood round a dark heart, a split running out from it, inside the bark.
+const STUMP_WIDE = 13
+const stumpTop = painting(STUMP_WIDE, STUMP_WIDE, (on) => {
+  const { pale, bark } = RAMPS
+  const middle = (STUMP_WIDE - 1) / 2
+  for (let y = 0; y < STUMP_WIDE; y++) {
+    for (let x = 0; x < STUMP_WIDE; x++) {
+      const far = Math.hypot(x - middle + 0.4, y - middle) + 0.35 * mottled(x * 5, y * 5)
+      const ring = [2, 4, 5, 3, 5, 6, 4][Math.min(6, Math.round(far))]
+      on.set(x, y, far > 5.9 ? tone(bark, y < middle ? 5 : 3) : tone(pale, ring + (y < 4 ? 1 : 0)))
+    }
+  }
+  for (const [x, y] of [
+    [7, 6],
+    [8, 7],
+    [9, 7],
+    [10, 8],
+  ] as const)
+    on.set(x, y, tone(pale, 1))
+})
+// Its bark, all the way round: ridges running up it, dark between, moss-dark at the foot.
+const STUMP_ROUND = 40
+const stumpBark = painting(STUMP_ROUND, 6, (on) => {
+  for (const [k, { start, length }] of rowOfStones(STUMP_ROUND, 1451, 2, 4).entries()) {
+    plank(on, start, 0, 6, length, RAMPS.bark, 1452 + k, { upright: true, base: 3 + (k % 3 === 0 ? 1 : 0), lit: [false, true] })
+    on.fill(start + length - 1, 0, 1, 6, tone(RAMPS.bark, 0))
+  }
+})
+// A stump, after its icon (icons/buildings/station/stump.png), with `tool` (an item key) in it: an axe is sunk blade
+// first into its top, its handle up at a slant; a knife stuck point first into it, its handle up; any other tool lies on
+// its top (see `restingTool`).
 export function stump(tool?: string): THREE.Group {
-  const made = group(
-    part(cylinder(12), PALETTE.bark, [0, 0.18, 0], [0.74, 0.36, 0.74]),
-    // The cut top: pale wood, with its rings.
-    part(cylinder(12), PALETTE.woodLight, [0, 0.365, 0], [0.66, 0.02, 0.66]),
-    part(cylinder(12), PALETTE.wood, [0, 0.368, 0], [0.46, 0.02, 0.46]),
-    part(cylinder(12), PALETTE.woodLight, [0, 0.371, 0], [0.32, 0.02, 0.32]),
-    part(cylinder(10), PALETTE.wood, [0, 0.374, 0], [0.12, 0.02, 0.12]),
-  )
-  // Ridges of bark up its sides, and roots spreading out into the ground.
-  for (let i = 0; i < 7; i++) {
-    const turn = (i / 7) * Math.PI * 2 + 0.3
-    made.add(part(box(), PALETTE.barkDark, [Math.cos(turn) * 0.37, 0.18, Math.sin(turn) * 0.37], [0.05, 0.34, 0.07], [0, -turn, 0]))
+  const wood = new PaintedModel()
+  const [high, wide] = [0.36, STUMP_WIDE / TILE]
+  wood.ring([0, 0, 0], [high, wide - 0.03], [0, wide + 0.12], STUMP_ROUND, { show: stumpBark, fit: 'down' })
+  wood.disc([0, high, 0], wide - 0.03, { show: stumpTop, fit: true })
+  // Its roots, thick where they leave it and thin out in the ground.
+  for (const [k, turn] of [0.5, 1.75, 2.75, 4.1, 5.4].entries()) {
+    const [cos, sin] = [Math.cos(turn), Math.sin(turn)]
+    const long = 0.5 + 0.06 * (k % 3)
+    wood.stick([cos * 0.3, 0.12, sin * 0.3], [cos * 0.45, 0.04, sin * 0.45], 0.17, { ...BARK, from: [k * 9, k * 4] })
+    wood.stick([cos * 0.43, 0.045, sin * 0.43], [cos * (long + 0.08), -0.02, sin * (long + 0.08)], 0.1, { ...BARK, from: [k * 11, k * 4] })
   }
-  for (const turn of [0.4, 1.9, 3.3, 4.8]) {
-    made.add(stick(PALETTE.bark, [Math.cos(turn) * 0.3, 0.14, Math.sin(turn) * 0.3], [Math.cos(turn) * 0.52, 0, Math.sin(turn) * 0.52], 0.1))
-  }
+  const made = group(wood.mesh())
   if (tool === 'axe') made.add(axe())
   else if (tool === 'knife') {
     // Point first into the wood, half the blade sunk in, leaning a little.
@@ -65,7 +94,7 @@ export function stump(tool?: string): THREE.Group {
       made.add(resting)
     }
   }
-  return made
+  return paintOver(made)
 }
 
 // A tool lying on a flat top (its foot at y = 0): an axe, a pickaxe, a knife, a hammer or a wrench on its side, its
@@ -112,117 +141,6 @@ function axe(): THREE.Group {
   return made
 }
 
-// An oak workbench: a thick top of three planks on four legs, braced by rails under the top and stretchers low down, a
-// shelf with logs on it, a block for a vice at one end, and on top a stone hammer, a flint knife, a few planks and
-// curls of shavings; and the tool in its tool slot (`tool`, an item key), resting on its top at the back.
-export function oakWorkbench(tool?: string): THREE.Group {
-  const made = group()
-  // The top: three planks, seams between them.
-  for (const z of [-0.23, 0, 0.23]) made.add(part(box(), z === 0 ? PALETTE.woodLight : PALETTE.wood, [0, 0.54, z], [0.96, 0.08, 0.225]))
-  for (const z of [-0.115, 0.115]) made.add(part(box(), PALETTE.barkDark, [0, 0.582, z], [0.96, 0.004, 0.012]))
-  // Rails under the top, all round.
-  made.add(part(box(), PALETTE.bark, [0, 0.46, 0.27], [0.78, 0.08, 0.04]))
-  made.add(part(box(), PALETTE.bark, [0, 0.46, -0.27], [0.78, 0.08, 0.04]))
-  made.add(part(box(), PALETTE.bark, [-0.38, 0.46, 0], [0.04, 0.08, 0.5]))
-  made.add(part(box(), PALETTE.bark, [0.38, 0.46, 0], [0.04, 0.08, 0.5]))
-  // The legs, with stretchers between them near the ground and a shelf on those, two logs on it.
-  for (const [lx, lz] of [
-    [-0.38, -0.27],
-    [0.38, -0.27],
-    [-0.38, 0.27],
-    [0.38, 0.27],
-  ]) {
-    made.add(part(box(), PALETTE.bark, [lx, 0.25, lz], [0.09, 0.5, 0.09]))
-  }
-  for (const lx of [-0.38, 0.38]) made.add(part(box(), PALETTE.barkDark, [lx, 0.12, 0], [0.05, 0.05, 0.56]))
-  made.add(part(box(), PALETTE.wood, [0, 0.15, 0], [0.74, 0.03, 0.44]))
-  made.add(part(cylinder(7), PALETTE.bark, [-0.12, 0.215, -0.07], [0.1, 0.5, 0.1], [0, 0, Math.PI / 2]))
-  made.add(part(cylinder(7), PALETTE.bark, [-0.1, 0.215, 0.06], [0.1, 0.46, 0.1], [0, 0.1, Math.PI / 2]))
-  made.add(part(cylinder(7), PALETTE.woodLight, [-0.371, 0.215, -0.07], [0.09, 0.012, 0.09], [0, 0, Math.PI / 2]))
-  // A block for a vice at the right-hand end, with its peg.
-  made.add(part(box(), PALETTE.bark, [0.44, 0.52, 0.2], [0.1, 0.14, 0.16]))
-  made.add(part(cylinder(5), PALETTE.woodLight, [0.5, 0.52, 0.2], [0.025, 0.12, 0.025], [0, 0, Math.PI / 2]))
-  const resting = tool ? restingTool(tool) : undefined
-  if (!resting) {
-    // With no tool in it: a stone hammer (its handle, and its head lashed on), and a flint knife.
-    made.add(stick(PALETTE.woodLight, [0.06, 0.6, 0.2], [0.2, 0.6, -0.02], 0.035))
-    made.add(part(lump(), PALETTE.stone, [0.21, 0.62, -0.035], [0.14, 0.09, 0.09], [0, 1, 0]))
-    made.add(part(box(), PALETTE.rope, [0.205, 0.62, -0.027], [0.05, 0.1, 0.1], [0, 1, 0]))
-    made.add(part(box(), PALETTE.wood, [-0.12, 0.595, 0.18], [0.1, 0.025, 0.035], [0, -0.3, 0]))
-    made.add(part(cone(4), PALETTE.stoneDark, [-0.22, 0.595, 0.21], [0.04, 0.14, 0.015], [0, -0.3, Math.PI / 2]))
-  }
-  // A couple of planks, and shavings.
-  made.add(part(box(), PALETTE.woodLight, [-0.22, 0.6, -0.14], [0.42, 0.03, 0.11], [0, 0.08, 0]))
-  made.add(part(box(), PALETTE.wood, [-0.2, 0.63, -0.13], [0.4, 0.03, 0.1], [0, -0.05, 0]))
-  for (const [sx, sz] of [
-    [0.02, 0.02],
-    [0.08, -0.08],
-    [-0.02, 0.12],
-    [0.3, 0.14],
-  ]) {
-    made.add(part(cylinder(5), 0xe6c690, [sx, 0.592, sz], [0.04, 0.01, 0.04]))
-  }
-  // The tool in its slot, resting at the front of the top, where it is seen (in place of the hammer and knife).
-  if (resting) {
-    if (tool === 'mortar') resting.position.set(0.12, 0.58, 0.08)
-    else {
-      resting.position.set(-0.05, 0.58, 0.16)
-      resting.rotation.y = 0.15
-      resting.scale.setScalar(1.15)
-    }
-    made.add(resting)
-  }
-  return made
-}
-
-// A palm workbench, after its icon (icons/buildings/station/palm-workbench.png): a thick top of three pale palm planks,
-// each end of it capped with a plate of bronze, on four pale legs shod in bronze, braced low down, with a shelf of palm
-// planks; a bronze vice stands at the back on the left, its upright through the top; and the tool in its tool slot
-// (`tool`, an item key), resting on its top at the front.
-export function palmWorkbench(tool?: string): THREE.Group {
-  const made = group()
-  const top = 0.6
-  // The top: three planks, seams between them, a rail under it at the front and the back.
-  for (const z of [-0.23, 0, 0.23]) made.add(part(box(), z === 0 ? PALM_WOOD.plankLight : PALM_WOOD.plank, [0, 0.55, z], [0.94, 0.1, 0.225]))
-  for (const z of [-0.115, 0.115]) made.add(part(box(), PALM_WOOD.seam, [0, 0.602, z], [0.6, 0.004, 0.012]))
-  for (const z of [-0.27, 0.27]) made.add(part(box(), PALM_WOOD.rail, [0, 0.465, z], [0.76, 0.07, 0.04]))
-  // The bronze over each end of it, with two rivets.
-  for (const side of [-1, 1]) {
-    made.add(metalPart(box(), BRONZE.main, [side * 0.385, 0.551, 0], [0.2, 0.116, 0.72]))
-    made.add(metalPart(box(), BRONZE.dark, [side * 0.483, 0.545, 0], [0.012, 0.09, 0.66]))
-    for (const z of [-0.26, 0.26]) made.add(metalPart(ball(), BRONZE.bright, [side * 0.385, 0.61, z], [0.04, 0.02, 0.04]))
-  }
-  // The legs in bronze shoes, stretchers low down between them, and a shelf on those with two planks on it.
-  for (const lx of [-0.37, 0.37]) {
-    for (const lz of [-0.26, 0.26]) {
-      made.add(part(box(), PALM_WOOD.plankLight, [lx, 0.25, lz], [0.1, 0.5, 0.1]))
-      made.add(metalPart(box(), BRONZE.dark, [lx, 0.03, lz], [0.115, 0.06, 0.115]))
-    }
-    made.add(part(box(), PALM_WOOD.legDark, [lx, 0.15, 0], [0.05, 0.05, 0.52]))
-  }
-  made.add(part(box(), PALM_WOOD.rail, [0, 0.18, 0], [0.74, 0.03, 0.42]))
-  made.add(part(box(), PALM_WOOD.plankLight, [-0.04, 0.21, -0.05], [0.6, 0.03, 0.13], [0, 0.07, 0]))
-  made.add(part(box(), PALM_WOOD.plank, [0, 0.24, -0.02], [0.56, 0.03, 0.12], [0, -0.06, 0]))
-  // The vice: its upright, its jaws, and the bar through its head.
-  made.add(metalPart(box(), BRONZE.main, [-0.26, top + 0.13, -0.2], [0.09, 0.28, 0.09]))
-  made.add(metalPart(box(), BRONZE.dark, [-0.15, top + 0.07, -0.2], [0.07, 0.14, 0.09]))
-  made.add(metalPart(cylinder(6), BRONZE.deep, [-0.2, top + 0.07, -0.2], [0.035, 0.12, 0.035], [0, 0, Math.PI / 2]))
-  made.add(metalPart(cylinder(6), BRONZE.bright, [-0.26, top + 0.24, -0.2], [0.03, 0.24, 0.03], [Math.PI / 2, 0, 0]))
-  // A plank being worked on, at the back.
-  made.add(part(box(), PALM_WOOD.plankLight, [0.12, top + 0.02, -0.14], [0.44, 0.035, 0.12], [0, 0.1, 0]))
-  const resting = tool ? restingTool(tool) : undefined
-  if (resting) {
-    if (tool === 'mortar') resting.position.set(0.12, top, 0.1)
-    else {
-      resting.position.set(-0.08, top, 0.16)
-      resting.rotation.y = 0.12
-      resting.scale.setScalar(1.15)
-    }
-    made.add(resting)
-  }
-  return made
-}
-
 // A carpenter's bench, after its icon (icons/buildings/station/carpenters-bench.png): a long top of planks on four legs,
 // a shelf under it with planks on it, and behind, a pegboard of dark holes with a saw, a hammer and a square hung on it;
 // a saw and a plank lie on the top, and a vice is clamped to its right-hand end.
@@ -264,34 +182,57 @@ export function carpentersBench(): THREE.Group {
   // The vice at the right-hand end, with its screw.
   made.add(part(box(), PALETTE.bark, [0.47, 0.46, 0.22], [0.08, 0.16, 0.14]))
   made.add(part(cylinder(6), PALETTE.iron, [0.53, 0.46, 0.22], [0.025, 0.12, 0.025], [0, 0, Math.PI / 2]))
-  return made
+  return paintOver(made)
 }
 
 // A pottery station, after its icon (icons/buildings/station/pottery-station.png): a shallow, straight-sided wooden tub
 // of staves bound by two dark hoops, on three splayed legs braced by rails, with a spindle down its middle to a foot. On
 // top, inside a thick wooden rim, the wheel: a bevelled grey stone disc, paler at its edge, with throwing rings worn
 // into it and a dark hub. Its wood in the same oak browns as the stump's, the oak workbench's and the other stations'
-// (PALETTE.wood, woodLight, bark and barkDark), the staves a shade apart.
-const POTTERY = {
-  staves: [PALETTE.wood, 0xa47b4d, 0x936d43, 0xab8455],
-  core: 0x2e1f14,
-  hoop: 0x2e2117,
-  rim: PALETTE.bark,
-  rimTop: PALETTE.wood,
-  leg: PALETTE.bark,
-  legDark: PALETTE.barkDark,
-  spindle: 0x2e2117,
-  wheel: 0xabb3d2,
-  wheelEdge: 0xb6c7e9,
-  wheelSide: 0x8088a7,
-  groove: 0x8a93b0,
-  hub: 0x171b34,
+// (PALETTE.wood, woodLight, bark and barkDark).
+const POTTERY = { leg: PALETTE.bark, legDark: PALETTE.barkDark, spindle: 0x2e2117 }
+// The tub and the wheel in it: how high the tub's foot is and how high it stands, how far out it goes and its rim does,
+// and how far across the wheel is, its throwing rings worn into it.
+const TUB = { foot: 0.36, high: 0.22, out: 0.34, rim: 0.4, wheel: 0.6 }
+const STAVES = 14
+const wheelTop = painting(10, 10, (on) => {
+  const { sky, char } = RAMPS
+  for (let y = 0; y < 10; y++) {
+    for (let x = 0; x < 10; x++) {
+      const [dx, dz] = [x - 4.5, y - 4.5]
+      const far = Math.hypot(dx, dz)
+      on.set(
+        x,
+        y,
+        far < 1
+          ? tone(char, 2)
+          : tone(sky, far > 3.9 ? (dx + dz < 0 ? 6 : 4) : (far > 2 && far < 3 ? 3.6 : 4.8) - (dx + dz) * 0.08 + 0.5 * mottled(x * 6, y * 6)),
+      )
+    }
+  }
+})
+function potteryTub(): PaintedModel {
+  const { oak } = RAMPS
+  const made = lathed(
+    new PaintedModel(),
+    [0, TUB.foot, 0],
+    TUB.high,
+    (up) => TUB.out + 0.02 * up,
+    (_, up, round) => {
+      const along = round * STAVES
+      return tone(
+        oak,
+        along % 1 < 0.3
+          ? 1.6
+          : 4 + (tiledChance(Math.floor(along), 1, 1471) - 0.5) * 2 + (tiledChance(Math.floor(along), Math.floor(up * 3), 1472) > 0.7 ? 0.8 : 0),
+      )
+    },
+  )
+  const top = TUB.foot + TUB.high
+  hoop(made, [0, 0, 0], TUB.foot + 0.05, 0.075, [TUB.out * 2 + 0.07, TUB.out * 2 + 0.075], 0.06, IRON_BAND)
+  hoop(made, [0, 0, 0], top - 0.04, 0.08, [TUB.rim * 2, TUB.rim * 2 - 0.02], TUB.rim - TUB.wheel / 2, OAK_PALE)
+  return made.disc([0, top + 0.03, 0], TUB.wheel + 0.02, { show: wheelTop })
 }
-// The tub's outside (radius and height, bottom to top): straight up and down.
-const POTTERY_TUB: ReadonlyArray<readonly [number, number]> = [
-  [0.35, 0.38],
-  [0.35, 0.55],
-]
 export function potteryStation(): THREE.Group {
   const made = group(
     ...merged('pottery', () => {
@@ -336,115 +277,11 @@ export function potteryStation(): THREE.Group {
       // The spindle down the middle, on a round foot.
       pieces.push({ shape: cylinder(8), color: POTTERY.spindle, at: [0, 0.2, 0], scale: [0.08, 0.38, 0.08] })
       pieces.push({ shape: cylinder(10), color: POTTERY.legDark, at: [0, 0.02, 0], scale: [0.2, 0.04, 0.2] })
-      // The tub: a dark core, closed under, with staves round it, each lying along its slope.
-      pieces.push({
-        shape: turned('potteryCore', [[0, 0.37], ...POTTERY_TUB.map(([r, y]) => [r - 0.012, y] as const), [0, 0.55]]),
-        color: POTTERY.core,
-        at: [0, 0, 0],
-      })
-      const staves = 16
-      for (let i = 0; i < staves; i++) {
-        const angle = (i / staves) * Math.PI * 2
-        const low = POTTERY_TUB[0]
-        const high = POTTERY_TUB[POTTERY_TUB.length - 1]
-        const y = (low[1] + high[1]) / 2
-        const { r, slope } = profileAt(POTTERY_TUB, y)
-        const width = ((Math.PI * 2 * r) / staves) * 0.94
-        pieces.push({
-          shape: box(),
-          color: POTTERY.staves[Math.floor(shade(i, 1) * POTTERY.staves.length)],
-          at: [Math.cos(angle) * r, y, Math.sin(angle) * r],
-          scale: [width, (high[1] - low[1]) * Math.hypot(1, slope) * 1.02, 0.03],
-          facing: outward(angle, (high[0] - low[0]) / (high[1] - low[1])),
-        })
-      }
-      // Two hoops round it, standing just proud of the staves.
-      for (const y of [0.41, 0.51]) {
-        const { r } = profileAt(POTTERY_TUB, y)
-        pieces.push({
-          shape: geometry(`hoop${r.toFixed(3)}`, () => new THREE.TorusGeometry(r + 0.02, 0.014, 4, 28)),
-          color: POTTERY.hoop,
-          at: [0, y, 0],
-          turn: [Math.PI / 2, 0, 0],
-        })
-      }
-      // The rim: a ring round the top, its top paler.
-      pieces.push({
-        shape: turned('potteryRim', [
-          [0.33, 0.53],
-          [0.385, 0.53],
-          [0.39, 0.58],
-          [0.375, 0.6],
-          [0.33, 0.6],
-          [0.325, 0.565],
-          [0.33, 0.53],
-        ]),
-        color: POTTERY.rim,
-        at: [0, 0, 0],
-      })
-      pieces.push({
-        shape: turned('potteryRimTop', [
-          [0.335, 0.601],
-          [0.37, 0.601],
-          [0.37, 0.603],
-          [0.335, 0.603],
-          [0.335, 0.601],
-        ]),
-        color: POTTERY.rimTop,
-        at: [0, 0, 0],
-      })
-      // The wheel: a bevelled stone disc, its pale edge, rings worn into its face, and the hub.
-      pieces.push({
-        shape: turned('potteryWheel', [
-          [0, 0.55],
-          [0.29, 0.55],
-          [0.31, 0.575],
-          [0.3, 0.59],
-          [0, 0.59],
-        ]),
-        color: POTTERY.wheelSide,
-        at: [0, 0, 0],
-      })
-      pieces.push({
-        shape: turned('potteryWheelEdge', [
-          [0.26, 0.59],
-          [0.3, 0.59],
-          [0.29, 0.596],
-          [0.26, 0.596],
-          [0.26, 0.59],
-        ]),
-        color: POTTERY.wheelEdge,
-        at: [0, 0, 0],
-      })
-      pieces.push({
-        shape: turned('potteryWheelFace', [
-          [0, 0.591],
-          [0.26, 0.591],
-          [0.26, 0.594],
-          [0, 0.594],
-        ]),
-        color: POTTERY.wheel,
-        at: [0, 0, 0],
-      })
-      for (const r of [0.1, 0.15, 0.2]) {
-        pieces.push({
-          shape: turned(`potteryGroove${r}`, [
-            [r, 0.594],
-            [r + 0.012, 0.594],
-            [r + 0.012, 0.5955],
-            [r, 0.5955],
-            [r, 0.594],
-          ]),
-          color: POTTERY.groove,
-          at: [0, 0, 0],
-        })
-      }
-      pieces.push({ shape: cylinder(10), color: POTTERY.hub, at: [0, 0.598, 0], scale: [0.09, 0.012, 0.09] })
-      pieces.push({ shape: cylinder(8), color: POTTERY.spindle, at: [0, 0.607, 0], scale: [0.035, 0.01, 0.035] })
       return pieces
     }),
   )
-  return made
+  made.add(potteryTub().mesh())
+  return paintOver(made)
 }
 
 // An anvil, after its icon (icons/buildings/station/bronze-anvil.png): a bronze anvil, its broad flat face (polished
@@ -452,15 +289,27 @@ export function potteryStation(): THREE.Group {
 // its hardy hole, set on a squat dark block of wood; and the tool in its tool slot (`tool`, an item key: the hammer)
 // lying on its face.
 const ANVIL_TOP = 0.33
+// The block it stands on: a squat log, ridged with bark, its top cut flat, an iron hoop round it.
+function anvilLog(): PaintedModel {
+  const { bark, oak } = RAMPS
+  const wide = 0.6
+  const made = lathed(
+    new PaintedModel(),
+    [0, 0, 0],
+    ANVIL_TOP,
+    (up) => wide / 2 + 0.03 * (1 - up),
+    (face, _, round, { x, y, z }) => {
+      if (face === 'top') return tone(oak, Math.hypot(x, z) > 3.8 ? 1.6 : 2.6 + (Math.round(Math.hypot(x, z)) % 2) + 0.5 * mottled(x * 5, z * 5))
+      const ridge = Math.floor(round * 26)
+      return tone(bark, (tiledChance(ridge, 2, 1481) > 0.62 ? 1 : 3) + (tiledChance(ridge, y >> 1, 1482) > 0.7 ? 1 : 0))
+    },
+  )
+  hoop(made, [0, 0, 0], ANVIL_TOP * 0.55, 0.08, [wide + 0.075, wide + 0.065], 0.05, IRON_BAND)
+  return made
+}
 export function anvil(tool?: string): THREE.Group {
   const made = group()
-  // The block it stands on: a squat dark log, its top cut flat, ridged with bark.
-  made.add(part(cylinder(10), PALETTE.barkDark, [0, ANVIL_TOP / 2, 0], [0.52, ANVIL_TOP, 0.52]))
-  made.add(part(cylinder(10), 0x5a3a26, [0, ANVIL_TOP + 0.003, 0], [0.48, 0.01, 0.48]))
-  for (let i = 0; i < 6; i++) {
-    const turn = (i / 6) * Math.PI * 2 + 0.25
-    made.add(part(box(), 0x2e1f16, [Math.cos(turn) * 0.255, ANVIL_TOP / 2, Math.sin(turn) * 0.255], [0.04, ANVIL_TOP - 0.02, 0.06], [0, -turn, 0]))
-  }
+  made.add(anvilLog().mesh())
   const y = ANVIL_TOP + 0.005
   // The anvil: its foot, its waist, its body and the polished face on it.
   made.add(metalPart(box(), BRONZE.dark, [0, y + 0.03, 0], [0.42, 0.06, 0.3]))
@@ -481,7 +330,7 @@ export function anvil(tool?: string): THREE.Group {
     resting.rotation.y = 0.35
     made.add(resting)
   }
-  return made
+  return paintOver(made)
 }
 
 // The disassembly table, after its icon (icons/buildings/disassembly-table.png): a low, flat table, four square legs of
@@ -520,7 +369,7 @@ export function disassemblyTable(): THREE.Group {
   saw.position.set(0.06, top + 0.035, 0.08)
   saw.rotation.set(0, -0.35, 0)
   made.add(saw)
-  return made
+  return paintOver(made)
 }
 
 // An alchemy table, after its icon (icons/buildings/station/alchemy-table.png), built as the other stations are (the
@@ -636,5 +485,5 @@ export function alchemyTable(liquid = '', fill = 0): THREE.Group {
     surface.scale.set(r * 2, 0.012, r * 2)
     made.add(surface)
   }
-  return made
+  return paintOver(made)
 }

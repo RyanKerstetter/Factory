@@ -1,4 +1,5 @@
 import { statIndex, TPS, type AnimalDef, type GolemActKind, type LaserWay, type MobDef, type MonsterAct, type MonsterDef, type Sex } from '@factory/shared'
+import type { Windup } from './hunting.ts'
 import type { Path } from './steering.ts'
 
 // One mob (see mobs.ts for them all): what every one is, whatever it does, and what each part of what it does keeps,
@@ -27,7 +28,8 @@ export type BeeState = {
   // A queen looking for a home: the hive she is going to (0: none found yet), and the one she left (never back to it).
   to: number
   left: number
-  // Where it was angered (its leash is from there); where it drifts round.
+  // Where it was angered (its leash is from there); where it drifts round. (Its sting goes by `stepBlow`, on the
+  // monster: a hit during its windup stops it, see Monsters.damage.)
   fromX: number
   fromY: number
   driftX: number
@@ -58,10 +60,12 @@ export type Mob = {
   vy: number
   stunnedUntil: number
   // The player it is after (0 for none: a hunter's prey, an angry bull's, a monster's), and when it can strike again
-  // (see `bumps`).
+  // (see `stepBlow`).
   target: number
   readyAt: number
-  // The tick it last hurt a player by bumping into them (or brought down a slam).
+  // Winding up a plain walk-up blow (a bite, a mummy's or a goblin's blow, a bee's sting: see `stepBlow`), from when
+  // until when (a hit stops it: see each kind's `damage`); and the tick of its last blow (for the pages to show it).
+  windup?: Windup
   struckAt?: number
   // The way round something in its way (tile middles, in units, next first), what it leads to, and when it was found.
   path?: Path
@@ -181,7 +185,7 @@ export type FightState = {
   // the golem's attacks (see golem.ts: `way` which way its laser turns).
   chargeReadyAt?: number
   // A goblin's next attack, picked when it is ready (see `chance` in its `throw`), kept until it has done it.
-  next?: 'bump' | 'throw'
+  next?: 'jab' | 'throw'
   act?: {
     k: 'swing' | 'charge' | 'dash' | 'recover' | 'aim' | 'throw' | 'slam' | GolemActKind
     at: number

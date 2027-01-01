@@ -11,7 +11,6 @@ import kiln from '../../../../data/recipes/kiln.json' with { type: 'json' }
 import loom from '../../../../data/recipes/loom.json' with { type: 'json' }
 import oakWorkbench from '../../../../data/recipes/oak-workbench.json' with { type: 'json' }
 import oven from '../../../../data/recipes/oven.json' with { type: 'json' }
-import palmWorkbench from '../../../../data/recipes/palm-workbench.json' with { type: 'json' }
 import player from '../../../../data/recipes/player.json' with { type: 'json' }
 import pottery from '../../../../data/recipes/pottery.json' with { type: 'json' }
 import rack from '../../../../data/recipes/rack.json' with { type: 'json' }
@@ -27,7 +26,6 @@ export const STATION_FILES = {
   stump,
   carpenter,
   'oak-workbench': oakWorkbench,
-  'palm-workbench': palmWorkbench,
   'alchemy-table': alchemyTable,
   anvil,
   pottery,

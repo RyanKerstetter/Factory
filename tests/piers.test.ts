@@ -3,13 +3,13 @@ import test from 'node:test'
 import { GameRoom } from '@factory/room'
 import {
   animalDef,
+  ashoreIn,
   boatAt,
   boatFits,
   countOf,
   createEntity,
-  floatsAt,
   floorDiv,
-  groundStops,
+  groundBlocks,
   HULLS,
   isDeepSeaAt,
   isFloorKind,
@@ -47,7 +47,7 @@ function shore(name: string, items: Record<string, number>): { room: GameRoom; c
     for (let y = sy - r; y <= sy + r; y++) {
       const land = { x: sx + r, y }
       const out = [1, 2, 3].map((n) => ({ x: land.x + n, y }))
-      if (groundStops(room.world, room.terrain, land.x, land.y) || !out.every((tile) => shallow(tile.x, tile.y))) continue
+      if (waterAt(room.terrain, land.x, land.y) || groundBlocks(room.terrain, land.x, land.y) || !out.every((tile) => shallow(tile.x, tile.y))) continue
       client.player.position = tileMiddle(land.x, land.y)
       return { room, client, land, out }
     }
@@ -124,16 +124,16 @@ test('a sailboat beside a pier is stepped onto from it, and off again', () => {
   const at = tileMiddle(tile.x, tile.y)
   // Lying along its south or north side, clear of it, wherever there is water enough.
   const { half } = HULLS.sailboat
-  const floats = (x: number, y: number): boolean => floatsAt(room.world, room.terrain, x, y)
+  const ashore = ashoreIn(room.world, () => room.terrain)
   const spots = [1, -1].flatMap((side) =>
     [0, 1, 2].map((east) => ({ side, pose: boatAt('sailboat', at.x + east * SUB, at.y + side * (SUB / 2 + half.y + 6)) })),
   )
-  const spot = spots.find(({ pose }) => boatFits(pose, floats, []))
+  const spot = spots.find(({ pose }) => boatFits(pose, ashore, []))
   assert.ok(spot, 'room for a boat beside it')
   // It can lie right up against the boards, which are narrower than their tile, and no nearer.
   const off = (gap: number): BoatPose => ({ ...spot.pose, y: at.y + spot.side * Math.round((PIER_WIDTH / 2) * SUB + half.y + gap) })
-  assert.ok(boatFits(off(2), floats, []), 'up against its boards')
-  assert.ok(!boatFits({ ...off(-4), x: at.x }, floats, []), 'but not over them')
+  assert.ok(boatFits(off(2), ashore, []), 'up against its boards')
+  assert.ok(!boatFits({ ...off(-4), x: at.x }, ashore, []), 'but not over them')
   spot.pose = off(2)
   const boat = room.boats.add(spot.pose)
   client.player.position = { ...at }

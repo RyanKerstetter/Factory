@@ -1,9 +1,10 @@
 import {
   PET_FIRST_MODE,
   PLAYER_HALF_SIZE,
-  PLAYER_SPEED,
+  WALK_SPEED,
   PET_SLOT,
   petOf,
+  stopsOnTile,
   SUB,
   tileOfUnits,
   TPS,
@@ -132,7 +133,7 @@ export type Pet = Creature & {
 // times that.
 export function followSpeed(def: PetDef, off: number): number {
   const times = Math.min(def.fastest, Math.max(SLOWEST, off / Math.max(1, def.catchUp)))
-  return Math.max(1, Math.round(PLAYER_SPEED * times))
+  return Math.max(1, Math.round(WALK_SPEED * times))
 }
 
 export class Pets extends CreatureSet<Pet> {
@@ -446,7 +447,7 @@ export class Pets extends CreatureSet<Pet> {
       const angle = Math.PI / 2 + turn * (Math.PI / 4) + pet.id
       const x = Math.round(to.x + Math.cos(angle) * out)
       const y = Math.round(to.y + Math.sin(angle) * out)
-      if (pet.def.flies || blocked(tileOfUnits(x), tileOfUnits(y)) === false) {
+      if (pet.def.flies || !stopsOnTile(blocked(tileOfUnits(x), tileOfUnits(y)))) {
         spot = { x, y }
         break
       }

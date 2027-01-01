@@ -1,0 +1,6 @@
+{
+  "walk": 5.16,
+  "momentum": { "start": 0.08, "stop": 0.12, "glide": 0.35, "carry": 5.7 },
+  "attacking": { "pace": 70, "seconds": 0.3 },
+  "charging": { "pace": 45 }
+}

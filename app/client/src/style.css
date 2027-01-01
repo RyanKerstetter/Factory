@@ -1,8 +1,7 @@
-/* Flat and square: solid colours, 1px rules, no shadows, glows, gradients or rounded corners. Dark earth and hide with
-   an ochre, firelight accent. Every colour is here, so the look changes in one place. */
+/* What everything is drawn with is the UI pack's (see the end of this file, and ui/ui-pack.ts): its frames, slots and
+   bars, and the colours read from its pictures, set over those here before anything is shown. */
 :root {
   --bg: #19140f;
-  --bg-grid: #231c15;
   --panel: #282018;
   --panel-raised: #33291f;
   --slot: #1c1610;
@@ -28,7 +27,7 @@
   /* From the bottom of the screen to over the hotbar, its health bar and the name of what is held (see .hotbar-wrap). */
   --hotbar-space: calc(6px + var(--hotbar-slot-size) + 2 * var(--hotbar-edge) + var(--pack-health-height, 14px) + 2.9rem);
   /* Over the world while something is open. */
-  --shade: rgba(16, 17, 14, 0.6);
+  --shade: rgba(10, 10, 12, 0.78);
   color-scheme: dark;
 }
 
@@ -200,12 +199,24 @@ input {
   display: grid;
   place-items: center;
   padding: 2rem 1rem;
-  background-color: var(--bg);
-  background-image: linear-gradient(var(--bg-grid) 1px, transparent 1px), linear-gradient(90deg, var(--bg-grid) 1px, transparent 1px);
-  background-size: 32px 32px;
+  /* The deep sea's, as the scene over it is drawn. */
+  background: #25486b;
+}
+
+/* The scene behind the menu (see render3d/menu-scene.ts), fading in once it is drawn. */
+.menu-stage {
+  position: fixed;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.5s;
+}
+
+.menu-stage.is-shown {
+  opacity: 1;
 }
 
 .menu-layout {
+  position: relative;
   /* The interface's size (the Graphics settings), as in a game. */
   zoom: var(--ui-scale, 1);
   display: grid;
@@ -218,9 +229,6 @@ input {
 }
 
 .menu-card {
-  border: 1px solid var(--line);
-  border-top: 4px solid var(--accent);
-  background: var(--panel);
   padding: 1.5rem 1.5rem 1rem;
 }
 
@@ -293,9 +301,17 @@ input {
 }
 
 /* (Each a layer of its own, so nothing in one, whatever its z-index, is drawn over those after it.) */
-.game-hud > * {
+.game-hud > *,
+.hud-behind > * {
   pointer-events: auto;
   isolation: isolate;
+}
+
+/* What is always on the screen, under the shade while something is open. */
+.hud-behind {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
 }
 
 .screen-shade {
@@ -375,9 +391,6 @@ kbd {
   left: 50%;
   transform: translate(-50%, -50%);
   padding: 0.8rem 1.4rem;
-  border: 1px solid var(--line);
-  border-left: 4px solid var(--accent);
-  background: var(--panel);
   font-size: 1.05rem;
   letter-spacing: 0.04em;
 }
@@ -411,9 +424,6 @@ kbd {
 
 .hotbar-panel {
   display: grid;
-  padding: 4px;
-  border: 1px solid var(--line);
-  background: var(--panel);
   pointer-events: auto;
 }
 
@@ -574,8 +584,6 @@ kbd {
   width: var(--hotbar-slot-size);
   height: var(--hotbar-slot-size);
   padding: 0;
-  border: 1px solid var(--line);
-  background: var(--slot);
   cursor: pointer;
 }
 
@@ -651,9 +659,6 @@ kbd {
 
 .panel {
   width: max-content;
-  border: 1px solid var(--line);
-  border-top: 3px solid var(--accent);
-  background: var(--panel);
   padding: 0 0.75rem 0.75rem;
 }
 
@@ -681,8 +686,6 @@ kbd {
   width: 1.8rem;
   height: 1.8rem;
   padding: 0;
-  border: 1px solid var(--line);
-  background: transparent;
   font-size: 1.1rem;
   line-height: 1;
   cursor: pointer;
@@ -745,8 +748,6 @@ kbd {
   width: var(--slot-size);
   height: var(--slot-size);
   padding: 0;
-  border: 1px solid var(--line);
-  background: var(--slot);
 }
 
 .slot.is-empty {
@@ -818,9 +819,6 @@ kbd {
   gap: 0.5rem;
   width: 18rem;
   padding: 1.25rem;
-  border: 1px solid var(--line);
-  border-top: 4px solid var(--accent);
-  background: var(--panel);
 }
 
 .pause-title {
@@ -1104,8 +1102,6 @@ kbd {
   min-width: 18rem;
   max-width: min(28rem, 90%);
   padding: 0.9rem 1.1rem;
-  border: 1px solid var(--line-strong);
-  background: var(--panel);
   transform: translateX(-50%);
   pointer-events: none;
 }
@@ -1242,8 +1238,6 @@ kbd {
   width: 44px;
   height: 44px;
   padding: 0;
-  border: 1px solid var(--line);
-  background: var(--slot);
   cursor: pointer;
 }
 
@@ -1692,8 +1686,8 @@ kbd {
 }
 
 /* Health, just over the hotbar's panel, apart from it: its bar (see health-bars.ts) from its left end, as wide as it at
-   its longest. What is empty a dull red; the health red, in bands from light at the top to dark at the bottom; health
-   past a whole bar's worth yellow over the red, in bands the same way. */
+   its longest. What is empty is dark; the health red, in bands from light at the top to dark at the bottom; health past
+   a whole bar's worth yellow over the red, in bands the same way. */
 .health-bars {
   display: grid;
   justify-items: start;
@@ -1702,9 +1696,6 @@ kbd {
 
 .health-bar {
   position: relative;
-  height: 14px;
-  background: #5c4448;
-  border: 1px solid var(--line-strong);
   pointer-events: auto;
 }
 
@@ -1713,14 +1704,6 @@ kbd {
   position: absolute;
   inset: 0;
   transform-origin: left;
-}
-
-.health-fill {
-  background: linear-gradient(to bottom, #ff7b6b 0 3px, #f8473f 3px 6px, #e3343d 6px 9px, #b5203a 9px 11px, #8c1430 11px);
-}
-
-.health-over {
-  background: linear-gradient(to bottom, #ffdc4a 0 3px, #ffbe2e 3px 6px, #ff9a22 6px 9px, #ff6a1c 9px 11px, #f23c18 11px);
 }
 
 /* Its marks, every HEALTH_TICK of health, down from its top: shown only over what is filled, each a lighter shade of
@@ -2026,9 +2009,6 @@ select.field-input {
 .boss-track {
   position: relative;
   width: 100%;
-  height: 18px;
-  border: 1px solid #8cc4ef;
-  background: rgba(10, 16, 28, 0.85);
 }
 
 .boss-notches {
@@ -2081,8 +2061,6 @@ select.field-input {
   width: var(--map-size);
   height: var(--map-size);
   overflow: hidden;
-  border: 1px solid var(--line-strong);
-  background: var(--panel);
 }
 
 .map-canvas {

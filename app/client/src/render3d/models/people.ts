@@ -1,86 +1,18 @@
 import * as THREE from 'three'
 import { ball, blob, bothSides, box, BRONZE, cone, cylinder, geometry, glowing, group, lump, metalPart, PALETTE, part, stick } from './parts.ts'
+import { unbake } from '../bake.ts'
+import { paintOver } from '../paint-over.ts'
 
-// The player (a caveman), what they wear (armour), and what they hold.
+// What a player wears (armour) and what they hold, on the caveman of caveman.ts: built of plain parts, then painted over
+// in pixels as fine as theirs (see paint-over.ts).
 
-// The player: a caveman in a fur tunic, with shaggy hair and a beard, facing +x. Its arms and legs are named, to swing
-// as it walks and fights; its body (`body`, everything above the hips) to lean and sway.
-export function caveman(): THREE.Group {
-  const made = group()
-  // Each leg: a hip that swings it to and fro (`leg-left`, `leg-right`: 0 hangs straight down, more swings it forward),
-  // and a knee in it that bends the shin back (`knee-left`, `knee-right`), with the foot at its end, where a boot goes
-  // (`armor-foot-left`, `armor-foot-right`, see `wear`).
-  for (const side of [-1, 1]) {
-    const name = side < 0 ? 'left' : 'right'
-    const hip = new THREE.Group()
-    hip.position.set(0, 0.42, side * 0.058)
-    hip.name = `leg-${name}`
-    hip.add(part(box(), PALETTE.skin, [0, -0.105, 0], [0.08, 0.22, 0.08]))
-    const knee = new THREE.Group()
-    knee.position.set(0, -0.21, 0)
-    knee.name = `knee-${name}`
-    knee.add(part(box(), PALETTE.skin, [0, -0.1, 0], [0.075, 0.21, 0.075]))
-    const foot = new THREE.Group()
-    foot.position.set(0, -0.21, 0)
-    foot.name = `armor-foot-${name}`
-    knee.add(foot)
-    hip.add(knee)
-    made.add(hip)
-  }
-  const body = group(
-    // Lean and in proportion, so armour on top of it does not make it bulky: long legs, hips, a flat torso wider at the
-    // shoulders than the waist (a fitted fur tunic), a neck, and a head no bigger than it should be, with its hair.
-    part(box(), PALETTE.fur, [0, 0.45, 0], [0.15, 0.1, 0.24]),
-    part(box(), PALETTE.fur, [0, 0.6, 0], [0.14, 0.22, 0.25]),
-    part(box(), PALETTE.fur, [0, 0.72, 0], [0.15, 0.08, 0.32]),
-    part(box(), PALETTE.furLight, [0.072, 0.63, 0.02], [0.01, 0.1, 0.09]),
-    part(box(), PALETTE.skin, [0, 0.8, 0], [0.07, 0.06, 0.07]),
-    part(ball(), PALETTE.skin, [0, 0.9, 0], [0.18, 0.2, 0.17]),
-    part(blob(), PALETTE.hair, [-0.03, 0.96, 0], [0.21, 0.14, 0.21]),
-    part(blob(), PALETTE.hair, [0.07, 0.84, 0], [0.07, 0.09, 0.11]),
-    part(ball(), 0x1c1a16, [0.087, 0.915, -0.042], [0.03, 0.03, 0.03]),
-    part(ball(), 0x1c1a16, [0.087, 0.915, 0.042], [0.03, 0.03, 0.03]),
-  )
-  // Each arm: a shoulder that turns about the upright (`arm-left`, `arm-right`), and in it a joint that swings the arm
-  // up and down (`...-pitch`: 0 hangs down, π/2 points straight ahead, π straight up), with the fist at its end
-  // (`hand-left`, `hand-right`), where what is held goes. The right arm is on the +z side (the model faces +x).
-  for (const side of [-1, 1]) {
-    const name = side < 0 ? 'left' : 'right'
-    const shoulder = new THREE.Group()
-    shoulder.position.set(0, 0.74, side * 0.19)
-    shoulder.name = `arm-${name}`
-    const pitch = new THREE.Group()
-    pitch.name = `arm-${name}-pitch`
-    pitch.add(part(box(), PALETTE.skin, [0, -0.15, 0], [0.065, 0.3, 0.065]))
-    pitch.add(part(box(), PALETTE.skin, [0.005, -0.325, 0], [0.075, 0.07, 0.075]))
-    // Where body armour's sleeve goes (see `wear`), so it swings with the arm.
-    const sleeve = new THREE.Group()
-    sleeve.name = `armor-sleeve-${name}`
-    pitch.add(sleeve)
-    const hand = new THREE.Group()
-    hand.position.set(0.005, -0.325, 0)
-    hand.name = `hand-${name}`
-    pitch.add(hand)
-    shoulder.add(pitch)
-    body.add(shoulder)
-  }
-  // Where armour goes, filled in by `wear` (boots go on the feet).
-  for (const slot of ['head', 'body']) {
-    const worn = new THREE.Group()
-    worn.name = `armor-${slot}`
-    body.add(worn)
-  }
-  // Everything above the hips turns about them (to lean into a stride), so it is held up there.
-  body.position.y = -HIP_HEIGHT
-  const torso = group(body)
-  torso.position.y = HIP_HEIGHT
-  torso.name = 'body'
-  made.add(torso)
-  return made
+const paintFine = <T extends THREE.Object3D>(model: T): T => paintOver(model, 2)
+// Takes off all there is on part of a caveman.
+function strip(place: THREE.Object3D | undefined): void {
+  if (!place) return
+  unbake(place)
+  place.clear()
 }
-
-// How high a caveman's hips are, where its legs swing from and its body leans (tiles).
-export const HIP_HEIGHT = 0.42
 
 // The bone armour's leather (dark, nearly grey: it only holds the bones), and its horns (see `wear`); and the brown
 // leather the bone weapons' grips are bound in.
@@ -93,13 +25,28 @@ const GRIP = 0x6e4426
 // Dresses a caveman (see `caveman`) in a piece of armour, by its item key and colour, in its slot; or takes off what
 // is there (no key). Pieces without a model of their own are drawn in their item's colour.
 export function wear(person: THREE.Object3D, slot: 'head' | 'body' | 'feet', key: string | undefined, color = 0x8a5a3a): void {
+  const places = {
+    head: ['armor-head'],
+    body: ['armor-body', 'armor-sleeve-left', 'armor-sleeve-right'],
+    feet: ['armor-foot-left', 'armor-foot-right'],
+  }[slot].map((name) => person.getObjectByName(name))
+  places.forEach(strip)
+  // (Hair, and bare feet, out of the way of what is worn over them.)
+  for (const under of slot === 'head' ? ['hair'] : slot === 'feet' ? ['bare-foot-left', 'bare-foot-right'] : []) {
+    const bare = person.getObjectByName(under)
+    if (bare) bare.visible = !key
+  }
+  if (!key) return
+  putOn(person, slot, key, color)
+  for (const place of places) if (place) paintFine(place)
+}
+
+function putOn(person: THREE.Object3D, slot: 'head' | 'body' | 'feet', key: string, color: number): void {
   if (slot === 'feet') {
     // A boot on each foot, so it steps with it: up over the ankle, the toe out in front.
     for (const side of ['left', 'right']) {
       const foot = person.getObjectByName(`armor-foot-${side}`)
       if (!foot) continue
-      foot.clear()
-      if (!key) continue
       if (key === 'bone-greaves') {
         boneGreave(foot)
         continue
@@ -117,14 +64,11 @@ export function wear(person: THREE.Object3D, slot: 'head' | 'body' | 'feet', key
   }
   const worn = person.getObjectByName(`armor-${slot}`)
   if (!worn) return
-  worn.clear()
   const sleeves = slot === 'body' ? ['left', 'right'].map((side) => person.getObjectByName(`armor-sleeve-${side}`)) : []
-  for (const sleeve of sleeves) sleeve?.clear()
-  if (!key) return
   if (slot === 'head') {
     if (key === 'wolf-helmet') {
       // A wolf's head worn as a hood: grey fur over the scalp, pricked ears, the muzzle over the brow.
-      worn.add(part(blob(), PALETTE.wolf, [-0.02, 0.97, 0], [0.24, 0.17, 0.24]))
+      worn.add(...cap(PALETTE.wolf))
       worn.add(part(box(), PALETTE.wolfPale, [0.1, 0.99, 0], [0.1, 0.06, 0.11]))
       worn.add(part(box(), PALETTE.nose, [0.155, 0.99, 0], [0.025, 0.03, 0.04]))
       worn.add(part(cone(4), PALETTE.wolfBlack, [-0.02, 1.09, -0.07], [0.05, 0.09, 0.035]))
@@ -132,7 +76,7 @@ export function wear(person: THREE.Object3D, slot: 'head' | 'body' | 'feet', key
       worn.add(part(box(), PALETTE.wolf, [-0.11, 0.84, 0], [0.05, 0.18, 0.2]))
     } else if (key === 'bone-helmet') boneHelmet(worn)
     else if (key === 'bronze-helmet') bronzeHelmet(worn)
-    else worn.add(part(blob(), color, [-0.02, 0.98, 0], [0.23, 0.14, 0.23]))
+    else worn.add(...cap(color))
     return
   }
   if (slot === 'body' && key === 'bone-chestplate') {
@@ -174,12 +118,18 @@ export function wear(person: THREE.Object3D, slot: 'head' | 'body' | 'feet', key
   }
 }
 
+// A cap over the top of the head, square as the head is, and down the back of it.
+const cap = (color: number, make: typeof part = part): THREE.Mesh[] => [
+  make(box(), color, [-0.005, 0.985, 0], [0.215, 0.09, 0.215]),
+  make(box(), color, [-0.09, 0.92, 0], [0.045, 0.1, 0.215]),
+]
+
 // The bone helmet, after its icon (icons/armor/bone-helmet.png): a horned beast's skull worn over the head on a dark
 // leather cap, its face over the brow with dark eye sockets and its snout, and two horns sweeping out and up, dark at
 // their tips; thin straps down the cheeks.
 function boneHelmet(worn: THREE.Object3D): void {
-  worn.add(part(blob(), LEATHER, [-0.025, 0.955, 0], [0.23, 0.14, 0.23]))
-  worn.add(part(blob(), PALETTE.bone, [-0.02, 0.995, 0], [0.235, 0.13, 0.225]))
+  worn.add(...cap(LEATHER))
+  worn.add(part(box(), PALETTE.bone, [-0.015, 1.03, 0], [0.2, 0.07, 0.2]))
   // The face: a broad plate of bone over the brow, its eye sockets, and the snout coming down over the nose.
   worn.add(part(box(), PALETTE.bone, [0.075, 0.995, 0], [0.06, 0.11, 0.17]))
   worn.add(part(box(), PALETTE.boneDark, [0.108, 1.04, 0], [0.012, 0.02, 0.14]))
@@ -282,7 +232,8 @@ function boneGreave(foot: THREE.Object3D): void {
 // a crest of blue horsehair on a bronze holder.
 const CREST = { main: 0x2a5fb4, light: 0x3879cd, dark: 0x204a8d }
 function bronzeHelmet(worn: THREE.Object3D): void {
-  worn.add(metalPart(blob(), BRONZE.main, [-0.02, 0.975, 0], [0.235, 0.15, 0.232]))
+  worn.add(...cap(BRONZE.main, metalPart))
+  worn.add(metalPart(box(), BRONZE.main, [-0.015, 1.04, 0], [0.16, 0.03, 0.15]))
   worn.add(metalPart(box(), BRONZE.dark, [0.075, 0.955, 0], [0.04, 0.03, 0.19]))
   for (const side of [-1, 1]) worn.add(metalPart(box(), BRONZE.main, [0.035, 0.885, side * 0.093], [0.1, 0.11, 0.028]))
   worn.add(metalPart(box(), BRONZE.main, [-0.098, 0.89, 0], [0.04, 0.1, 0.17]))
@@ -340,6 +291,11 @@ function bronzeBoot(foot: THREE.Object3D): void {
 // player-pose.ts, which holds an item's picture instead). A bow is held in the left hand, its string (named
 // `bow-string`) pulled back along +y.
 export function heldModel(key: string): THREE.Group | undefined {
+  const plain = plainHeldModel(key)
+  return plain && paintFine(plain)
+}
+
+function plainHeldModel(key: string): THREE.Group | undefined {
   switch (key) {
     case 'axe':
       return group(
@@ -512,14 +468,6 @@ export function heldModel(key: string): THREE.Group | undefined {
         part(cylinder(6), PALETTE.wood, [0, -0.22, 0], [0.05, 0.55, 0.05]),
         part(box(), PALETTE.stoneDark, [0, -0.5, 0], [0.24, 0.13, 0.13]),
         part(box(), PALETTE.rope, [0, -0.5, 0], [0.07, 0.15, 0.15]),
-      )
-    case 'bronze-spade':
-      // A wooden shaft with a crosspiece at the top, and a flat bronze blade at its foot.
-      return group(
-        part(cylinder(6), PALETTE.wood, [0, -0.3, 0], [0.045, 0.75, 0.045]),
-        part(box(), PALETTE.wood, [0, 0.08, 0], [0.14, 0.035, 0.035]),
-        metalPart(box(), BRONZE.main, [0, -0.78, 0], [0.18, 0.24, 0.02]),
-        metalPart(box(), BRONZE.dark, [0, -0.66, 0], [0.08, 0.05, 0.03]),
       )
     case 'wrench':
       // A bronze wrench: a flat shaft with a ring at its end, and the open jaw at its working end.

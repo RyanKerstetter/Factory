@@ -189,8 +189,8 @@ const scenarios: Record<string, () => void> = {
     }
     for (let i = 0; i < 4; i++) chunks.push({ cx: floorDiv(DUNGEON_ORIGIN.x, CHUNK_SIZE) + i, cy: floorDiv(DUNGEON_ORIGIN.y, CHUNK_SIZE), fogged: false })
     // Once over, for the JIT, and then timed.
-    for (const { cx, cy, fogged } of chunks.slice(0, 6)) groundChunk(terrain, cx, cy, 8, fogged)
-    const samples = chunks.map(({ cx, cy, fogged }) => time(() => groundChunk(terrain, cx, cy, 8, fogged)))
+    for (const { cx, cy, fogged } of chunks.slice(0, 6)) groundChunk(terrain, cx, cy, fogged)
+    const samples = chunks.map(({ cx, cy, fogged }) => time(() => groundChunk(terrain, cx, cy, fogged)))
     summarise('ground: one chunk painted', 'ms', samples, `${chunks.length} chunks`)
   },
   // A big factory, as the simulation runs it (on the server and on every page near it): 100 lines, each a chest full

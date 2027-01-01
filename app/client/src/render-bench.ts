@@ -131,7 +131,6 @@ function frameOf(scene: Scene, now: number): WorldFrame {
     monsters: [],
     pets: [],
     bugs: [],
-    dug: { version: 0, tiles: new Set() },
     traps: [],
     boats: scene.fog ? [boat] : [],
     attacks: { marks: [], beams: [], swishes: [], shots: [], sparks: [], numbers: [], puffs: [] },

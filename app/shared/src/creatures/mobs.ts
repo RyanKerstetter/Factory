@@ -1,10 +1,11 @@
 import { biomeFromKey, type BiomeKey } from '../core/biomes.ts'
-import { PLAYER_SPEED, SUB, TPS } from '../core/constants.ts'
+import { SUB, TPS } from '../core/constants.ts'
 import {
   failIn,
   fieldsOf,
   flagField,
   numberField,
+  degreesField,
   onlyFields,
   rangeFields,
   secondsField,
@@ -16,8 +17,9 @@ import {
   type Fields,
 } from '../core/data-check.ts'
 import { tileOfUnits } from '../core/geometry.ts'
+import { WALK_SPEED } from '../core/pace.ts'
 import { ITEMS, itemFromKey, type EffectKind } from '../items/items.ts'
-import { HUNGER_MAX, type Guard, type Hunt, type Roll, type Sex, type StatDef, type Temper } from './animals.ts'
+import { HUNGER_MAX, type Flank, type Guard, type Hunt, type Roll, type Sex, type StatDef, type Temper } from './animals.ts'
 import { attackOf } from './mob-attacks.ts'
 import { MOB_FILES } from './mob-files.ts'
 import type { GolemAttacks, LaserWay, LichSpells, MonsterAct, MonsterAttack } from './monsters.ts'
@@ -52,23 +54,25 @@ import { type ItemId } from '../core/item-id.ts'
 //   tiles, and from a hit, at `fleePace` times its speed, and its herd runs with it) or "hostile" (see `hunt`).
 // - `hunt`, for a hostile one (a wolf): it keeps to its ground, and goes for a player who comes within `aggroRadius`
 //   tiles or hurts it, and so does every one of its pack within `packRadius` tiles of it. It chases at `pace` times its
-//   speed, hurts them for `damage` by bumping into them, every `cooldown` seconds, and never gives a player up once it
-//   has gone for them (only if they leave the game). With `flank`, the pack spreads out round its prey and darts in
-//   from different sides, falling back between bites, rather than all running straight at it. It only notices a player
-//   it can see. Packs keep apart: a wolf wanders where it likes, but with a wolf of another pack within half of
-//   `territory` tiles, it walks off away from it; and no new pack turns up within `territory` tiles of another's
-//   wolves. Hit, a hunter does not bite again for `recoil` seconds (1 if not given), so a player who lands a blow is
-//   not bitten straight back; one with `flank` backs off meanwhile, anything else keeps coming. With `roll` (a scarab),
-//   it chases and bites like any hunter for a while, `chaseMin` to `chaseMax` seconds (picked by chance afresh at the
-//   start of a chase and after each roll, so a pack does not all roll at once); then, from wherever it is, it curls up
-//   for `windup` seconds, the way to its prey fixed as it starts, and rolls that way in a straight line at `speed`
-//   tiles a second, on to where they were and `past` tiles beyond (never more than `distance` tiles in all; sooner if
-//   something stops it), hurting everyone within `width` tiles across of its line once each, for the roll's `damage`.
-//   Then it chases and bites again.
+//   speed, bites for `damage` every `cooldown` seconds (as a "melee" monster hits, see mob-attacks.ts: with its
+//   `windup`, `lunge` and `reach`), and never gives a player up once it has gone for them (only if they leave the
+//   game). `flock` (0 to 1, 0 if not given): how close its pack keeps together as it goes for them, as a monster's
+//   (below). With `flank`, the pack keeps off its prey instead, side by side `ring` tiles from them and `spread`
+//   degrees apart, and one that can bite darts in once it is within `dart` tiles of its place there, falling back
+//   between bites. It only notices a player it can see. Packs keep apart: a wolf wanders where it likes, but with a
+//   wolf of another pack within half of `territory` tiles, it walks off away from it; and no new pack turns up within
+//   `territory` tiles of another's wolves. Hit, whatever it was doing is called off, and once it is over that (the
+//   hit's `stun`) it does not bite for `recoil` seconds more (0 if not given); one with `flank` backs off meanwhile.
+//   With `roll` (a scarab), it chases and bites like any hunter for a while, `chaseMin` to `chaseMax` seconds (picked
+//   by chance afresh at the start of a chase and after each roll, so a pack does not all roll at once); then, from
+//   wherever it is, it curls up for `windup` seconds, the way to its prey fixed as it starts, and rolls that way in a
+//   straight line at `speed` tiles a second, on to where they were and `past` tiles beyond (never more than `distance`
+//   tiles in all; sooner if something stops it), hurting everyone within `width` tiles across of its line once each,
+//   for the roll's `damage`. Then it chases and bites again.
 // - `guard` (cows): its bulls (grown males) stand up for the herd. One of its kind hurt by a player angers every bull
 //   within `radius` tiles of it (the one hurt too, if it is a bull, which then does not run), and they go for that
-//   player: at `pace` times their speed for `fastSeconds`, then at `slowPace`, hurting them for `damage` by bumping
-//   into them, every `cooldown` seconds. Once the player is more
+//   player: at `pace` times their speed for `fastSeconds`, then at `slowPace`, butting them for `damage` when within
+//   `reach` tiles (with a `windup` and a `lunge`, as above), every `cooldown` seconds. Once the player is more
 //   than `leash` tiles from a bull, it calms down and walks back to where it was when it was angered.
 // - `grazes`: whether it eats grass (true unless false).
 // - `milk`: the item a cow is milked for (as many as its milk stat, built up over time); `lays`: the item a chicken
@@ -85,7 +89,14 @@ import { type ItemId } from '../core/item-id.ts'
 // A monster's (one with `attack`):
 // - `aggroRadius`: how close (in tiles) a player it can see must come for it to go for them; `leash`: how far from
 //   where it keeps (its camp, its post) it chases a player before it gives up and goes back.
-// - `boss`: fought in its own hall (see dungeons.ts), its health over the top of the screen; never knocked back.
+// - `flock` (0 to 1, 0 if not given): how much it bunches together with the others after the same player (all that have
+//   a `flock`): it comes at them from its own side (0), or from that much of the way round to where the rest of them
+//   are.
+// - `recoil`: hit, whatever it was doing is called off, and once it is over that (the hit's `stun`: see weapons.json)
+//   it does not attack for this many seconds more (0 if not given): with its `windup`, how soon it strikes back after a
+//   combo.
+// - `boss`: fought in its own hall (see dungeons.ts), its health over the top of the screen; never knocked back,
+//   stunned or stopped by a hit.
 // - `attack`: how it fights, by its `kind` (see mob-attacks.ts).
 // - `rewards` (a boss): what it leaves each player who hurt it when it is killed (even one who fell in the fight): one
 //   of these items, picked for each by its `chance` (in percent; each is picked that share of the time, against the
@@ -106,17 +117,13 @@ export function pickReward(rewards: readonly Reward[], roll: number): ItemId {
   return rewards[rewards.length - 1].item
 }
 
-// A creature that hurts by bumping into players (a hunting animal, an angry bull, a bee, a mummy, a goblin) has bumped
-// into one when there is no more than this between the two (units: about what two bodies pushed apart are left with).
-export const BUMP_GAP = Math.round(SUB / 16)
-
 // What a page is told of a mob near its player, on the log, whenever any of it changes (see CreatureEvent): its health
 // out of `maxHp` (a boss's more with more players fighting it); `angry`: after a player; `act`: what it is doing that
-// the pages show (see AnimalAct and MonsterAct); `struck`: the tick of its last blow (bumping into a player, or a
-// mummy's slam, which the pages show); `effects`: what is working on it, if anything (see `effect` in items.ts: a
-// poisoned one is drawn so); `poisoned`: whether the health it last lost was to poison (its number is drawn in poison's
-// colour). And an animal's own (see AnimalInfo): `stats`, in the order of the kind's stats in its file; `growth`, how
-// grown up it is, in percent (100 is an adult); `hunger` in percent too; `fed` from a feed trough; `leader`, the player
+// the pages show (see AnimalAct and MonsterAct); `struck`: the tick of its last blow (a bite, a goblin's jab, a mummy's
+// blow), for the pages to show it; `effects`: what is working on it, if anything (see `effect` in items.ts: a poisoned
+// one is drawn so); `poisoned`: whether the health it last lost was to poison (its number is drawn in poison's colour).
+// And an animal's own (see AnimalInfo): `stats`, in the order of the kind's stats in its file; `growth`, how grown up
+// it is, in percent (100 is an adult); `hunger` in percent too; `fed` from a feed trough; `leader`, the player
 // leading it on a rope, or 0; `post`, the fence it is tied to, if it is; its `milk`; and `doing`, what it is doing, in
 // a few words (for the debug view).
 export type MobInfo = {
@@ -139,9 +146,9 @@ export type MobInfo = {
   milk?: number
   doing?: string
 }
-// What an animal is doing that the pages show: a roller (a scarab) curling up to roll, or rolling: which way, for how
-// many ticks from tick `at` (which also tells one from the next).
-export type AnimalAct = { k: 'curl' | 'roll'; angle: number; ticks: number; at: number }
+// What an animal is doing that the pages show: a roller (a scarab) curling up to roll, or rolling, or a hunter drawing
+// back to bite (`windup`): which way, for how many ticks from tick `at` (which also tells one from the next).
+export type AnimalAct = { k: 'curl' | 'roll' | 'windup'; angle: number; ticks: number; at: number }
 export type MobAct = AnimalAct | MonsterAct
 // What a page is told about an animal (see MobInfo): all of an animal's own.
 export type AnimalInfo = MobInfo & Required<Pick<MobInfo, 'sex' | 'stats' | 'growth' | 'hunger' | 'fed' | 'leader' | 'milk' | 'doing'>> & { act?: AnimalAct }
@@ -188,6 +195,9 @@ export type FightDef = {
   aggroRadius: number
   leash: number
   boss: boolean
+  // 0 to 1, and ticks (see above).
+  flock: number
+  recoil: number
   attack: MonsterAttack
   rewards: readonly Reward[]
 }
@@ -222,9 +232,9 @@ export type MonsterDef = MobDef & { fight: FightDef }
 // Every mob has these; an animal also those of LIFE_FIELDS, and a monster those of FIGHT_FIELDS.
 const MOB_FIELDS = ['name', 'hp', 'armor', 'speed', 'size', 'halfSize', 'unclump', 'mass', 'drops']
 const LIFE_FIELDS = ['foods', 'herd', 'population', 'biomes', 'temper', 'fleeRadius', 'fleePace', 'hunt', 'guard', 'grazes', 'milk', 'lays', 'life', 'stats']
-const FIGHT_FIELDS = ['aggroRadius', 'leash', 'boss', 'attack', 'rewards']
+const FIGHT_FIELDS = ['aggroRadius', 'leash', 'flock', 'recoil', 'boss', 'attack', 'rewards']
 const LIFE_NUMBERS = ['hungerMinutes', 'hungryAt', 'grassFills', 'grassRadius', 'wellFedMinutes', 'breedCooldownMinutes', 'milkMinutes']
-const HUNT_FIELDS = ['aggroRadius', 'packRadius', 'pace', 'damage', 'cooldown', 'flank', 'territory', 'recoil', 'roll']
+const HUNT_FIELDS = ['aggroRadius', 'packRadius', 'pace', 'windup', 'lunge', 'damage', 'reach', 'cooldown', 'flock', 'flank', 'territory', 'recoil', 'roll']
 
 export const MOBS: readonly MobDef[] = Object.entries(MOB_FILES).map(([kind, entry]) => parseMob(kind, entry))
 const BY_KIND = new Map(MOBS.map((def) => [def.kind, def]))
@@ -274,7 +284,7 @@ export const GOLEM_ATTACKS: GolemAttacks = (() => {
 // How fast the golem's laser turns (radians a tick): as fast as a player running round `outrun` from the golem at
 // their full speed goes round, so within that they can keep ahead of it, and further out cannot.
 export function laserSpin(): number {
-  return PLAYER_SPEED / GOLEM_ATTACKS.laser.outrun
+  return WALK_SPEED / GOLEM_ATTACKS.laser.outrun
 }
 
 // How long (ticks) the golem's laser takes over its whole turn: at its spin, but for speeding up to it over its `ease` as
@@ -382,6 +392,8 @@ function parseMob(kind: string, entry: unknown): MobDef {
             aggroRadius: tilesField(raw, 'aggroRadius', fail),
             leash: tilesField(raw, 'leash', fail),
             boss: flagField(raw, 'boss', fail, false),
+            flock: shareField(raw, 'flock', fail),
+            recoil: ticksField(raw, 'recoil', fail, 0),
             attack: attackOf(fieldsOf(raw.attack, '"attack"', fail), fail),
             rewards: (() => {
               if (raw.rewards === undefined) return []
@@ -460,24 +472,40 @@ function lifeOf(raw: Fields, fail: Fail): LifeDef {
   }
 }
 
+// A field that is a share of something, 0 (if not given) to 1.
+function shareField(raw: Fields, field: string, fail: Fail): number {
+  const share = numberField(raw, field, fail, 0, 0)
+  return share <= 1 ? share : fail(`"${field}" must be 0 to 1`)
+}
+
+function flankOf(flank: Fields, fail: Fail): Flank {
+  onlyFields(flank, ['ring', 'spread', 'dart'], fail, '"flank": ')
+  return { ring: tilesField(flank, 'ring', fail), spread: degreesField(flank, 'spread', fail), dart: tilesField(flank, 'dart', fail) }
+}
+
 function huntOf(hunt: Fields, fail: Fail): Hunt {
   onlyFields(hunt, HUNT_FIELDS, fail, '"hunt": ')
   const roll = hunt.roll === undefined ? undefined : rollOf(fieldsOf(hunt.roll, '"roll"', fail), fail)
+  const flank = hunt.flank === undefined ? undefined : flankOf(fieldsOf(hunt.flank, '"flank"', fail), fail)
   return {
     aggroRadius: tilesField(hunt, 'aggroRadius', fail),
     packRadius: tilesField(hunt, 'packRadius', fail),
     pace: numberField(hunt, 'pace', fail),
+    windup: ticksField(hunt, 'windup', fail, 0),
+    lunge: tilesField(hunt, 'lunge', fail, 0),
     damage: numberField(hunt, 'damage', fail, 1),
+    reach: tilesField(hunt, 'reach', fail),
     ...(roll ? { roll } : {}),
     cooldown: secondsField(hunt, 'cooldown', fail),
-    flank: flagField(hunt, 'flank', fail, false),
+    ...(flank ? { flank } : {}),
+    flock: shareField(hunt, 'flock', fail),
     territory: tilesField(hunt, 'territory', fail),
-    recoil: secondsField(hunt, 'recoil', fail, 1),
+    recoil: ticksField(hunt, 'recoil', fail, 0),
   }
 }
 
 function guardOf(guard: Fields, fail: Fail): Guard {
-  onlyFields(guard, ['radius', 'pace', 'fastSeconds', 'slowPace', 'leash', 'damage', 'cooldown'], fail, '"guard": ')
+  onlyFields(guard, ['radius', 'pace', 'fastSeconds', 'slowPace', 'leash', 'damage', 'reach', 'windup', 'lunge', 'cooldown'], fail, '"guard": ')
   return {
     radius: tilesField(guard, 'radius', fail),
     pace: numberField(guard, 'pace', fail),
@@ -485,6 +513,9 @@ function guardOf(guard: Fields, fail: Fail): Guard {
     slowPace: numberField(guard, 'slowPace', fail),
     leash: tilesField(guard, 'leash', fail),
     damage: numberField(guard, 'damage', fail, 1),
+    reach: tilesField(guard, 'reach', fail),
+    windup: ticksField(guard, 'windup', fail, 0),
+    lunge: tilesField(guard, 'lunge', fail, 0),
     cooldown: secondsField(guard, 'cooldown', fail),
   }
 }

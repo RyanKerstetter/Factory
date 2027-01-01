@@ -9,6 +9,6 @@
   "mass": 1.2,
   "aggroRadius": 0,
   "leash": 22,
-  "attack": { "kind": "sting", "damage": 4, "cooldown": 1.2 },
+  "attack": { "kind": "sting", "windup": 0.3, "damage": 4, "cooldown": 1.2 },
   "drops": []
 }

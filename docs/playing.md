@@ -65,7 +65,7 @@ The golem's area:
 - **The altar** comes first: infused bones and blood for the bone armour, then the truesight flesh, which opens the meadow and the desert.
 - **Bronze** is next: clay for bricks and a kiln, a crucible to melt copper and tin in, and an anvil.
 - **The anvil** leads to everything the golem takes: a bronze weapon, a pickaxe for the pyramid's walls, and the bronze armour, which also needs sheets from the loom and tempered scarab shells.
-- **The palm workbench**, of palm planks and bronze plates, comes before the loom, the boiler and the alchemy table.
+- **Palm planks**, cut from palms with the bronze axe, go into the loom and the alchemy table.
 - **The potions** (rejuvenation and defense) are off to the side, and the golem's quest doesn't wait for them.
 
 How quests are done:
@@ -82,7 +82,7 @@ Code: `app/shared/src/player/quests.ts`, `game/player/quest-log.ts` (what is don
 
 A player has a set amount of health. Eating a truesight flesh raises it for good, and so does wearing a set that gives more.
 
-The health bar over the hotbar grows as the player's most health does, and is marked off in equal steps, its marks a lighter shade of the bar. Once it reaches its full length, health past that shows as yellow over the red, from its left end. The bar shows no number.
+The health bar over the hotbar grows as the player's most health does, and is marked off in equal steps, its marks a lighter shade of the bar. Once it reaches its full length, health past that shows as yellow over the red, from its left end. The bar shows no number. It is greyed out with the hotbar and the world while anything is open.
 
 - **Food** heals at once, each kind by its own amount, and goes in the **food slot** (F eats from it) or is eaten held, with the attack button. All such food shares one cooldown, however it's eaten; while it runs, what was eaten last greys out over the food slot and fills back in clockwise. Food that only heals isn't eaten at full health. Raw meat and raw eggs can't be eaten. Mummy bandages work as food.
 - **Soups** work for a while instead, both as long: rejuvenation soup heals a little every second, and frostgrass soup gives extra armour. Like potions, they're eaten whenever, with no cooldown, and don't start the food cooldown.
@@ -124,6 +124,7 @@ There are two: the **raft** and the **sailboat**. A boat is put down on water (R
 
 - **Aboard**, you walk about its deck as on land and move and turn with it. You can't walk off into the water. Where its edge meets land, a pier or another boat, you step across.
 - **The oar's** stroke pushes the boat the way you click. From the middle it only moves the boat; from near an edge it turns it too. A sailboat is slow to row: enough to get it going, or its bow round.
+- **On the shore**, a boat runs a little way up onto the sand and stays there, so it doesn't drift off once you step ashore. A stroke or two of the oar pushes it off again. Nothing solid can be built where one lies.
 - **Deep ocean** (off the shelf) makes every stroke on a raft far weaker. A sailboat doesn't mind it.
 - **Ropes and fences:** a rope tows a boat, and a fence can tie one up.
 
@@ -166,7 +167,7 @@ Code: `app/room/src/creatures/bodies.ts`, `FOOTPRINT` in `buildings.ts`, `slipAr
 
 - **Icon style:** the pixel art, or the high resolution pictures. A high resolution picture is taken from the same path under `res/high-res-icons/`, and the pixel one is used where there is none. Any picture bigger than pixel art is drawn smooth, and pixel art keeps its hard edges, in the menus and in the world alike.
 - **UI pack:** one of the packs under `res/ui/`, each listed by its folder's name (Gray, the one the game starts in, and Material). A pack draws the panels' frames, the slots (a slot under the mouse, the recipe picked in a crafting book and the hotbar slot held, in its hovered square), the health bars, the scroll bars, the close buttons and switches (in place of every checkbox) with its own pieces (see Pictures and models in adding-content.md), at twice their size, so they stay crisp at every interface size; what a pack has no pieces for stays as the game draws it without one. Its colours are taken from its pictures, and every line inside its panels is a pixel of the art wide (the line over the inventory's hotbar row dotted a pixel at a time). Boxes too small for the frame (tooltips, messages, the top bar) get an outline instead. Firefox keeps its own scroll bars, in the pack's colours.
-- **Shadow quality:** high (sharp), low (softer, and cheaper for the computer), or off.
+- **Shadow quality:** high, low (their corners a little rounder, and cheaper for the computer), or off.
 - **Render resolution:** how many pixels the 3D view draws, as a share of the screen's own. Lower is faster and blurrier.
 - **Frame rate limit:** at most 30 or 60 frames a second, or as many as the screen shows.
 - **Interface size:** how big the hotbar, panels and menus over the game are, and the main menu. Only the sizes at which every pixel of the pixel art icons is a whole number of the screen's pixels are offered, so the icons stay crisp. Which those are depends on the screen's own scaling (Windows' display scaling, or a sharp laptop's): on a plain screen, every half from 50% to 200% (the icons are drawn at twice their size, and four times in the hotbar). The size chosen is kept, and drawn at the nearest one the screen offers, worked out again when the window moves to another screen.
@@ -176,7 +177,7 @@ Code: `app/room/src/creatures/bodies.ts`, `FOOTPRINT` in `buildings.ts`, `slipAr
 
 All but fullscreen are kept in the browser with the controls and volumes.
 
-The 3D view's edges are never smoothed (there is no antialiasing): hard edges suit the low-poly world and the pixel art.
+The 3D view's edges are never smoothed (there is no antialiasing): hard edges suit the pixel art.
 
 Code: `Graphics` in `app/client/src/settings.ts`, the Graphics tab in `ui/settings-view.ts`, `setGraphics` in `render3d/three-view.ts` and `render3d/view-quality.ts`, `setIconStyle` in `ui/icons.ts` and `ui/icon-files.ts`, `applyGraphics` in `game.ts`, `applyInterfaceLook` and `setUiPack` in `ui/ui-pack.ts` (the game and the main menu), `ui/ui-pack-layout.ts`, and the end of `style.css` for the Pixel art pack's look.
 

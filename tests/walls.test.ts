@@ -20,7 +20,7 @@ import {
   TPS,
   type Entity,
 } from '@factory/shared'
-import { run, TestClient } from './helpers.ts'
+import { LANDS, run, TestClient } from './helpers.ts'
 
 const center = (x: number, y: number): { x: number; y: number } => ({ x: x * SUB + SUB / 2, y: y * SUB + SUB / 2 })
 
@@ -176,12 +176,12 @@ test('the food slot takes food but no potion, fills with more of what it holds, 
 
 test('holding something that is not a weapon or a tool, the attack is a punch, as with nothing in hand', () => {
   const { room, client } = arena('NOFIST', { 'oak-log': 5 })
-  const deer = room.mobs.animals.spawn(animalDef('deer'), client.player.position.x + SUB / 2, client.player.position.y)
-  const hp = deer.hp
-  client.command({ k: 'attack', slot: 0, x: deer.x, y: deer.y })
-  run(room, [client], 3)
+  const cow = room.mobs.animals.spawn(animalDef('cow'), client.player.position.x + SUB / 2, client.player.position.y)
+  const hp = cow.hp
+  client.command({ k: 'attack', slot: 0, x: cow.x, y: cow.y })
+  run(room, [client], LANDS)
   assert.equal(client.results.at(-1)?.why, undefined, 'the attack was made')
-  assert.ok(deer.hp < hp, 'and the deer was punched')
+  assert.ok(cow.hp < hp, 'and the cow was punched')
   assert.equal(client.player.inventory.slots[0].count, 5, 'the logs are still in hand')
 })
 

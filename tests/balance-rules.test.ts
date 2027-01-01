@@ -14,6 +14,7 @@ import {
   TPS,
   WEAPONS,
   attackTicks,
+  chainTicks,
   wornAccessories,
   wornArmor,
 } from '@factory/shared'
@@ -27,6 +28,7 @@ import {
   killCreature,
   playerStats,
   weaponAttacks,
+  type WeaponHit,
   withEffect,
   type Data,
   type Loadout,
@@ -61,19 +63,20 @@ function damagesIn(value: unknown, path: string[] = [], found: string[] = []): s
   return found
 }
 
-test('every weapon has a row for its plain attack and its charged one, and one for each kind it shoots', () => {
+test('every weapon has a row for its combo and for its charged attack, and one for each kind it shoots', () => {
   const rows = weaponAttacks(DATA)
   const weapons = Object.entries(DATA.weapons).filter(([, entry]) => typeof entry === 'object')
   assert.ok(weapons.length > 5)
   for (const [key, entry] of weapons) {
-    const weapon = entry as { ammo?: string | string[]; attacks: Array<{ basic?: string }>; charged?: { kind?: string } }
+    const weapon = entry as { ammo?: string | string[]; combo: Array<{ style?: string }>; charged?: { kind?: string } }
     const shoots = weapon.ammo === undefined ? 1 : [weapon.ammo].flat().length
-    const plain = weapon.attacks[0].basic === 'shot' ? shoots : 1
+    const plain = weapon.combo[0].style === 'shot' ? shoots : 1
     const charged = weapon.charged ? (weapon.charged.kind === 'shot' ? shoots : 1) : 0
     const mine = rows.filter((row) => row.weapon === key)
     assert.equal(mine.length, plain + charged, key)
+    assert.equal(mine.find((row) => row.kind === 'plain')!.hits.length, weapon.combo.length, `${key}: every hit of its combo`)
     assert.ok(
-      mine.every((row) => row.paceTicks > 0),
+      mine.every((row) => row.hits.every((hit) => hit.ticks > 0)),
       `${key}: every attack takes time`,
     )
     // What it shoots poisons as ammo.json says.
@@ -170,10 +173,8 @@ const attack = (damage: number, paceTicks: number, poison?: WeaponAttack['poison
   weapon: 'test',
   name: 'Test',
   style: 'jab',
-  charged: false,
-  damage,
-  paceTicks,
-  path: 'test/attacks/0',
+  kind: 'plain',
+  hits: [{ damage, ticks: paceTicks, path: 'test/combo/0' }],
   ...(poison ? { poison } : {}),
 })
 
@@ -183,7 +184,7 @@ test("hits and seconds to kill: hits come at the attack's pace; poison lands bet
   assert.equal(plain.seconds, (3 * 10) / TPS)
   assert.equal(plain.poisonDealt, 0)
   assert.equal(killCreature(attack(10, 10), 5, { hp: 35, armor: 0 })!.hits, 3, 'a set bonus adds to each hit')
-  assert.equal(killCreature(attack(10, 10), 0, { hp: 35, armor: 8 })!.perHit, 2, 'armour takes off each hit')
+  assert.equal(killCreature(attack(10, 10), 0, { hp: 35, armor: 8 })!.perHit[0], 2, 'armour takes off each hit')
   // One hit leaves it on 2: the poison after it finishes it off, with no second hit.
   const poison = { perSecond: 1, ticks: 5 * TPS }
   const poisoned = killCreature(attack(18, 10 * TPS, poison), 0, { hp: 20, armor: 0 })!
@@ -197,8 +198,8 @@ test("hits and seconds to kill: hits come at the attack's pace; poison lands bet
 
 test('what catches rather than hurts (the bug net) is no kill; any other attack, even one of no damage, does the least a hit does', () => {
   assert.equal(killCreature({ ...attack(10, 10), catches: true }, 0, { hp: 10, armor: 0 }), undefined)
-  assert.equal(killCreature(attack(0, 10), 0, { hp: 10, armor: 0 })!.perHit, damageAfterArmor(0, 0))
-  assert.equal(killCreature(attack(0, 10), 4, { hp: 10, armor: 0 })!.perHit, damageAfterArmor(4, 0), 'a set bonus on a hit of no damage')
+  assert.equal(killCreature(attack(0, 10), 0, { hp: 10, armor: 0 })!.perHit[0], damageAfterArmor(0, 0))
+  assert.equal(killCreature(attack(0, 10), 4, { hp: 10, armor: 0 })!.perHit[0], damageAfterArmor(4, 0), 'a set bonus on a hit of no damage')
   for (const row of weaponAttacks(DATA)) {
     const weapon = DATA.weapons[row.weapon] as { catches?: boolean }
     assert.equal(row.catches === true, weapon.catches === true, `${row.weapon}: catches as weapons.json says`)
@@ -208,11 +209,30 @@ test('what catches rather than hurts (the bug net) is no kill; any other attack,
 test("a weapon's attacks come as often as the game lets them: a charged one charging through the cooldown before", () => {
   const rows = weaponAttacks(DATA)
   for (const [key, weapon] of WEAPONS) {
-    const plain = rows.find((row) => row.weapon === key && !row.charged)
-    if (plain) assert.equal(plain.paceTicks, Math.max(1, attackTicks(weapon, false)), `${key}: plain`)
-    const charged = rows.find((row) => row.weapon === key && row.charged)
-    if (charged && weapon.charged) assert.equal(charged.paceTicks, Math.max(weapon.charged.charge, attackTicks(weapon, true)), `${key}: charged`)
+    const row = (kind: string): WeaponAttack | undefined => rows.find((one) => one.weapon === key && one.kind === kind)
+    const steps = weapon.combo?.steps ?? [weapon]
+    // Each of a combo's hits its chain after the one before, and the first again its cooldown after the last.
+    const paces = steps.map((step, i) => Math.max(1, i < steps.length - 1 ? chainTicks(step) : attackTicks(step, false)))
+    assert.deepEqual(
+      row('plain')?.hits.map((hit) => hit.ticks),
+      paces,
+      `${key}: its combo`,
+    )
+    assert.deepEqual(
+      row('plain')?.hits.map((hit) => hit.damage),
+      steps.map((step) => step.damage),
+      `${key}: its hits`,
+    )
+    if (weapon.charged) assert.equal(row('charged')?.hits[0].ticks, Math.max(weapon.charged.charge, attackTicks(weapon, true)), `${key}: charged`)
   }
+})
+
+test('a combo goes round hit by hit', () => {
+  const hit = (damage: number, ticks: number): WeaponHit => ({ damage, ticks, path: 'test' })
+  const steps = [hit(1, 5), hit(2, 5), hit(7, 20)]
+  const combo: WeaponAttack = { ...attack(0, 1), hits: steps }
+  const whole = killCreature(combo, 0, { hp: 11, armor: 0 })!
+  assert.deepEqual([whole.perHit, whole.hits, whole.seconds], [[1, 2, 7], 4, 30 / TPS], 'three hits, then the first again after the finisher')
 })
 
 test('a long fight stops at the cap', () => {

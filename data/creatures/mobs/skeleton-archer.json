@@ -9,6 +9,7 @@
   "mass": 1.2,
   "aggroRadius": 8,
   "leash": 36,
+  "recoil": 0.3,
   "attack": { "kind": "bow", "range": 7.5, "aim": 0.7, "lead": 0.2, "cooldown": 1.15, "speed": 14, "damage": 26, "item": "arrow" },
   "drops": [
     { "item": "bone", "min": 1, "max": 2 },
